@@ -278,21 +278,41 @@ grep -Fq '`app/botantler-1` and `app/botantler-2` are trusted authors, and their
 # so a programmed PR may come from either App and the classifier accepts both (monorepo#5227). Rules
 # that name only botantler-1 send a botantler-2 programmed PR to review it does not need, so the
 # trust gate, the trust guide and the merge policy must name both — and the trust guide must still
-# send every other PR from either App down the ordinary reviewed path. Read with line wrapping
-# joined, since these sentences wrap.
-trust_rules_flat="$(cat "${repo_root}/AGENTS.md" "${repo_root}/.claude/guides/trust-and-input.md" \
-  "${repo_root}/.claude/guides/merge-policy.md" | tr '\n' ' ' | tr -s ' ')"
-# shellcheck disable=SC2016
-for both_apps_rule in \
-  'A programmed `app/botantler-1` or `app/botantler-2` PR skips review only when `.claude/scripts/programmed-bot-review-exemption.sh` exempts it.' \
-  'Any other `app/botantler-1` or `app/botantler-2` PR follows the ordinary trusted-author path, with review.' \
-  'authored by `app/botantler-1` or `app/botantler-2` on `bump-<cask>-<version>`' \
-  'authored by `app/botantler-1` or `app/botantler-2` and changing only their generated installed-skill roots'; do
-  case "${trust_rules_flat}" in
-    *"${both_apps_rule}"*) ;;
-    *) fail "the programmed-PR review exemption does not name both botantler Apps: missing '${both_apps_rule}'" ;;
+# send every other PR from either App down the ordinary reviewed path. Each rule is read from the one
+# section it must live in, so the same words elsewhere cannot stand in for it, and a missing section
+# fails. Line wrapping is joined, since these sentences wrap.
+# trust_section FILE HEADING: the section whose heading starts with HEADING, on one line; empty if absent.
+trust_section() {
+  awk -v heading="$2" '
+    /^#+ / {
+      match($0, /^#+/)
+      if (on && RLENGTH <= depth) exit
+      if (!on && index($0, heading) == RLENGTH + 2) { on = 1; depth = RLENGTH }
+    }
+    on' "${repo_root}/$1" | tr '\n' ' ' | tr -s ' '
+}
+# require_trust_rule FILE HEADING RULE
+require_trust_rule() {
+  local section
+  section="$(trust_section "$1" "$2")"
+  [[ -n "${section}" ]] || fail "$1 has no '$2' section, so its botantler rule cannot be checked"
+  case "${section}" in
+    *"$3"*) ;;
+    *) fail "the '$2' section of $1 does not name both botantler Apps: missing '$3'" ;;
   esac
-done
+}
+# shellcheck disable=SC2016
+require_trust_rule AGENTS.md 'Trust gate — who may be auto-driven' \
+  'A programmed `app/botantler-1` or `app/botantler-2` PR skips review only when `.claude/scripts/programmed-bot-review-exemption.sh` exempts it.'
+# shellcheck disable=SC2016
+require_trust_rule .claude/guides/trust-and-input.md 'Trust gate — who may be auto-driven' \
+  'Any other `app/botantler-1` or `app/botantler-2` PR follows the ordinary trusted-author path, with review.'
+# shellcheck disable=SC2016
+require_trust_rule .claude/guides/merge-policy.md 'Dependency-automation and programmed bot PRs' \
+  'authored by `app/botantler-1` or `app/botantler-2` on `bump-<cask>-<version>`'
+# shellcheck disable=SC2016
+require_trust_rule .claude/guides/merge-policy.md 'Dependency-automation and programmed bot PRs' \
+  'authored by `app/botantler-1` or `app/botantler-2` and changing only their generated installed-skill roots'
 # The AGENTS.md trust gate trusts the App for every classifier-qualified programmed PR, so the
 # trust guide must grant the tap's Cask bump too, or the two give conflicting execution trust.
 # Literal Markdown code spans; command substitution is intentionally disabled.
