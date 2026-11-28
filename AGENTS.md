@@ -100,7 +100,7 @@ role behaviour changes in its owning upstream first** (resolve a bundled skill's
 
 - Claude `agentic-engineer-2` and `daily-ai-assistant` read `get_usage` first; ahead of the week (5 and
   15 points) they end after rung 0 ([pacing](.claude/guides/cadence.md#weekly-pacing-claude-lane)). A run unsure of its entry is not paced.
-  Codex engineers [pace first](.claude/guides/cadence.md#weekly-pacing-codex-lane).
+  Codex engineers pace first too (same guide).
 - **Before acting on a plugin-sourced role**, run `.claude/scripts/plugin-definition-currency.sh
   --runtime <claude|codex|git-ref>`. On `DRIFT` or `UNKNOWN` (exit `2` is never "current"), follow the
   reviewed definition at the default branch's gitlink and report it — never halt the run. A Claude

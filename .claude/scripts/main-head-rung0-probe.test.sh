@@ -356,9 +356,8 @@ cases=$((cases + 1))
 if [ -s "${tmp}/codex-week.sh" ] && bash -n "${tmp}/codex-week.sh"; then pass "contract: the Codex reading command was found"
 else flunk "contract: the Codex reading command was not found in the cadence guide"; fi
 cases=$((cases + 1))
-codex_summary=$(grep -F 'Codex engineers [pace first' "${here}/../../AGENTS.md" || true)
-if grep -Fq 'weekly-pacing-codex-lane' <<<"${codex_summary}"; then pass "contract: the AGENTS.md summary paces the Codex lane"
-else flunk "contract: the AGENTS.md summary does not pace the Codex lane: ${codex_summary}"; fi
+if grep -Fq "Codex engineers pace first" "${here}/../../AGENTS.md"; then pass "contract: the AGENTS.md summary paces the Codex lane"
+else flunk "contract: the AGENTS.md summary does not pace the Codex lane"; fi
 cases=$((cases + 1))
 if tr '\n' ' ' <<<"${codex_pacing}" | tr -s ' ' | grep -Fq 'unreadable reading never pauses the lane'; then pass "contract: an unreadable Codex reading never pauses the lane"
 else flunk "contract: the Codex section lost its fail-safe"; fi
