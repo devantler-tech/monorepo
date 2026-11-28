@@ -143,7 +143,10 @@ each token still carries only what its reviewed policy grants.
       1. The API server accepts the new issuer, and still signs with the former one.
       2. Everyone outside the cluster who trusts the former issuer trusts the new one beside it. Today
          that is the Anthropic federation. The API server's own list does not change what they accept.
-      3. The API server signs with the new issuer, and still accepts the former one.
+      3. The API server signs with the new issuer, and still accepts the former one. The same change
+         sets `--service-account-jwks-uri` to `https://oidc.platform.devantler.tech/openid/v1/jwks`.
+         Without it, the discovery document would give the API server's own address for the keys, which
+         the broker refuses and nothing outside can reach.
       4. The former issuer is dropped, from the API server and from those parties, once no token and no
          party needs it. The cluster's own pods count, its network agents first. In the local test
          (Talos v1.13.12, Kubernetes v1.36.4) kube-proxy still held a former-issuer token when the issuer
@@ -157,7 +160,10 @@ each token still carries only what its reviewed policy grants.
       covers such a token across the switch.
     - A small proxy on the platform publishes the issuer's two public documents, its discovery document
       and its signing keys, and nothing else. It reads them from the API server with its own service
-      account. Anonymous access to the API server stays off, and the Dex login is unchanged.
+      account. Anonymous access to the API server stays off, and the Dex login is unchanged. The proxy
+      is deployed with no way to reach it, and gets its public route only after step 3, once its
+      document is verified to name only public addresses. Until then the document names the API
+      server's own address, which is never published.
     - The broker and its gate treat this issuer as they treat GitHub Actions': a fixed public address,
       verified over public TLS. The broker keeps refusing private addresses.
     - The gate admits only exact `system:serviceaccount:<namespace>:<name>` subjects, with the broker's
