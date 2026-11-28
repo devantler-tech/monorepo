@@ -145,7 +145,12 @@ each token still carries only what its reviewed policy grants.
          that is the Anthropic federation. The API server's own list does not change what they accept.
       3. The API server signs with the new issuer, and still accepts the former one.
       4. The former issuer is dropped, from the API server and from those parties, once no token and no
-         party needs it.
+         party needs it. The cluster's own pods count, its network agents first. In the local test
+         (Talos v1.13.12, Kubernetes v1.36.4) kube-proxy still held a former-issuer token when the issuer
+         was dropped. The API server refused it, and pods lost the API server through its Service until
+         kube-proxy had a fresh token. Production runs Cilium, which that test did not cover. So the drop
+         waits until every pod is proven to have renewed its token, and is not needed for any caller to
+         move: keeping the former issuer accepted costs nothing.
     - The API audience stays as it is, set explicitly (`--api-audiences`, which Talos sets to the API
       server's address). Left unset, it would follow the new issuer, and the API server would reject
       tokens already issued for the former audience until their holders renewed them. The local test
