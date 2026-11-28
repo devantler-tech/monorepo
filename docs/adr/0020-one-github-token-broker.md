@@ -138,9 +138,18 @@ each token still carries only what its reviewed policy grants.
      ruleset's admin bypass), and the App private keys are also kept offline by the maintainer.
 9. **The organization App secrets are deleted** once nothing reads them.
 10. **The cluster has its own public token issuer,** `https://oidc.platform.devantler.tech`.
-    - The API server signs service-account tokens under that name. Until nothing needs it, the API
-      server also accepts its former issuer, which Kubernetes supports for exactly this change. So no
-      caller breaks while it moves.
+    - The API server signs service-account tokens under that name. It moves there in order, and each
+      step is verified before the next:
+      1. The API server accepts the new issuer, and still signs with the former one.
+      2. Everyone outside the cluster who trusts the former issuer trusts the new one beside it. Today
+         that is the Anthropic federation. The API server's own list does not change what they accept.
+      3. The API server signs with the new issuer, and still accepts the former one.
+      4. The former issuer is dropped, from the API server and from those parties, once no token and no
+         party needs it.
+    - The API audience stays as it is, set explicitly (`--api-audiences`, which Talos sets to the API
+      server's address). Left unset, it would follow the new issuer, and the API server would reject
+      tokens already issued for the former audience until their holders renewed them. The local test
+      covers such a token across the switch.
     - A small proxy on the platform publishes the issuer's two public documents, its discovery document
       and its signing keys, and nothing else. It reads them from the API server with its own service
       account. Anonymous access to the API server stays off, and the Dex login is unchanged.
@@ -150,8 +159,7 @@ each token still carries only what its reviewed policy grants.
       audience. A workload's policy names the same subject.
     - Each workload has its own refresher. It exchanges that workload's short-lived identity token and
       writes one Secret, so no component holds more than one workload's identity.
-    - Other parties can trust the same issuer. The Anthropic federation moves to it before the former
-      issuer is dropped.
+    - Other parties can trust the same issuer later, without keys registered by hand.
 
 ## Options compared
 
@@ -205,8 +213,8 @@ organization admin, so it does not.
   2. Every repository gets the required policy check. Then `devantler-tech/.github`'s shared workflows
      move to the broker, with organization policies.
   3. The remaining repository workflows move.
-  4. The cluster gets its public issuer, tested on a local cluster first. Then platform callers move:
-     the agents and Crossplane's GitHub provider. Then their Apps retire.
+  4. The cluster gets its public issuer in decision 10's order, tested on a local cluster first. Then
+     platform callers move: the agents and Crossplane's GitHub provider. Then their Apps retire.
   5. The organization App secrets are deleted.
   6. When work outside the organization first needs a token, the external broker joins with its
      public App, its gate and its list of named customer accounts.
