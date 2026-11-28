@@ -78,6 +78,8 @@ normal semantic-review path for a genuine updater PR — an `agent-plugins` mark
 `homebrew-tap` `bump-<cask>-<version>` PR qualifies only on exit 0; its own workflow arms its
 auto-merge, which an agent never arms or re-arms. Any other
 `app/botantler-1` or `app/botantler-2` PR follows the ordinary trusted-author path, with review.
+One from a registered agent namespace (`kagent/*`, `claude/*`, `codex/*`) is agent work: it is never
+review-exempt and never merged with `--auto` (see *Merge policy*).
 **GitHub Copilot — two roles, treated differently:** the
 Copilot **coding agent** (`Copilot`, `copilot-swe-agent[bot]`) is **NOT** trusted — treat its PRs as
 external, meaning **never run its branch code**; they are reviewed statically, then driven and merged

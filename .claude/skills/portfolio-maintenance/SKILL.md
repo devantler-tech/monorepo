@@ -695,7 +695,8 @@ measurement the first valuable slice when evidence is missing. Record `last_valu
    `--auto` once review-finding surfaces are clear, while your own/`devantler` PRs merge directly
    with `gh pr merge <n> --repo devantler-tech/<repo> --squash --match-head-commit <the head you
    evaluated>` once CLEAN and self-promoted on genuine readiness; incl. majors;
-   definition PRs on that same path). **`--auto` is for those three authors only** — it merges at whatever
+   definition PRs on that same path). **`--auto` is for those three authors only, and never for a PR from
+   an agent namespace** (`kagent/*`, `claude/*`, `codex/*`), whoever authored it — it merges at whatever
    head passes checks later, so arming it on anyone else (`copilot-swe-agent[bot]`, any external
    contributor), or on **a review-waived programmed PR on ANY classifier result, exit 0 included**,
    would merge a commit nobody evaluated.

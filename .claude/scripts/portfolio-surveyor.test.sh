@@ -1661,6 +1661,36 @@ expect_exempt \
   "${platform_skills_head}" "${allowed_skills_files}" "${platform_signed_commits}" \
   "${allowed_skills_owners}"
 
+# Agents and programmed updaters author as the same two Apps (ADR 0020, monorepo#5182). This takes the
+# exempt fixture above and changes only its branch, so nothing but the agent namespace can cost it the
+# exemption. The rules must also say that such a PR is agent work, and never merged with --auto.
+for agent_namespace in $(jq -r '.instances[].namespace' "${repo_root}/.claude/plugin-consumption/agent-instances.json"); do
+  for agent_branch in "${agent_namespace}/6606-broker" "${agent_namespace}/deps/agent-skills-update"; do
+    for agent_app in app/botantler-1 app/botantler-2; do
+      expect_review_gated "agent branch ${agent_branch} authored by ${agent_app}" \
+        "platform" "${agent_app}" "${agent_branch}" "chore(deps): update agent skills" \
+        "${platform_skills_head}" "${allowed_skills_files}" "${platform_signed_commits}" \
+        "${allowed_skills_owners}"
+    done
+  done
+  for agent_rule_file in .claude/guides/merge-policy.md .claude/guides/trust-and-input.md .claude/skills/portfolio-maintenance/SKILL.md; do
+    # shellcheck disable=SC2016 # literal Markdown code span.
+    grep -Fq '`'"${agent_namespace}"'/*`' "${repo_root}/${agent_rule_file}" ||
+      fail "${agent_rule_file} does not name the agent namespace ${agent_namespace}/*"
+  done
+done
+[[ "$(jq '.instances | length' "${repo_root}/.claude/plugin-consumption/agent-instances.json")" -ge 3 ]] ||
+  fail "the instance registry lists no agent namespaces, so the agent-branch checks examined nothing"
+# shellcheck disable=SC2016 # literal Markdown code spans.
+require_trust_rule AGENTS.md 'Trust gate — who may be auto-driven' \
+  '`--auto` only for `github-actions`, `botantler-1` and `botantler-2`, never from an agent namespace; every other PR merges directly'
+# shellcheck disable=SC2016
+require_trust_rule .claude/guides/trust-and-input.md 'Trust gate — who may be auto-driven' \
+  'is agent work: it is never review-exempt and never merged with `--auto`'
+# shellcheck disable=SC2016
+require_trust_rule .claude/guides/merge-policy.md 'Merge policy — drive every actionable PR' \
+  'A botantler PR from an agent namespace is agent work, never automation.'
+
 # The stdin shape's own contract, anchored on the live allowlisted updater above (#4523) so each negative case
 # differs from a known exit 0 by exactly one change: keys are exact, the only argv is `--input -`,
 # and a null or omitted skill_owners map keeps the updater review-required.
