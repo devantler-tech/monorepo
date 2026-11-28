@@ -358,9 +358,18 @@ else flunk "contract: the Codex reading command was not found in the cadence gui
 cases=$((cases + 1))
 if grep -Fq "Codex engineers pace first" "${here}/../../AGENTS.md"; then pass "contract: the AGENTS.md summary paces the Codex lane"
 else flunk "contract: the AGENTS.md summary does not pace the Codex lane"; fi
-cases=$((cases + 1))
-if tr '\n' ' ' <<<"${codex_pacing}" | tr -s ' ' | grep -Fq 'unreadable reading never pauses the lane'; then pass "contract: an unreadable Codex reading never pauses the lane"
-else flunk "contract: the Codex section lost its fail-safe"; fi
+codex_folded=$(tr '\n' ' ' <<<"${codex_pacing}" | tr -s ' ')
+# What each verdict makes the run do is the rule itself, so each one is pinned whole.
+# shellcheck disable=SC2016 # the backticks are literal guide text, not expansions
+for needle in '**`AHEAD`** means usage is more than 2 points above the elapsed share. The run checks rung 0' \
+  'When either exits non-zero, the run is not paced: it records `weekly_pace=rung0` and runs as usual.' \
+  'Otherwise it writes `weekly_pace=paced used=<used> elapsed=<share>` and ends' \
+  '**`ON-PACE`** records `weekly_pace=normal used=<used> elapsed=<share>` and the run works as usual.' \
+  '**No line, or a failed command**, is UNKNOWN. Record `weekly_pace=UNKNOWN` and run as usual. An unreadable reading never pauses the lane.'; do
+  cases=$((cases + 1))
+  if grep -Fq -- "${needle}" <<<"${codex_folded}"; then pass "contract: Codex pacing states ${needle}"
+  else flunk "contract: the Codex section lacks: ${needle}"; fi
+done
 
 # codex_record <at> <limit-id> <used> <window-minutes> <seconds-to-reset>
 codex_record() {
@@ -399,7 +408,24 @@ expect_codex "an empty window is no reading" '' < <(
   printf '{"timestamp":"2026-11-28T10:00:00Z","payload":{"type":"token_count","rate_limits":{"limit_id":"codex","primary":null}}}\n'
   printf '{"timestamp":"2026-11-28T10:00:01Z","payload":{"type":"token_count","rate_limits":null}}\n'
 )
-expect_codex "no log is no reading" '' </dev/null
+expect_codex "a text percentage is no reading" '' < <(codex_record 2026-11-28T10:00:00Z codex '"10"' 10080 ${half})
+expect_codex "a null percentage is no reading" '' < <(codex_record 2026-11-28T10:00:00Z codex null 10080 ${half})
+expect_codex "a record without a time never wins" 'used=40 elapsed=50 ON-PACE' < <(
+  codex_record 2026-11-28T10:00:00Z codex 40 10080 ${half}
+  codex_record 2026-11-28T10:00:00Z codex 99 10080 ${half} | sed 's/"2026-11-28T10:00:00Z"/null/'
+)
+expect_codex "another record type is no reading" '' < <(
+  codex_record 2026-11-28T10:00:00Z codex 99 10080 ${half} | sed 's/token_count/other/'
+)
+# A log nobody has written to for half an hour is an old reading, not this run's.
+cases=$((cases + 1))
+rm -rf "${tmp}/codex-home"
+mkdir -p "${tmp}/codex-home/sessions"
+codex_record 2026-11-28T10:00:00Z codex 99 10080 ${half} >"${tmp}/codex-home/sessions/rollout-a.jsonl"
+touch -t 202001010000 "${tmp}/codex-home/sessions/rollout-a.jsonl"
+if [ -s "${tmp}/codex-week.sh" ] && [ -z "$(CODEX_HOME="${tmp}/codex-home" bash "${tmp}/codex-week.sh" 2>&1)" ]; then
+  pass "codex pacing: an old log is no reading"
+else flunk "codex pacing: an old log was read"; fi
 
 rm -rf "${tmp}"
 if [ "${failures}" -gt 0 ]; then

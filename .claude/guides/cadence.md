@@ -91,12 +91,14 @@ on 2026-11-26 it went from 1% to 100% in 48 hours, and every later dispatch did 
 reset five days on (monorepo#4718).
 
 **Every run of either Codex engineer entry reads its weekly usage before anything else.** Codex writes
-the reading to its own session log after the first reply. Run this command and read its one line:
+the reading to its own session log after the first tool call. Run this command and read its one
+line. When it prints none, run it once more in a later call:
 
 ```bash
 find "${CODEX_HOME:-$HOME/.codex}/sessions" -name 'rollout-*.jsonl' -mmin -30 -exec cat {} + |
   jq -Rr 'fromjson? | select(.payload.type? == "token_count") | .timestamp as $at
     | .payload.rate_limits | select(.limit_id? == "codex") | .primary
+    | select(($at | type) == "string" and (.used_percent? | type) == "number")
     | select(.window_minutes? == 10080 and .resets_at > now and .resets_at <= now + 604800)
     | ((1000 * (604800 - .resets_at + now) / 604800 | floor) / 10) as $elapsed
     | "\($at) used=\(.used_percent) elapsed=\($elapsed) "
