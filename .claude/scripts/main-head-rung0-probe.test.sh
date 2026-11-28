@@ -347,6 +347,61 @@ if grep -Fq 'agentic-engineer-2' <<<"${summary}" && grep -Fq 'daily-ai-assistant
   ! grep -Fq 'never reads it' <<<"${summary}"; then pass "contract: the AGENTS.md summary paces both entries"
 else flunk "contract: the AGENTS.md summary does not pace both entries: ${summary}"; fi
 
+
+# Contract: both Codex engineer entries are paced by one reading command (monorepo#4718). The command
+# is cut out of the guide and run against fixture session logs, so the prose and the proof cannot drift.
+codex_pacing=$(awk '/^### Weekly pacing \(Codex lane\)/ { on = 1; next } on && /^### / { exit } on' "${here}/../guides/cadence.md")
+awk '/^```bash$/ { on = 1; next } /^```$/ { on = 0 } on' <<<"${codex_pacing}" >"${tmp}/codex-week.sh"
+cases=$((cases + 1))
+if [ -s "${tmp}/codex-week.sh" ] && bash -n "${tmp}/codex-week.sh"; then pass "contract: the Codex reading command was found"
+else flunk "contract: the Codex reading command was not found in the cadence guide"; fi
+cases=$((cases + 1))
+codex_summary=$(grep -F 'Codex engineers [pace first' "${here}/../../AGENTS.md" || true)
+if grep -Fq 'weekly-pacing-codex-lane' <<<"${codex_summary}"; then pass "contract: the AGENTS.md summary paces the Codex lane"
+else flunk "contract: the AGENTS.md summary does not pace the Codex lane: ${codex_summary}"; fi
+cases=$((cases + 1))
+if tr '\n' ' ' <<<"${codex_pacing}" | tr -s ' ' | grep -Fq 'unreadable reading never pauses the lane'; then pass "contract: an unreadable Codex reading never pauses the lane"
+else flunk "contract: the Codex section lost its fail-safe"; fi
+
+# codex_record <at> <limit-id> <used> <window-minutes> <seconds-to-reset>
+codex_record() {
+  printf '{"timestamp":"%s","type":"event_msg","payload":{"type":"token_count","rate_limits":{"limit_id":"%s","primary":{"used_percent":%s,"window_minutes":%s,"resets_at":%s}}}}\n' \
+    "$1" "$2" "$3" "$4" "$(($(date +%s) + $5))"
+}
+# expect_codex <name> <want-substring, or empty for no line> : reads the fixture log from stdin
+expect_codex() {
+  local home="${tmp}/codex-home" out
+  cases=$((cases + 1))
+  rm -rf "${home}"
+  mkdir -p "${home}/sessions/2026/11/28"
+  cat >"${home}/sessions/2026/11/28/rollout-a.jsonl"
+  out=$(CODEX_HOME="${home}" bash "${tmp}/codex-week.sh" 2>&1) || out="failed: ${out}"
+  if [ -s "${tmp}/codex-week.sh" ] && { { [ -n "$2" ] && [[ "${out}" == *"$2"* ]]; } || { [ -z "$2" ] && [ -z "${out}" ]; }; }; then pass "codex pacing: $1"
+  else flunk "codex pacing: $1: got '${out}', want '$2'"; fi
+}
+half=302400
+expect_codex "far ahead of the week" 'used=60 elapsed=50 AHEAD' < <(codex_record 2026-11-28T10:00:00Z codex 60 10080 ${half})
+expect_codex "level with the week" 'used=50 elapsed=50 ON-PACE' < <(codex_record 2026-11-28T10:00:00Z codex 50 10080 ${half})
+expect_codex "at the margin" 'used=52 elapsed=50 ON-PACE' < <(codex_record 2026-11-28T10:00:00Z codex 52 10080 ${half})
+expect_codex "just over the margin" 'used=53 elapsed=50 AHEAD' < <(codex_record 2026-11-28T10:00:00Z codex 53 10080 ${half})
+expect_codex "the newest reading wins" 'used=40 elapsed=50 ON-PACE' < <(
+  codex_record 2026-11-28T10:05:00Z codex 40 10080 ${half}
+  codex_record 2026-11-28T10:00:00Z codex 99 10080 ${half}
+)
+expect_codex "a torn line is skipped" 'used=60 elapsed=50 AHEAD' < <(
+  printf '{"timestamp":"2026-\n'
+  codex_record 2026-11-28T10:00:00Z codex 60 10080 ${half}
+)
+expect_codex "a passed reset is no reading" '' < <(codex_record 2026-11-28T10:00:00Z codex 99 10080 -60)
+expect_codex "a reset beyond one week is no reading" '' < <(codex_record 2026-11-28T10:00:00Z codex 99 10080 700000)
+expect_codex "a five-hour window is no reading" '' < <(codex_record 2026-11-28T10:00:00Z codex 99 300 ${half})
+expect_codex "another limit is no reading" '' < <(codex_record 2026-11-28T10:00:00Z premium 99 10080 ${half})
+expect_codex "an empty window is no reading" '' < <(
+  printf '{"timestamp":"2026-11-28T10:00:00Z","payload":{"type":"token_count","rate_limits":{"limit_id":"codex","primary":null}}}\n'
+  printf '{"timestamp":"2026-11-28T10:00:01Z","payload":{"type":"token_count","rate_limits":null}}\n'
+)
+expect_codex "no log is no reading" '' </dev/null
+
 rm -rf "${tmp}"
 if [ "${failures}" -gt 0 ]; then
   echo "main-head-rung0-probe tests: FAIL (${failures} of ${cases})" >&2
