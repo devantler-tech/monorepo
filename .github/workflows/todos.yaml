@@ -5,12 +5,10 @@ permissions:
   issues: write
   id-token: write # lets the shared to-do scanner prove its identity to the GitHub token broker (ADR 0020)
 on:
-  workflow_dispatch:
+  workflow_dispatch: # Run it from main: the GitHub token broker gives the project token only to main (ADR 0020).
   push:
     branches: [main]
 
 jobs:
   todos:
-    uses: devantler-tech/.github/.github/workflows/scan-for-todo-comments.yaml@d45338f0ba120e87bdb05c1f70691afe2ec9d2ca # v22.7.5
-    secrets:
-      APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
+    uses: devantler-tech/.github/.github/workflows/scan-for-todo-comments.yaml@832e6d37bfd0c0b39c855496efc128d2fdc2be2c # v22.9.0
