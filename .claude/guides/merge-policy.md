@@ -28,7 +28,7 @@ Conventional-Commit title, then **merge with the command that matches the author
   there is a property of the **author**, which a later head cannot change — which is exactly what
   `--auto` needs, because it merges whatever head passes checks later and re-evaluates nothing.
   🔴 **A review-waived (exit-0) programmed PR is NEVER merged with `--auto`, even though `botantler-1`
-  is an `--auto` author — because its waiver comes from a CLASSIFIER RESULT about one specific
+  and `botantler-2` are `--auto` authors — because its waiver comes from a CLASSIFIER RESULT about one specific
   commit, and `--auto` cannot carry a condition.**
   Exit 0 waives the **review** requirement for that head; it never waives the requirement to merge
   **directly, at the head you evaluated**. Arming `--auto` on it lets an updater push during the
@@ -885,11 +885,11 @@ gated by required CI and auto-merge rather than an AI review:
 - **Programmed agent-skills updater PRs** (maintainer direction 2026-07-23): the shared
   `update-agent-skills` workflow's exact `deps/agent-skills-update` branch and
   `chore(deps): update agent skills` title in `platform` and `ksail`, authored by
-  those repositories' exact updater App and changing only their generated installed-skill roots —
+  `app/botantler-1` or `app/botantler-2` and changing only their generated installed-skill roots —
   **and only where every changed skill is owned by the reviewed suite upstream** (see below).
 - **Programmed Cask bump PRs** (homebrew-tap#2568, which replaced the product cask PRs of maintainer
   directions 2026-07-13 and 2026-07-18): the tap's own hourly `bump-casks` workflow opens one PR per
-  outdated Cask, authored by `app/botantler-1` on `bump-<cask>-<version>` with the title
+  outdated Cask, authored by `app/botantler-1` or `app/botantler-2` on `bump-<cask>-<version>` with the title
   `chore(cask): update <cask> to v<version>`, changing only `Casks/<cask>.rb` in one GitHub-signed
   commit whose message is the title. Since homebrew-tap#2575 the KSail CLI and desktop Casks bump
   together: one PR on `bump-ksail-<version>` titled
@@ -953,8 +953,8 @@ request CodeRabbit, Codex, Cursor Bugbot, or a local review, chase ancillary rev
 a missing review as a hygiene gap. Their checks, threads, and conflict state still gate auto-merge.
 Any adaptation commit or out-of-bound file revokes the exemption and restores the normal review gate.
 A Cask bump PR has no autocorrect commit, because `brew bump-cask-pr` runs `brew style --fix` before
-the workflow commits. Its one commit, plus a trailing base-refresh merge GitHub writes when that same
-App's token asks to update the branch, is the whole programmed shape; any other commit, including a
+the workflow commits. Its one commit, plus a trailing base-refresh merge GitHub writes when either
+botantler App's token asks to update the branch, is the whole programmed shape; any other commit, including a
 second one from the workflow, sends the PR to review.
 
 **A Cask bump PR's release is published by construction.** `brew livecheck` reads the release GitHub

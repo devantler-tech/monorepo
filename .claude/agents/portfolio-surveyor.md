@@ -175,7 +175,7 @@ public and private — no per-repo loop needed to enumerate):
    descent; collect complete commit provenance before `MERGE-READY`; adaptation restores review.
 
    Enumerate **every open PR — drafts and non-drafts, whoever authored it** — plus the
-   candidate-only `botantler-1[bot]` updater rows defined below, then pull the heavy fields one PR at
+   candidate-only `botantler-1[bot]` and `botantler-2[bot]` updater rows defined below, then pull the heavy fields one PR at
    a time for **at most eight actionable PRs per digest**. **Never put merge state, checks,
    `mergeable`, threads or commits in an org-wide search:** GitHub answers it with an HTML page
    (`invalid character '<'`), 38 of 57 times on 10-16..22 (monorepo#4492). The orchestrator cannot
@@ -244,8 +244,8 @@ public and private — no per-repo loop needed to enumerate):
    **REVIEW-READY**; otherwise **NEEDS-FIX** and name the gate. A `devantler` PR is classified by that
    same pentad — its `disclosure` value (below) records whose control channel a comment on it is and
    never gates the classification.
-   **`botantler-1[bot]` is a candidate only for the programmed agent-skills updater classifier**:
-   run the classifier only when the PR has branch `deps/agent-skills-update` and
+   **`botantler-1[bot]` and `botantler-2[bot]` are candidates only for the programmed agent-skills updater classifier**
+   (either App may open one, ADR 0020): run the classifier only when the PR has branch `deps/agent-skills-update` and
    exact title `chore(deps): update agent skills`, or, on `agent-plugins` only, a branch starting
    `deps/agent-skills-update-` and a title `chore(deps): update agent skills (<skill path>)`.
    🔴 **Apply that test AFTER the deepening read, not to the discovery result — the discovery call
@@ -258,7 +258,7 @@ public and private — no per-repo loop needed to enumerate):
    returns `headRefName`. The
    branch/title test only selects a candidate; it never grants trust or an exemption. Exit 0
    grants the narrow no-review path — **and nothing more**: a review-waived PR is never merged with
-   `--auto`, even though `botantler-1` is an `--auto` author, because that exemption is a
+   `--auto`, even though `botantler-1` and `botantler-2` are `--auto` authors, because that exemption is a
    statement about ONE commit and `--auto` merges whatever head passes checks later. Its merge is a fresh classifier run at the current head followed by a
    head-pinned direct merge (see the contract's *Merge policy*). Do not restate it as auto-merge
    eligibility here: a loaded definition that promises the opposite is how the unsafe path returns. Exit 3 means a genuine, trusted updater PR that still requires
@@ -267,8 +267,8 @@ public and private — no per-repo loop needed to enumerate):
    surfaces and never report it exempt. Exit 1 grants no exemption: the PR takes the ordinary
    trusted-author path, with review. Exit 2 is a survey error
    and fails closed.
-   🔴 **The branch/title test gates the CLASSIFIER, never the deepening.** A `botantler-1[bot]` PR
-   that does not match that shape is simply an ordinary trusted-author PR, and rung 1 makes it yours to
+   🔴 **The branch/title test gates the CLASSIFIER, never the deepening.** A `botantler-1[bot]` or
+   `botantler-2[bot]` PR that does not match that shape is simply an ordinary trusted-author PR, and rung 1 makes it yours to
    drive like any other — so it takes the **ordinary trusted-author deepening path**: the same
    pentad, the same `active=`, the same classification. Letting the
    candidate test decide whether to deepen at all is what made this class invisible: the PR is
@@ -749,7 +749,7 @@ public and private — no per-repo loop needed to enumerate):
      `gh api --paginate --slurp repos/devantler-tech/<repo>/pulls/<n>/commits | jq -c '{repo:"<repo>",author:"<author>",head_ref:"<headRefName>",title:"<title>",head_oid:"<headRefOid>",files:<files_json>,skill_owners:<skill_owners_json-or-null>,commits:(add | map({sha, author_login:(.author.login // ""), author_name:.commit.author.name, author_email:.commit.author.email, author_date:.commit.author.date, committer_login:(.committer.login // ""), committer_name:.commit.committer.name, committer_email:.commit.committer.email, committer_date:.commit.committer.date, message:.commit.message, verified:(.commit.verification.verified == true), parents:[.parents[].sha]}))}' | <repo-root>/.claude/scripts/programmed-bot-review-exemption.sh --input -`.
      Substitute each `<…>` as a JSON literal; a value containing `'` cannot be quoted, so
      report that PR `QUERY-UNKNOWN` rather than improvise. Pass the repository basename (`ksail`, not `devantler-tech/ksail`) and the author exactly as
-     that repo's arm compares it: `app/<slug>` (`app/botantler-1`
+     that repo's arm compares it: `app/<slug>` (`app/botantler-1` or `app/botantler-2`, whichever opened the PR,
      for the ksail, platform and agent-plugins updaters and the tap's Cask bump PRs). Never the REST `<slug>[bot]` the deepening
      query returns: well-formed, matches no arm, exits 1, spends a metered lane (monorepo#2991).
      For an installed-skill updater PR (any changed path under `.agents/skills/`), `skill_owners_json`

@@ -272,8 +272,47 @@ grep -Fq 'agent-plugins` updater PRs require semantic review' "${constitution}" 
   fail "constitution can still send marketplace instruction updates through the no-review path"
 # Literal Markdown code spans; command substitution is intentionally disabled.
 # shellcheck disable=SC2016
-grep -Fq '`app/botantler-1` is a trusted author, and its review waiver stays narrow: it covers only programmed agent-skills updater PRs' "${constitution}" ||
-  fail "constitution either misses botantler updater PRs or widens the App's review waiver"
+grep -Fq '`app/botantler-1` and `app/botantler-2` are trusted authors, and their review waiver stays narrow: it covers only programmed agent-skills updater PRs' "${constitution}" ||
+  fail "constitution either misses botantler updater PRs or widens the Apps' review waiver"
+# The token broker mints each token from whichever botantler App has more rate limit left (ADR 0020),
+# so a programmed PR may come from either App and the classifier accepts both (monorepo#5227). Rules
+# that name only botantler-1 send a botantler-2 programmed PR to review it does not need, so the
+# trust gate, the trust guide and the merge policy must name both — and the trust guide must still
+# send every other PR from either App down the ordinary reviewed path. Each rule is read from the one
+# section it must live in, so the same words elsewhere cannot stand in for it, and a missing section
+# fails. Line wrapping is joined, since these sentences wrap.
+# trust_section FILE HEADING: the section whose heading starts with HEADING, on one line; empty if absent.
+trust_section() {
+  awk -v heading="$2" '
+    /^#+ / {
+      match($0, /^#+/)
+      if (on && RLENGTH <= depth) exit
+      if (!on && index($0, heading) == RLENGTH + 2) { on = 1; depth = RLENGTH }
+    }
+    on' "${repo_root}/$1" | tr '\n' ' ' | tr -s ' '
+}
+# require_trust_rule FILE HEADING RULE
+require_trust_rule() {
+  local section
+  section="$(trust_section "$1" "$2")"
+  [[ -n "${section}" ]] || fail "$1 has no '$2' section, so its botantler rule cannot be checked"
+  case "${section}" in
+    *"$3"*) ;;
+    *) fail "the '$2' section of $1 does not name both botantler Apps: missing '$3'" ;;
+  esac
+}
+# shellcheck disable=SC2016
+require_trust_rule AGENTS.md 'Trust gate — who may be auto-driven' \
+  'A programmed `app/botantler-1` or `app/botantler-2` PR skips review only when `.claude/scripts/programmed-bot-review-exemption.sh` exempts it.'
+# shellcheck disable=SC2016
+require_trust_rule .claude/guides/trust-and-input.md 'Trust gate — who may be auto-driven' \
+  'Any other `app/botantler-1` or `app/botantler-2` PR follows the ordinary trusted-author path, with review.'
+# shellcheck disable=SC2016
+require_trust_rule .claude/guides/merge-policy.md 'Dependency-automation and programmed bot PRs' \
+  'authored by `app/botantler-1` or `app/botantler-2` on `bump-<cask>-<version>`'
+# shellcheck disable=SC2016
+require_trust_rule .claude/guides/merge-policy.md 'Dependency-automation and programmed bot PRs' \
+  'authored by `app/botantler-1` or `app/botantler-2` and changing only their generated installed-skill roots'
 # The AGENTS.md trust gate trusts the App for every classifier-qualified programmed PR, so the
 # trust guide must grant the tap's Cask bump too, or the two give conflicting execution trust.
 # Literal Markdown code spans; command substitution is intentionally disabled.
@@ -306,7 +345,12 @@ grep -Fq 'matches no arm' "${surveyor}" ||
 # exit 1 and spend the metered lanes the carve-out protects, so pin both the new spelling and the
 # absence of the old instruction.
 grep -Fq "for the ksail, platform and agent-plugins updaters and the tap's Cask bump PRs" "${surveyor}" ||
-  fail "surveyor does not tell the caller to pass app/botantler-1 for the tap's Cask bump PRs (homebrew-tap#2568)"
+  fail "surveyor does not tell the caller to pass app/botantler-1 or app/botantler-2 for the tap's Cask bump PRs (homebrew-tap#2568)"
+# Either App may open those PRs (ADR 0020), so the caller passes whichever one did. A surveyor told
+# to pass only app/botantler-1 would hand the classifier the wrong author for a botantler-2 PR.
+# shellcheck disable=SC2016
+grep -Fq '(`app/botantler-1` or `app/botantler-2`, whichever opened the PR,' "${surveyor}" ||
+  fail "surveyor does not tell the caller to pass whichever botantler App opened the PR (monorepo#5227)"
 if grep -Fq 'for the homebrew-tap cask arms' "${surveyor}"; then
   fail "surveyor still prescribes a plain devantler login for the retired homebrew-tap cask arms (homebrew-tap#2568)"
 fi
@@ -376,10 +420,22 @@ grep -Fq 'Exit 3 means a genuine, trusted updater PR that still requires' "${sur
   fail "surveyor cannot distinguish review-bearing updater PRs from untrusted lookalikes"
 grep -Fq 'installed-skill' "${surveyor}" ||
   fail "surveyor does not cover the installed-skill route to a review-required updater PR"
+# Both botantler Apps are candidates (ADR 0020, monorepo#5227): naming only one would leave the
+# other App's programmed PRs unrouted to the classifier, waiting on a review they do not need.
 # Literal Markdown code spans; command substitution is intentionally disabled.
 # shellcheck disable=SC2016
-grep -Fq '`botantler-1[bot]` is a candidate only for the programmed agent-skills updater classifier' "${surveyor}" ||
-  fail "surveyor either misses botantler updater PRs or trusts the App outside the programmed path"
+grep -Fq '`botantler-1[bot]` and `botantler-2[bot]` are candidates only for the programmed agent-skills updater classifier' "${surveyor}" ||
+  fail "surveyor either misses a botantler App's updater PRs or trusts the Apps outside the programmed path"
+# shellcheck disable=SC2016
+grep -Fq 'candidate-only `botantler-1[bot]` and `botantler-2[bot]` updater rows' "${surveyor}" ||
+  fail "surveyor does not enumerate both botantler Apps' candidate updater rows"
+# A non-matching PR from either App is still an ordinary trusted-author PR, deepened and reviewed.
+surveyor_flat="$(tr '\n' ' ' <"${surveyor}" | tr -s ' ')"
+# shellcheck disable=SC2016
+case "${surveyor_flat}" in
+  *'A `botantler-1[bot]` or `botantler-2[bot]` PR that does not match that shape is simply an ordinary trusted-author PR'*) ;;
+  *) fail "surveyor does not send a non-candidate PR from either botantler App down the ordinary trusted-author path" ;;
+esac
 # The branch/title predicate selects a CLASSIFIER candidate. Letting it also gate whether the row is
 # deepened at all leaves a non-matching botantler PR declared statically reviewable and mergeable
 # while carrying no pentad and no active-work evidence — invisible rather than assessed.
@@ -387,8 +443,10 @@ grep -Fq 'The branch/title test gates the CLASSIFIER, never the deepening' "${su
   fail "surveyor can skip deepening a non-updater botantler PR instead of treating it as external"
 grep -Fq 'ordinary trusted-author deepening path' "${surveyor}" ||
   fail "surveyor does not route a non-candidate botantler PR through the ordinary deepening path"
-grep -Fq 'botantler-1[bot]' "${surveyor}" ||
-  fail "surveyor does not recognize the exact botantler App identity returned by search"
+for search_identity in 'botantler-1[bot]' 'botantler-2[bot]'; do
+  grep -Fq "${search_identity}" "${surveyor}" ||
+    fail "surveyor does not recognize the exact botantler App identity ${search_identity} returned by search"
+done
 # The activity endpoint returns one page across EVERY ref, so a client-side ref filter is outrun by
 # unrelated traffic: the branch's push falls off the page and `pushed:` reads unknown — likeliest
 # exactly when a live ownership window would have parked the PR.
@@ -3754,7 +3812,7 @@ case "${constitution_flat}" in
 esac
 
 # (10) A review-waived (exit-0) programmed PR is NEVER merged with `--auto`, even though botantler-1
-#      is an `--auto` author since 2026-11-24 (it replaced the deleted ksail-bot).
+#      and botantler-2 are `--auto` authors since 2026-11-24 (they replaced the deleted ksail-bot).
 #      Its waiver comes from what the classifier returned for a SPECIFIC COMMIT, and `--auto`
 #      carries no condition forward: it defers the merge and re-evaluates nothing, so an updater push
 #      during that window lands a head the classifier never ran on, possibly one that needs the very
