@@ -145,8 +145,9 @@ each token still carries only what its reviewed policy grants.
          that is the Anthropic federation. The API server's own list does not change what they accept.
       3. The API server signs with the new issuer, and still accepts the former one. The same change
          sets `--service-account-jwks-uri` to `https://oidc.platform.devantler.tech/openid/v1/jwks`.
-         Without it, the discovery document would give the API server's own address for the keys, which
-         the broker refuses and nothing outside can reach.
+         Without it, the discovery document would give the API server's own address for the keys. The
+         broker could not read them there: anonymous access is off, and that address serves the cluster's
+         own certificate authority, which nothing outside the cluster trusts.
       4. The former issuer is dropped, from the API server and from those parties, once no token and no
          party needs it. The cluster's own pods count, its network agents first. In the local test
          (Talos v1.13.12, Kubernetes v1.36.4) kube-proxy still held a former-issuer token when the issuer
