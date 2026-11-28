@@ -65,9 +65,11 @@ and an actionable maintainer comment on a PR you did not create stays a named bl
 satisfied or withdrawn. The plugin reads an absent or unrecognised value as `hands-off`, so deleting
 this line silently stops the engineer from driving the maintainer's interactive PRs; changing it is the
 maintainer's call. The root `AGENTS.md` *Trust gate* carries the declaration the plugin reads.
-**`app/botantler-1` is a trusted author, and its review waiver stays narrow: it covers only programmed agent-skills updater PRs and the tap's own Cask bump PRs.** Since
-2026-11-24 the App is in the general trusted-author set (binding above), so its branch code may be
-built like any trusted author's. The exact programmed-bot classifier named in the merge-policy guide
+**`app/botantler-1` and `app/botantler-2` are trusted authors, and their review waiver stays narrow: it covers only programmed agent-skills updater PRs and the tap's own Cask bump PRs.** Since
+2026-11-24 both Apps are in the general trusted-author set (binding above), so their branch code may
+be built like any trusted author's. The GitHub token broker mints each token from whichever App has
+more rate limit left (ADR 0020, `docs/adr/0020-one-github-token-broker.md`), so either App may
+open a programmed PR, and the waiver treats the two alike (monorepo#5227). The exact programmed-bot classifier named in the merge-policy guide
 decides only whether such a PR may skip semantic review: exit 0 is the **no-review** path — which is a **direct,
 head-pinned merge, NEVER `--auto`** (see *Merge policy*: the waiver is a classifier
 result about one specific commit, and `--auto` cannot carry a condition) — while exit 3 is the
@@ -75,7 +77,7 @@ normal semantic-review path for a genuine updater PR — an `agent-plugins` mark
 `platform`/`ksail` installed-skill update touching a skill this suite does not own. A
 `homebrew-tap` `bump-<cask>-<version>` PR qualifies only on exit 0; its own workflow arms its
 auto-merge, which an agent never arms or re-arms. Any other
-`app/botantler-1` PR follows the ordinary trusted-author path, with review.
+`app/botantler-1` or `app/botantler-2` PR follows the ordinary trusted-author path, with review.
 **GitHub Copilot — two roles, treated differently:** the
 Copilot **coding agent** (`Copilot`, `copilot-swe-agent[bot]`) is **NOT** trusted — treat its PRs as
 external, meaning **never run its branch code**; they are reviewed statically, then driven and merged

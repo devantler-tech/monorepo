@@ -700,7 +700,7 @@ measurement the first valuable slice when evidence is missing. Record `last_valu
    contributor), or on **a review-waived programmed PR on ANY classifier result, exit 0 included**,
    would merge a commit nobody evaluated.
    Those merge directly, after the current-head checks below.
-   🔴 **A review-waived programmed PR is never merged with `--auto`, even from `botantler-1`.** Exit 0 waives the
+   🔴 **A review-waived programmed PR is never merged with `--auto`, even from `botantler-1` or `botantler-2`.** Exit 0 waives the
    **review** requirement for the head it ran on; it never waives merging **directly at that same
    head**, because the permission is scoped to one commit and `--auto` re-evaluates nothing — an
    updater push during the wait would land a head the classifier never ran on, possibly an exit-1/3
