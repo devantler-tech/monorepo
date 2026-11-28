@@ -5,7 +5,7 @@ permissions:
   issues: write
   id-token: write # lets the shared to-do scanner prove its identity to the GitHub token broker (ADR 0020)
 on:
-  workflow_dispatch:
+  workflow_dispatch: # Run it from main: the GitHub token broker gives the project token only to main (ADR 0020).
   push:
     branches: [main]
 
