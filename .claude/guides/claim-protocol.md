@@ -41,6 +41,33 @@ unverifiable signature fails closed without creating or replacing a claim; takeo
 expired tip until its replacement is signed and verified. Configure the repository's signing and
 verification backend before claiming work — `commit.gpgsign` alone does not sign `commit-tree`.
 
+**The kagent lane claims through GitHub's API; every other lane keeps the git transport, the default**
+([#5039](https://github.com/devantler-tech/monorepo/issues/5039)). Its sandbox has no signing key and
+never pushes a commit with git, by design. On every call of the sequence (`acquire`, `renew`, `verify`,
+`tip`, `is-stale`, `retire`) that lane writes `--transport api --repo <owner>/<repo>` where the rules
+below write `--repo-dir <product-path>` (`--repo devantler-tech/monorepo` for the monorepo root):
+`claim_sha="$(.claude/scripts/agent-claim.sh acquire <issue> --transport api --repo <owner>/<repo>)"`.
+Every rule below holds unchanged, and both transports move the same ref, so the lanes arbitrate
+against each other. What differs:
+- **The repository is named, never found.** It must answer by exactly that name, so a renamed one is
+  refused.
+- **GitHub signs the claim commit** for the App's token. The helper reads it back, and refuses to
+  publish one that is not verified or not the commit it asked for. A personal token's commit is never
+  signed, so no host lane can acquire, renew or take over a claim this way. The commands that create
+  no commit work with any token.
+- **The swap is GraphQL `updateRefs`**, whose `beforeOid` is the compare-and-swap. GitHub answers a
+  lost swap and its own failure with the same error (measured 2026-11-29), so only the tip read back
+  decides. A read can also be late and show what the ref held a moment before. So before a swap,
+  `acquire`, `verify` and `renew` report lost (exit `1`) only when five reads in a row do not show the tip
+  they need. After a swap, lost takes another holder's tip that was read more than once and that
+  GitHub confirms is there now, and a swap GitHub accepted is never reported lost. Only a takeover is
+  refused on one read: for a claim inside its lease, or a head that has moved. Anything else
+  unsettled is UNKNOWN (exit `2`).
+- **An exit `2` that prints a SHA may have published that claim.** Keep the token, and settle it with
+  `verify` or `retire` before selecting the issue again. After a `renew`, keep **both** the printed token
+  and the one you held: the printed one may never have been published, and then yours is still the
+  live one.
+
 1. **Check four signals before selecting, not one:** open PRs, remote `agent-claim/<issue>` tips,
    remote work branches in every registered namespace, and issue assignees. An assignee
    here means "an instance has claimed this", **not** "the human maintainer took it" — every instance
