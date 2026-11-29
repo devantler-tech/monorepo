@@ -6230,7 +6230,7 @@ else ok "a quoted or non-Bash backgrounded phrase is not a timeout"; fi
 # call moved without one was not stopped by the limit.
 mkdir -p "$FIX/efflimit"
 cat > "$FIX/efflimit/limit.jsonl" <<'EOF'
-{"type":"assistant","message":{"content":[{"type":"tool_use","id":"rl1","name":"Bash","input":{"command":"go test ./...","description":"limit moved wait"}}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"rl1","name":"Bash","input":{"command":"go test ./...","timeout":600000,"description":"limit moved wait"}}]}}
 {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"rl1","is_error":false,"content":"Command was moved to the background (ID: bx1) after running for 180s. Output is being written to: /x"}]}}
 {"type":"assistant","message":{"content":[{"type":"tool_use","id":"rl2","name":"Bash","input":{"command":"cat notes.md","description":"limit quoted read"}}]}}
 {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"rl2","is_error":false,"content":"notes: Command was moved to the background (ID: bx1) after running for 180s."}]}}
@@ -6249,10 +6249,7 @@ else bad "a Bash call the runtime moved at its own limit is counted once" "$(gre
 if grep -qE 'bash timeouts backgrounded \. 0 ' <<<"$OUT" && grep -qE 'bash timeouts \.+ 0 ' <<<"$OUT"; then
   ok "a runtime-limit move leaves both timeout series unchanged"
 else bad "a runtime-limit move leaves both timeout series unchanged" "$(grep 'timeouts' <<<"$OUT")"; fi
-check "a runtime-limit move keeps its description" "$OUT" "limit moved wait"
-if grep -qE 'limit quoted read|limit non-bash read|limit no run time|limit failed wait' <<<"$OUT"; then
-  bad "a quoted, non-Bash, unstated-time or failed runtime-limit phrase is not counted" "$(grep 'limit ' <<<"$OUT")"
-else ok "a quoted, non-Bash, unstated-time or failed runtime-limit phrase is not counted"; fi
+nocheck "a runtime-limit move is not listed as a timed-out command" "$OUT" "limit moved wait"
 
 # Interrupts are counted in the same read as the denied calls (#4823). A record
 # the denied filter cannot use (a bare JSON scalar has no .type) or a line that

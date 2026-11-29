@@ -5010,16 +5010,19 @@ if want efficiency; then
     # A call that set a longer timeout is moved at the runtime's own limit and
     # says so in other words: "Command was moved to the background (ID: X) after
     # running for <N>s". It blocked the run just the same, so it is read here too
-    # (L), under the same Bash-only, start-of-text guards and as a sibling series
-    # of its own (monorepo#4920).
+    # (L), under the same Bash-only, start-of-text guards, as a sibling series of
+    # its own (monorepo#4920). It is not listed among the timed-out descriptions.
+    # The start anchor rejects a quote mid-text only: a command whose own output
+    # STARTS with either phrase is still counted, because the result carries no
+    # structured field that marks the move.
     # Matching stays structural after JSON decoding, so
     # escaped keys and timeout text split across blocks are still found.
     # A read that fails makes the whole list, and the moved-form count, UNKNOWN
     # (exit 2): a partial list beside the clean-empty footer would read as a
     # complete observation (#4793 review). Rows are tagged D (description),
     # M (one moved-form timeout), L (one runtime-limit move) and U (unread) on a
-    # channel transcript text cannot reach: jq folds any newline inside a description, so every line
-    # awk prints starts with D, M or L.
+    # channel transcript text cannot reach: jq folds any newline inside a
+    # description, so every line awk prints starts with D, M or L.
     # shellcheck disable=SC2016  # $t is a jq variable, not a shell expansion
     TIMEOUT_DESC_JQ="$JQ_SHAPE_DEFS"'select(length>0)|(try fromjson catch empty)
         | if .type=="assistant" then content_blocks | select(.type=="tool_use")
@@ -5043,7 +5046,7 @@ if want efficiency; then
       END {
         for (i = 1; i <= n; i++) print "D\t" ((e[i] in d) ? d[e[i]] : "<unknown command>")
         for (i = 1; i <= k; i++) if (m[i] in b) { print "M"; print "D\t" d[m[i]] }
-        for (i = 1; i <= j; i++) if (l[i] in b) { print "L"; print "D\t" d[l[i]] }
+        for (i = 1; i <= j; i++) if (l[i] in b) print "L"
       }'
     TIMEOUT_DESC_ROWS=$(printf '%s\n%s\n' "$SF_CACHE" "$CX_CACHE" | grep -v '^$' | while IFS= read -r f; do
       jq -Rr "$TIMEOUT_DESC_JQ" "$f" 2>/dev/null | awk -F'\t' "$TIMEOUT_DESC_JOIN"
@@ -5572,7 +5575,7 @@ if want efficiency; then
     echo "  [BOTH instances: ${SF_COUNT} Claude + ${CX_COUNT} Codex sessions]"
     echo "  bash timeouts .............. ${TIMEOUTS}   (each = a foreground block that produced nothing)"
     echo "  bash timeouts backgrounded . ${TIMEOUTS_MOVED}   (runtime moved the call to the background at its timeout; separate series, #4896)"
-    echo "  bash moved at runtime limit  ${LIMIT_MOVED}   (a longer timeout was set; the runtime moved the call at its own limit; separate series, #4920)"
+    echo "  bash moved at runtime limit  ${LIMIT_MOVED}   (moved at the limit the runtime states, not at the timeout of the call; separate series, #4920)"
     echo "  interrupted tool calls ..... ${INTERRUPT}"
     # Extraction canary. Every number in this section derives from TAGGED,
     # so an extractor that failed makes them all read 0 — indistinguishable
