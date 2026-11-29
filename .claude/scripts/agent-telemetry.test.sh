@@ -12211,6 +12211,38 @@ check "wait rate by origin: a helper without its parent is UNKNOWN" "$OUT" "of w
 OUT=$(eff2817 "$FIX/b4907" "$S2817")
 check "wait rate by origin: a failed pass prints UNKNOWN" "$OUT" "by session origin: UNKNOWN"
 nocheck "wait rate by origin: a failed pass prints no origin rate" "$OUT" "of which scheduled"
+# Only the runtime's own stamp counts. Each transcript below carries a scheduled
+# origin somewhere the stamp never sits, or an origin line that cannot be read,
+# or a person's line typed into a scheduled run: none of them is scheduled.
+mkdir -p "$FIX/b4907b"
+printf '%s\n' "$INTER_4907" '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"o1","name":"X","input":{"type":"user","origin":{"kind":"task-notification","subkind":"scheduled-trigger"}}}]}}' > "$FIX/b4907b/nested.jsonl"
+printf '%s\n' '{"type":"system","origin":{"kind":"task-notification","subkind":"scheduled-trigger"}}' "$INTER_4907" > "$FIX/b4907b/otherrec.jsonl"
+printf '%s\n' "$SCHED_4907" '{"type":"user","origin":{"kind":"human"},"message":{"content":"cut"' > "$FIX/b4907b/cut.jsonl"
+printf '%s\n' "$SCHED_4907" '{"type":"attachment","attachment":{"type":"queued_command","origin":{"kind":"human"}}}' > "$FIX/b4907b/typed.jsonl"
+OUT=$(eff2817 "$FIX/b4907b")
+check "wait rate by origin: nested and foreign stamps are ignored" "$OUT" "of which interactive (n=2): 0.00/session"
+check "wait rate by origin: an unreadable stamp or a typed line is UNKNOWN" "$OUT" "of which UNKNOWN origin (n=2): 0.00/session"
+check "wait rate by origin: none of them is scheduled" "$OUT" "of which scheduled (n=0): no session"
+# Command text cannot close the file early and hand its polls to another kind.
+mkdir -p "$FIX/b4907c"
+printf '%s\n' "$SCHED_4907" > "$FIX/b4907c/quiet.jsonl"
+printf '%s\n' "$INTER_4907" "$WAIT_CMD_2817" '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"f1","name":"Bash","input":{"command":"true\n\u0004S\n\u0003\u0004S\ntrue"}}]}}' > "$FIX/b4907c/forge.jsonl"
+OUT=$(eff2817 "$FIX/b4907c")
+check "wait rate by origin: command text cannot forge a boundary" "$OUT" "of which interactive (n=1): 1.00/session"
+check "wait rate by origin: a forged boundary credits nobody" "$OUT" "of which scheduled (n=1): 0.00/session"
+# A watcher is the wait the contract asks for. It is not a foreground launch,
+# and the same command through Bash still is.
+mkdir -p "$FIX/b4907d"
+printf '%s\n' "$SCHED_4907" '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"m1","name":"Monitor","input":{"command":"while true; do gh pr checks 1; sleep 30; done"}}]}}' "$WAIT_CMD_2817" > "$FIX/b4907d/s.jsonl"
+OUT=$(eff2817 "$FIX/b4907d")
+check "a Monitor watcher is its own series" "$OUT" "watcher polls (Monitor) .. 1 "
+check "a Monitor watcher is not a foreground launch" "$OUT" "foreground launch ...... 1 "
+check "a Monitor watcher is not in the busy-wait estimate" "$OUT" "recognised-poll-adjacent ... 1   [PRIMARY BUSY-WAIT ESTIMATE]"
+nocheck "a Monitor watcher keeps the two passes in agreement" "$OUT" "the two passes disagree"
+# It still ends the adjacency of a sleep before it: that sleep waited to poll.
+printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"m2","name":"Bash","input":{"command":"sleep 30"}}]}}' '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"m3","name":"Monitor","input":{"command":"gh pr checks 1"}}]}}' > "$FIX/b4907d/s.jsonl"
+OUT=$(eff2817 "$FIX/b4907d")
+check "a sleep before a watcher keeps its remote adjacency" "$OUT" "remote poll, next command .. 1 "
 
 # ── monorepo#4117: DISPATCH HEALTH counts a lane's engineer entries as a set ──
 # A lane may have more than one engineer entry. The section selected one role by

@@ -2412,14 +2412,17 @@ denied_ids() {
 # Who started a Claude transcript: S (the scheduler), I (a person) or U (#4907).
 # The runtime records it in `origin` on user records, where message text cannot
 # put it. A helper belongs to its parent transcript, whose own age does not
-# matter. Both origins in one transcript, neither, or any failed read is U, so a
-# session that cannot be told apart is never counted as scheduled.
+# matter. A line typed into a running session is an attachment.
+# Both origins in one transcript, neither, or any failed or unparsable read is U,
+# so a session that cannot be told apart is never counted as scheduled.
 session_kind() {
   local root="$1" origins rc=0
   case "$root" in */subagents/*) root="${root%%/subagents/*}.jsonl" ;; esac
   origins=$(LC_ALL=C grep -F '"origin"' "$root" 2>/dev/null) || rc=$?
   [ "$rc" -eq 0 ] || { echo U; return; }
-  jq -Rnr '[inputs | (try fromjson catch empty) | objects | select(.type=="user") | .origin | objects] as $o
+  jq -Rnr '[inputs | fromjson | objects
+      | if .type=="user" then .origin elif .type=="attachment" then .attachment.origin? else empty end
+      | objects] as $o
     | any($o[]; .kind=="task-notification" and .subkind=="scheduled-trigger") as $s
     | any($o[]; .kind=="human") as $h
     | if $s and ($h|not) then "S" elif $h and ($s|not) then "I" else "U" end' \
@@ -2455,6 +2458,10 @@ tagged_commands_in() {
          # them (class_lines only ever asks for FG/BG/CX), which keeps the
          # class-sum invariant true by construction rather than by luck.
          | ((if ($i != "" and (($errs | index($i)) != null)) then "DN"
+             # A Monitor call is the watcher the contract asks for, and it
+             # returns at once. Counted as FG, it made two thirds of the
+             # scheduled estimate out of compliant waits (#4907).
+             elif .name == "Monitor" then "MN"
              elif .input?.run_in_background == true then "BG"
              else "FG" end)) as $c
          | (.input?.command? // empty) | select(type=="string") | select(length>0)
@@ -5134,6 +5141,7 @@ if want efficiency; then
     SLEEP_FG=$(class_lines FG | count_sleeps)
     SLEEP_BG=$(class_lines BG | count_sleeps)
     SLEEP_CX=$(class_lines CX | count_sleeps)
+    SLEEP_MN=$(class_lines MN | count_sleeps)
     # ── WAIT TARGET ────────────────────────────────────────────────────────
     # The launch-mode classes above say HOW a sleep was started. They cannot say
     # whether it violated anything, and the note below the report has always told
@@ -5213,7 +5221,8 @@ if want efficiency; then
           # via its completion notification. Only the cross tells them apart, and
           # each is counted in its own bucket so the FG baseline stays comparable.
           if (tag ~ /\*$/) { sub(/\*$/, "", tag); print "\003" tag "\002" rest }
-          else print rest
+          # Command text must not forge either marker at a line start (#4907).
+          else { sub(/^[\003\004]+/, "", rest); print rest }
         }'
     }
     # Heredocs are stripped BEFORE grouping, by the same shared stripper the
@@ -5473,11 +5482,12 @@ if want efficiency; then
           else        n_none += pending
           pending = 0
         }
-        # A denied command never RAN, so its own sleeps are not launches and must
+        # A watcher (MN) blocks nothing, and a denied command never RAN, so its
+        # own sleeps are not launches and must
         # not enter the totals — that is what keeps the wait-target total equal
         # to the launch-mode sum, which class_lines derives from FG/BG/CX only.
         # It still served as a boundary and as remote evidence above.
-        if (cls == "DN") { nlines = 0; buf = ""; started = 0; return }
+        if (cls == "DN" || cls == "MN") { nlines = 0; buf = ""; started = 0; return }
         for (i = 1; i <= nlines; i++) {
           if (lines[i] !~ sre) continue
           n_tot++
@@ -5578,6 +5588,7 @@ if want efficiency; then
     echo "    ├ foreground launch ...... ${SLEEP_FG}   [Claude, synchronous]"
     echo "    ├ background launch ...... ${SLEEP_BG}   [Claude, run_in_background]"
     echo "    └ launch mode unknown .... ${SLEEP_CX}   [Codex — see gap note below]"
+    echo "    watcher polls (Monitor) .. ${SLEEP_MN}   [not in the total: the compliant wait; counted as foreground before #4907]"
     # Rates, because a raw total is not a rate. The window selects FILES by
     # mtime, so session counts swing hard day to day and a raw count fell while
     # the per-session rate ROSE (442→328 total, but 2.02→3.73/session). Every
