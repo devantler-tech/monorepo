@@ -186,7 +186,7 @@ each token still carries only what its reviewed policy grants.
       holds the cluster's public key itself, as reviewed configuration. So whoever could change what the
       issuer's address serves could not forge a token for the gate, and a hanging fetch cannot hold up
       GitHub's callers. The price is one reviewed change of the gate when the cluster's signing key
-      changes, and after a leak the provider is removed from the gate first.
+      changes, and after a leak the pinned key is replaced before anything else.
     - The gate admits only exact `system:serviceaccount:<namespace>:<name>` subjects, with the broker's
       audience, and only tokens with at most about an hour left: no offline check can see that a token's
       workload is gone. A workload's policy names the same subject.
