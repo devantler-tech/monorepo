@@ -24,9 +24,9 @@ additional `:00` starts; those slots no longer replace an Agentic Engineer tick.
 raised to use the weekly allowances (maintainer decisions 2026-10-11 and 2026-10-13,
 monorepo#4116). Weekly allowance use is re-read on 2026-10-18; a cap reached early is evidence to
 lower that lane's cadence, by changing this table first and the runtime entry to match, and nothing
-works around a cap. On Claude, [weekly pacing](#weekly-pacing-claude-lane) lowers the cadence while
-usage runs ahead of the week. This table covers the two scheduled engineering
-roles only — spend stewardship has no dispatch slot of its own (see *Spend contract*).
+works around a cap. Weekly pacing ([Claude](#weekly-pacing-claude-lane),
+[Codex](#weekly-pacing-codex-lane)) lowers the cadence while usage runs ahead of the week. This
+table covers the two scheduled engineering roles only — spend stewardship has no dispatch slot of its own (see *Spend contract*).
 
 ### Weekly pacing (Claude lane)
 
@@ -81,8 +81,45 @@ ending 2026-10-31. Pacing is the only way usage shortens a run. So while usage i
 lane drops to the one hourly run it had before 2026-10-13. While it is far ahead, only runs that find
 live breakage do work. It goes back to two runs an hour once the week catches up. The allowance is
 the same size either way, so pacing spreads the week's work instead of losing its last days. The
-Agent Improver and the Codex lane are not paced: the Improver used 2–16% of the week's tokens, and
-Codex has its own allowance and no `get_usage` tool.
+Agent Improver is not paced: it used 2–16% of the week's tokens. Codex has its own allowance, no
+`get_usage` tool, and [its own pacing](#weekly-pacing-codex-lane).
+
+### Weekly pacing (Codex lane)
+
+Codex has its own weekly allowance, and an unpaced lane spends it in two days. In the week that began
+on 2026-11-26 it went from 1% to 100% in 48 hours, and every later dispatch did nothing until the
+reset five days on (monorepo#4718).
+
+**Every run of either Codex engineer entry reads its weekly usage before anything else.** Codex writes
+the reading to its own session log after the first tool call. Run this command and read its one
+line. When it prints none, run it once more in a later call:
+
+```bash
+find "${CODEX_HOME:-$HOME/.codex}/sessions" -name 'rollout-*.jsonl' -mmin -30 -exec cat {} + |
+  jq -Rr 'fromjson? | select(.payload.type? == "token_count") | .timestamp as $at
+    | .payload.rate_limits | select(.limit_id? == "codex") | .primary
+    | select(($at | type) == "string" and (.used_percent? | type) == "number")
+    | select(.window_minutes? == 10080 and .resets_at > now and .resets_at <= now + 604800)
+    | ((1000 * (604800 - .resets_at + now) / 604800 | floor) / 10) as $elapsed
+    | "\($at) used=\(.used_percent) elapsed=\($elapsed) "
+      + (if .used_percent > $elapsed + 2 then "AHEAD" else "ON-PACE" end)' |
+  sort | tail -n 1
+```
+
+- **`AHEAD`** means usage is more than 2 points above the elapsed share. The run checks rung 0 with
+  the same two commands as the Claude lane. When either exits non-zero, the run is not paced: it
+  records `weekly_pace=rung0` and runs as usual. Otherwise it writes
+  `weekly_pace=paced used=<used> elapsed=<share>` and ends exactly like a paced Claude run.
+- **`ON-PACE`** records `weekly_pace=normal used=<used> elapsed=<share>` and the run works as usual.
+- **No line, or a failed command**, is UNKNOWN. Record `weekly_pace=UNKNOWN` and run as usual. An
+  unreadable reading never pauses the lane.
+
+Both entries use the same small margin. A full run costs about one point, and a margin still open
+when the week runs out is time the lane spends dead. The Codex Agent Improver is not paced.
+
+A paced run is short, so while several in a row are paced `codex-lane-liveness.sh` and
+`sibling-lane-watch.sh` read UNKNOWN. That is neither an outage nor proof of work, and no rule that
+needs a live or a dead sibling may act on it.
 
 ### The kagent lane (in-cluster, one entry)
 

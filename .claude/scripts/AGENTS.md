@@ -1,7 +1,7 @@
 # AGENTS.md — deployment scripts and contract tests (`.claude/scripts/`)
 
-Helpers the Agentic Engineer and Agent Improver run, and contract tests that keep the agent guides
-honest. It adds this directory's conventions to the root [`AGENTS.md`](../../AGENTS.md).
+Helpers the scheduled agents run, and contract tests that keep the agent guides honest.
+This extends the root [`AGENTS.md`](../../AGENTS.md).
 
 ## Writing a helper
 

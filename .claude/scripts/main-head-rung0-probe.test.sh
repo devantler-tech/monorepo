@@ -347,6 +347,86 @@ if grep -Fq 'agentic-engineer-2' <<<"${summary}" && grep -Fq 'daily-ai-assistant
   ! grep -Fq 'never reads it' <<<"${summary}"; then pass "contract: the AGENTS.md summary paces both entries"
 else flunk "contract: the AGENTS.md summary does not pace both entries: ${summary}"; fi
 
+
+# Contract: both Codex engineer entries are paced by one reading command (monorepo#4718). The command
+# is cut out of the guide and run against fixture session logs, so the prose and the proof cannot drift.
+codex_pacing=$(awk '/^### Weekly pacing \(Codex lane\)/ { on = 1; next } on && /^### / { exit } on' "${here}/../guides/cadence.md")
+awk '/^```bash$/ { on = 1; next } /^```$/ { on = 0 } on' <<<"${codex_pacing}" >"${tmp}/codex-week.sh"
+cases=$((cases + 1))
+if [ -s "${tmp}/codex-week.sh" ] && bash -n "${tmp}/codex-week.sh"; then pass "contract: the Codex reading command was found"
+else flunk "contract: the Codex reading command was not found in the cadence guide"; fi
+cases=$((cases + 1))
+if grep -Fq "Codex engineers pace first" "${here}/../../AGENTS.md"; then pass "contract: the AGENTS.md summary paces the Codex lane"
+else flunk "contract: the AGENTS.md summary does not pace the Codex lane"; fi
+codex_folded=$(tr '\n' ' ' <<<"${codex_pacing}" | tr -s ' ')
+# What each verdict makes the run do is the rule itself, so each one is pinned whole.
+# shellcheck disable=SC2016 # the backticks are literal guide text, not expansions
+for needle in '**`AHEAD`** means usage is more than 2 points above the elapsed share. The run checks rung 0' \
+  'When either exits non-zero, the run is not paced: it records `weekly_pace=rung0` and runs as usual.' \
+  'Otherwise it writes `weekly_pace=paced used=<used> elapsed=<share>` and ends' \
+  '**`ON-PACE`** records `weekly_pace=normal used=<used> elapsed=<share>` and the run works as usual.' \
+  '**No line, or a failed command**, is UNKNOWN. Record `weekly_pace=UNKNOWN` and run as usual. An unreadable reading never pauses the lane.'; do
+  cases=$((cases + 1))
+  if grep -Fq -- "${needle}" <<<"${codex_folded}"; then pass "contract: Codex pacing states ${needle}"
+  else flunk "contract: the Codex section lacks: ${needle}"; fi
+done
+
+# codex_record <at> <limit-id> <used> <window-minutes> <seconds-to-reset>
+codex_record() {
+  printf '{"timestamp":"%s","type":"event_msg","payload":{"type":"token_count","rate_limits":{"limit_id":"%s","primary":{"used_percent":%s,"window_minutes":%s,"resets_at":%s}}}}\n' \
+    "$1" "$2" "$3" "$4" "$(($(date +%s) + $5))"
+}
+# expect_codex <name> <want-substring, or empty for no line> : reads the fixture log from stdin
+expect_codex() {
+  local home="${tmp}/codex-home" out
+  cases=$((cases + 1))
+  rm -rf "${home}"
+  mkdir -p "${home}/sessions/2026/11/28"
+  cat >"${home}/sessions/2026/11/28/rollout-a.jsonl"
+  out=$(CODEX_HOME="${home}" bash "${tmp}/codex-week.sh" 2>&1) || out="failed: ${out}"
+  if [ -s "${tmp}/codex-week.sh" ] && { { [ -n "$2" ] && [[ "${out}" == *"$2"* ]]; } || { [ -z "$2" ] && [ -z "${out}" ]; }; }; then pass "codex pacing: $1"
+  else flunk "codex pacing: $1: got '${out}', want '$2'"; fi
+}
+half=302400
+expect_codex "far ahead of the week" 'used=60 elapsed=50 AHEAD' < <(codex_record 2026-11-28T10:00:00Z codex 60 10080 ${half})
+expect_codex "level with the week" 'used=50 elapsed=50 ON-PACE' < <(codex_record 2026-11-28T10:00:00Z codex 50 10080 ${half})
+expect_codex "at the margin" 'used=52 elapsed=50 ON-PACE' < <(codex_record 2026-11-28T10:00:00Z codex 52 10080 ${half})
+expect_codex "just over the margin" 'used=53 elapsed=50 AHEAD' < <(codex_record 2026-11-28T10:00:00Z codex 53 10080 ${half})
+expect_codex "the newest reading wins" 'used=40 elapsed=50 ON-PACE' < <(
+  codex_record 2026-11-28T10:05:00Z codex 40 10080 ${half}
+  codex_record 2026-11-28T10:00:00Z codex 99 10080 ${half}
+)
+expect_codex "a torn line is skipped" 'used=60 elapsed=50 AHEAD' < <(
+  printf '{"timestamp":"2026-\n'
+  codex_record 2026-11-28T10:00:00Z codex 60 10080 ${half}
+)
+expect_codex "a passed reset is no reading" '' < <(codex_record 2026-11-28T10:00:00Z codex 99 10080 -60)
+expect_codex "a reset beyond one week is no reading" '' < <(codex_record 2026-11-28T10:00:00Z codex 99 10080 700000)
+expect_codex "a five-hour window is no reading" '' < <(codex_record 2026-11-28T10:00:00Z codex 99 300 ${half})
+expect_codex "another limit is no reading" '' < <(codex_record 2026-11-28T10:00:00Z premium 99 10080 ${half})
+expect_codex "an empty window is no reading" '' < <(
+  printf '{"timestamp":"2026-11-28T10:00:00Z","payload":{"type":"token_count","rate_limits":{"limit_id":"codex","primary":null}}}\n'
+  printf '{"timestamp":"2026-11-28T10:00:01Z","payload":{"type":"token_count","rate_limits":null}}\n'
+)
+expect_codex "a text percentage is no reading" '' < <(codex_record 2026-11-28T10:00:00Z codex '"10"' 10080 ${half})
+expect_codex "a null percentage is no reading" '' < <(codex_record 2026-11-28T10:00:00Z codex null 10080 ${half})
+expect_codex "a record without a time never wins" 'used=40 elapsed=50 ON-PACE' < <(
+  codex_record 2026-11-28T10:00:00Z codex 40 10080 ${half}
+  codex_record 2026-11-28T10:00:00Z codex 99 10080 ${half} | sed 's/"2026-11-28T10:00:00Z"/null/'
+)
+expect_codex "another record type is no reading" '' < <(
+  codex_record 2026-11-28T10:00:00Z codex 99 10080 ${half} | sed 's/token_count/other/'
+)
+# A log nobody has written to for half an hour is an old reading, not this run's.
+cases=$((cases + 1))
+rm -rf "${tmp}/codex-home"
+mkdir -p "${tmp}/codex-home/sessions"
+codex_record 2026-11-28T10:00:00Z codex 99 10080 ${half} >"${tmp}/codex-home/sessions/rollout-a.jsonl"
+touch -t "$(date -v-45M +%Y%m%d%H%M 2>/dev/null || date -d "45 minutes ago" +%Y%m%d%H%M)" "${tmp}/codex-home/sessions/rollout-a.jsonl"
+if [ -s "${tmp}/codex-week.sh" ] && [ -z "$(CODEX_HOME="${tmp}/codex-home" bash "${tmp}/codex-week.sh" 2>&1)" ]; then
+  pass "codex pacing: an old log is no reading"
+else flunk "codex pacing: an old log was read"; fi
+
 rm -rf "${tmp}"
 if [ "${failures}" -gt 0 ]; then
   echo "main-head-rung0-probe tests: FAIL (${failures} of ${cases})" >&2
