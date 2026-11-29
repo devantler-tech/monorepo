@@ -44,8 +44,9 @@ workflow.
    - the name and where it lives (repository, environment, Dependabot or organization);
    - for an organization secret, the exact repositories it is shared with;
    - the readers it exists for: each a workflow, or a Dependabot configuration with a registry entry.
-     A workflow names the secret itself, also when it passes it on: `secrets: inherit` is not used, and
-     the workflow security scan refuses it;
+     A reader is a file in the repository that holds or shares the secret, and it names the secret
+     itself, also when it passes it on. A caller with `secrets: inherit` names none, so it does not
+     count;
    - why it has to be stored, and how to replace it if it is lost.
 
    The file holds names only, and only names that a file in a public repository already shows. A
