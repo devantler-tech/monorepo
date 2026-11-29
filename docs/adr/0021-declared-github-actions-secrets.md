@@ -43,7 +43,7 @@ workflow.
    `devantler-tech/.github`. Creating a secret starts with a pull request there. An entry gives:
    - the name and where it lives (repository, environment, Dependabot or organization);
    - for an organization secret, the exact repositories it is shared with;
-   - every file that reads it: a workflow, or a Dependabot configuration with a registry entry;
+   - the readers it exists for: each a workflow, or a Dependabot configuration with a registry entry;
    - why it has to be stored, and how to replace it if it is lost.
 
    The file holds names only, and only names that a file in a public repository already shows. A
