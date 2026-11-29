@@ -92,8 +92,8 @@ workflow.
      from the release workflow. This one has a date: Azure DevOps retires global personal access
      tokens on 2026-12-01.
    - The registry token that publishes the platform's manifests: to the deploy job's built-in token,
-     which already has `packages: write`. Undoing it is a one-line revert while the old token is
-     still stored.
+     once the package gives the platform repository's workflows the Write role. Undoing it is a
+     one-line revert while the old token is still stored.
    - The rest stay stored. No workload identity was found for the Hetzner and Cloudflare APIs, and
      Docker Hub's needs a Docker organization. Each is looked at again when it is next rotated.
 7. **External Secrets is the next step, not the first one.** Pushing a value from OpenBao to GitHub
