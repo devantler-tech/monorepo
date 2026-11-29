@@ -137,8 +137,8 @@ schedule is paused the lane is not scheduled at all.
 **The pace uses the credit up** (maintainer direction 2026-11-29). Unused credit is lost at the end
 of the month, so the workspace limit, not the calendar, should end it. The seven runs of 2026-11-23
 to 2026-11-29 cost $2.41 to $4.25, about $3 each, their survey included. At that cost two runs a day
-spend about $180 a month, which the credit pays for. What a focus run (below) costs is not measured
-yet, and the limit has not been seen to stop a run, so
+spend about $180 a month, which the credit pays for. A focus run (below) that ended after one
+short piece cost $1.38 (2026-11-29), what longer ones cost is not measured yet, and the limit has not been seen to stop a run, so
 [platform#6834](https://github.com/devantler-tech/platform/issues/6834) sets December's pace from
 November's last two days, and raises it until the whole credit is used. When a month ends with more than $10 unused, start more runs. When the
 credit runs out more than ten days early, start fewer. **The exception until 1 December 2026:** a
@@ -148,9 +148,11 @@ one worker runs one session at a time, so a start that meets a running session i
 nothing.
 
 **The 05:15 run is the full run loop. Every other run is a focus run**: it does one piece of work at a
-time, in depth. A piece that is finished early does not end the run: **while fewer than 25 minutes have
-passed since it started, it takes the next piece**, so that what a run spends on its pre-flight pays for
-more than a few minutes of work. The sandbox has no time-zone data, and `TZ=Europe/Copenhagen` there
+time, in depth (that is what its prompt's "one piece of work" means). A piece that is finished early
+does not end the run: **while fewer than 20 minutes have passed since it started, it takes the next
+piece**, so that what a run spends on its pre-flight pays for more than a few minutes of work. A run
+that started within half an hour before the full run takes none after ten minutes, so that the full
+run finds the worker free. The sandbox has no time-zone data, and `TZ=Europe/Copenhagen` there
 silently prints UTC, so a run tells them apart by UTC alone: one that started **between 04:10 and
 04:30 UTC** is the full run, and in Copenhagen's summer time one between 03:10 and 03:30 UTC. A focus run dispatches no surveyor: the host
 lanes survey every half hour, and while they are down the full run still does. The full run also
@@ -165,7 +167,8 @@ takes the first of these that applies:
    a merge, which is not the lane's, is not actionable.
 3. **Build.** A Ready issue it can claim through GitHub's API: `agent-claim.sh` with
    `--transport api --repo <owner>/<repo>` ([claim protocol](claim-protocol.md)). While the helper on
-   `main` does not know that option (monorepo#5039), it skips this one.
+   `main` does not know that option (monorepo#5039), it skips this one. The pull follows the ladder's
+   rules: refined work, board priority and the WIP ceilings ([work selection guide](work-selection.md)).
 4. **Check.** One area of one product that the lane has not checked yet. The lane keeps the list of
    areas checked, with the date and the commit, in its memory, and takes the products in the portfolio
    map's order. It reads the area whole: the code, its callers, its tests and what the documentation
@@ -174,7 +177,8 @@ takes the first of these that applies:
    after searching open and closed issues for the same defect. Style, hypothetical risks and missing
    features are not findings, and finding nothing is a complete result: a focus run is exempt from
    the floor ([work selection guide](work-selection.md)). Each product in turn gets an area before one
-   gets its second.
+   gets its second. After two issues the run checks no further area: a third proven defect goes to
+   the lane's memory with its evidence, and the next run files it first.
 
 A suspected vulnerability found on the way goes to a private security advisory of its repository, or
 to an issue there when the repository itself is private
