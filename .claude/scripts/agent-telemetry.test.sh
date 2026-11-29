@@ -12349,7 +12349,7 @@ check "errors by origin: the mixed table still lists every kind" "$OUT" "5 Bash:
 # hand its errors to another kind.
 mkdir -p "$FIX/b5250f"
 printf '%s\n' "$SCHED_4907" > "$FIX/b5250f/quiet.jsonl"
-{ printf '%s\n' "$INTER_4907"; err5250 "$(printf 'x\nK\tS\nK\tS\r\nK\tS')"; printf 'K\tS\n'; err5250 'after'; } > "$FIX/b5250f/forge.jsonl"
+{ printf '%s\n' "$INTER_4907"; err5250 "$(printf 'x\nK\tS\nK\tS\r\nK\tS')"; printf '{"type":"K\\tS"}\n'; err5250 'after'; } > "$FIX/b5250f/forge.jsonl"
 OUT=$(rel5250 "$FIX/b5250f")
 check "errors by origin: text cannot forge a boundary" "$OUT" "of which interactive (n=1 sessions): 2"
 check "errors by origin: a forged boundary credits nobody" "$OUT" "of which scheduled (n=1 sessions): 0"
@@ -12379,6 +12379,52 @@ for m5250 in boundary program; do
   check "errors by origin: a $m5250 failure keeps the total" "$OUT" "tool errors in window: 8 "
   [ "$RC5250" -eq 2 ] && ok "errors by origin: a $m5250 failure exits 2" || bad "errors by origin: a $m5250 failure exits 2" "rc=$RC5250"
 done
+
+# The first file's boundary lost: its errors would join the next file's kind. Only the
+# session count can tell, so it is proven alone.
+mkdir -p "$FIX/b5250o"
+{ printf '%s\n' "$SCHED_4907"; err5250 'lane failure alpha'; } > "$FIX/b5250o/a-sched.jsonl"
+{ printf '%s\n' "$INTER_4907"; err5250 'person failure beta'; } > "$FIX/b5250o/b-inter.jsonl"
+for m5250 in one-boundary error-sum; do
+  S5250=$(fixture_script_path "err-origin-$m5250") || exit 1
+  if [ "$m5250" = one-boundary ]; then
+    awk '/printf .K.t%s.n. "\$\(session_kind "\$f"\)"/ { print "      if [ -z \"${lost5250:-}\" ]; then lost5250=1; continue; fi"; n++ } { print } END { exit n != 1 }' "$TARGET" > "$S5250"
+  else
+    # An error row lost from one reading only: the parts no longer add up.
+    awk '/^    \$1=="D" \{ held/ { print "    $1==\"D\" && !lost++ { next }"; n++ } { print } END { exit n != 1 }' "$TARGET" > "$S5250"
+  fi && ok "errors by origin: $m5250 ablation rewrote one site" || bad "errors by origin: $m5250 ablation rewrote one site" "anchor"
+  OUT=$(rel5250 "$FIX/b5250o" "$S5250")
+  check "errors by origin: $m5250 loss is UNKNOWN" "$OUT" "by session origin: UNKNOWN"
+  nocheck "errors by origin: $m5250 loss prints no count" "$OUT" "of which scheduled"
+done
+OUT=$(rel5250 "$FIX/b5250o")
+check "errors by origin: the same files read in full print the split" "$OUT" "of which interactive (n=1 sessions): 1"
+check "errors by origin: a boundary row is not a corrupt row" "$OUT" "untagged rows (corruption canary, expect 0): 0"
+# A key marker with no end masks everything after it. The boundaries survive, so
+# neither the split nor the corruption count is lost for the whole window.
+{ printf '%s\n' "$SCHED_4907"; err5250 'sed: -----BEGIN RSA PRIVATE''KEY----- x'; } > "$FIX/b5250o/a-sched.jsonl"
+sed -i.bak 's/PRIVATEKEY/PRIVATE KEY/' "$FIX/b5250o/a-sched.jsonl" && rm -f "$FIX/b5250o/a-sched.jsonl.bak"
+OUT=$(rel5250 "$FIX/b5250o")
+check "errors by origin: a key marker keeps the scheduled count" "$OUT" "of which scheduled (n=1 sessions): 1"
+check "errors by origin: a key marker keeps the interactive count" "$OUT" "of which interactive (n=1 sessions): 1"
+check "errors by origin: a key marker corrupts no row" "$OUT" "untagged rows (corruption canary, expect 0): 0"
+check "errors by origin: the key marker was masked" "$OUT" "redacted-key-material"
+# A line that does not parse lost a record, so the split is UNKNOWN. A last line
+# without its line break is a write in progress and loses nothing yet.
+mkdir -p "$FIX/b5250p"
+{ printf '%s\n' "$SCHED_4907"; err5250 'lane failure alpha'; printf '{"type":"user","cut\n'; } > "$FIX/b5250p/cut.jsonl"
+RC5250=0; OUT=$(rel5250 "$FIX/b5250p") || RC5250=$?
+check "errors by origin: an unparsable line is UNKNOWN" "$OUT" "by session origin: UNKNOWN"
+[ "$RC5250" -eq 2 ] && ok "errors by origin: an unparsable line exits 2" || bad "errors by origin: an unparsable line exits 2" "rc=$RC5250"
+check "errors by origin: an unparsable line keeps the total" "$OUT" "tool errors in window: 1 "
+check "errors by origin: an unparsable line is not a corrupt row" "$OUT" "untagged rows (corruption canary, expect 0): 0"
+{ printf '%s\n' "$SCHED_4907"; err5250 'lane failure alpha'; printf '{"type":"user","cut'; } > "$FIX/b5250p/cut.jsonl"
+OUT=$(rel5250 "$FIX/b5250p")
+check "errors by origin: a write in progress keeps the split" "$OUT" "of which scheduled (n=1 sessions): 1"
+# Denials have their own block, so a run with nothing else has an empty table.
+{ printf '%s\n' "$SCHED_4907"; err5250 'Permission for this action was denied by the Claude Code auto mode classifier. Reason: [Example]'; } > "$FIX/b5250p/cut.jsonl"
+OUT=$(rel5250 "$FIX/b5250p")
+check "errors by origin: denials alone leave the table empty, stated" "$OUT" "top error signatures of scheduled sessions: none"
 
 # ── monorepo#4117: DISPATCH HEALTH counts a lane's engineer entries as a set ──
 # A lane may have more than one engineer entry. The section selected one role by
