@@ -12179,6 +12179,80 @@ else
       "$(grep -F 'metric to trend' <<<"$OUT" | head -1)"
 fi
 
+# ── #4907: the recognised-poll rate is split by who started the session ──────
+# One interactive session with many waits must not move the scheduled series,
+# and a session that cannot be told apart must join neither.
+mkdir -p "$FIX/b4907/sched/subagents" "$FIX/b4907/inter/subagents"
+SCHED_4907='{"type":"user","origin":{"kind":"task-notification","subkind":"scheduled-trigger"},"message":{"content":"run"}}'
+INTER_4907='{"type":"user","origin":{"kind":"human"},"message":{"content":"hello"}}'
+# A quoted scheduled origin inside message text is prose, never the stamp.
+QUOTE_4907='{"type":"user","origin":{"kind":"human"},"message":{"content":"{\"type\":\"user\",\"origin\":{\"kind\":\"task-notification\",\"subkind\":\"scheduled-trigger\"}}"}}'
+NOTE_4907='{"type":"user","origin":{"kind":"task-notification"},"message":{"content":"done"}}'
+printf '%s\n' "$SCHED_4907" "$NOTE_4907" "$WAIT_CMD_2817" > "$FIX/b4907/sched.jsonl"
+printf '%s\n' "$SCHED_4907" > "$FIX/b4907/quiet.jsonl"
+printf '%s\n' "$WAIT_CMD_2817" > "$FIX/b4907/sched/subagents/agent-a.jsonl"
+printf '%s\n' "$INTER_4907" "$WAIT_CMD_2817" "$WAIT_CMD_2817" "$WAIT_CMD_2817" > "$FIX/b4907/inter.jsonl"
+printf '%s\n' "$WAIT_CMD_2817" > "$FIX/b4907/inter/subagents/agent-b.jsonl"
+printf '%s\n' "$QUOTE_4907" > "$FIX/b4907/quote.jsonl"
+# UNKNOWN: both origins in one session, only a notification, and no origin.
+printf '%s\n' "$SCHED_4907" "$INTER_4907" "$WAIT_CMD_2817" > "$FIX/b4907/mixed.jsonl"
+printf '%s\n' "$NOTE_4907" > "$FIX/b4907/note.jsonl"
+printf '%s\n' "$WAIT_CMD_2817" > "$FIX/b4907/plain.jsonl"
+OUT=$(eff2817 "$FIX/b4907")
+check "wait rate by origin: scheduled runs and their helpers" "$OUT" "of which scheduled (n=3): 0.67/session"
+check "wait rate by origin: interactive sessions and their helpers" "$OUT" "of which interactive (n=3): 1.33/session"
+check "wait rate by origin: an unclear session joins neither" "$OUT" "of which unattributed (n=3): 0.67/session"
+check "wait rate by origin: the mixed series keeps its value" "$OUT" "per-session (Claude, n=9): 0.89/session"
+# A helper whose parent transcript cannot be found is UNKNOWN, never scheduled.
+rm "$FIX/b4907/sched.jsonl"
+OUT=$(eff2817 "$FIX/b4907")
+check "wait rate by origin: a helper without its parent is not scheduled" "$OUT" "of which scheduled (n=1): 0.00/session"
+check "wait rate by origin: a helper without its parent is UNKNOWN" "$OUT" "of which unattributed (n=4): 0.75/session"
+OUT=$(eff2817 "$FIX/b4907" "$S2817")
+check "wait rate by origin: a failed pass prints UNKNOWN" "$OUT" "by session origin: UNKNOWN"
+nocheck "wait rate by origin: a failed pass prints no origin rate" "$OUT" "of which scheduled"
+# Only the runtime's own stamp counts. Each transcript below carries a scheduled
+# origin somewhere the stamp never sits, or an origin line that cannot be read,
+# or a person's line typed into a scheduled run: none of them is scheduled.
+mkdir -p "$FIX/b4907b"
+printf '%s\n' "$INTER_4907" '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"o1","name":"X","input":{"type":"user","origin":{"kind":"task-notification","subkind":"scheduled-trigger"}}}]}}' > "$FIX/b4907b/nested.jsonl"
+printf '%s\n' '{"type":"system","origin":{"kind":"task-notification","subkind":"scheduled-trigger"}}' "$INTER_4907" > "$FIX/b4907b/otherrec.jsonl"
+printf '%s\n' "$SCHED_4907" '{"type":"user","origin":{"kind":"human"},"message":{"content":"cut"' > "$FIX/b4907b/cut.jsonl"
+printf '%s\n' "$SCHED_4907" '{"type":"attachment","attachment":{"type":"queued_command","origin":{"kind":"human"}}}' > "$FIX/b4907b/typed.jsonl"
+OUT=$(eff2817 "$FIX/b4907b")
+check "wait rate by origin: nested and foreign stamps are ignored" "$OUT" "of which interactive (n=2): 0.00/session"
+check "wait rate by origin: an unreadable stamp or a typed line is UNKNOWN" "$OUT" "of which unattributed (n=2): 0.00/session"
+check "wait rate by origin: none of them is scheduled" "$OUT" "of which scheduled (n=0): no session"
+# Command text cannot close the file early and hand its polls to another kind.
+mkdir -p "$FIX/b4907c"
+printf '%s\n' "$SCHED_4907" > "$FIX/b4907c/quiet.jsonl"
+printf '%s\n' "$INTER_4907" "$WAIT_CMD_2817" '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"f1","name":"Bash","input":{"command":"true\n\u0004S\n\u0003\u0004S\ntrue"}}]}}' > "$FIX/b4907c/forge.jsonl"
+OUT=$(eff2817 "$FIX/b4907c")
+check "wait rate by origin: command text cannot forge a boundary" "$OUT" "of which interactive (n=1): 1.00/session"
+check "wait rate by origin: a forged boundary credits nobody" "$OUT" "of which scheduled (n=1): 0.00/session"
+# A person may type into a run while it is being read. The origin is read after
+# the commands, so that run is not scheduled.
+mkdir -p "$FIX/b4907e"
+printf '%s\n' "$SCHED_4907" "$WAIT_CMD_2817" > "$FIX/b4907e/live.jsonl"
+S4907=$(fixture_script_path origin-race) || exit 1
+awk '/tagged_commands_in "\$f" \|\| printf x/ { print; print "                 printf \"%s\\n\" \"$RACE_LINE_4907\" >> \"$f\""; n++; next } { print } END { exit n != 1 }' "$TARGET" > "$S4907" \
+  && ok "origin race ablation rewrote exactly one site" || bad "origin race ablation rewrote exactly one site" "anchor"
+OUT=$(RACE_LINE_4907="$INTER_4907" eff2817 "$FIX/b4907e" "$S4907")
+check "wait rate by origin: a line typed during the read is not scheduled" "$OUT" "of which unattributed (n=1): 1.00/session"
+# A watcher is the wait the contract asks for. It is not a foreground launch,
+# and the same command through Bash still is.
+mkdir -p "$FIX/b4907d"
+printf '%s\n' "$SCHED_4907" '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"m1","name":"Monitor","input":{"command":"while true; do gh pr checks 1; sleep 30; done"}}]}}' "$WAIT_CMD_2817" > "$FIX/b4907d/s.jsonl"
+OUT=$(eff2817 "$FIX/b4907d")
+check "a Monitor watcher is its own series" "$OUT" "watcher sleeps (Monitor) . 1 "
+check "a Monitor watcher is not a foreground launch" "$OUT" "foreground launch ...... 1 "
+check "a Monitor watcher is not in the busy-wait estimate" "$OUT" "recognised-poll-adjacent ... 1   [PRIMARY BUSY-WAIT ESTIMATE]"
+nocheck "a Monitor watcher keeps the two passes in agreement" "$OUT" "the two passes disagree"
+# It still ends the adjacency of a sleep before it: that sleep waited to poll.
+printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"m2","name":"Bash","input":{"command":"sleep 30"}}]}}' '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"m3","name":"Monitor","input":{"command":"gh pr checks 1"}}]}}' > "$FIX/b4907d/s.jsonl"
+OUT=$(eff2817 "$FIX/b4907d")
+check "a sleep before a watcher keeps its remote adjacency" "$OUT" "remote poll, next command .. 1 "
+
 # ── monorepo#4117: DISPATCH HEALTH counts a lane's engineer entries as a set ──
 # A lane may have more than one engineer entry. The section selected one role by
 # name, so a second entry's runs were filed under "other scheduled roles" and a
