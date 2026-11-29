@@ -6,7 +6,7 @@ brokers to his own systems, set work outside his organization apart on a broker 
 made the two botantler Apps interchangeable. On 2026-11-28 he chose a public issuer for the
 platform's workloads, and confirmed one pool of Apps.
 
-Date: 2026-11-24. Amended 2026-11-25 and 2026-11-28.
+Date: 2026-11-24. Amended 2026-11-25, 2026-11-28 and 2026-11-29.
 
 Issue: the epic [#5166](https://github.com/devantler-tech/monorepo/issues/5166)
 
@@ -141,8 +141,18 @@ each token still carries only what its reviewed policy grants.
     - The API server signs service-account tokens under that name. It moves there in order, and each
       step is verified before the next:
       1. The API server accepts the new issuer, and still signs with the former one.
-      2. Everyone outside the cluster who trusts the former issuer trusts the new one beside it. Today
-         that is the Anthropic federation. The API server's own list does not change what they accept.
+      2. Everyone outside the cluster who trusts the former issuer is ready for the new one: the API
+         server's own list does not change what they accept. Today that is the Anthropic federation.
+         Each of its exchanges names one rule, and a rule binds one issuer, so a second issuer beside
+         the first would not be used. Its keys are registered inline, so it only compares the issuer's
+         name, and the maintainer changes that name right after step 3, keeping the rule and the keys.
+         Ready means they have confirmed before step 3 that the Console allows it; if it does not, a
+         second issuer and rule are added and used instead. The gap is bounded: the lane's proxy
+         exchanges each identity token once, when the kubelet rotates it (about every 24 minutes), and an
+         access token lasts an hour. So no exchange fails if the name changes before the first rotation
+         after step 3 starts. If it changes later but within 20 minutes of that start, at most one
+         exchange fails and the access token before it outlasts the next one. Nothing else uses the
+         federation, and the lane runs once a day.
       3. The API server signs with the new issuer, and still accepts the former one. The same change
          sets `--service-account-jwks-uri` to `https://oidc.platform.devantler.tech/openid/v1/jwks`.
          Without it, the discovery document would give the API server's own address for the keys. The
@@ -163,8 +173,13 @@ each token still carries only what its reviewed policy grants.
       and its signing keys, and nothing else. It reads them from the API server with its own service
       account. Anonymous access to the API server stays off, and the Dex login is unchanged. The proxy
       is deployed with no way to reach it, and gets its public route only after step 3, once its
-      document is verified to name only public addresses. Until then the document names the API
-      server's own address, which is never published.
+      document is verified to name the public issuer and the public keys address. Until then it names
+      the former issuer and the API server's own address for the keys, so no outside verifier could use
+      it.
+    - Steps 1, 3 and 4 restart the API servers. They wait until KSail restarts them one at a time
+      (devantler-tech/ksail#8633). Today it restarts all of a cluster's API servers together, measured
+      at about 38 seconds without any of them (three control planes, 2026-11-29). In production that
+      outage has stopped the gateway from applying route changes.
     - The broker and its gate treat this issuer as they treat GitHub Actions': a fixed public address,
       verified over public TLS. The broker keeps refusing private addresses.
     - The gate admits only exact `system:serviceaccount:<namespace>:<name>` subjects, with the broker's
