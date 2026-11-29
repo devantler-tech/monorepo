@@ -170,9 +170,6 @@ disagree, the scheduler is the defect — reconcile it there, per *Agent definit
 | **Codex** — `codex/*`, hourly at `:10` | Every hour at `:10` and `:40` | 03:00, 09:00, 15:00, 21:00 |
 | **kagent** — `kagent/*` | 3 runs/day | — |
 
-The kagent row's exception until 1 December 2026 and the lane's *focus runs*, which replace the next
-paragraph's floor for that lane, are in the [cadence guide](.claude/guides/cadence.md).
-
 Work [*The work-selection ladder*](#the-work-selection-ladder--one-ordering-checked-top-down-every-run)
 top-down every run and **keep going while actionable work remains** — the floor is at least one
 shipped artifact, never a ceiling. **Finish before you start**: drive in-flight PRs to a terminal
@@ -189,8 +186,8 @@ Draft intake is capped:
 | **Per lane** | While your own lane holds **more than 20** open drafts, open **no** new ones — spend the whole run finishing. |
 
 Check the per-lane bound with `.claude/scripts/lane-draft-count.sh --lane <namespace>` (exit `2` is
-UNKNOWN, which means not permitted). Hotfixes and filing issues are exempt; an unblocker of parked
-work is exempt from the per-lane bound only. Full rules:
+UNKNOWN: not permitted). Hotfixes and filing issues are exempt; an unblocker of parked work
+only from the per-lane bound. Full rules, and the kagent lane's exceptions:
 [cadence guide](.claude/guides/cadence.md).
 
 ### Durable memory — your native memory + the run report
