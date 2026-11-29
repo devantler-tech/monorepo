@@ -132,8 +132,8 @@ workflow.
 - The botantler Apps need read access to secret names at repository, environment, Dependabot and
   organization level. Only the maintainer can grant that. It is the one new permission, and it can
   neither read values nor change anything.
-- Deploy keys and Codespaces are covered by switching them off for the organization, not by the
-  check. Deploy keys already are.
+- The check does not cover deploy keys or Codespaces. Deploy keys are switched off for the whole
+  organization, and switching Codespaces off would cover the rest.
 - Rotating a stored secret stays manual. Fewer, narrower secrets is the gain here, not automatic
   rotation.
 - The steps, in order:
