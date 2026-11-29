@@ -70,8 +70,8 @@ each token still carries only what its reviewed policy grants.
    Apps' shared hourly quota on made-up identities. A loose policy in any devantler-tech repository
    would also admit them. octo-sts has no caller allowlist, so an Envoy in the broker's pod takes every
    request:
-   - It verifies the token against the issuer's published keys and requires the broker's audience
-     and an expiry.
+   - It verifies the token against GitHub's published keys or the cluster's pinned one (decision 10),
+     and requires the broker's audience and an expiry.
    - It admits only these callers:
      - a GitHub Actions token from the devantler-tech organization, matched by its numeric ID
        (`repository_owner_id`), which survives renames and cannot be re-registered;

@@ -809,8 +809,8 @@ measurement the first valuable slice when evidence is missing. Record `last_valu
    `.claude/scripts/review-request-lock.sh acquire --repo <owner>/<repo> --pr <n> --head <headRefOid>
    --provider <cr|codex|bugbot> --owner <lane>-<worktree slug>` and standing down on its exit `1`
    (#2894; `--owner` is required, #5081);
-   accept markers only from an exact author registered in the instance registry (its `rest` login,
-   never a bare App name) with the structural agent disclosure; **never post a separate pre-trigger reservation comment** —
+   accept markers only from an exact author registered in the instance registry
+   with the structural agent disclosure (the registry's `rest` login, never a bare App name); **never post a separate pre-trigger reservation comment** —
    that two-phase step was retired on measurement 2026-07-25, having posted a blank-rendering comment
    1–2 seconds before its own trigger and closed zero races in 75 elections;
    persist a completed no-gate outcome, or an authenticated
