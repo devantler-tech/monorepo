@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # test-timeout-seconds: 900
-# test-inputs: .claude/guides/** .claude/scripts/comment-disclosure-drift-go/**
+# test-inputs: .claude/guides/** .claude/plugin-consumption/agent-instances.json
+# test-inputs: .claude/scripts/comment-disclosure-drift-go/**
 # test-inputs: .claude/scripts/comment-disclosure-drift.sh
 # test-inputs: .claude/scripts/comment-disclosure-drift.test.sh .claude/scripts/contract-text.sh
 # test-inputs: .claude/scripts/disclosure-drift-sweep.sh
@@ -189,10 +190,115 @@ expect "a non-trigger comment keeps the window open for a footer trigger" 0 "pai
 expect "no triggers is clean" 0 "triggers=0 paired=0" \
   "$(payload "$paired_disclosure")"
 expect "--author scopes the check to that exact login" 0 "triggers=0" \
+  "$(payload "$trigger")" --author 'botantler-1[bot]'
+expect "--author refuses a login no instance registers" 2 "not a registered author" \
   "$(payload "$trigger")" --author someone-else
+expect "--author refuses an App's bare name" 2 "not a registered author" \
+  "$(payload "$trigger")" --author botantler-1
+expect "--author refuses an empty login" 2 "must not be empty" \
+  "$(payload "$trigger")" --author ""
 expect "CLI-shaped author.login is accepted" 0 "paired=1" \
   "$(jq -n --arg d "${disclosure}"$'\n'"${marker}" \
     '[{id: 1, body: $d, author: {login: "devantler"}}, {id: 2, body: "@cursor review", author: {login: "devantler"}}]')"
+
+# --- registered authors, and no one else (monorepo#5061) -----------------------------
+# The marker's author used to be compared with the literal `devantler`, so every lane ignored a
+# request the kagent lane's App had made and would have spent a second review on that head. The
+# instance registry decides instead, and it is the only thing that does.
+shipped_registry="${script_dir}/../plugin-consumption/agent-instances.json"
+registered_apps=('devantler-tech-engineering[bot]' 'botantler-1[bot]' 'botantler-2[bot]')
+pair_by() { # pair_by <marker login> <trigger login>
+  payload "$(comment 1 "$1" "$issue_a" "${disclosure}"$'\n'"${marker}")" "$(comment 2 "$2" "$issue_a" '@cursor review')"
+}
+for app in "${registered_apps[@]}"; do
+  expect "a registered App's pair passes (${app})" 0 "triggers=1 paired=1 unpaired=0 stale-head=0" \
+    "$(pair_by "$app" "$app")" --head "$sha"
+  expect "a registered App's trigger needs its marker (${app})" 1 "triggers=1 paired=0 unpaired=1" \
+    "$(payload "$(comment 2 "$app" "$issue_a" '@cursor review')")"
+  expect "a registered App's marker needs the disclosure (${app})" 1 "reason=undisclosed-marker" \
+    "$(payload "$(comment 1 "$app" "$issue_a" "$marker")" "$(comment 2 "$app" "$issue_a" '@cursor review')")"
+  expect "a registered App's last trigger is held to --head (${app})" 1 "STALE-HEAD" \
+    "$(pair_by "$app" "$app")" --head "$old"
+  expect "--author selects one registered App (${app})" 0 "triggers=1 paired=1" \
+    "$(pair_by "$app" "$app")" --author "$app"
+  expect "a marker pairs only with its own author's trigger (${app}, then devantler)" 1 "reason=no-marker" \
+    "$(pair_by "$app" devantler)"
+  expect "a marker pairs only with its own author's trigger (devantler, then ${app})" 1 "reason=no-marker" \
+    "$(pair_by devantler "$app")"
+done
+expect "one instance's two Apps do not share a pairing window" 1 "reason=no-marker" \
+  "$(pair_by 'botantler-1[bot]' 'botantler-2[bot]')"
+expect "another registered author's pair does not end this author's window" 0 "triggers=2 paired=2 unpaired=0" \
+  "$(payload "$(comment 1 devantler "$issue_a" "${disclosure}"$'\n'"${marker}")" \
+    "$(comment 2 'botantler-1[bot]' "$issue_a" "${disclosure}"$'\n'"${marker}")" \
+    "$(comment 3 'botantler-1[bot]' "$issue_a" '@cursor review')" \
+    "$(comment 4 devantler "$issue_a" '@cursor review')")"
+for lookalike in someone devantler-tech-engineering botantler-1 botantler-2 app/botantler-1 \
+  'botantler-1[bot] ' ' botantler-1[bot]' 'Botantler-1[bot]' 'botantler-3[bot]' 'botantler-10[bot]' 'xbotantler-1[bot]' \
+  'botantler-1[bot]x' 'botantler-1bot' DEVANTLER devantler2 'devantler[bot]' 'coderabbitai[bot]' 'github-actions[bot]'; do
+  expect "an unregistered login's pair counts for nothing (${lookalike})" 0 "triggers=0 paired=0" \
+    "$(pair_by "$lookalike" "$lookalike")"
+  expect "an unregistered login's marker pairs no one's trigger (${lookalike})" 1 "reason=no-marker" \
+    "$(pair_by "$lookalike" devantler)"
+done
+# The CLI writes an App without its [bot], which is how it writes a user of that name. Skipping the
+# comment would read a live request as none, and accepting it would let the user speak for the App.
+for bare in devantler-tech-engineering app/devantler-tech-engineering botantler-1 app/botantler-2; do
+  expect "a CLI-shaped comment by a registered App's bare name is UNKNOWN (${bare})" 2 "bare name" \
+    "$(jq -n --arg login "$bare" '[{id: 2, body: "@cursor review", author: {login: $login}}]')"
+done
+expect "a CLI-shaped comment by anyone else is another author's" 0 "triggers=0" \
+  '[{"id": 2, "body": "@cursor review", "author": {"login": "someone"}}]'
+# The registry is the single source: what it does not list is refused, what it adds is accepted.
+jq 'del(.instances["kagent-cluster"])' "$shipped_registry" >"$tmp/registry-without.json"
+jq '.instances["kagent-cluster"].furtherAuthors += [{cli: "app/new", rest: "new[bot]", graphql: "new", search: "app/new"}]' \
+  "$shipped_registry" >"$tmp/registry-with.json"
+AGENT_INSTANCES_FILE="$tmp/registry-without.json" expect "an instance the registry drops is refused" 0 "triggers=0" \
+  "$(pair_by 'devantler-tech-engineering[bot]' 'devantler-tech-engineering[bot]')"
+AGENT_INSTANCES_FILE="$tmp/registry-with.json" expect "a further author the registry adds is accepted" 0 "paired=1" \
+  "$(pair_by 'new[bot]' 'new[bot]')"
+expect "and is refused while the registry does not list it" 0 "triggers=0" "$(pair_by 'new[bot]' 'new[bot]')"
+# A registry that cannot be read whole authenticates no one, so the answer is UNKNOWN, not clean.
+faults=0
+while IFS='|' read -r fault program; do
+  broken="$tmp/registry-broken.json"
+  rm -f "$broken"
+  case "$fault" in
+    missing) ;;
+    empty) : >"$broken" ;;
+    truncated) printf '%s' "$program" >"$broken" ;;
+    "two documents") cat "$shipped_registry" "$shipped_registry" >"$broken" ;;
+    "a list") jq -s . "$shipped_registry" >"$broken" ;;
+    *) jq "${program#*| }" "$shipped_registry" >"$broken" ;;
+  esac
+  faults=$((faults + 1))
+  AGENT_INSTANCES_FILE="$broken" expect "an unreadable registry is UNKNOWN (${fault})" 2 "instance registry is unreadable" \
+    "$(payload "$paired_disclosure" "$trigger")"
+done <<'FAULTS'
+missing|
+empty|
+truncated|{"version": 1, "instances":
+two documents|$ok $ok
+a list|[$ok]
+another version|$ok | .version = 2
+no version|$ok | del(.version)
+no instances|$ok | del(.instances)
+instances as a list|$ok | .instances |= [.[]]
+no instance at all|$ok | .instances = {}
+an instance that is a string|$ok | .instances["claude-local"] = "devantler"
+an instance without authors|$ok | del(.instances["codex-local"].authors)
+authors as a string|$ok | .instances["codex-local"].authors = "devantler"
+an author without rest|$ok | del(.instances["codex-local"].authors.rest)
+an empty rest|$ok | .instances["codex-local"].authors.rest = ""
+a rest that is a number|$ok | .instances["codex-local"].authors.rest = 7
+an author without graphql|$ok | del(.instances["codex-local"].authors.graphql)
+further authors false|$ok | .instances["kagent-cluster"].furtherAuthors = false
+further authors as an object|$ok | .instances["kagent-cluster"].furtherAuthors |= {a: .[0]}
+a further author that is a string|$ok | .instances["kagent-cluster"].furtherAuthors += ["botantler-1[bot]"]
+a further author without rest|$ok | del(.instances["kagent-cluster"].furtherAuthors[1].rest)
+a further author with an empty rest|$ok | .instances["kagent-cluster"].furtherAuthors[1].rest = ""
+FAULTS
+[ "$faults" -eq 22 ] || bad "fixture: ${faults} registry faults ran, expected 22"
 
 # --- current head -------------------------------------------------------------------
 expect "--head matching the last trigger passes" 0 "stale-head=0" \

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # test-inputs: .claude/agents/daily-maintainer.md .claude/agents/portfolio-surveyor.md
-# test-inputs: .claude/guides/** .claude/plugin-consumption/agentic-engineering-surveyor-diff.md
+# test-inputs: .claude/guides/** .claude/plugin-consumption/agent-instances.json
+# test-inputs: .claude/plugin-consumption/agentic-engineering-surveyor-diff.md
 # test-inputs: .claude/scripts/coderabbit-comment-verdict.sh
 # test-inputs: .claude/scripts/coderabbit-comment-verdict.test.sh
 # test-inputs: .claude/scripts/coderabbit-review-verdict.sh
@@ -416,7 +417,8 @@ expect_unknown "a completed Bugbot run with no time is UNKNOWN" "cannot scan the
 mkdir -p "${tmp}/alone"
 cp "${tool}" "${tmp}/alone/review-no-gate-guard.sh"
 checks=$((checks + 1))
-run "${tmp}/alone/review-no-gate-guard.sh" --input "${capture}" --head "${capture_head}" --provider cr
+AGENT_INSTANCES_FILE="${here}/../plugin-consumption/agent-instances.json" \
+  run "${tmp}/alone/review-no-gate-guard.sh" --input "${capture}" --head "${capture_head}" --provider cr
 if [ "${rc}" = 2 ] && [ -z "${got}" ] && grep -Fq "cannot judge review" "${tmp}/stderr"; then
   echo "ok   a missing verdict helper is UNKNOWN, not a skipped review"
 else
@@ -608,9 +610,92 @@ d="$(stub checks-truncated)"
 jq -c '{total_count: 150, check_runs}' "${capture}" >"${d}/check-runs"
 live "live: check-runs short of their total are UNKNOWN" 2 "" "${d}" bugbot
 
+# --- Who may have requested the review (monorepo#5061) -------------------------------------------
+# The marker's author used to be compared with the literal `devantler`. The instance registry decides
+# now, so the kagent lane's App counts and a login it does not list does not.
+shipped_registry="${here}/../plugin-consumption/agent-instances.json"
+requested_by() { # requested_by <login> [first line] -> a finding reply bound to the head only by that request
+  doc '[]' "$(list "$(request 1 cr "${t_request}" "${head}" "$1" "${2-${disclosure}}")" \
+    "$(comment 3 "${cr}" "${t_review}" "${finding_reply}")")" '[]'
+}
+restarted_by() { # restarted_by <login> -> a round restarted only by that login's request
+  doc "$(list "$(review 11 "${cr}" "${head}" "${t_review}" '**Actionable comments posted: 1**')")" \
+    "$(list "$(request 1 cr "${t_request}")" "$(request 8 cr "${t_rerequest}" "${head}" "$1")")" '[]'
+}
+for login in devantler 'devantler-tech-engineering[bot]' 'botantler-1[bot]' 'botantler-2[bot]'; do
+  guard "a registered author's request binds a reply to the head (${login})" 1 \
+    "REVIEWED cr@${head} FINDINGS comment:3 ${t_review}" "$(requested_by "${login}")" "${head}" cr
+  guard "a registered author's request restarts the round (${login})" 0 \
+    "ADMIT cr@${head} round-start=${t_resolved}" "$(restarted_by "${login}")" "${head}" cr --round-start "${t_resolved}"
+  guard "a registered author's request needs the disclosure (${login})" 0 "ADMIT cr@${head}" \
+    "$(requested_by "${login}" "please review")" "${head}" cr
+done
+for login in someone-else devantler-tech-engineering botantler-1 botantler-2 app/botantler-1 'botantler-1[bot] ' \
+  ' botantler-1[bot]' 'Botantler-1[bot]' 'botantler-3[bot]' 'botantler-10[bot]' 'xbotantler-1[bot]' 'botantler-1[bot]x' \
+  DEVANTLER devantler2 'devantler[bot]' 'coderabbitai[bot]' 'github-actions[bot]'; do
+  guard "an unregistered login's request binds nothing (${login})" 0 "ADMIT cr@${head}" \
+    "$(requested_by "${login}")" "${head}" cr
+  expect_unknown "an unregistered login's request restarts nothing (${login})" "no round was restarted" \
+    --input "$(restarted_by "${login}")" --head "${head}" --provider cr --round-start "${t_resolved}"
+done
+jq 'del(.instances["kagent-cluster"])' "${shipped_registry}" >"${tmp}/registry-without.json"
+jq '.instances["kagent-cluster"].furtherAuthors += [{cli: "app/new", rest: "new[bot]", graphql: "new", search: "app/new"}]' \
+  "${shipped_registry}" >"${tmp}/registry-with.json"
+AGENT_INSTANCES_FILE="${tmp}/registry-without.json" guard "an instance the registry drops is refused" 0 "ADMIT cr@${head}" \
+  "$(requested_by 'devantler-tech-engineering[bot]')" "${head}" cr
+AGENT_INSTANCES_FILE="${tmp}/registry-with.json" guard "a further author the registry adds is accepted" 1 \
+  "REVIEWED cr@${head} FINDINGS comment:3 ${t_review}" "$(requested_by 'new[bot]')" "${head}" cr
+# A registry that cannot be read whole authenticates no one. Read as "no request", it would leave a
+# finding reply unbound and admit the no-gate.
+faults=0
+while IFS='|' read -r fault program; do
+  broken="$tmp/registry-broken.json"
+  rm -f "$broken"
+  case "$fault" in
+    missing) ;;
+    empty) : >"$broken" ;;
+    truncated) printf '%s' "$program" >"$broken" ;;
+    "two documents") cat "$shipped_registry" "$shipped_registry" >"$broken" ;;
+    "a list") jq -s . "$shipped_registry" >"$broken" ;;
+    *) jq "${program#*| }" "$shipped_registry" >"$broken" ;;
+  esac
+  faults=$((faults + 1))
+  AGENT_INSTANCES_FILE="$broken" expect_unknown "an unreadable registry is UNKNOWN (${fault})" "instance registry is unreadable" \
+    --input "$(requested_by devantler)" --head "${head}" --provider cr
+done <<'FAULTS'
+missing|
+empty|
+truncated|{"version": 1, "instances":
+two documents|$ok $ok
+a list|[$ok]
+another version|$ok | .version = 2
+no version|$ok | del(.version)
+no instances|$ok | del(.instances)
+instances as a list|$ok | .instances |= [.[]]
+no instance at all|$ok | .instances = {}
+an instance that is a string|$ok | .instances["claude-local"] = "devantler"
+an instance without authors|$ok | del(.instances["codex-local"].authors)
+authors as a string|$ok | .instances["codex-local"].authors = "devantler"
+an author without rest|$ok | del(.instances["codex-local"].authors.rest)
+an empty rest|$ok | .instances["codex-local"].authors.rest = ""
+a rest that is a number|$ok | .instances["codex-local"].authors.rest = 7
+an author without graphql|$ok | del(.instances["codex-local"].authors.graphql)
+further authors false|$ok | .instances["kagent-cluster"].furtherAuthors = false
+further authors as an object|$ok | .instances["kagent-cluster"].furtherAuthors |= {a: .[0]}
+a further author that is a string|$ok | .instances["kagent-cluster"].furtherAuthors += ["botantler-1[bot]"]
+a further author without rest|$ok | del(.instances["kagent-cluster"].furtherAuthors[1].rest)
+a further author with an empty rest|$ok | .instances["kagent-cluster"].furtherAuthors[1].rest = ""
+FAULTS
+checks=$((checks + 1))
+if [ "${faults}" -ne 22 ]; then
+  echo "FAIL fixture: ${faults} registry faults ran, expected 22" >&2
+  failures=$((failures + 1))
+fi
+
 # --- Ablations: each rule is what makes its case pass --------------------------------------------
-# An ablated copy needs the sibling verdict helpers beside it.
-mkdir -p "${tmp}/ablated"
+# An ablated copy needs the sibling verdict helpers beside it, and the registry where it looks for it.
+mkdir -p "${tmp}/ablated" "${tmp}/plugin-consumption"
+cp "${shipped_registry}" "${tmp}/plugin-consumption/agent-instances.json"
 for helper in coderabbit-review-verdict.sh coderabbit-comment-verdict.sh coderabbit-summary-verdict.sh; do
   ln -s "${here}/${helper}" "${tmp}/ablated/${helper}"
 done
@@ -650,10 +735,29 @@ ablate "dropping the head bind lets another head's review block this one" \
   --input "$(doc "$(list "$(review 21 "${codex}" "${other}" "${t_review}" "")")" '[]' '[]')" --head "${head}" --provider codex
 # Without the author bind on a request marker, any account could attach a finding reply to a head.
 ablate "dropping the request marker's author bind lets another account bind a reply" \
-  'select(.user.login == "devantler" and (body | startswith("> 🤖 Generated by the"))' \
+  'select((.user.login | registered) and (body | startswith("> 🤖 Generated by the"))' \
   'select((body | startswith("> 🤖 Generated by the"))' 1 \
   "REVIEWED cr@${head} FINDINGS comment:3 ${t_review}" \
   --input "$(doc '[]' "$(list "$(request 1 cr "${t_request}" "${head}" "someone-else")" "$(comment 3 "${cr}" "${t_review}" "${finding_reply}")")" '[]')" --head "${head}" --provider cr
+# Without the exact comparison, a login that merely contains a registered one would bind a reply.
+ablate "matching a registered login as a substring accepts a lookalike" \
+  'any($authors[]; . == $login)' 'any($authors[]; . as $a | $login | contains($a))' 1 \
+  "REVIEWED cr@${head} FINDINGS comment:3 ${t_review}" \
+  --input "$(requested_by 'xbotantler-1[bot]')" --head "${head}" --provider cr
+# Without the further authors, the kagent lane's request is ignored again and the no-gate admitted.
+ablate "reading only an instance's first author ignores a further author's request" \
+  '[.[] | (.authors, (.furtherAuthors // [])[]).rest]' '[.[] | .authors.rest]' 0 "ADMIT cr@${head}" \
+  --input "$(requested_by 'botantler-2[bot]')" --head "${head}" --provider cr
+# Without the App's own spelling, a user who holds the App's bare name could bind a reply.
+ablate "reading the registry's bare names lets a user speak for an App" \
+  '(.authors, (.furtherAuthors // [])[]).rest]' '(.authors, (.furtherAuthors // [])[]).graphql]' 1 \
+  "REVIEWED cr@${head} FINDINGS comment:3 ${t_review}" \
+  --input "$(requested_by botantler-1)" --head "${head}" --provider cr
+# Without the registry stop, an unreadable registry reads as "nobody requested this".
+AGENT_INSTANCES_FILE="${tmp}/no-such-registry.json" ablate "reading past an unreadable registry admits a reviewed head" \
+  "unknown \"the instance registry is unreadable or malformed, so no request can be authenticated\"" \
+  "authors='[]'" 0 "ADMIT cr@${head}" \
+  --input "$(requested_by devantler)" --head "${head}" --provider cr
 # Without the round filter, --round-start would be accepted and ignored.
 ablate "dropping the round filter makes --round-start inert" \
   'def in_round: $round == "" or . >= $round;' \
