@@ -77,13 +77,13 @@ done
 [ -n "$LANE" ] || unknown "--lane is required"
 is_count "$CAP" || unknown "--cap must be a non-negative integer"
 
-# [{ns, author}] for every registered instance; namespaces unique, authors non-empty. The REST
-# identity is used because the drafts are read from the REST pulls endpoint.
+# [{ns, authors}] for every registered instance; namespaces unique, authors non-empty. The REST
+# identities are used because the drafts are read from the REST pulls endpoint.
 lanes=$(jq -ec '
   .instances | select(type == "object" and length > 0)
-  | [.[] | {ns: .namespace, author: .authors.rest}]
+  | [.[] | {ns: .namespace, authors: [.authors.rest, (.furtherAuthors // [])[].rest]}]
   | select(all(.ns | type == "string" and test("^[a-z][a-z0-9-]*$")))
-  | select(all(.author | type == "string" and length > 0))
+  | select(all(.[].authors[]; type == "string" and length > 0))
   | select(([.[].ns] | length) == ([.[].ns] | unique | length))
 ' "$INSTANCES" 2>/dev/null) || unknown "instance registry is unreadable or malformed"
 printf '%s' "$lanes" | jq -e --arg l "$LANE" 'any(.[]; .ns == $l)' >/dev/null || unknown "lane '$LANE' is not a registered namespace"
@@ -171,7 +171,7 @@ jq -en --argjson a "$nodes" --argjson b "$nodes2" '$a == $b' >/dev/null \
 counted=$(jq -nc --argjson n "$nodes" --argjson l "$lanes" '
   [$l[] as $lane | {ns: $lane.ns, n: ([$n[] | select(.isCrossRepository != true
      and ((.headRefName // "") | startswith($lane.ns + "/"))
-     and (.author.login? // "") == $lane.author)] | length)}]')
+     and ((.author.login? // "") as $login | any($lane.authors[]; . == $login)))] | length)}]')
 counts=$(printf '%s' "$counted" | jq -r 'map(" \(.ns)=\(.n)") | join("")')
 mine=$(printf '%s' "$counted" | jq --arg l "$LANE" '.[] | select(.ns == $l) | .n')
 other=$((total - $(printf '%s' "$counted" | jq '[.[].n] | add')))

@@ -496,6 +496,8 @@ if want mix; then
         (.namespace | type == "string" and test("^[a-z][a-z0-9-]*$")) and
         (.authors | type == "object") and
         ([.authors.cli, .authors.rest, .authors.graphql, .authors.search] | all(nonempty)) and
+        (.furtherAuthors // [] | type == "array" and all(.[]; type == "object" and
+          ([.cli, .rest, .graphql, .search] | all(nonempty)))) and
         (.definitionAdapter | nonempty) and
         (.roles | type == "array" and length > 0 and all(nonempty))))
     | select([.instances[].namespace] | length == (unique | length))
@@ -532,7 +534,7 @@ if want mix; then
               | select(.isCrossRepository == false)
               | select(any($registry.instances[];
                   . as $instance | ($pr.headRefName | startswith($instance.namespace + "/"))
-                  and $pr.author.login == $instance.authors.graphql))
+                  and any(([$instance.authors] + ($instance.furtherAuthors // []))[]; $pr.author.login == .graphql)))
               | select(.mergedAt != null and (.mergedAt|fromdateiso8601) >= $cut))
         | map((.title | capture("^(?<t>[A-Za-z]+)") | .t | ascii_downcase) // "unparsed") as $types
         | ($types | map(select(. == "feat" or . == "fix" or . == "perf")) | length) as $sub

@@ -1261,6 +1261,24 @@ for listing in '[{"full_name":"devantler-tech/monorepo"}]' \
   nocheck "outcomes malformed org listing $listing is never queried" "$OUT" 'two words'
   nocheck "outcomes malformed org listing $listing never admits another owner" "$OUT" 'example-corp/outside'
 done
+# An instance may register further authors: each counts for its own lane, by that surface's spelling only.
+cp "$FIX/outcomes/instances.json" "$FIX/outcomes/instances.keep"
+jq '.instances["build-worker"].furtherAuthors = [{"cli":"app/second","rest":"second[bot]","graphql":"second","search":"app/second"}]' \
+  "$FIX/outcomes/instances.keep" > "$FIX/outcomes/instances.json"
+jq '[.[0], (.[0] | .author.login = "app/second"), (.[0] | .author.login = "second[bot]"), (.[0] | .author.login = "app/second" | .headRefName = "codex/forged")]' \
+  "$FIX/outcomes/prs.json" > "$FIX/outcomes/further.json"
+OUT=$(OUTCOMES_PRS="$FIX/outcomes/further.json" outcomes_run); RC=$?
+check "outcomes count a further author in its own lane only" "$OUT" 'devantler-tech/monorepo                    2'
+jq '[.[0], (.[0] | .user.login = "second[bot]"), (.[0] | .user.login = "app/second"), (.[0] | .user.login = "second[bot]" | .head.ref = "codex/forged")]' \
+  "$FIX/outcomes/rest-prs.json" > "$FIX/outcomes/rest-further.json"
+OUT=$(OUTCOMES_PR_LIST_FAIL=1 OUTCOMES_REST_PAGE1="$FIX/outcomes/rest-further.json" outcomes_run); RC=$?
+check "outcomes count a further author through REST in its own lane only" "$OUT" 'devantler-tech/monorepo                    2'
+for further in '[{"cli":"app/second"}]' '["second"]' '{}'; do
+  jq --argjson f "$further" '.instances["build-worker"].furtherAuthors = $f' "$FIX/outcomes/instances.keep" > "$FIX/outcomes/instances.json"
+  OUT=$(outcomes_run 2>&1); RC=$?
+  check "outcomes malformed further authors $further are UNKNOWN" "$OUT" 'instance registry is unreadable or malformed -- UNKNOWN'
+done
+mv "$FIX/outcomes/instances.keep" "$FIX/outcomes/instances.json"
 for field in author isCrossRepository headRefName; do
   jq "[.[0] | del(.$field)]" "$FIX/outcomes/prs.json" > "$FIX/outcomes/missing.json"
   OUT=$(OUTCOMES_PRS="$FIX/outcomes/missing.json" outcomes_run); RC=$?

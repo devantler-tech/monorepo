@@ -132,6 +132,15 @@ check "a non-numeric cap is UNKNOWN" 2 "verdict=UNKNOWN" "$FIX/three.json" --lan
 echo '{"version":1,"instances":{}}' > "$FIX/empty.json"
 T_REGISTRY="$FIX/empty.json" check "an empty registry is UNKNOWN" 2 "verdict=UNKNOWN" "$FIX/three.json" --lane claude
 echo '{"version":1,"instances":{"claude-local":{"namespace":"claude"}}}' > "$FIX/noauthor.json"
+# An instance may register further authors: every one of them counts for its own lane, and only there.
+jq '.instances["codex-local"].furtherAuthors = [{"rest":"second[bot]"},{"rest":"third[bot]"}]' "$FIX/registry.json" > "$FIX/further.json"
+jq '.[0].author.login = "second[bot]" | .[3].author.login = "third[bot]"' "$FIX/three.json" > "$FIX/further-drafts.json"
+T_REGISTRY="$FIX/further.json" check "a further author counts for its own lane only" 0 "open_drafts: claude=2 codex=1 other=2 total=5" "$FIX/further-drafts.json" --lane codex
+check "an unregistered further author counts for no lane" 0 "open_drafts: claude=2 codex=0 other=3 total=5" "$FIX/further-drafts.json" --lane codex
+for further in '[{"cli":"app/second"}]' '[{"rest":""}]' '[{"rest":7}]' '["second[bot]"]' '"second[bot]"'; do
+  jq --argjson f "$further" '.instances["codex-local"].furtherAuthors = $f' "$FIX/registry.json" > "$FIX/further-bad.json"
+  T_REGISTRY="$FIX/further-bad.json" check "malformed further authors $further are UNKNOWN" 2 "verdict=UNKNOWN" "$FIX/three.json" --lane claude
+done
 T_REGISTRY="$FIX/noauthor.json" check "a registry lane without an author is UNKNOWN" 2 "verdict=UNKNOWN" "$FIX/three.json" --lane claude
 
 # The live path reads through the conditional reader. A stub stands in for it here, so these cases

@@ -66,8 +66,9 @@ jq -e '
   and ([.instances[].namespace] | length == (unique | length))
   and all(.instances[];
     (.namespace | type == "string" and test("^[a-z][a-z0-9-]*$"))
-    and (.authors | keys == ["cli","graphql","rest","search"])
-    and all(.authors[]; type == "string" and length > 0)
+    and ((.furtherAuthors // []) | type == "array")
+    and all(.authors, (.furtherAuthors // [])[];
+      keys == ["cli","graphql","rest","search"] and all(.[]; type == "string" and length > 0))
     and (.definitionAdapter | type == "string" and length > 0)
     and (.roles | type == "array" and length > 0))
 ' "$ROOT/.claude/plugin-consumption/agent-instances.json" > /dev/null || fail 'invalid instance registry'
@@ -80,7 +81,7 @@ reviewer_free() {
      "cursor[bot]", "app/cursor", "cursor",
      "copilot-pull-request-reviewer[bot]", "app/copilot-pull-request-reviewer",
      "copilot-pull-request-reviewer"] as $reviewers
-    | all(.instances[].authors[]; ascii_downcase as $a | ($reviewers | index($a)) == null)
+    | all(.instances[] | (.authors, (.furtherAuthors // [])[])[]; ascii_downcase as $a | ($reviewers | index($a)) == null)
   ' > /dev/null
 }
 reviewer_free < "$ROOT/.claude/plugin-consumption/agent-instances.json" ||
@@ -91,6 +92,12 @@ jq '.instances.probe = {namespace: "probe", definitionAdapter: "probe", roles: [
 if reviewer_free < "$probe"; then
   rm -f "$probe"
   fail 'reviewer-identity check accepted a row carrying a review lane identity'
+fi
+jq '.instances["kagent-cluster"].furtherAuthors += [{cli: "app/cursor", rest: "cursor[bot]", graphql: "cursor", search: "app/cursor"}]' \
+  "$ROOT/.claude/plugin-consumption/agent-instances.json" > "$probe"
+if reviewer_free < "$probe"; then
+  rm -f "$probe"
+  fail 'reviewer-identity check accepted a review lane identity as a further author'
 fi
 rm -f "$probe"
 jq -e --slurpfile registry "$ROOT/.claude/plugin-consumption/agent-instances.json" '

@@ -774,6 +774,8 @@ if want outcomes; then
         (.namespace | type == "string" and test("^[a-z][a-z0-9-]*$")) and
         (.authors | type == "object") and
         ([.authors.cli, .authors.rest, .authors.graphql, .authors.search] | all(nonempty)) and
+        (.furtherAuthors // [] | type == "array" and all(.[]; type == "object" and
+          ([.cli, .rest, .graphql, .search] | all(nonempty)))) and
         (.definitionAdapter | nonempty) and
         (.roles | type == "array" and length > 0 and all(nonempty))))
     | select([.instances[].namespace] | length == (unique | length))
@@ -8272,7 +8274,7 @@ if want outcomes; then
                | select(.head.repo != null and .head.repo.full_name == .base.repo.full_name)
                | select(any($registry.instances[];
                    . as $instance | ($pr.head.ref | startswith($instance.namespace + "/"))
-                   and $pr.user.login == $instance.authors.rest))]
+                   and any(([$instance.authors] + ($instance.furtherAuthors // []))[]; $pr.user.login == .rest)))]
             | "\(length) \($rows | length) \(if ($rows | length) == 0 then "true" else ($rows[-1].updated_at < $since) end)"
           ' 2>/dev/null) || return 1
         read -r rest_n rest_rows rest_older <<<"$rest_page_out" || return 1
@@ -8320,7 +8322,7 @@ if want outcomes; then
                    | select(.isCrossRepository == false)
                    | select(any($registry.instances[];
                        . as $instance | ($pr.headRefName | startswith($instance.namespace + "/"))
-                       and $pr.author.login == $instance.authors.cli))] | length
+                       and any(([$instance.authors] + ($instance.furtherAuthors // []))[]; $pr.author.login == .cli)))] | length
               ' 2>/dev/null); then
         printf '    %-42s UNKNOWN (query or provenance)\n' "$r"; merged_fail "$r"; continue
       fi

@@ -158,6 +158,25 @@ func TestRegistryIsTheAuthority(t *testing.T) {
 		strings.Replace(testRegistry, `"build-worker":{"namespace":"worker"`, `"build-worker":{"NameSpace":"worker"`, 1),
 		strings.Replace(testRegistry, `"build-worker":{`, `"claude-local":{`, 1),
 	}
+	// An instance may register further authors: each is a writer in its own lane only, whole or not at all.
+	further := func(list string) string {
+		return strings.Replace(testRegistry, `"namespace":"worker",`, `"namespace":"worker","furtherAuthors":`+list+`,`, 1)
+	}
+	more, ok := loadRegistry([]byte(further(`[{"cli":"app/second","rest":"second[bot]","graphql":"second","search":"app/second"}]`)))
+	if !ok || !more.writerOK("worker", "build-worker[bot]", "rest") || !more.writerOK("worker", "second[bot]", "rest") || !more.writerOK("worker", "app/second", "cli") {
+		t.Fatalf("a further author is not a writer in its lane: %+v %v", more, ok)
+	}
+	if more.writerOK("codex", "second[bot]", "rest") || more.writerOK("worker", "app/second", "rest") || more.writerOK("worker", "", "rest") {
+		t.Fatal("a further author is a writer elsewhere, or under another surface's spelling")
+	}
+	for _, list := range []string{`{}`, `"second"`, `["second"]`, `[{"cli":"app/second"}]`, `[{"cli":"a","rest":"","graphql":"c","search":"d"}]`, `[{"cli":"a","REST":"b","graphql":"c","search":"d"}]`} {
+		broken = append(broken, further(list))
+	}
+	for _, list := range []string{`[]`, `null`} {
+		if _, ok := loadRegistry([]byte(further(list))); !ok {
+			t.Errorf("refused an instance with no further authors: %s", list)
+		}
+	}
 	for _, text := range broken {
 		if _, ok := loadRegistry([]byte(text)); ok {
 			t.Errorf("accepted malformed registry %q", text)

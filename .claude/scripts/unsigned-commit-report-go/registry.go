@@ -14,7 +14,7 @@ import (
 // login on the REST surface could admit an ordinary account with the same bare name.
 type instance struct {
 	namespace string
-	authors   map[string]string
+	authors   []map[string]string
 }
 
 type registry struct {
@@ -85,17 +85,23 @@ func loadRegistry(data []byte) (registry, bool) {
 			return reg, false
 		}
 		seen[namespace] = true
-		authorObject, isObject := raw["authors"].(map[string]any)
-		if !isObject {
+		first, isAuthor := authorOf(raw["authors"])
+		if !isAuthor {
 			return reg, false
 		}
-		authors := map[string]string{}
-		for _, surface := range []string{"cli", "rest", "graphql", "search"} {
-			spelling, isString := authorObject[surface].(string)
-			if !isString || spelling == "" {
+		authors := []map[string]string{first}
+		if further := raw["furtherAuthors"]; further != nil {
+			list, isArray := further.([]any)
+			if !isArray {
 				return reg, false
 			}
-			authors[surface] = spelling
+			for _, entry := range list {
+				author, isAuthor := authorOf(entry)
+				if !isAuthor {
+					return reg, false
+				}
+				authors = append(authors, author)
+			}
 		}
 		if adapter, isString := raw["definitionAdapter"].(string); !isString || adapter == "" {
 			return reg, false
@@ -115,6 +121,23 @@ func loadRegistry(data []byte) (registry, bool) {
 		return reg, false
 	}
 	return reg, true
+}
+
+// authorOf reads one author: its spelling on each API surface, all of them present.
+func authorOf(raw any) (map[string]string, bool) {
+	object, isObject := raw.(map[string]any)
+	if !isObject {
+		return nil, false
+	}
+	author := map[string]string{}
+	for _, surface := range []string{"cli", "rest", "graphql", "search"} {
+		spelling, isString := object[surface].(string)
+		if !isString || spelling == "" {
+			return nil, false
+		}
+		author[surface] = spelling
+	}
+	return author, true
 }
 
 // orderedObject returns an object's keys and raw values in document order.
@@ -155,11 +178,16 @@ func (r registry) has(namespace string) bool {
 	return false
 }
 
-// writerOK is true when lane's registered instance spells its writer as author on surface.
+// writerOK is true when lane's registered instance spells one of its writers as author on surface.
 func (r registry) writerOK(lane, author, surface string) bool {
 	for _, inst := range r.instances {
-		if inst.namespace == lane && inst.authors[surface] == author {
-			return true
+		if inst.namespace != lane {
+			continue
+		}
+		for _, writer := range inst.authors {
+			if writer[surface] == author {
+				return true
+			}
 		}
 	}
 	return false
