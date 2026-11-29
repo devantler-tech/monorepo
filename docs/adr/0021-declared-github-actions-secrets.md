@@ -1,0 +1,127 @@
+# ADR 0021: Every GitHub Actions secret is declared, used and needed
+
+Status: Proposed.
+
+Date: 2026-11-29
+
+Issue: [#5244](https://github.com/devantler-tech/monorepo/issues/5244), in the epic
+[#5243](https://github.com/devantler-tech/monorepo/issues/5243)
+
+## Context
+
+On 2026-11-29 the maintainer asked whether the organization's GitHub Actions secrets are under
+control: "I really only want to keep the secrets around that we use and need for real use cases!"
+
+Secrets are created by hand, in settings pages that no review covers. Three things follow:
+
+- Nothing reports a secret whose last reader is gone, so it stays until someone happens to look.
+- An organization secret is easy to share with more repositories than read it. Any workflow in a
+  repository that a secret is shared with can read it.
+- Most are long-lived, so a leaked copy works until someone revokes it.
+
+A one-time clean-up fixes today's list and nothing after it.
+
+Two things already point the right way. [ADR 0020](0020-one-github-token-broker.md) replaces stored
+GitHub App keys with short-lived tokens from the broker. Deploy keys are switched off for the whole
+organization. Some providers now accept a workflow's own identity (OIDC), which needs no stored
+secret at all.
+
+Recovery puts a limit on all of it. When the cluster or OpenBao is down, the platform is repaired by
+a workflow that needs the SOPS key, the Hetzner token, the kubeconfig, the talosconfig and the
+WireGuard key. Nothing that runs on the platform may stand between those credentials and that
+workflow.
+
+## Decision
+
+1. **Prefer no secret.** A workflow uses, in this order:
+   1. its own built-in token;
+   2. the provider's workload identity (OIDC);
+   3. the token broker, for GitHub access;
+   4. a stored secret, only when none of these work.
+2. **Every stored secret is declared in one reviewed file,** `.github/actions-secrets.yaml` in
+   `devantler-tech/.github`. Creating a secret starts with a pull request there. An entry gives:
+   - the name and where it lives (repository, environment, Dependabot or organization);
+   - for an organization secret, the exact repositories it is shared with;
+   - every workflow that reads it;
+   - why it has to be stored, and how to replace it if it is lost.
+
+   The file holds names only, and only names that a workflow in a public repository already shows.
+   A private repository's entries live in that repository instead.
+3. **A scheduled check compares the file with GitHub,** every day and after each change to the file.
+   It fails when:
+   - a secret exists that the file does not declare, at any level, in any active repository;
+   - a declared secret does not exist;
+   - a declared reader is gone, is disabled, or no longer reads the name;
+   - an organization secret is shared with a repository that is not listed.
+
+   It reports like the other scheduled checks in `devantler-tech/.github`: one tracking issue that
+   opens on a failure and closes on the next pass.
+   - **Its public output gives counts, never names,** because an undeclared secret's name is not
+     public. Run locally, the same script prints the names.
+   - **It can only read names.** GitHub's API never returns a secret's value. The check gets a
+     broker token that can read secret names and environments and nothing else, and the required
+     broker policy check allows those permissions in that one policy only.
+   - It never creates, changes or deletes a secret. The maintainer confirms each removal.
+4. **A secret lives as close to its reader as possible.** It is an environment secret when only
+   default-branch jobs read it, otherwise a repository secret. An organization secret is for a value
+   that two or more repositories read, shared with exactly those. Existing organization secrets are
+   first narrowed to their readers, which needs no value. They move to their place when they are
+   next rotated, because a move needs the value again.
+5. **Recovery credentials stay stored in GitHub,** in the platform's `prod` environment, which only
+   jobs on protected branches can read.
+   - GitHub does not depend on the cluster or on OpenBao, so they work while both are down.
+   - No broker, External Secrets or Crossplane resource writes them, so nothing that runs on the
+     platform can change or remove them.
+   - They are declared and checked like the rest. The check runs on the broker and pauses with the
+     platform, which is fine: recovery never waits for it.
+   - Each keeps a documented way back that does not need GitHub: the SOPS key's offline copies, a
+     new token from the provider's console, or a new kubeconfig and talosconfig from the rebuild.
+   - After a rebuild the maintainer refreshes the kubeconfig and talosconfig by hand, as the runbook
+     describes. A stored token that could write secrets would save that step, but it would be more
+     dangerous than what it writes, so none is declared.
+6. **What moves, one at a time.** Each move is proven by the workflow that uses it, with the old copy
+   still in place, and only then is the old copy removed:
+   - GitHub App keys: to the broker (#5166, under way).
+   - The VS Code Marketplace token: to the Marketplace's
+     [Trusted Publishing](https://code.visualstudio.com/api/working-with-extensions/publishing-extension)
+     from the release workflow. This one has a date: Azure DevOps retires global personal access
+     tokens on 2026-12-01.
+   - The registry token that publishes the platform's manifests: to the deploy job's built-in token,
+     which already has `packages: write`. Undoing it is a one-line revert while the old token is
+     still stored.
+   - The rest stay stored. No workload identity was found for the Hetzner and Cloudflare APIs, and
+     Docker Hub's needs a Docker organization. Each is looked at again when it is next rotated.
+
+## Options compared
+
+| Option | What it gives | Outcome |
+|---|---|---|
+| A declared file and a scheduled names-only check | Leftovers are reported within a day, every secret is reviewed, and it adds no write access | Chosen |
+| No file: a secret counts as declared when some workflow reads it | Nothing to maintain | Rejected: it misses a secret with a familiar name in the wrong place, records no reason, and cannot say where a secret may be shared |
+| Workload identity (OIDC) from the workflow to the provider | No stored secret | Chosen wherever the provider supports it |
+| The token broker (ADR 0020) | No stored GitHub credential | Chosen for GitHub access |
+| Workload identity to OpenBao, which holds the provider's token | The value lives in one place | Rejected: it exposes the secret store to the internet, CI stops when OpenBao does, and the workflow still receives the same long-lived value |
+| External Secrets pushes values from OpenBao to GitHub | Values are declared and refreshed from OpenBao | Rejected for now: the cluster would hold write access to every repository's secrets, and recovery credentials could not use it. It suits many rotating values, and only a handful of stored secrets remain |
+| Crossplane's GitHub provider manages each secret | Declared beside the repositories it already manages | Rejected for now, for the same reasons. It can also manage an organization secret's repository list only together with its value |
+| The organization-level audit log as the check | Reports creations | Rejected: it shows what changed, not what is unused |
+
+External Secrets is the one to pick up again if stored secrets that rotate on a schedule ever become
+many. The declared file then becomes its input.
+
+## Consequences
+
+- A leftover secret fails a check within a day, and so does a secret created without review.
+- Retiring a workflow that was a secret's only reader fails the check until the secret's entry, and
+  then the secret, are removed too.
+- The botantler Apps need read access to secret names at repository, environment, Dependabot and
+  organization level. Only the maintainer can grant that. It is the one new permission, and it can
+  neither read values nor change anything.
+- Deploy keys and Codespaces are covered by switching them off for the organization, not by the
+  check. Deploy keys already are.
+- Rotating a stored secret stays manual. Fewer, narrower secrets is the gain here, not automatic
+  rotation.
+- The steps, in order:
+  1. The file and the check, proven to fail on an undeclared secret.
+  2. Organization secrets are narrowed to the repositories that read them.
+  3. The Marketplace token moves, then the registry token.
+  4. Each secret that stays is moved to its place when it is next rotated.
