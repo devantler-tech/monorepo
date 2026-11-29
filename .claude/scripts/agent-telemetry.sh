@@ -7897,7 +7897,8 @@ if want drift; then
   if KAGENT_CADENCE=$(bash "$SCRIPT_DIR/kagent-lane-runs.sh" cadence --agents-md "$AGENTS_MD" 2>/dev/null); then
     case "$KAGENT_CADENCE" in
       "engineer="[1-9]"/day state=scheduled improver=none"|"engineer="[1-9]"/day state=suspended improver=none"|\
-      "engineer="[12][0-9]"/day state=scheduled improver=none"|"engineer="[12][0-9]"/day state=suspended improver=none")
+      "engineer="1[0-9]"/day state=scheduled improver=none"|"engineer="1[0-9]"/day state=suspended improver=none"|\
+      "engineer="2[0-4]"/day state=scheduled improver=none"|"engineer="2[0-4]"/day state=suspended improver=none")
         KAGENT_STATE=${KAGENT_CADENCE#*state=}
         KAGENT_STATE=${KAGENT_STATE%% *}
         KAGENT_PACE=${KAGENT_CADENCE#engineer=}

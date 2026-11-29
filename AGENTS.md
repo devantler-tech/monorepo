@@ -170,6 +170,9 @@ disagree, the scheduler is the defect — reconcile it there, per *Agent definit
 | **Codex** — `codex/*`, hourly at `:10` | Every hour at `:10` and `:40` | 03:00, 09:00, 15:00, 21:00 |
 | **kagent** — `kagent/*` | 3 runs/day | — |
 
+The kagent row's exception until 1 December 2026 and the lane's *focus runs*, which replace the next
+paragraph's floor for that lane, are in the [cadence guide](.claude/guides/cadence.md).
+
 Work [*The work-selection ladder*](#the-work-selection-ladder--one-ordering-checked-top-down-every-run)
 top-down every run and **keep going while actionable work remains** — the floor is at least one
 shipped artifact, never a ceiling. **Finish before you start**: drive in-flight PRs to a terminal

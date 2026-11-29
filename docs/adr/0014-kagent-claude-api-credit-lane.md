@@ -122,9 +122,11 @@ The maintainer decided on 2026-11-07:
 - **2026-11-29: the pace uses the whole credit.** Decision 2 and every amendment so far kept the lane
   to one run a day. By 29 November it had used about $30 of that month's $200, and unused credit is
   lost at the end of the month. The maintainer asked that the rest of November's credit be used before 1
-  December and the whole $200 every month after. The lane now starts three runs a day, a little
-  more than the credit pays for, so the workspace limit ends the month instead of the calendar. Until
-  1 December it starts one every half hour. The 05:15 run is the full run loop. The
+  December and the whole $200 every month after. The lane's pace is now three runs a day, about $270 a
+  month at the measured $3 a run, so that the workspace limit ends the month instead of the calendar.
+  Until 1 December it starts one every half hour, and what those runs cost, and whether the limit
+  stops them, decides the pace that starts in December
+  ([platform#6834](https://github.com/devantler-tech/platform/issues/6834)). The 05:15 run is the full run loop. The
   others are focus runs: one piece of work each, with no survey, since the host lanes already survey
   the portfolio every half hour and repeating that would spend the credit without adding anything
   (cadence guide, *The kagent lane*). Because reaching the limit now ends a run most months, the

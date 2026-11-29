@@ -1686,13 +1686,16 @@ cp "$FIX/monorepo/AGENTS.md.with-kagent" "$FIX/monorepo/AGENTS.md"
 # A reader answer the drift section does not recognise is unknown too, and exits 2.
 KAGENT_ODD=$(fixture_script_path kagent-odd-cadence) || exit 1
 cp "$TARGET" "$KAGENT_ODD" || exit 1
-printf '#!/usr/bin/env bash\necho "engineer=3/day state=odd improver=none"\n' >"${KAGENT_ODD%/*}/kagent-lane-runs.sh"
+for kagent_odd in 'engineer=3/day state=odd improver=none' 'engineer=25/day state=scheduled improver=none' \
+  'engineer=0/day state=scheduled improver=none'; do
+printf '#!/usr/bin/env bash\necho "%s"\n' "$kagent_odd" >"${KAGENT_ODD%/*}/kagent-lane-runs.sh"
 OUT=$(TARGET="$KAGENT_ODD" run --section drift); kagent_drift_rc=$?
 check "kagent row: an unrecognised reader answer is unknown" "$OUT" \
   "UNKNOWN: kagent engineer schedule unreadable from the AGENTS.md cadence table"
 nocheck "kagent row: an unrecognised reader answer claims no schedule" "$OUT" "kagent engineer: expected="
 if [ "$kagent_drift_rc" -eq 2 ]; then ok "kagent row: an unrecognised reader answer makes drift exit 2"
 else bad "kagent row: an unrecognised reader answer makes drift exit 2" "exit=$kagent_drift_rc"; fi
+done
 
 # Schedule-only observations must not depend on unused transcript scratch.
 mkdir -p "$FIX/drift-no-scratch"

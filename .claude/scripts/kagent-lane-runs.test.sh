@@ -502,7 +502,7 @@ cadence_md '3 runs/day; suspended' >"$FAKE/AGENTS.md"
 run cadence --agents-md "$FAKE/AGENTS.md"
 expect "a suspended row of several runs a day keeps its pace" 0 "engineer=3/day state=suspended improver=none"
 for bad in '0 runs/day' '1 runs/day' '3 run/day' '25 runs/day' '30 runs/day' '03 runs/day' '1.5 runs/day' '-3 runs/day' \
-  '3 runs/day, then none' 'about 3 runs/day' '3 runs/week' '3 runs/day; suspended; suspended' '; suspended' \
+  '3 runs/day, then none' 'about 3 runs/day' '3 runs/week' '3 runs/day; suspended; suspended' '; suspended' '; suspended3 runs/day' \
   'Every hour at `:10`' '1 run/day; paused' '1 capped run/day; suspended' ''; do
   cadence_md "$bad" >"$FAKE/AGENTS.md"
   run cadence --agents-md "$FAKE/AGENTS.md"
