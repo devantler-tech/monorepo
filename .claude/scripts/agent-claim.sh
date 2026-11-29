@@ -10,7 +10,7 @@
 # alone, BEFORE creating its lane-specific work branch. The push decides the
 # race; the tip comparison (never the push's exit status) decides the winner.
 #
-# Sixteen traps, proven by the delivery, its review rounds and later runs — do not regress them:
+# Seventeen traps, proven by the delivery, its review rounds and later runs — do not regress them:
 #   1. Second non-force push is refused; ls-remote returns the winner's sha.
 #   2. `git push … | tail` exits 0 on a REJECTED push — only the tip compare
 #      is safe (never judge by exit status, never through a pipe).
@@ -45,6 +45,14 @@
 #      names the head the caller re-read (--pr-head); the helper compares it
 #      with the remote's refs/pull/<n>/head and records it in the claim commit
 #      (monorepo#3811).
+#  17. A claim commit is signed and verified before any remote mutation, for
+#      acquisition, renewal and takeover alike; a signing failure leaves the
+#      previous tip untouched.
+#
+# The claim travels by git by default. A lane that can neither push a commit
+# with git nor sign one locally names the API transport instead (monorepo#5039);
+# every trap above holds there too, and the section that implements it says how.
+# Both transports move the same ref, so they arbitrate against each other.
 #
 # Usage:
 #   agent-claim.sh acquire <issue> [--remote NAME] [--repo-dir DIR]
@@ -56,6 +64,10 @@
 #   agent-claim.sh is-stale <issue> [--remote NAME] [--repo-dir DIR]
 #                                 [--lease-hours N]
 #
+# Every command takes --transport api --repo <owner>/<repo> in place of
+# --remote and --repo-dir: it then claims through GitHub's API with the gh
+# token, which must be a GitHub App's, and reads no local repository.
+#
 # <issue> may also be a pull-request number: issues and PRs share one number
 # sequence per repository, so finding-fix work on an existing PR is claimed as
 # agent-claim/<pr-number> without colliding with any issue claim (monorepo#2999).
@@ -64,6 +76,9 @@
 # the remote publishes refs/pull/<issue>/head, refused when it does not, and
 # must equal that ref (monorepo#3811). Any takeover is refused as UNKNOWN when
 # the remote cannot show whether the number is a pull request.
+#
+# An exit 2 that prints a SHA means the claim may have been published: keep that
+# token and retry tip/verify/retire with it.
 #
 # Exit codes:
 #   0  success (acquired / renewed / tip matches / retired / is stale)
@@ -561,10 +576,393 @@ cmd_acquire() {
 }
 
 # ---------------------------------------------------------------------------
+# API transport (monorepo#5039) — `--transport api --repo <owner>/<repo>`.
+#
+# The kagent lane's sandbox has no signing key and never pushes a commit with
+# git, by design, so the git transport refuses there before any remote write.
+# This transport claims the same ref with the same compare-and-swap through
+# GitHub's API. Measured on 2026-11-29 against a throwaway branch:
+#
+#   - updateRefs compares the ref with `beforeOid` atomically: forty zeros
+#     require it to be absent, and zeros as `afterOid` delete it. Of three
+#     simultaneous creates exactly one won, in every round.
+#   - A LOST compare-and-swap answers "Something went wrong while executing
+#     your query", with no error type: the same answer as a server failure.
+#     And `zeros -> zeros` on an absent ref answers success. So neither an
+#     error nor a success says who holds the ref. Only the tip read back does
+#     (trap 2), and a tip that stays absent or unchanged is UNKNOWN, never a
+#     lost race (trap 7).
+#   - GitHub signs a commit created through the REST API for an App token when
+#     author, committer and signature are all omitted. For a personal token it
+#     does not, so a host lane that selects this transport is refused (trap 17).
+#
+# Nothing here reads a local repository, so traps 6, 10 and 13 take another
+# form: the parent and its tree come from GitHub, the repository is named and
+# must answer by exactly that name (a renamed one answers by its new name and is
+# refused), and the commit read back must hold the very tree and parent that
+# were asked for.
+# ---------------------------------------------------------------------------
+API_HOST="github.com"
+ZERO_SHA="0000000000000000000000000000000000000000"
+# GitHub can serve a ref's previous value for a moment after an update, so the
+# tip is read a few times before it is believed not to have changed.
+API_SETTLE_READS=5
+API_SETTLE_SECONDS=2
+# A fresh claim's lease clock may differ from this host's by at most this much.
+API_CLOCK_SECONDS=600
+
+# shellcheck disable=SC2016 # GraphQL variables, not shell expansions.
+API_STATE_QUERY='query($owner:String!,$name:String!,$ref:String!,$number:Int!,$subject:Boolean!){
+  repository(owner:$owner,name:$name){
+    id nameWithOwner
+    defaultBranchRef{target{__typename oid ... on Commit{tree{oid}}}}
+    ref(qualifiedName:$ref){name prefix target{__typename oid ... on Commit{committedDate tree{oid}}}}
+    issueOrPullRequest(number:$number)@include(if:$subject){
+      __typename ... on Issue{number} ... on PullRequest{number headRefOid}
+    }
+  }
+}'
+
+API_REPO_ID="" API_DEFAULT_OID="" API_DEFAULT_TREE=""
+API_TIP="" API_TIP_TREE="" API_TIP_UNIX="" API_SUBJECT="" API_SUBJECT_HEAD=""
+
+# Every request names the host, so an inherited GH_HOST cannot move a claim.
+api_gh() {
+  gh api --hostname "$API_HOST" "$@"
+}
+
+# Read the repository, its default branch and the claim tip in ONE answer, and
+# with <subject> `true` also whether the number is an issue or a pull request.
+# Returns 1 for anything but a complete, well-formed answer about exactly the
+# named repository. An absent claim is believed only when GitHub says
+# `ref: null` in the same answer that shows the repository and its default
+# branch: a missing field, an error beside the data, or another repository's
+# answer is unreadable, and unreadable is never absent.
+api_state() {
+  local issue="$1" subject="${2:-false}" body answer line
+  body="$(jq -cn --arg query "$API_STATE_QUERY" --arg owner "${REPO%%/*}" --arg name "${REPO#*/}" \
+    --arg ref "$(claim_ref "$issue")" --argjson number "$issue" --argjson subject "$subject" \
+    '{query: $query, variables: {owner: $owner, name: $name, ref: $ref, number: $number, subject: $subject}}')" ||
+    return 1
+  answer="$(api_gh graphql --input - <<<"$body")" || return 1
+  line="$(jq -ers --arg repo "$REPO" --arg ref "$(claim_ref "$issue")" \
+    --argjson number "$issue" --argjson subject "$subject" '
+    def oid: if type == "string" and test("^[0-9a-f]{40}$") and test("[1-9a-f]") then .
+      else error("not a full SHA") end;
+    if length == 1 and (.[0] | type) == "object" then .[0] else error("not one answer") end
+    | if has("errors") then error("the answer carries errors") else . end
+    | .data.repository as $r
+    | if ($r | type) == "object" and $r.nameWithOwner == $repo and ($r | has("ref"))
+        and ($r.id | type) == "string" and ($r.id | test("^[A-Za-z0-9_=-]+$")) then .
+      else error("not the named repository") end
+    | [ $r.id,
+        ($r.defaultBranchRef.target
+          | if .__typename == "Commit" then (.oid | oid), (.tree.oid | oid) else error("no default commit") end),
+        ($r.ref
+          | if . == null then "-", "-", "-"
+            elif (.prefix + .name) == $ref and .target.__typename == "Commit" then
+              (.target.oid | oid), (.target.tree.oid | oid), (.target.committedDate | fromdateiso8601 | tostring)
+            else error("not the claim ref") end),
+        (if $subject then
+          ($r.issueOrPullRequest
+            | if type != "object" or .number != $number then error("not the claimed number")
+              elif .__typename == "Issue" then "issue", "-"
+              elif .__typename == "PullRequest" then "pull", (.headRefOid | oid)
+              else error("neither an issue nor a pull request") end)
+        else "-", "-" end) ]
+    | join(" ")' <<<"$answer")" || return 1
+  read -r API_REPO_ID API_DEFAULT_OID API_DEFAULT_TREE API_TIP API_TIP_TREE API_TIP_UNIX \
+    API_SUBJECT API_SUBJECT_HEAD <<<"$line" || return 1
+  if [[ "$API_TIP" == "-" ]]; then
+    API_TIP="" API_TIP_TREE="" API_TIP_UNIX=""
+    return 0
+  fi
+  # A clock bash cannot count with would make the lease test below it false,
+  # which reads as "expired".
+  [[ "$API_TIP_UNIX" =~ ^[0-9]+$ ]]
+}
+
+# Trap 16 for this transport. The same answer that shows the claim tip says
+# whether the number is an issue or a pull request, so neither is inferred from
+# something missing. As above, no refusal prints the current head.
+api_require_pr_head_for_takeover() {
+  local issue="$1"
+  case "$API_SUBJECT" in
+    issue)
+      [[ -z "$PR_HEAD" ]] ||
+        fail "--pr-head was given, but #${issue} is not a pull request in ${REPO}"
+      return 0
+      ;;
+    pull) ;;
+    *) fail "UNKNOWN — GitHub did not say whether #${issue} in ${REPO} is an issue or a pull request; refusing takeover" ;;
+  esac
+  [[ -n "$PR_HEAD" ]] ||
+    fail "#${issue} is a pull request: re-read its findings and checks at its current head, then pass --pr-head <full-sha> with --takeover"
+  if [[ "$PR_HEAD" != "$API_SUBJECT_HEAD" ]]; then
+    echo "agent-claim: REFUSED takeover — pull request #${issue} is not at ${PR_HEAD}, so that is not the head you re-read; read it again at its current head" >&2
+    exit 1
+  fi
+}
+
+# Create the empty claim commit on <parent> with <parent>'s own tree, and read
+# it back. Author, committer and signature are omitted: that is what makes
+# GitHub sign it for the App, and it leaves GitHub's clock as the only source
+# of the lease clock (trap 9). Nothing is published until the commit read back
+# is the one asked for and GitHub reports it verified (traps 13 and 17). A
+# refused candidate is an unreferenced object: there is nothing to delete.
+api_new_claim_commit() {
+  local issue="$1" parent="$2" tree="$3" record="${4-}"
+  local nonce message body answer sha verdict
+  if ! nonce="$(claim_nonce)"; then
+    fail "portable entropy is unavailable; refusing to create a fixed claim commit"
+  fi
+  message="chore: agent-claim #${issue} nonce=${nonce}${record:+ ${record}}"
+  body="$(jq -cn --arg message "$message" --arg tree "$tree" --arg parent "$parent" \
+    '{message: $message, tree: $tree, parents: [$parent]}')" ||
+    fail "could not encode the claim candidate; refusing any remote mutation"
+  answer="$(api_gh -X POST "repos/${REPO}/git/commits" --input - <<<"$body")" ||
+    fail "UNKNOWN — GitHub did not create the claim candidate; nothing was published"
+  sha="$(jq -ers 'if length == 1 then .[0].sha else error("not one answer") end' <<<"$answer" 2>/dev/null)" ||
+    fail "UNKNOWN — GitHub's answer names no claim candidate; nothing was published"
+  [[ "$sha" =~ ^[0-9a-f]{40}$ ]] ||
+    fail "claim candidate is not a full commit SHA; nothing was published"
+  answer="$(api_gh "repos/${REPO}/git/commits/${sha}")" ||
+    fail "UNKNOWN — could not read the claim candidate back; nothing was published"
+  verdict="$(jq -ers --arg sha "$sha" --arg message "$message" --arg tree "$tree" --arg parent "$parent" \
+    --argjson now "$(date -u +%s)" --argjson limit "$API_CLOCK_SECONDS" '
+    if length == 1 and (.[0] | type) == "object" then .[0] else error("not one answer") end
+    | if .sha != $sha or .message != $message or .tree.sha != $tree or [.parents[].sha] != [$parent] then "differs"
+      elif .verification.verified != true or .verification.reason != "valid" then "unverified"
+      else ((.committer.date | fromdateiso8601) - $now)
+        | if . <= $limit and . >= -$limit then "ok" else "clock" end
+      end' <<<"$answer" 2>/dev/null)" ||
+    fail "UNKNOWN — the claim candidate read back is not a commit; nothing was published"
+  case "$verdict" in
+    ok) printf '%s\n' "$sha" ;;
+    differs) fail "the claim candidate read back is not the commit that was asked for; nothing was published" ;;
+    unverified) fail "GitHub did not sign and verify the claim candidate (this transport needs a GitHub App token); nothing was published" ;;
+    clock) fail "the claim candidate's committer date is more than ${API_CLOCK_SECONDS}s from this host's clock, so its lease could not be judged; nothing was published" ;;
+    *) fail "UNKNOWN — the claim candidate could not be judged; nothing was published" ;;
+  esac
+}
+
+# Ask GitHub to move the claim ref from <before> to <after>, and only if it is
+# still at <before>. The status says how the request was ANSWERED, and nothing
+# may be concluded from it alone (see above): it only decides how long
+# api_settle looks.
+api_move_ref() {
+  local issue="$1" before="$2" after="$3" force="$4" body answer
+  # shellcheck disable=SC2016 # A GraphQL variable, not a shell expansion.
+  body="$(jq -cn --arg query 'mutation($input:UpdateRefsInput!){updateRefs(input:$input){clientMutationId}}' \
+    --arg id "$API_REPO_ID" --arg ref "$(claim_ref "$issue")" \
+    --arg before "$before" --arg after "$after" --argjson force "$force" \
+    '{query: $query, variables: {input: {repositoryId: $id,
+      refUpdates: [{name: $ref, beforeOid: $before, afterOid: $after, force: $force}]}}}')" || return 1
+  answer="$(api_gh graphql --input - <<<"$body")" || return 1
+  jq -es 'length == 1 and (.[0] | has("errors") | not) and (.[0].data.updateRefs | type == "object")' \
+    <<<"$answer" >/dev/null 2>&1
+}
+
+# Read the tip after a move until it is <wanted>, and leave it in API_TIP.
+# Returns 1 when the last read failed. A tip that is neither <wanted> nor
+# <before> settles it at once when GitHub answered with an error. When it
+# answered with success that may still be a late read, so it is read again.
+api_settle() {
+  local issue="$1" wanted="$2" before="$3" moved="$4" attempt read_rc=0
+  for ((attempt = 1; attempt <= API_SETTLE_READS; attempt++)); do
+    read_rc=0
+    api_state "$issue" || read_rc=$?
+    if [[ "$read_rc" -eq 0 ]]; then
+      [[ "$API_TIP" != "$wanted" ]] || return 0
+      [[ "$moved" -eq 0 || "$API_TIP" == "$before" ]] || return 0
+    fi
+    [[ "$attempt" -eq "$API_SETTLE_READS" ]] || sleep "$API_SETTLE_SECONDS"
+  done
+  return "$read_rc"
+}
+
+api_cmd_acquire() {
+  local issue="$1" branch existing subject=false record="" force=false
+  require_issue "$issue"
+  branch="$(claim_branch "$issue")"
+  [[ "$TAKEOVER" -ne 1 ]] || subject=true
+  api_state "$issue" "$subject" ||
+    fail "UNKNOWN — could not read ${branch} in ${REPO} before acquire"
+  existing="$API_TIP"
+  if [[ "$TAKEOVER" -eq 1 ]]; then
+    api_require_pr_head_for_takeover "$issue"
+    [[ -z "$PR_HEAD" ]] || record="takeover-pr-head=${PR_HEAD}"
+  fi
+  if [[ -n "$existing" ]]; then
+    if [[ "$TAKEOVER" -ne 1 ]]; then
+      echo "agent-claim: LOST — ${branch} already held at $existing (pass --takeover after confirming no open PR + lease expiry)" >&2
+      exit 1
+    fi
+    # The lease clock is the commit the swap below is pinned to, read in the
+    # same answer, so no other tip's age can be judged in its place.
+    if (( ($(date -u +%s) - API_TIP_UNIX) / 3600 < LEASE_HOURS )); then
+      echo "agent-claim: REFUSED takeover — claim is still within the ${LEASE_HOURS}h lease (tip $existing)" >&2
+      exit 1
+    fi
+    # The new claim is not a descendant of the expired one.
+    force=true
+    echo "agent-claim: taking over stale claim ${branch} (tip $existing)${PR_HEAD:+ at pull-request head ${PR_HEAD}}" >&2
+  fi
+
+  local sha moved=0
+  if ! sha="$(api_new_claim_commit "$issue" "$API_DEFAULT_OID" "$API_DEFAULT_TREE" "$record")"; then
+    fail "could not create the claim commit"
+  fi
+  # One swap, from the tip judged above (or from absent) straight to ours: a
+  # takeover never leaves the ref absent in between.
+  api_move_ref "$issue" "${existing:-$ZERO_SHA}" "$sha" "$force" || moved=1
+
+  if ! api_settle "$issue" "$sha" "$existing" "$moved"; then
+    echo "agent-claim: UNKNOWN — the claim may have been published to ${branch}; candidate-sha=${sha}. Retain this token and retry tip/verify/retire after connectivity recovers" >&2
+    printf '%s\n' "$sha"
+    exit 2
+  fi
+  if [[ "$API_TIP" == "$sha" ]]; then
+    echo "agent-claim: WON ${branch} tip=${sha}" >&2
+    printf '%s\n' "$sha"
+    return 0
+  fi
+  if [[ -z "$API_TIP" || "$API_TIP" == "$existing" ]]; then
+    echo "agent-claim: UNKNOWN — FAILED to publish ${branch}: no competing tip is there (tip ${API_TIP:-absent}), so this is a capability or service failure, or a swap that has not landed yet; candidate-sha=${sha}. Retain this token and retry tip/verify/retire" >&2
+    printf '%s\n' "$sha"
+    exit 2
+  fi
+  echo "agent-claim: LOST — tip ${API_TIP} is not ours (ours=${sha})" >&2
+  exit 1
+}
+
+api_cmd_renew() {
+  local issue="$1" expected="$2" branch sha moved=0
+  require_issue "$issue"
+  [[ "$expected" =~ ^[0-9a-f]{40}$ ]] ||
+    fail "acquired-sha must be the full SHA returned by acquire/renew (got '$expected')"
+  branch="$(claim_branch "$issue")"
+  api_state "$issue" ||
+    fail "UNKNOWN — could not read ${branch} in ${REPO} before renew; retain $expected and retry"
+  if [[ "$API_TIP" != "$expected" ]]; then
+    echo "agent-claim: LOST — cannot renew ${branch}; tip ${API_TIP:-absent} is not the acquired tip $expected" >&2
+    exit 1
+  fi
+  if ! sha="$(api_new_claim_commit "$issue" "$expected" "$API_TIP_TREE")"; then
+    fail "could not create the renewed claim commit; retain $expected"
+  fi
+  api_move_ref "$issue" "$expected" "$sha" false || moved=1
+
+  if ! api_settle "$issue" "$sha" "$expected" "$moved"; then
+    echo "agent-claim: UNKNOWN — renew may have updated ${branch}; candidate-sha=${sha}, previous ${expected}. Retain both and retry tip/verify/retire after connectivity recovers" >&2
+    printf '%s\n' "$sha"
+    exit 2
+  fi
+  if [[ "$API_TIP" == "$sha" ]]; then
+    echo "agent-claim: RENEWED ${branch} tip=${sha}" >&2
+    printf '%s\n' "$sha"
+    return 0
+  fi
+  if [[ "$API_TIP" == "$expected" ]]; then
+    echo "agent-claim: UNKNOWN — renew did not update ${branch}; candidate-sha=${sha}, previous ${expected}. Retain both and retry tip/verify" >&2
+    printf '%s\n' "$sha"
+    exit 2
+  fi
+  echo "agent-claim: LOST — ${branch} moved to ${API_TIP:-absent} during renew (ours=$sha)" >&2
+  exit 1
+}
+
+api_cmd_verify() {
+  local issue="$1" expected="$2"
+  require_issue "$issue"
+  [[ "$expected" =~ ^[0-9a-f]{7,40}$ ]] || fail "expected-sha looks invalid: '$expected'"
+  api_state "$issue" ||
+    fail "UNKNOWN — could not verify $(claim_branch "$issue") in ${REPO}; retain $expected and retry"
+  if [[ -z "$API_TIP" ]]; then
+    echo "agent-claim: LOST — $(claim_branch "$issue") is absent (expected $expected)" >&2
+    exit 1
+  fi
+  if [[ "$API_TIP" == "$expected"* ]]; then
+    printf '%s\n' "$API_TIP"
+    return 0
+  fi
+  echo "agent-claim: LOST — tip $API_TIP is not yours (expected $expected)" >&2
+  exit 1
+}
+
+api_cmd_tip() {
+  local issue="$1"
+  require_issue "$issue"
+  api_state "$issue" || fail "UNKNOWN — could not read $(claim_branch "$issue") in ${REPO}"
+  if [[ -z "$API_TIP" ]]; then
+    echo "agent-claim: no tip for $(claim_branch "$issue")" >&2
+    exit 1
+  fi
+  printf '%s\n' "$API_TIP"
+}
+
+api_cmd_is_stale() {
+  local issue="$1" age_hours
+  require_issue "$issue"
+  api_state "$issue" ||
+    fail "UNKNOWN — could not read $(claim_branch "$issue") in ${REPO} for staleness"
+  if [[ -z "$API_TIP" ]]; then
+    echo "agent-claim: no claim tip — nothing to judge stale" >&2
+    exit 1
+  fi
+  age_hours=$(( ($(date -u +%s) - API_TIP_UNIX) / 3600 ))
+  if (( age_hours >= LEASE_HOURS )); then
+    echo "agent-claim: STALE — tip $API_TIP age=${age_hours}h lease=${LEASE_HOURS}h"
+    return 0
+  fi
+  echo "agent-claim: LIVE — tip $API_TIP age=${age_hours}h lease=${LEASE_HOURS}h" >&2
+  exit 1
+}
+
+api_cmd_retire() {
+  local issue="$1" expected="$2" branch moved=0
+  require_issue "$issue"
+  [[ "$expected" =~ ^[0-9a-f]{40}$ ]] || fail "acquired-sha must be the full SHA returned by acquire/renew (got '$expected')"
+  branch="$(claim_branch "$issue")"
+  api_state "$issue" ||
+    fail "UNKNOWN — could not read ${branch} in ${REPO} before retire; retain $expected and retry"
+  if [[ -z "$API_TIP" ]]; then
+    echo "agent-claim: nothing to retire — ${branch} absent"
+    return 0
+  fi
+  if [[ "$API_TIP" != "$expected" ]]; then
+    echo "agent-claim: LOST — cannot retire ${branch}; tip $API_TIP is not the acquired tip $expected" >&2
+    exit 1
+  fi
+  api_move_ref "$issue" "$expected" "$ZERO_SHA" false || moved=1
+  api_settle "$issue" "" "$expected" "$moved" ||
+    fail "UNKNOWN — retire of ${branch} could not be confirmed; retain $expected and retry"
+  if [[ -z "$API_TIP" ]]; then
+    echo "agent-claim: retired ${branch} (was $expected)"
+    return 0
+  fi
+  # Deleted, and claimed again by someone else before it was read back.
+  if [[ "$moved" -eq 0 && "$API_TIP" != "$expected" ]]; then
+    echo "agent-claim: retired ${branch} (was $expected; another holder has claimed it since)"
+    return 0
+  fi
+  if [[ "$API_TIP" == "$expected" ]]; then
+    fail "UNKNOWN — retire did not remove ${branch}; retain $expected and retry"
+  fi
+  echo "agent-claim: LOST — ${branch} moved to $API_TIP during retire; it was left alone" >&2
+  exit 1
+}
+
+# ---------------------------------------------------------------------------
 # argv
 # ---------------------------------------------------------------------------
 REMOTE="$DEFAULT_REMOTE"
+REMOTE_GIVEN=0
 REPO_DIR=""
+REPO_DIR_GIVEN=0
+TRANSPORT="git"
+REPO=""
+REPO_GIVEN=0
 LEASE_HOURS="$DEFAULT_LEASE_HOURS"
 TAKEOVER=0
 PR_HEAD=""
@@ -579,8 +977,10 @@ while [[ $# -gt 0 ]]; do
       [[ -z "$COMMAND" ]] || fail "command already set to '$COMMAND'"
       COMMAND="$1"; shift
       ;;
-    --remote) REMOTE="${2-}"; shift 2 || fail "--remote needs a value" ;;
-    --repo-dir) REPO_DIR="${2-}"; shift 2 || fail "--repo-dir needs a value" ;;
+    --remote) REMOTE="${2-}"; REMOTE_GIVEN=1; shift 2 || fail "--remote needs a value" ;;
+    --repo-dir) REPO_DIR="${2-}"; REPO_DIR_GIVEN=1; shift 2 || fail "--repo-dir needs a value" ;;
+    --transport) TRANSPORT="${2-}"; shift 2 || fail "--transport needs a value" ;;
+    --repo) REPO="${2-}"; REPO_GIVEN=1; shift 2 || fail "--repo needs a value" ;;
     --lease-hours) LEASE_HOURS="${2-}"; shift 2 || fail "--lease-hours needs a value" ;;
     --takeover) TAKEOVER=1; shift ;;
     --pr-head) PR_HEAD="${2-}"; PR_HEAD_GIVEN=1; shift 2 || fail "--pr-head needs a value" ;;
@@ -610,7 +1010,46 @@ if [[ "$PR_HEAD_GIVEN" -eq 1 ]]; then
   [[ "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]] ||
     fail "--pr-head must be the pull request's full head SHA (got '$PR_HEAD')"
 fi
-validate_repo_dir
+case "$TRANSPORT" in
+  git)
+    [[ "$REPO_GIVEN" -eq 0 ]] ||
+      fail "--repo only applies to --transport api; the git transport takes --repo-dir and --remote"
+    validate_repo_dir
+    ;;
+  api)
+    # Trap 10: the repository is always named. A directory or a remote could
+    # resolve to a parent repository, so neither may stand in for the name.
+    [[ "$REPO_DIR_GIVEN" -eq 0 && "$REMOTE_GIVEN" -eq 0 ]] ||
+      fail "--transport api names its repository with --repo <owner>/<repo>; --repo-dir and --remote do not apply"
+    [[ "$REPO" =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$ && "${REPO#*/}" != "." && "${REPO#*/}" != ".." ]] ||
+      fail "--transport api needs --repo <owner>/<repo> (got '$REPO')"
+    command -v gh >/dev/null 2>&1 || fail "--transport api needs gh"
+    command -v jq >/dev/null 2>&1 || fail "--transport api needs jq"
+    ;;
+  *) fail "--transport must be git or api (got '$TRANSPORT')" ;;
+esac
+
+if [[ "$TRANSPORT" == "api" ]]; then
+  case "$COMMAND" in
+    acquire) api_cmd_acquire "$ISSUE" ;;
+    renew)
+      [[ -n "$EXPECTED_SHA" ]] || fail "renew requires <acquired-sha>"
+      api_cmd_renew "$ISSUE" "$EXPECTED_SHA"
+      ;;
+    verify)
+      [[ -n "$EXPECTED_SHA" ]] || fail "verify requires <expected-sha>"
+      api_cmd_verify "$ISSUE" "$EXPECTED_SHA"
+      ;;
+    tip) api_cmd_tip "$ISSUE" ;;
+    retire)
+      [[ -n "$EXPECTED_SHA" ]] || fail "retire requires <acquired-sha>"
+      api_cmd_retire "$ISSUE" "$EXPECTED_SHA"
+      ;;
+    is-stale) api_cmd_is_stale "$ISSUE" ;;
+    *) fail "unknown command '$COMMAND'" ;;
+  esac
+  exit 0
+fi
 
 case "$COMMAND" in
   acquire) cmd_acquire "$ISSUE" ;;

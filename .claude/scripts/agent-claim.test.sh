@@ -1113,6 +1113,781 @@ check "trap16: --pr-head without a value exits 2" "2" "$rc_16_empty"
 check "trap16: no usage error creates a claim" "" "$(tip16u)"
 
 # ---------------------------------------------------------------------------
+# API transport (monorepo#5039) — every trap again, through `--transport api`.
+#
+# A fake `gh` models what GitHub was measured to do on 2026-11-29 against a
+# throwaway branch, on the same bare repository the git fixtures use, so the
+# two transports also arbitrate against each other here:
+#   - updateRefs compares `beforeOid` atomically (a real `git update-ref` CAS);
+#     zeros mean absent, zeros after mean delete, and no `beforeOid` means no
+#     comparison at all.
+#   - A lost compare-and-swap is answered with the same untyped error as a
+#     server failure, and `zeros -> zeros` on an absent ref answers success.
+#   - A commit created with no author, committer and signature is signed and
+#     verified; one that names any of them is not.
+#   - A renamed repository answers to its old name with its new one, and a name
+#     resolves in any letter case.
+# The fault switches below break exactly one answer each. `git` and `sleep` are
+# shimmed too: this transport must run no git at all, and a test need not wait.
+# ---------------------------------------------------------------------------
+API_REPO="devantler-tech/api-fixture"
+api_dir="$tmp/api"
+api_shim="$tmp/api-shim"
+real_git_api="$(command -v git)"
+mkdir -p "$api_dir" "$api_shim"
+cat > "$api_shim/git" <<SHIM
+#!/usr/bin/env bash
+echo "\$*" >> "$api_dir/git-calls"
+exit 98
+SHIM
+cat > "$api_shim/sleep" <<SHIM
+#!/usr/bin/env bash
+echo "\$*" >> "$api_dir/sleeps"
+SHIM
+cat > "$api_shim/gh" <<'FAKE'
+#!/usr/bin/env bash
+# Fault switches (environment):
+#   FAKE_READ_FILTER   jq program applied to a state answer (FAKE_READ_WHEN: pre, post or always)
+#   FAKE_READ_RAW      printed instead of a state answer, with FAKE_READ_RC
+#   FAKE_STALE_READS   how many state reads after a move still show the tip before it
+#   FAKE_STALE_TIP     what those reads show instead
+#   FAKE_ERRORS_RC     gh's exit status for a lost compare-and-swap (default 1)
+#   FAKE_LIE_RC        gh's exit status for a lie (default 0)
+#   FAKE_POST_FILTER / FAKE_POST_RAW / FAKE_POST_RC    the created-commit answer
+#   FAKE_BACK_FILTER / FAKE_BACK_RAW / FAKE_BACK_RC    the commit read back
+#   FAKE_UNSIGNED      GitHub does not sign (a personal token)
+#   FAKE_DATE          the server clock, in unix seconds
+#   FAKE_MOVE          fail-before, fail-after, lie, refuse or garble-after
+#   FAKE_BEFORE_MOVE / FAKE_AFTER_MOVE   a script run once around the move
+#   FAKE_BARRIER       wait at the move until this many callers have arrived
+set -uo pipefail
+zero=0000000000000000000000000000000000000000
+g() { "$FAKE_GIT" --git-dir="$FAKE_BARE" "$@"; }
+unexpected() { echo "$*" >> "$FAKE_DIR/unexpected"; echo "fake gh: unexpected call: $*" >&2; exit 97; }
+answer() { printf '%s\n' "$1"; exit "${2:-0}"; }
+# What GitHub answers to a lost compare-and-swap AND to its own failure.
+went_wrong() {
+  echo "gh: Something went wrong while executing your query" >&2
+  answer '{"errors":[{"message":"Something went wrong while executing your query on 2026-11-29T14:29:10Z. Please include `C6FC` when reporting this issue."}]}' "${FAKE_ERRORS_RC:-1}"
+}
+not_found() { answer '{"data":{"repository":null},"errors":[{"type":"NOT_FOUND","path":["repository"],"message":"Could not resolve to a Repository"}]}' 1; }
+refused() { answer "{\"data\":{\"updateRefs\":null},\"errors\":[{\"type\":\"UNPROCESSABLE\",\"path\":[\"updateRefs\"],\"message\":\"$1\"}]}" 1; }
+
+[[ "${1-} ${2-} ${3-}" == "api --hostname github.com" ]] || unexpected "$*"
+shift 3
+method=GET path="" body=""
+while (($#)); do
+  case "$1" in
+    -X) method="$2"; shift 2 ;;
+    --input) [[ "$2" == "-" ]] || unexpected "input $2"; body="$(cat)"; shift 2 ;;
+    -*) unexpected "flag $1" ;;
+    *) [[ -z "$path" ]] || unexpected "second path $1"; path="$1"; shift ;;
+  esac
+done
+echo "$method $path" >> "$FAKE_DIR/calls"
+
+commit_json() { # <sha>
+  local sha="$1" tree parents when verified=false reason=unsigned
+  read -r tree when parents < <(g log -1 --format='%T %ct %P' "$sha")
+  if [[ -f "$FAKE_DIR/signed-$sha" ]]; then verified=true reason=valid; fi
+  jq -cn --arg sha "$sha" --arg tree "$tree" --arg parents "$parents" --argjson when "$when" \
+    --arg message "$(g log -1 --format=%B "$sha")" --argjson verified "$verified" --arg reason "$reason" '
+    {sha: $sha, message: $message, tree: {sha: $tree},
+     parents: ($parents | split(" ") | map(select(. != "") | {sha: .})),
+     committer: {name: "GitHub", date: ($when | todate)},
+     verification: {verified: $verified, reason: $reason}}'
+}
+
+case "$method $path" in
+  "POST repos/devantler-tech/api-fixture/git/commits")
+    printf '%s\n' "$body" >> "$FAKE_DIR/posts"
+    [[ -z "${FAKE_POST_RAW+set}" ]] || answer "$FAKE_POST_RAW" "${FAKE_POST_RC:-0}"
+    when="${FAKE_DATE:-$(date -u +%s)}"
+    sha="$(GIT_AUTHOR_NAME=app GIT_AUTHOR_EMAIL=app@example.com GIT_COMMITTER_NAME=GitHub \
+      GIT_COMMITTER_EMAIL=noreply@example.com GIT_AUTHOR_DATE="@$when +0000" GIT_COMMITTER_DATE="@$when +0000" \
+      g commit-tree "$(jq -r .tree <<<"$body")" -p "$(jq -r '.parents[0]' <<<"$body")" \
+      -m "$(jq -r .message <<<"$body")")" || answer '{"message":"Validation Failed","status":"422"}' 1
+    if [[ -z "${FAKE_UNSIGNED:-}" ]] &&
+      jq -e '[has("author", "committer", "signature")] | any | not' <<<"$body" >/dev/null; then
+      : > "$FAKE_DIR/signed-$sha"
+    fi
+    commit_json "$sha" | jq -c "${FAKE_POST_FILTER:-.}"
+    exit "${FAKE_POST_RC:-0}"
+    ;;
+  "GET repos/devantler-tech/api-fixture/git/commits/"*)
+    [[ -z "${FAKE_BACK_RAW+set}" ]] || answer "$FAKE_BACK_RAW" "${FAKE_BACK_RC:-0}"
+    commit_json "${path##*/}" | jq -c "${FAKE_BACK_FILTER:-.}"
+    exit "${FAKE_BACK_RC:-0}"
+    ;;
+  "GET graphql") ;;
+  *) unexpected "$method $path" ;;
+esac
+
+if jq -e '.query | startswith("mutation")' <<<"$body" >/dev/null; then
+  IFS=$'\t' read -r id ref before after force count < <(jq -r '.variables.input
+    | [.repositoryId, .refUpdates[0].name, (.refUpdates[0].beforeOid // "none"), .refUpdates[0].afterOid,
+       (.refUpdates[0].force // false), (.refUpdates | length)] | @tsv' <<<"$body")
+  [[ "$count" == 1 && "$ref" == refs/heads/agent-claim/* ]] || unexpected "move $body"
+  echo "$ref $before $after $force" >> "$FAKE_DIR/moves"
+  if [[ -n "${FAKE_BARRIER:-}" ]]; then
+    : > "$FAKE_DIR/barrier-$$"
+    for ((i = 0; i < 400; i++)); do
+      arrived=("$FAKE_DIR"/barrier-*)
+      [[ "${#arrived[@]}" -lt "$FAKE_BARRIER" ]] || break
+      /bin/sleep 0.05
+    done
+    [[ "${#arrived[@]}" -ge "$FAKE_BARRIER" ]] || unexpected "barrier"
+  fi
+  if [[ -n "${FAKE_BEFORE_MOVE:-}" && ! -f "$FAKE_DIR/hooked" ]]; then
+    : > "$FAKE_DIR/hooked"
+    bash "$FAKE_BEFORE_MOVE"
+  fi
+  old="$(g rev-parse -q --verify "$ref" || echo "$zero")"
+  echo "$old" > "$FAKE_DIR/moved-from"
+  [[ "$id" == R_fixture ]] || not_found
+  case "${FAKE_MOVE:-}" in
+    fail-before) echo "gh: HTTP 502" >&2; answer '<html>502 Bad Gateway</html>' 1 ;;
+    lie) answer '{"data":{"updateRefs":{"clientMutationId":null}}}' "${FAKE_LIE_RC:-0}" ;;
+    refuse) refused "Resource not accessible by integration" ;;
+  esac
+  [[ "$before" == none || "$before" == "$old" ]] || went_wrong
+  if [[ "$after" == "$zero" ]]; then
+    if [[ "$old" != "$zero" ]]; then g update-ref -d "$ref" "$old" 2>/dev/null || went_wrong; fi
+  else
+    g cat-file -e "$after^{commit}" 2>/dev/null || refused "twirp error not_found: missing"
+    if [[ "$old" != "$zero" && "$force" != true ]] && ! g merge-base --is-ancestor "$old" "$after"; then
+      refused "rejecting non-fast forward update"
+    fi
+    g update-ref "$ref" "$after" "$old" 2>/dev/null || went_wrong
+  fi
+  [[ -z "${FAKE_AFTER_MOVE:-}" ]] || bash "$FAKE_AFTER_MOVE"
+  case "${FAKE_MOVE:-}" in
+    fail-after) echo "gh: HTTP 502" >&2; answer '<html>502 Bad Gateway</html>' 1 ;;
+    garble-after) answer '{"data":{"updateRefs":' ;;
+  esac
+  answer '{"data":{"updateRefs":{"clientMutationId":null}}}'
+fi
+
+printf '%s\n' "$body" >> "$FAKE_DIR/reads"
+when=pre
+[[ ! -f "$FAKE_DIR/moved-from" ]] || when=post
+asked="$(jq -r '.variables.owner + "/" + .variables.name' <<<"$body" | tr '[:upper:]' '[:lower:]')"
+case "$asked" in
+  devantler-tech/api-fixture | devantler-tech/old-name) ;;
+  *) not_found ;;
+esac
+ref="$(jq -r .variables.ref <<<"$body")"
+number="$(jq -r .variables.number <<<"$body")"
+main="$(g for-each-ref --format='%(objectname) %(tree)' refs/heads/main)"
+tip="$(g for-each-ref --format='%(objectname) %(tree) %(committerdate:unix)' "$ref")"
+if [[ "$when" == post && -n "${FAKE_STALE_READS:-}" ]]; then
+  echo x >> "$FAKE_DIR/stale-reads"
+  if (( $(grep -c . "$FAKE_DIR/stale-reads") <= FAKE_STALE_READS )); then
+    old="${FAKE_STALE_TIP:-$(cat "$FAKE_DIR/moved-from")}"
+    tip=""
+    [[ "$old" == "$zero" ]] || tip="$(g log -1 --format='%H %T %ct' "$old")"
+  fi
+fi
+pull=""
+[[ ! -f "$FAKE_DIR/pull-$number" ]] || pull="$(cat "$FAKE_DIR/pull-$number")"
+state="$(jq -cn --arg main "$main" --arg tip "$tip" --arg ref "$ref" --arg pull "$pull" --argjson number "$number" \
+  --argjson subject "$(jq .variables.subject <<<"$body")" '
+  ($main | split(" ")) as $m | ($tip | split(" ")) as $t
+  | {data: {repository: ({id: "R_fixture", nameWithOwner: "devantler-tech/api-fixture",
+      defaultBranchRef: {target: {__typename: "Commit", oid: $m[0], tree: {oid: $m[1]}}},
+      ref: (if $tip == "" then null else {name: ($ref | ltrimstr("refs/heads/")), prefix: "refs/heads/",
+        target: {__typename: "Commit", oid: $t[0], committedDate: ($t[2] | tonumber | todate), tree: {oid: $t[1]}}} end)}
+      + (if $subject then {issueOrPullRequest: (if $pull == "" then {__typename: "Issue", number: $number}
+          else {__typename: "PullRequest", number: $number, headRefOid: $pull} end)} else {} end))}}')"
+if [[ "${FAKE_READ_WHEN:-always}" == always || "${FAKE_READ_WHEN:-always}" == "$when" ]]; then
+  [[ -z "${FAKE_READ_RAW+set}" ]] || answer "$FAKE_READ_RAW" "${FAKE_READ_RC:-0}"
+  state="$(jq -c "${FAKE_READ_FILTER:-.}" <<<"$state")"
+  answer "$state" "${FAKE_READ_RC:-0}"
+fi
+answer "$state"
+FAKE
+chmod +x "$api_shim/git" "$api_shim/sleep" "$api_shim/gh"
+
+# api <args...> — the helper on the API transport. Sets rc, out and err; the
+# fault switches are whatever the caller put in the environment. Each call
+# starts from empty logs, so the assertions below are about that call alone.
+rc="" out="" err=""
+api() {
+  rm -f "$api_dir/calls" "$api_dir/moves" "$api_dir/posts" "$api_dir/reads" "$api_dir/hooked" \
+    "$api_dir/moved-from" "$api_dir/stale-reads" "$api_dir/sleeps"
+  rc=0
+  FAKE_GIT="$real_git_api" FAKE_BARE="$bare" FAKE_DIR="$api_dir" PATH="$api_shim:$PATH" \
+    "$tool" "$@" --transport api --repo "$API_REPO" >"$tmp/api-out" 2>"$tmp/api-err" || rc=$?
+  out="$(cat "$tmp/api-out")" err="$(cat "$tmp/api-err")"
+}
+tip_of() { git --git-dir="$bare" for-each-ref --format='%(objectname)' "refs/heads/agent-claim/$1"; }
+moves() { if [[ -f "$api_dir/moves" ]]; then grep -c . "$api_dir/moves"; else echo 0; fi; }
+posts() { if [[ -f "$api_dir/posts" ]]; then grep -c . "$api_dir/posts"; else echo 0; fi; }
+says() { # <description> <text>
+  if [[ "$err" == *"$2"* ]]; then pass "$1"; else fail "$1 (stderr: $err)"; fi
+}
+silent_on() { # <description> <text>
+  if [[ "$err" == *"$2"* ]]; then fail "$1 (stderr: $err)"; else pass "$1"; fi
+}
+is_sha() { if [[ "$2" =~ ^[0-9a-f]{40}$ ]]; then pass "$1"; else fail "$1 (got '$2')"; fi; }
+main_tree="$(git --git-dir="$bare" rev-parse 'main^{tree}')"
+main_tip="$(git --git-dir="$bare" rev-parse main)"
+# plant <issue> <age in seconds> — a claim tip of that age, on the remote only.
+plant() {
+  local when sha
+  when=$(( $(date -u +%s) - $2 ))
+  sha="$(GIT_AUTHOR_DATE="@$when +0000" GIT_COMMITTER_DATE="@$when +0000" git --git-dir="$bare" \
+    commit-tree "$main_tree" -p "$main_tip" -m "chore: planted agent-claim #$1")"
+  git --git-dir="$bare" update-ref "refs/heads/agent-claim/$1" "$sha"
+  printf '%s\n' "$sha"
+}
+drop() { git --git-dir="$bare" update-ref -d "refs/heads/agent-claim/$1"; }
+rival_tip() { # <label> — a commit nobody has published
+  git --git-dir="$bare" commit-tree "$main_tree" -p "$main_tip" -m "chore: rival $1"
+}
+# rival_hook <issue> <sha|absent> — the script that puts a rival there.
+rival_hook() {
+  if [[ "$2" == absent ]]; then
+    printf '"%s" --git-dir="%s" update-ref -d refs/heads/agent-claim/%s\n' "$real_git_api" "$bare" "$1"
+  else
+    printf '"%s" --git-dir="%s" update-ref refs/heads/agent-claim/%s %s\n' "$real_git_api" "$bare" "$1" "$2"
+  fi > "$tmp/rival-hook"
+}
+
+# --- The life of one claim (traps 1, 5, 8, 12 and 17). ------------------------
+api acquire 7101
+a1="$out"
+check "api: acquire exits 0" 0 "$rc"
+is_sha "api trap8: acquire stdout is exactly one full sha" "$a1"
+check "api trap1: the remote tip is the acquired sha" "$a1" "$(tip_of 7101)"
+check "api trap17: the candidate asks for nothing but message, parents and tree" "message parents tree" \
+  "$(jq -r 'keys | join(" ")' "$api_dir/posts")"
+check "api trap6: the claim's parent is the remote default tip" "$main_tip" "$(jq -r '.parents[0]' "$api_dir/posts")"
+check "api trap13: the claim carries its parent's tree" "$main_tree" "$(jq -r .tree "$api_dir/posts")"
+check "api: the create swaps from absent, without force" \
+  "refs/heads/agent-claim/7101 0000000000000000000000000000000000000000 $a1 false" "$(cat "$api_dir/moves")"
+message="$(jq -r .message "$api_dir/posts")"
+if [[ "$message" =~ ^chore:\ agent-claim\ \#7101\ nonce=[0-9a-f]{32}$ ]]; then
+  pass "api trap3: the message carries a nonce"
+else
+  fail "api trap3: the message carries a nonce (got '$message')"
+fi
+api verify 7101 "$a1"
+check "api: verify exits 0 for the holder" "0 $a1" "$rc $out"
+api verify 7101 "${a1:0:10}"
+check "api: verify accepts an abbreviation of the tip" "0 $a1" "$rc $out"
+api verify 7101 deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
+check "api: verify of a foreign sha exits 1" "1 " "$rc $out"
+api tip 7101
+check "api: tip prints the tip" "0 $a1" "$rc $out"
+api is-stale 7101
+check "api: a fresh claim is live" 1 "$rc"
+says "api: a live claim says so" "LIVE — tip $a1"
+api acquire 7101
+check "api trap1: a second acquire loses, with nothing on stdout" "1 " "$rc $out"
+says "api trap1: the loss is reported as a loss" "LOST"
+check "api trap1: a lost acquire creates and moves nothing" "0 0" "$(posts) $(moves)"
+api renew 7101 "$a1"
+a2="$out"
+check "api trap12: renew exits 0" 0 "$rc"
+is_sha "api trap12: renew stdout is exactly one full sha" "$a2"
+check "api trap12: the renewed sha is a new one and the tip" "new $a2" \
+  "$([[ "$a2" != "$a1" ]] && echo new) $(tip_of 7101)"
+check "api trap12: renew swaps from the held sha, without force" \
+  "refs/heads/agent-claim/7101 $a1 $a2 false" "$(cat "$api_dir/moves")"
+check "api trap12: the renewed claim descends from the held one" "$a1" "$(jq -r '.parents[0]' "$api_dir/posts")"
+api renew 7101 "$a1"
+check "api trap5: a replaced token cannot renew" "1 " "$rc $out"
+api retire 7101 "$a1"
+check "api trap5: a replaced token cannot retire" 1 "$rc"
+check "api trap5: the replaced token moved nothing" "$a2 0" "$(tip_of 7101) $(moves)"
+api retire 7101 "${a2:0:12}"
+check "api trap5: retire refuses an abbreviated token" "2 $a2" "$rc $(tip_of 7101)"
+api renew 7101 "${a2:0:12}"
+check "api trap5: renew refuses an abbreviated token" "2 $a2" "$rc $(tip_of 7101)"
+api retire 7101 "$a2"
+check "api: the holder retires" 0 "$rc"
+check "api trap5: retire is a compare-and-delete" \
+  "refs/heads/agent-claim/7101 $a2 0000000000000000000000000000000000000000 false" "$(cat "$api_dir/moves")"
+check "api: the claim is gone" "" "$(tip_of 7101)"
+api retire 7101 "$a2"
+check "api: retire is idempotent" "0 0" "$rc $(moves)"
+for command in verify renew; do
+  api "$command" 7101 "$a2"
+  check "api: $command of an absent claim exits 1" "1 " "$rc $out"
+done
+for command in tip is-stale; do
+  api "$command" 7101
+  check "api: $command of an absent claim exits 1" "1 " "$rc $out"
+done
+
+# --- Trap 3 — identical candidates are one commit; only the nonce parts them. ---
+same_body="$(jq -cn --arg t "$main_tree" --arg p "$main_tip" '{message: "chore: agent-claim #7103", tree: $t, parents: [$p]}')"
+fake_post() {
+  FAKE_GIT="$real_git_api" FAKE_BARE="$bare" FAKE_DIR="$api_dir" FAKE_DATE=1795953600 \
+    "$api_shim/gh" api --hostname github.com -X POST "repos/$API_REPO/git/commits" --input - <<<"$same_body" | jq -r .sha
+}
+check "api trap3 RED: the same request in the same second is the same commit" "$(fake_post)" "$(fake_post)"
+export FAKE_DATE
+FAKE_DATE="$(date -u +%s)"
+api acquire 7103
+first3="$out"
+drop 7103
+api acquire 7103
+check "api trap3 GREEN: the same claim in the same second is another commit" "0 other" \
+  "$rc $([[ "$out" != "$first3" ]] && echo other)"
+drop 7103
+unset FAKE_DATE
+PATH="$entropy_shim:$PATH" api acquire 7103
+check "api trap3: unavailable entropy exits 2 and creates nothing" "2  0 " "$rc $out $(posts) $(tip_of 7103)"
+
+# --- Two claimants meet at the swap: exactly one wins (traps 1 and 2). ---------
+for round in 1 2 3; do
+  rm -f "$api_dir"/barrier-*
+  export FAKE_DATE FAKE_BARRIER=2
+  FAKE_DATE="$(date -u +%s)"
+  for who in left right; do
+    ( api_rc=0
+      FAKE_GIT="$real_git_api" FAKE_BARE="$bare" FAKE_DIR="$api_dir" PATH="$api_shim:$PATH" \
+        "$tool" acquire 7102 --transport api --repo "$API_REPO" >"$tmp/race-$who" 2>"$tmp/race-err-$who" || api_rc=$?
+      echo "$api_rc" > "$tmp/race-rc-$who" ) &
+  done
+  wait
+  unset FAKE_DATE FAKE_BARRIER
+  check "api race $round: one claimant wins and the other loses" "0 1" \
+    "$(sort "$tmp/race-rc-left" "$tmp/race-rc-right" | tr '\n' ' ' | sed 's/ $//')"
+  winner="$(cat "$tmp/race-left" "$tmp/race-right")"
+  is_sha "api race $round: only the winner prints a token" "$winner"
+  check "api race $round: the tip is the winner's" "$winner" "$(tip_of 7102)"
+  drop 7102
+done
+rm -f "$api_dir"/barrier-*
+
+# --- A rival lands between the read and the swap (traps 2 and 5). --------------
+rival="$(rival_tip acquire)"
+rival_hook 7104 "$rival"
+FAKE_BEFORE_MOVE="$tmp/rival-hook" api acquire 7104
+check "api trap5: an acquire beaten to the swap loses" "1 " "$rc $out"
+says "api trap5: it names the tip that won" "LOST — tip $rival is not ours"
+check "api trap5: the rival's claim survives the acquire" "$rival 1" "$(tip_of 7104) $(moves)"
+drop 7104
+held="$(plant 7104 60)"
+rival="$(rival_tip renew)"
+rival_hook 7104 "$rival"
+FAKE_BEFORE_MOVE="$tmp/rival-hook" api renew 7104 "$held"
+check "api trap5: a renew beaten to the swap loses" "1 " "$rc $out"
+check "api trap5: the rival's claim survives the renew" "$rival" "$(tip_of 7104)"
+held="$(plant 7104 60)"
+rival="$(rival_tip retire)"
+rival_hook 7104 "$rival"
+FAKE_BEFORE_MOVE="$tmp/rival-hook" api retire 7104 "$held"
+check "api trap5: a retire beaten to the swap loses" 1 "$rc"
+check "api trap5: the rival's claim survives the retire" "$rival" "$(tip_of 7104)"
+held="$(plant 7104 60)"
+rival_hook 7104 "$rival"
+FAKE_BEFORE_MOVE="$tmp/rival-hook" FAKE_ERRORS_RC=0 api retire 7104 "$held"
+check "api trap2: an answer with errors is no success, whatever gh's status" "1 $rival" "$rc $(tip_of 7104)"
+held="$(plant 7104 60)"
+rival_hook 7104 "$rival"
+FAKE_BEFORE_MOVE="$tmp/rival-hook" FAKE_MOVE=lie FAKE_LIE_RC=1 api retire 7104 "$held"
+check "api trap2: a failing status is no success, whatever the answer" "1 $rival" "$rc $(tip_of 7104)"
+held="$(plant 7104 10800)"
+renewed="$(git --git-dir="$bare" commit-tree "$main_tree" -p "$held" -m "chore: the holder renews")"
+rival_hook 7104 "$renewed"
+FAKE_BEFORE_MOVE="$tmp/rival-hook" api acquire 7104 --takeover
+check "api trap5: a takeover loses to the holder's own renewal" "1 " "$rc $out"
+check "api trap5: the renewed claim survives the takeover" "$renewed" "$(tip_of 7104)"
+held="$(plant 7104 10800)"
+rival_hook 7104 absent
+FAKE_BEFORE_MOVE="$tmp/rival-hook" api acquire 7104 --takeover
+check "api trap7: a takeover of a claim retired meanwhile is UNKNOWN, not lost" 2 "$rc"
+check "api trap7: and it creates no claim the swap did not allow" "" "$(tip_of 7104)"
+is_sha "api trap15: it returns the candidate token" "$out"
+# The other order: the swap lands, and somebody else has claimed it again before
+# the retire is read back.
+held="$(plant 7104 60)"
+rival="$(rival_tip again)"
+rival_hook 7104 "$rival"
+FAKE_AFTER_MOVE="$tmp/rival-hook" api retire 7104 "$held"
+check "api: a retired claim that was claimed again still counts as retired" "0 $rival" "$rc $(tip_of 7104)"
+drop 7104
+
+# --- The answer to the swap never decides; the tip does (traps 2, 7 and 11). ---
+for fault in fail-before lie refuse; do
+  FAKE_MOVE="$fault" api acquire 7105
+  check "api trap7: acquire with the swap answered '$fault' exits 2" 2 "$rc"
+  says "api trap7: acquire '$fault' is UNKNOWN" "UNKNOWN"
+  silent_on "api trap7: acquire '$fault' is never a lost race" "LOST"
+  is_sha "api trap15: acquire '$fault' returns the candidate token" "$out"
+  check "api trap7: acquire '$fault' leaves no claim" "" "$(tip_of 7105)"
+  held="$(plant 7105 60)"
+  FAKE_MOVE="$fault" api renew 7105 "$held"
+  check "api trap12: renew with the swap answered '$fault' exits 2 and keeps the held tip" "2 $held" "$rc $(tip_of 7105)"
+  silent_on "api trap12: renew '$fault' is never a lost race" "LOST"
+  is_sha "api trap15: renew '$fault' returns the candidate token" "$out"
+  FAKE_MOVE="$fault" api retire 7105 "$held"
+  check "api trap11: retire with the swap answered '$fault' exits 2 and keeps the tip" "2  $held" "$rc $out $(tip_of 7105)"
+  drop 7105
+  held="$(plant 7105 10800)"
+  FAKE_MOVE="$fault" api acquire 7105 --takeover
+  check "api trap4: takeover with the swap answered '$fault' exits 2 and keeps the stale tip" "2 $held" "$rc $(tip_of 7105)"
+  silent_on "api trap4: takeover '$fault' is never a lost race" "LOST"
+  drop 7105
+done
+for fault in fail-after garble-after; do
+  FAKE_MOVE="$fault" api acquire 7106
+  check "api trap2: acquire wins by its tip when the answer was '$fault'" "0 $(tip_of 7106)" "$rc $out"
+  is_sha "api trap2: and that tip is a claim" "$out"
+  held="$out"
+  FAKE_MOVE="$fault" api renew 7106 "$held"
+  check "api trap2: renew holds by its tip when the answer was '$fault'" "0 $(tip_of 7106)" "$rc $out"
+  FAKE_MOVE="$fault" api retire 7106 "$out"
+  check "api trap2: retire is done when the tip is gone and the answer was '$fault'" "0 " "$rc $(tip_of 7106)"
+done
+
+# --- A tip that cannot be read after the swap (traps 11 and 15). ---------------
+FAKE_READ_WHEN=post FAKE_READ_RAW='{"message":"502"}' FAKE_READ_RC=1 api acquire 7107
+check "api trap15: an unreadable tip after the swap exits 2" 2 "$rc"
+says "api trap15: it is UNKNOWN" "UNKNOWN — the claim may have been published"
+check "api trap15: it returns the token that is in fact live" "$(tip_of 7107)" "$out"
+is_sha "api trap15: which is a claim" "$out"
+check "api trap15: the tip was read five times before giving up" "5 4" \
+  "$(( $(grep -c . "$api_dir/reads") - 1 )) $(grep -c . "$api_dir/sleeps")"
+held="$out"
+FAKE_READ_WHEN=post FAKE_READ_RAW='' FAKE_READ_RC=0 api renew 7107 "$held"
+check "api trap15: renew with an empty answer after the swap exits 2 with the live token" "2 $(tip_of 7107)" "$rc $out"
+check "api trap15: renew did publish" other "$([[ "$out" != "$held" ]] && echo other)"
+says "api trap15: renew says that it may have" "UNKNOWN — renew may have updated agent-claim/7107"
+held="$out"
+FAKE_READ_WHEN=post FAKE_READ_RAW='' FAKE_READ_RC=0 FAKE_MOVE=fail-before api retire 7107 "$held"
+check "api trap11: a failed delete whose tip cannot be read is UNKNOWN" "2  $held" "$rc $out $(tip_of 7107)"
+FAKE_READ_WHEN=post FAKE_READ_FILTER='del(.data.repository.ref)' api retire 7107 "$held"
+check "api trap11: a delete whose tip cannot be read is UNKNOWN too" "2 " "$rc $out"
+says "api trap11: it says so" "UNKNOWN — retire of agent-claim/7107 could not be confirmed"
+api retire 7107 "$held"
+check "api trap11: the retry settles it" "0 " "$rc $(tip_of 7107)"
+# GitHub can show the previous value for a moment: that is not a verdict.
+FAKE_STALE_READS=3 api acquire 7108
+check "api trap2: late reads of 'absent' do not hide a won claim" "0 $(tip_of 7108)" "$rc $out"
+is_sha "api trap2: which is a claim" "$out"
+held="$out"
+FAKE_STALE_READS=3 api renew 7108 "$held"
+check "api trap2: late reads of the old tip do not hide a renewal" "0 $(tip_of 7108)" "$rc $out"
+FAKE_STALE_READS=3 api retire 7108 "$out"
+check "api trap2: late reads of the old tip do not hide a retirement" "0 " "$rc $(tip_of 7108)"
+# Even a late read that shows a claim retired before ours is not a lost race
+# while GitHub says the swap was made.
+FAKE_STALE_READS=2 FAKE_STALE_TIP="$held" api acquire 7108
+check "api trap2: late reads of an earlier claim do not hide a won one" "0 $(tip_of 7108)" "$rc $out"
+held="$out"
+FAKE_STALE_READS=2 FAKE_MOVE=fail-after api renew 7108 "$held"
+check "api trap2: nor do late reads of the old tip when the answer was a failure" "0 $(tip_of 7108)" "$rc $out"
+drop 7108
+held="$(plant 7108 10800)"
+FAKE_STALE_READS=4 api acquire 7108 --takeover
+check "api trap2: late reads of the stale tip do not hide a takeover" "0 $(tip_of 7108)" "$rc $out"
+drop 7108
+
+# --- An answer that cannot be read is never "absent" and never a lost race. ----
+held="$(plant 7109 10800)"
+unreadable=0
+while IFS= read -r row; do
+  [[ -n "$row" ]] || continue
+  unreadable=$((unreadable + 1))
+  name="${row%%|*}"
+  filter="${row#*|}"
+  # Every command reads through the same function, so each command meets the
+  # first two rows, and every row meets the two commands that could do damage.
+  commands="retire takeover"
+  [[ "$unreadable" -gt 2 ]] || commands="tip verify is-stale renew retire acquire takeover"
+  for command in $commands; do
+    case "$command" in
+      tip | is-stale | acquire) set -- "$command" 7109 ;;
+      verify | renew | retire) set -- "$command" 7109 "$held" ;;
+      takeover) set -- acquire 7109 --takeover ;;
+    esac
+    case "$name" in
+      raw-*) FAKE_READ_RAW="$filter" api "$@" ;;
+      failed-*) FAKE_READ_RAW="$filter" FAKE_READ_RC=1 api "$@" ;;
+      status-*) FAKE_READ_FILTER="$filter" FAKE_READ_RC=1 api "$@" ;;
+      *) FAKE_READ_FILTER="$filter" api "$@" ;;
+    esac
+    check "api unreadable ($name): $command exits 2, says nothing on stdout and changes nothing" "2  0 0 $held" \
+      "$rc $out $(posts) $(moves) $(tip_of 7109)"
+    silent_on "api unreadable ($name): $command claims neither a loss nor an absence" "LOST"
+    silent_on "api unreadable ($name): $command is not told there is nothing there" "nothing to"
+  done
+  # A fault in anything but the claim itself is just as unreadable when no claim
+  # is there, and that is where it could be taken for "absent".
+  case "$name" in
+    another-ref | another-prefix | tip-* | short-tip | zero-tip | no-tip* | no-date | odd-date | date-*) continue ;;
+    raw-*) FAKE_READ_RAW="$filter" api retire 7119 "$held" ;;
+    failed-*) FAKE_READ_RAW="$filter" FAKE_READ_RC=1 api retire 7119 "$held" ;;
+    status-*) FAKE_READ_FILTER="$filter" FAKE_READ_RC=1 api retire 7119 "$held" ;;
+    *) FAKE_READ_FILTER="$filter" api retire 7119 "$held" ;;
+  esac
+  check "api unreadable ($name): an absent claim is UNKNOWN too" "2  0" "$rc $out $(moves)"
+done <<'ROWS'
+no-ref-field|del(.data.repository.ref)
+failed-5xx|{"message":"Bad gateway"}
+status-only|.
+raw-empty|
+raw-truncated|{"data":{"repository":
+raw-html|<html>502</html>
+raw-list|[]
+raw-null|null
+raw-null-data|{"data":null}
+failed-null-repository|{"data":{"repository":null},"errors":[{"type":"NOT_FOUND"}]}
+errors-beside-data|.errors = [{"message": "Something went wrong"}]
+two-answers|., .
+null-repository|.data.repository = null
+no-id|del(.data.repository.id)
+odd-id|.data.repository.id = "R x"
+no-name|del(.data.repository.nameWithOwner)
+another-repository|.data.repository.nameWithOwner = "devantler-tech/another"
+no-default|.data.repository.defaultBranchRef = null
+short-default|.data.repository.defaultBranchRef.target.oid = "abc123"
+no-default-tree|del(.data.repository.defaultBranchRef.target.tree)
+default-not-a-commit|.data.repository.defaultBranchRef.target.__typename = "Tag"
+another-ref|.data.repository.ref.name = "agent-claim/71090"
+another-prefix|.data.repository.ref.prefix = "refs/tags/"
+tip-not-a-commit|.data.repository.ref.target.__typename = "Tag"
+short-tip|.data.repository.ref.target.oid |= .[0:12]
+zero-tip|.data.repository.ref.target.oid = "0000000000000000000000000000000000000000"
+no-tip|del(.data.repository.ref.target.oid)
+no-tip-tree|del(.data.repository.ref.target.tree)
+no-date|del(.data.repository.ref.target.committedDate)
+odd-date|.data.repository.ref.target.committedDate = "yesterday"
+date-before-1970|.data.repository.ref.target.committedDate = "1960-01-01T00:00:00Z"
+ROWS
+check "api unreadable: fixture — every row ran" 31 "$unreadable"
+drop 7109
+
+# --- A candidate GitHub did not create, sign or keep (traps 13, 17 and 9). -----
+candidate_fault() { # <name> [every] — the switch is in the environment
+  local name="$1" held
+  api acquire 7110
+  check "api candidate ($name): acquire exits 2, publishes nothing and prints no token" "2  0 " \
+    "$rc $out $(moves) $(tip_of 7110)"
+  # Renewal and takeover build their candidate with the same function.
+  [[ "${2-}" == every ]] || return 0
+  held="$(plant 7110 60)"
+  api renew 7110 "$held"
+  check "api candidate ($name): renew exits 2 and keeps the held tip" "2  0 $held" \
+    "$rc $out $(moves) $(tip_of 7110)"
+  held="$(plant 7110 10800)"
+  api acquire 7110 --takeover
+  check "api candidate ($name): takeover exits 2 and keeps the stale tip" "2  0 $held" \
+    "$rc $out $(moves) $(tip_of 7110)"
+  drop 7110
+}
+FAKE_UNSIGNED=1 candidate_fault "not signed, as for a personal token" every
+FAKE_POST_RAW='{"message":"Bad gateway"}' FAKE_POST_RC=1 candidate_fault "create failed"
+FAKE_POST_RC=1 candidate_fault "create answered whole, with a failure status"
+FAKE_BACK_RC=1 candidate_fault "read-back whole, with a failure status"
+FAKE_POST_RAW='{"sha":' candidate_fault "create answer truncated"
+FAKE_POST_RAW='' candidate_fault "create answer empty"
+FAKE_POST_FILTER='del(.sha)' candidate_fault "create answer without a sha"
+FAKE_POST_FILTER='.sha |= .[0:12]' candidate_fault "create answer with a short sha"
+FAKE_POST_FILTER='., .' candidate_fault "two create answers"
+FAKE_BACK_RAW='{"message":"Bad gateway"}' FAKE_BACK_RC=1 candidate_fault "read-back failed" every
+FAKE_BACK_RAW='' candidate_fault "read-back empty"
+FAKE_BACK_RAW='{"sha":' candidate_fault "read-back truncated"
+FAKE_BACK_FILTER='., .' candidate_fault "two read-backs"
+while IFS='|' read -r name filter; do
+  FAKE_BACK_FILTER="$filter" candidate_fault "$name"
+done <<'ROWS'
+no verification|del(.verification)
+verified is not a boolean|.verification.verified = "true"
+another reason than valid|.verification.reason = "unknown_key"
+no reason|del(.verification.reason)
+another sha|.sha = "1111111111111111111111111111111111111111"
+another tree|.tree.sha = "1111111111111111111111111111111111111111"
+another parent|.parents[0].sha = "1111111111111111111111111111111111111111"
+a second parent|.parents += [{"sha": "1111111111111111111111111111111111111111"}]
+no parents|.parents = []
+another message|.message = "chore: agent-claim"
+no committer date|del(.committer.date)
+ROWS
+FAKE_POST_FILTER='.sha = "../../../../user"' candidate_fault "create answer that is a path"
+check "api candidate: a sha that is a path is never requested" "GET graphql POST repos/$API_REPO/git/commits" \
+  "$(tr '\n' ' ' < "$api_dir/calls" | sed 's/ $//')"
+FAKE_UNSIGNED=1 api acquire 7110
+says "api trap17: an unsigned candidate is named as such" "did not sign and verify the claim candidate"
+FAKE_DATE=$(( $(date -u +%s) - 1200 )) candidate_fault "a lease clock twenty minutes behind" every
+FAKE_DATE=$(( $(date -u +%s) + 1200 )) candidate_fault "a lease clock twenty minutes ahead"
+export GIT_AUTHOR_DATE="2020-01-01T00:00:00Z" GIT_COMMITTER_DATE="2020-01-01T00:00:00Z"
+api acquire 7110
+unset GIT_AUTHOR_DATE GIT_COMMITTER_DATE
+check "api trap9: inherited Git dates do not reach the claim" "0 message parents tree" \
+  "$rc $(jq -r 'keys | join(" ")' "$api_dir/posts")"
+api is-stale 7110
+check "api trap9: the claim's lease is fresh" 1 "$rc"
+drop 7110
+
+# --- Takeover: the lease and the swap (traps 4, 5 and 14). ---------------------
+held="$(plant 7111 60)"
+api acquire 7111 --takeover
+check "api trap4: takeover of a live claim is refused" "1  0 $held" "$rc $out $(moves) $(tip_of 7111)"
+says "api trap4: the refusal names the lease" "REFUSED takeover — claim is still within the 2h lease"
+held="$(plant 7111 7100)"
+api acquire 7111 --takeover
+check "api trap4: takeover just inside the lease is refused" "1 $held" "$rc $(tip_of 7111)"
+api is-stale 7111
+check "api trap4: a claim just inside the lease is live" 1 "$rc"
+held="$(plant 7111 -7200)"
+api acquire 7111 --takeover
+check "api trap4: a claim dated ahead of this host is live" "1 $held" "$rc $(tip_of 7111)"
+held="$(plant 7111 7260)"
+api is-stale 7111
+check "api trap4: a claim just past the lease is stale" 0 "$rc"
+api acquire 7111
+check "api trap4: a stale claim is still held without --takeover" "1  $held" "$rc $out $(tip_of 7111)"
+for lease in 0 1; do
+  api acquire 7111 --takeover --lease-hours "$lease"
+  check "api trap14: a ${lease}h lease is refused before any call" "2 $held absent" \
+    "$rc $(tip_of 7111) $([[ -f "$api_dir/calls" ]] && echo called || echo absent)"
+done
+api acquire 7111 --takeover --lease-hours 3
+check "api trap4: a longer lease is respected" "1 $held" "$rc $(tip_of 7111)"
+api acquire 7111 --takeover
+check "api trap4: takeover past the lease exits 0" "0 $(tip_of 7111)" "$rc $out"
+is_sha "api trap8: takeover stdout is exactly one full sha" "$out"
+check "api trap4: takeover is ONE swap from the judged tip, so the ref is never absent in between" \
+  "refs/heads/agent-claim/7111 $held $out true" "$(cat "$api_dir/moves")"
+api acquire 7111 --takeover
+check "api trap4: a third claimant loses to the takeover" 1 "$rc"
+drop 7111
+api acquire 7111 --takeover
+check "api trap4: takeover of a free number is an ordinary create" \
+  "0 refs/heads/agent-claim/7111 0000000000000000000000000000000000000000 $out false" "$rc $(cat "$api_dir/moves")"
+drop 7111
+
+# --- Trap 16 — a pull-request number needs the head that was re-read. ----------
+head1="$(rival_tip head-1)"
+head2="$(rival_tip head-2)"
+held="$(plant 7112 10800)"
+echo "$head2" > "$api_dir/pull-7112"
+api acquire 7112 --takeover
+check "api trap16: takeover without --pr-head exits 2" "2  0 $held" "$rc $out $(posts) $(tip_of 7112)"
+says "api trap16: the refusal asks for the head that was re-read" "is a pull request"
+silent_on "api trap16: the refusal does not print the current head" "$head2"
+api acquire 7112 --takeover --pr-head "$head1"
+check "api trap16: takeover naming a head that moved exits 1" "1  0 $held" "$rc $out $(posts) $(tip_of 7112)"
+says "api trap16: a moved head is refused as a moved head" "not the head you re-read"
+silent_on "api trap16: that refusal does not print the current head either" "$head2"
+while IFS='|' read -r name filter; do
+  for given in none current; do
+    set -- acquire 7112 --takeover
+    [[ "$given" == none ]] || set -- "$@" --pr-head "$head2"
+    FAKE_READ_FILTER="$filter" api "$@"
+    check "api trap16: $name is UNKNOWN (--pr-head: $given)" "2  0 $held" "$rc $out $(posts) $(tip_of 7112)"
+    silent_on "api trap16: $name is not read as an issue (--pr-head: $given)" "is not a pull request"
+  done
+done <<'ROWS'
+a missing subject|del(.data.repository.issueOrPullRequest)
+a null subject|.data.repository.issueOrPullRequest = null
+another number|.data.repository.issueOrPullRequest.number = 1
+another kind|.data.repository.issueOrPullRequest.__typename = "Discussion"
+a missing kind|del(.data.repository.issueOrPullRequest.__typename)
+a missing head|del(.data.repository.issueOrPullRequest.headRefOid)
+a short head|.data.repository.issueOrPullRequest.headRefOid |= .[0:12]
+ROWS
+api acquire 7112 --takeover --pr-head "$head2"
+check "api trap16: takeover naming the current head exits 0" "0 $(tip_of 7112)" "$rc $out"
+case "$(jq -r .message "$api_dir/posts")" in
+  *" takeover-pr-head=$head2") pass "api trap16: the claim commit records the head" ;;
+  *) fail "api trap16: the claim commit records the head" ;;
+esac
+api acquire 7112 --takeover --pr-head "$head2"
+check "api trap16: the current head does not take over a live claim" 1 "$rc"
+drop 7112
+api acquire 7112 --takeover --pr-head "$head1"
+check "api trap16: with no tip left, a moved head is still refused" "1 " "$rc $(tip_of 7112)"
+api acquire 7112 --takeover
+check "api trap16: with no tip left, the head is still required" "2 " "$rc $(tip_of 7112)"
+api acquire 7112
+check "api trap16: a plain acquire of a free pull-request number needs no head" 0 "$rc"
+drop 7112
+held="$(plant 7113 10800)"
+api acquire 7113 --takeover --pr-head "$head2"
+check "api trap16: --pr-head on an issue number exits 2" "2 $held" "$rc $(tip_of 7113)"
+says "api trap16: it is refused as not a pull request" "is not a pull request"
+api acquire 7113 --takeover
+check "api trap16: an issue-number takeover needs no head" 0 "$rc"
+drop 7113
+
+# --- Trap 10 — the repository is named, and answers by exactly that name. ------
+api_usage() { # <description> <args...>
+  local description="$1"
+  shift
+  rm -f "$api_dir/calls" "$api_dir/unexpected"
+  rc=0
+  FAKE_GIT="$real_git_api" FAKE_BARE="$bare" FAKE_DIR="$api_dir" PATH="$api_shim:$PATH" \
+    "$tool" "$@" >"$tmp/api-out" 2>"$tmp/api-err" || rc=$?
+  check "api trap10: $description exits 2 before any call" "2 none" \
+    "$rc $([[ -f "$api_dir/calls" ]] && echo called || echo none)"
+}
+api_usage "no repository" tip 7114 --transport api
+api_usage "an empty repository" tip 7114 --transport api --repo ""
+api_usage "a bare name" tip 7114 --transport api --repo api-fixture
+api_usage "a path" tip 7114 --transport api --repo ../api-fixture
+api_usage "a parent directory as the name" tip 7114 --transport api --repo devantler-tech/..
+api_usage "three segments" tip 7114 --transport api --repo devantler-tech/api-fixture/x
+api_usage "a query string" tip 7114 --transport api --repo 'devantler-tech/api-fixture?x=1'
+api_usage "--repo-dir beside --repo" tip 7114 --transport api --repo "$API_REPO" --repo-dir "$clone_a"
+api_usage "--remote beside --repo" tip 7114 --transport api --repo "$API_REPO" --remote origin
+api_usage "--repo without --transport api" tip 7114 --repo "$API_REPO" --repo-dir "$clone_a"
+api_usage "an unknown transport" tip 7114 --transport ssh --repo "$API_REPO"
+api_usage "an empty transport" tip 7114 --transport "" --repo "$API_REPO"
+api_usage "a number that is not one" acquire 0 --transport api --repo "$API_REPO"
+api_usage "renew without a token" renew 7114 --transport api --repo "$API_REPO"
+api_usage "verify without a token" verify 7114 --transport api --repo "$API_REPO"
+api_usage "retire without a token" retire 7114 --transport api --repo "$API_REPO"
+held="$(plant 7114 60)"
+for other in devantler-tech/old-name devantler-tech/API-fixture devantler-tech/absent; do
+  API_REPO="$other" api retire 7114 "$held"
+  check "api trap10: $other is refused as UNKNOWN" "2  0 $held" "$rc $out $(moves) $(tip_of 7114)"
+done
+drop 7114
+empty_path="$tmp/empty-path"
+mkdir -p "$empty_path"
+ln -s "$(command -v bash)" "$empty_path/bash"
+ln -s /usr/bin/env "$empty_path/env"
+for missing in gh jq; do
+  rm -f "$empty_path/gh" "$empty_path/jq"
+  if [[ "$missing" == gh ]]; then ln -s "$(command -v jq)" "$empty_path/jq"; else ln -s "$api_shim/gh" "$empty_path/gh"; fi
+  rc=0
+  PATH="$empty_path" "$tool" tip 7114 --transport api --repo "$API_REPO" >"$tmp/api-out" 2>"$tmp/api-err" || rc=$?
+  check "api: without $missing the transport exits 2 and says so" "2 1" \
+    "$rc $(grep -c "needs $missing" "$tmp/api-err" || true)"
+done
+
+# --- The two transports arbitrate on the same ref. -----------------------------
+api acquire 7115
+held="$out"
+rc_git=0
+"$tool" acquire 7115 --repo-dir "$clone_a" >/dev/null 2>&1 || rc_git=$?
+check "api and git: git loses to an API claim" "1 $held" "$rc_git $(tip_of 7115)"
+check "api and git: git verifies an API claim" "$held" "$("$tool" verify 7115 "$held" --repo-dir "$clone_a" 2>/dev/null)"
+rc_git=0
+"$tool" is-stale 7115 --repo-dir "$clone_a" >/dev/null 2>&1 || rc_git=$?
+check "api and git: git reads an API claim's lease" 1 "$rc_git"
+api renew 7115 "$held"
+"$tool" retire 7115 "$out" --transport git --repo-dir "$clone_a" >/dev/null 2>&1
+check "api and git: git retires a renewed API claim" "" "$(tip_of 7115)"
+held="$("$tool" acquire 7115 --repo-dir "$clone_a" 2>/dev/null)"
+api acquire 7115
+check "api and git: the API loses to a git claim" "1  $held" "$rc $out $(tip_of 7115)"
+api verify 7115 "$held"
+check "api and git: the API verifies a git claim" "0 $held" "$rc $out"
+api retire 7115 "$held"
+check "api and git: the API retires a git claim" "0 " "$rc $(tip_of 7115)"
+check "api: no call left the modelled endpoints or the github.com host" none \
+  "$([[ -f "$api_dir/unexpected" ]] && cat "$api_dir/unexpected" || echo none)"
+check "api: the API transport ran no git" none "$([[ -f "$api_dir/git-calls" ]] && cat "$api_dir/git-calls" || echo none)"
+
+# ---------------------------------------------------------------------------
 test_run_finished=1
 if (( failures > 0 )); then
   printf '\n%d failure(s)\n' "$failures" >&2
