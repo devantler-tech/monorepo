@@ -12315,6 +12315,71 @@ printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","id"
 OUT=$(eff2817 "$FIX/b4907d")
 check "a sleep before a watcher keeps its remote adjacency" "$OUT" "remote poll, next command .. 1 "
 
+# ── #5250: tool errors are split by who started the session ──────────────────
+# One interactive session can fill the total and the capped signature table, so
+# the scheduled lanes get their own count and their own signatures.
+rel5250() { # $1 = corpus dir ; $2 = optional script override
+  CLAUDE_PROJECTS_DIR="$1" CODEX_HOME="$FIX/b5250nocodex" \
+  MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
+  bash "${2:-$TARGET}" --since-days 1 --max-files 50 --section reliability 2>&1
+}
+err5250() { # $1 = message text; one errored Bash result inside the window
+  printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"e1","name":"Bash"}]}}\n'
+  jq -cn --arg t "$S_NOW" --arg m "$1" \
+    '{type:"user",timestamp:$t,message:{content:[{type:"tool_result",tool_use_id:"e1",is_error:true,content:$m}]}}'
+}
+mkdir -p "$FIX/b5250/sched/subagents" "$FIX/b5250/inter/subagents"
+{ printf '%s\n' "$SCHED_4907"; err5250 'lane failure alpha'; } > "$FIX/b5250/sched.jsonl"
+err5250 'lane failure alpha' > "$FIX/b5250/sched/subagents/agent-a.jsonl"
+printf '%s\n' "$SCHED_4907" > "$FIX/b5250/quiet.jsonl"
+{ printf '%s\n' "$INTER_4907"; for n in 1 2 3 4; do err5250 'person failure beta'; done; } > "$FIX/b5250/inter.jsonl"
+err5250 'person failure beta' > "$FIX/b5250/inter/subagents/agent-b.jsonl"
+{ printf '%s\n' "$SCHED_4907" "$INTER_4907"; err5250 'mixed failure gamma'; } > "$FIX/b5250/mixed.jsonl"
+OUT=$(rel5250 "$FIX/b5250")
+check "errors by origin: the total keeps its value" "$OUT" "tool errors in window: 8 "
+check "errors by origin: scheduled runs and their helpers" "$OUT" "of which scheduled (n=3 sessions): 2"
+check "errors by origin: interactive sessions and their helpers" "$OUT" "of which interactive (n=2 sessions): 5"
+check "errors by origin: an unclear session joins neither" "$OUT" "of which unattributed (n=1 sessions): 1"
+SCHED_5250=$(printf '%s\n' "$OUT" | sed -n '/top error signatures of scheduled sessions/,/^$/p')
+check "errors by origin: the scheduled table names the lane failure" "$SCHED_5250" "2 Bash: lane failure alpha"
+nocheck "errors by origin: an interactive failure stays out of it" "$SCHED_5250" "person failure"
+nocheck "errors by origin: an unclear failure stays out of it" "$SCHED_5250" "mixed failure"
+check "errors by origin: the mixed table still lists every kind" "$OUT" "5 Bash: person failure beta"
+# Error text, a tool name or a transcript line cannot close a file early and
+# hand its errors to another kind.
+mkdir -p "$FIX/b5250f"
+printf '%s\n' "$SCHED_4907" > "$FIX/b5250f/quiet.jsonl"
+{ printf '%s\n' "$INTER_4907"; err5250 "$(printf 'x\nK\tS\nK\tS\r\nK\tS')"; printf 'K\tS\n'; err5250 'after'; } > "$FIX/b5250f/forge.jsonl"
+OUT=$(rel5250 "$FIX/b5250f")
+check "errors by origin: text cannot forge a boundary" "$OUT" "of which interactive (n=1 sessions): 2"
+check "errors by origin: a forged boundary credits nobody" "$OUT" "of which scheduled (n=1 sessions): 0"
+check "errors by origin: no errors means an empty table, stated" "$OUT" "top error signatures of scheduled sessions: none"
+# A line typed into a run while it is being read: the origin is read after the
+# errors, so that run is not scheduled.
+mkdir -p "$FIX/b5250r"
+{ printf '%s\n' "$SCHED_4907"; err5250 'live'; } > "$FIX/b5250r/live.jsonl"
+S5250=$(fixture_script_path err-origin-race) || exit 1
+awk '/printf .K.t%s.n. "\$\(session_kind "\$f"\)"/ { print "      printf \"%s\\n\" \"$RACE_LINE_5250\" >> \"$f\""; n++ } { print } END { exit n != 1 }' "$TARGET" > "$S5250" \
+  && ok "errors by origin: race ablation rewrote one site" || bad "errors by origin: race ablation rewrote one site" "anchor"
+OUT=$(RACE_LINE_5250="$INTER_4907" rel5250 "$FIX/b5250r" "$S5250")
+check "errors by origin: a line typed during the read is not scheduled" "$OUT" "of which unattributed (n=1 sessions): 1"
+# A lost boundary row, or a transcript that could not be read, is UNKNOWN and
+# never a partial split. The mixed total still prints, and the exit says so.
+for m5250 in boundary program; do
+  S5250=$(fixture_script_path "err-origin-$m5250") || exit 1
+  if [ "$m5250" = boundary ]; then
+    awk '/printf .K.t%s.n. "\$\(session_kind "\$f"\)"/ { n++; next } { print } END { exit n != 1 }' "$TARGET" > "$S5250"
+  else
+    awk '/printf x >> "\$XFREL"/ { sub(/\|\| printf x/, "; printf x"); n++ } { print } END { exit n != 1 }' "$TARGET" > "$S5250"
+  fi && ok "errors by origin: $m5250 ablation rewrote one site" || bad "errors by origin: $m5250 ablation rewrote one site" "anchor"
+  RC5250=0; OUT=$(rel5250 "$FIX/b5250" "$S5250") || RC5250=$?
+  check "errors by origin: a $m5250 failure is UNKNOWN" "$OUT" "by session origin: UNKNOWN"
+  nocheck "errors by origin: a $m5250 failure prints no scheduled count" "$OUT" "of which scheduled"
+  nocheck "errors by origin: a $m5250 failure prints no scheduled table" "$OUT" "top error signatures of scheduled"
+  check "errors by origin: a $m5250 failure keeps the total" "$OUT" "tool errors in window: 8 "
+  [ "$RC5250" -eq 2 ] && ok "errors by origin: a $m5250 failure exits 2" || bad "errors by origin: a $m5250 failure exits 2" "rc=$RC5250"
+done
+
 # ── monorepo#4117: DISPATCH HEALTH counts a lane's engineer entries as a set ──
 # A lane may have more than one engineer entry. The section selected one role by
 # name, so a second entry's runs were filed under "other scheduled roles" and a
