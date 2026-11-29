@@ -3,9 +3,10 @@
 Status: Accepted. The maintainer delegated the design on 2026-11-24, and on 2026-11-25 chose one
 broker and the botantler Apps for every caller, behind a caller gate. Later that day he limited the
 brokers to his own systems, set work outside his organization apart on a broker of its own, and
-made the two botantler Apps interchangeable.
+made the two botantler Apps interchangeable. On 2026-11-28 he chose a public issuer for the
+platform's workloads, and confirmed one pool of Apps.
 
-Date: 2026-11-24. Amended 2026-11-25.
+Date: 2026-11-24. Amended 2026-11-25 and 2026-11-28.
 
 Issue: the epic [#5166](https://github.com/devantler-tech/monorepo/issues/5166)
 
@@ -42,6 +43,17 @@ Later on 2026-11-25 he added two points:
 He then asked that every policy be able to mint from either botantler App. He accepted that this lets
 any token with `contents: write` create a release tag.
 
+On 2026-11-28 he chose how platform workloads prove who they are. The earlier plan let the broker read
+the service-account issuer's documents from the API server without authentication. The live cluster
+showed what that needs:
+- The issuer is the API server's IP address, so it changes with a rebuild and nothing outside the
+  cluster can use it.
+- Anonymous access is off. Allowing it on two paths only takes an authentication config file, which
+  Kubernetes refuses beside the `--oidc-*` flags the maintainer's Dex login uses.
+
+He also confirmed one pool of Apps for every caller, Crossplane included: fewer Apps to maintain, and
+each token still carries only what its reviewed policy grants.
+
 ## Decision
 
 1. **[octo-sts](https://github.com/octo-sts/app) is the broker.** A caller presents an OIDC token. The
@@ -50,7 +62,7 @@ any token with `contents: write` create a release tag.
    - GitHub Actions callers use `octo-sts/action` with `id-token: write`. The issuer is
      `https://token.actions.githubusercontent.com`.
    - Platform workloads present a projected service-account token, whose issuer is the cluster's
-     service-account issuer.
+     public issuer (decision 10).
    - The broker accepts those two issuers only (`OCTOSTS_ALLOWED_ISSUERS`).
 2. **A caller gate admits only allowed callers, before octo-sts sees the request.** Any GitHub
    repository in the world can get an Actions token for the broker's audience. octo-sts reads a
@@ -125,6 +137,41 @@ any token with `contents: write` create a release tag.
    - Break-glass needs no service: an organization admin can cut a release by hand (the release-tag
      ruleset's admin bypass), and the App private keys are also kept offline by the maintainer.
 9. **The organization App secrets are deleted** once nothing reads them.
+10. **The cluster has its own public token issuer,** `https://oidc.platform.devantler.tech`.
+    - The API server signs service-account tokens under that name. It moves there in order, and each
+      step is verified before the next:
+      1. The API server accepts the new issuer, and still signs with the former one.
+      2. Everyone outside the cluster who trusts the former issuer trusts the new one beside it. Today
+         that is the Anthropic federation. The API server's own list does not change what they accept.
+      3. The API server signs with the new issuer, and still accepts the former one. The same change
+         sets `--service-account-jwks-uri` to `https://oidc.platform.devantler.tech/openid/v1/jwks`.
+         Without it, the discovery document would give the API server's own address for the keys. The
+         broker could not read them there: anonymous access is off, and that address serves the cluster's
+         own certificate authority, which nothing outside the cluster trusts.
+      4. The former issuer is dropped, from the API server and from those parties, once no token and no
+         party needs it. The cluster's own pods count, its network agents first. In the local test
+         (Talos v1.13.12, Kubernetes v1.36.4) kube-proxy still held a former-issuer token when the issuer
+         was dropped. The API server refused it, and pods lost the API server through its Service until
+         kube-proxy had a fresh token. Production runs Cilium, which that test did not cover. So the drop
+         waits until every pod is proven to have renewed its token, and is not needed for any caller to
+         move: keeping the former issuer accepted costs nothing.
+    - The API audience stays as it is, set explicitly (`--api-audiences`, which Talos sets to the API
+      server's address). Left unset, it would follow the new issuer, and the API server would reject
+      tokens already issued for the former audience until their holders renewed them. The local test
+      covers such a token across the switch.
+    - A small proxy on the platform publishes the issuer's two public documents, its discovery document
+      and its signing keys, and nothing else. It reads them from the API server with its own service
+      account. Anonymous access to the API server stays off, and the Dex login is unchanged. The proxy
+      is deployed with no way to reach it, and gets its public route only after step 3, once its
+      document is verified to name only public addresses. Until then the document names the API
+      server's own address, which is never published.
+    - The broker and its gate treat this issuer as they treat GitHub Actions': a fixed public address,
+      verified over public TLS. The broker keeps refusing private addresses.
+    - The gate admits only exact `system:serviceaccount:<namespace>:<name>` subjects, with the broker's
+      audience. A workload's policy names the same subject.
+    - Each workload has its own refresher. It exchanges that workload's short-lived identity token and
+      writes one Secret, so no component holds more than one workload's identity.
+    - Other parties can trust the same issuer later, without keys registered by hand.
 
 ## Options compared
 
@@ -136,6 +183,9 @@ any token with `contents: write` create a release tag.
 | One broker for internal and external work, with botantler-1 and botantler-2 made public | Yes | Yes | OpenBao only | Rejected: any account could install the Apps, so only configuration would stop the broker from minting a release-capable token outside the organization |
 | Customers call the brokers for their own repositories | Yes | No | OpenBao only | Rejected by the maintainer: the brokers serve his systems only, so no one else can rely on them to reach his customers or his systems |
 | octo-sts on Cloud Run or AWS Lambda | Yes | Only with the cluster issuer published | A cloud secret store | Rejected: adds a vendor, moves the keys out of OpenBao, and removes no dependency that recovery needs |
+| Anonymous reads of the issuer's documents on the API server | Yes | Yes | OpenBao only | Replaced on 2026-11-28: turns on anonymous access, rewrites the Dex login, and ties the issuer to an IP address |
+| OpenBao issues the workloads' identity tokens | Yes | Yes | OpenBao only | Rejected on 2026-11-28: the secret store would become an identity provider, and every exchange would need it unsealed |
+| A separate App for Crossplane's administration permissions | Yes | Yes | One key outside the broker | Rejected by the maintainer on 2026-11-28 for fewer Apps to maintain |
 | OpenBao with a GitHub secrets plugin | Only if GitHub's runners can reach OpenBao | Yes | OpenBao | Rejected: exposes the secret store to the internet, and the plugin's OpenBao compatibility is unverified |
 | External Secrets `GithubAccessToken` generator | No | Yes | Copied into every consumer namespace | Rejected: serves platform callers only |
 | GitHub's own OIDC exchange (`create-github-app-token` v3.4.0-beta) | Yes | No | None for callers | Watched: beta, Actions only, controls not yet documented. If it becomes generally available, Actions callers may use it directly |
@@ -164,14 +214,19 @@ organization admin, so it does not.
 - octo-sts is pre-1.0 and releases often. Its image is pinned by digest and updated by reviewed
   pull requests. Without a sticky store (Firestore or DynamoDB), it keeps an unpinned exchange on
   no particular App, so a policy that writes check runs pins one (decision 4).
-- The cluster's service-account discovery endpoints become readable without authentication. They
-  hold public keys only. The broker trusts the API server's CA.
+- The cluster's service-account issuer is public. Its two documents hold public keys only, but they
+  are part of the trust: whoever could change what that address serves could forge a workload's
+  identity. So the proxy serves only those two paths, and changes to it are reviewed like the gate.
+- A rebuilt cluster keeps the issuer's name and publishes its new keys without a change elsewhere.
+- Both botantler Apps hold every permission any caller needs, administration included. A token is
+  narrow because of its policy, the gate and the required policy check, not because of its App.
 - The migration runs in order under #5166:
   1. The platform runs the broker with both Apps, behind the caller gate.
   2. Every repository gets the required policy check. Then `devantler-tech/.github`'s shared workflows
      move to the broker, with organization policies.
   3. The remaining repository workflows move.
-  4. Platform callers move: the agents and Crossplane's GitHub provider. Then their Apps retire.
+  4. The cluster gets its public issuer in decision 10's order, tested on a local cluster first. Then
+     platform callers move: the agents and Crossplane's GitHub provider. Then their Apps retire.
   5. The organization App secrets are deleted.
   6. When work outside the organization first needs a token, the external broker joins with its
      public App, its gate and its list of named customer accounts.
