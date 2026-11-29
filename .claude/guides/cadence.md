@@ -150,8 +150,8 @@ these that applies and ends when that piece is finished:
 1. **Finish.** An open `kagent/*` pull request, or an answer to the lane's own question.
 2. **Build.** A Ready issue it can claim ([claim protocol](claim-protocol.md)). Until monorepo#5039
    lets the lane claim, it skips this one.
-3. **Check.** One area of one product that the lane has not checked yet. The lane keeps the list of areas
-   checked, with the date and the commit, in its memory, and takes the products in the portfolio
+3. **Check.** One area of one product that the lane has not checked yet. The lane keeps the list of
+   areas checked, with the date and the commit, in its memory, and takes the products in the portfolio
    map's order. It reads the code and its tests, and runs what the sandbox can run. It files **at most
    one issue**, and only for a defect it reproduced or traced to a concrete input and a wrong result,
    after searching open and closed issues for the same defect. Style, hypothetical risks and

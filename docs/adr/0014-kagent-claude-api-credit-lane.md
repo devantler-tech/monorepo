@@ -128,5 +128,6 @@ The maintainer decided on 2026-11-07:
   others are focus runs: one piece of work each, with no survey, since the host lanes already survey
   the portfolio every half hour and repeating that would spend the credit without adding anything
   (cadence guide, *The kagent lane*). Because reaching the limit now ends a run most months, the
-  lane store's lease lapses after four hours instead of waiting for a restart of the store. One run
+  lane store's lease lapses after four hours instead of waiting for a restart of the store, except
+  while a run uploads its memory, which must never be handed on half written. One run
   at a time, the one model and the workspace limit as the only spend cap are unchanged.

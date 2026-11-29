@@ -100,9 +100,12 @@ step:
    `412` or `423` means it lost the lease. It releases the lease with an `UNLOCK` only when every
    write under `memory/` succeeded, and never removes a lease it did not take. A run that dies
    holding the lease stops every later run until the lease lapses, four hours after it was taken or
-   last refreshed, or the `lane-store` Deployment restarts: no run writes, rather than two. A run
-   that outlasts its lease learns it from the refresh before its upload, which then fails or names another
-   holder, so it uploads nothing. A long run refreshes the lease at least every two hours. A stopped run's report is its kagent session. After a complete
+   last refreshed, or the `lane-store` Deployment restarts: no run writes, rather than two. A long
+   run refreshes the lease at least every two hours, and one that outlasts its lease learns it from
+   a refresh that fails or names another holder, and uploads nothing. The refresh before the upload
+   makes the lease **endless**: a run cut off while it uploads leaves memory half written, and only
+   a restart of the store, after someone compared that memory with a backup, may hand it on. A
+   stopped run's report is its kagent session. After a complete
    download or a first-run `404`, the run uploads the directory back before it stops, however the
    run ended, provided it still holds the lease. It also leaves its transcript and report under
    `runs/<UTC date>/`.

@@ -128,7 +128,8 @@ inference API credential this deployment holds. It is bound by all of these:
   egress. Neither token enters the run's sandbox, environment, logs or artifacts. The federation
   rule pins one service account and one audience.
 - **Exhaustion stops the lane:** reaching the monthly limit ends the run and queues its work. That run
-  cannot release the lane store's lease, so the lease lapses on its own after four hours. Nothing buys, tops up or reloads credit, raises the limit, or adds or switches a
+  cannot release the lane store's lease, so the lease lapses on its own after four hours, unless the
+  run was uploading its memory (durable memory guide). Nothing buys, tops up or reloads credit, raises the limit, or adds or switches a
   credential.
 - **In the run, a backstop:** the run stops on what it observes: a model ID other than
   `claude-opus-5-5`, or a billing route other than the credit.
