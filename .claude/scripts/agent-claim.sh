@@ -78,7 +78,8 @@
 # the remote cannot show whether the number is a pull request.
 #
 # An exit 2 that prints a SHA means the claim may have been published: keep that
-# token and retry tip/verify/retire with it.
+# token and retry verify/retire with it. After a renew, keep the previous token
+# too, because the printed one may never have been published.
 #
 # Exit codes:
 #   0  success (acquired / renewed / tip matches / retired / is stale)
@@ -589,9 +590,16 @@ cmd_acquire() {
 #   - A LOST compare-and-swap answers "Something went wrong while executing
 #     your query", with no error type: the same answer as a server failure.
 #     And `zeros -> zeros` on an absent ref answers success. So neither an
-#     error nor a success says who holds the ref. Only the tip read back does
-#     (trap 2), and a tip that stays absent or unchanged is UNKNOWN, never a
-#     lost race (trap 7).
+#     error nor a success says that our swap was made. Only the tip read back
+#     does (trap 2), and a tip that stays absent or unchanged is UNKNOWN, never
+#     a lost race (trap 7).
+#   - A read can be late: it shows a value the ref held a moment before, which
+#     may be absent, or a claim retired before ours. So no single read that is
+#     not the wanted one is believed, and one that contradicts a swap GitHub
+#     accepted is never believed.
+#   - A swap whose beforeOid and afterOid are the same changes nothing, but is
+#     compared all the same: it is refused unless the ref is at that value. That
+#     is how another holder's tip is told from a late read of a retired claim.
 #   - GitHub signs a commit created through the REST API for an App token when
 #     author, committer and signature are all omitted. For a personal token it
 #     does not, so a host lane that selects this transport is refused (trap 17).
@@ -604,8 +612,7 @@ cmd_acquire() {
 # ---------------------------------------------------------------------------
 API_HOST="github.com"
 ZERO_SHA="0000000000000000000000000000000000000000"
-# GitHub can serve a ref's previous value for a moment after an update, so the
-# tip is read a few times before it is believed not to have changed.
+# How often a tip that is not the wanted one is read before it is believed.
 API_SETTLE_READS=5
 API_SETTLE_SECONDS=2
 # A fresh claim's lease clock may differ from this host's by at most this much.
@@ -747,9 +754,8 @@ api_new_claim_commit() {
 }
 
 # Ask GitHub to move the claim ref from <before> to <after>, and only if it is
-# still at <before>. The status says how the request was ANSWERED, and nothing
-# may be concluded from it alone (see above): it only decides how long
-# api_settle looks.
+# still at <before>. The status says how the request was ANSWERED. A failure
+# says nothing at all, and a success never says by itself that the ref moved.
 api_move_ref() {
   local issue="$1" before="$2" after="$3" force="$4" body answer
   # shellcheck disable=SC2016 # A GraphQL variable, not a shell expansion.
@@ -763,22 +769,51 @@ api_move_ref() {
     <<<"$answer" >/dev/null 2>&1
 }
 
-# Read the tip after a move until it is <wanted>, and leave it in API_TIP.
-# Returns 1 when the last read failed. A tip that is neither <wanted> nor
-# <before> settles it at once when GitHub answered with an error. When it
-# answered with success that may still be a late read, so it is read again.
+# Read the tip after a move until it settles, and say how in API_SETTLED:
+#   there    the tip is <wanted>. One read is enough, except for an absent tip
+#            that no accepted delete accounts for: that takes every read in a
+#            row, because a late read can be absent too.
+#   taken    the tip is another holder's: neither <wanted> nor <before>, read
+#            more than once, and GitHub confirms by a swap from that tip to
+#            itself that the ref is there now. A claim that was retired before
+#            our swap can still be read for a moment, but fails that swap.
+#   unknown  anything else, including a tip that could not be read.
+API_SETTLED=""
 api_settle() {
-  local issue="$1" wanted="$2" before="$3" moved="$4" attempt read_rc=0
+  local issue="$1" wanted="$2" before="$3" moved="$4" attempt last="none" seen=0 needed=1
+  [[ -n "$wanted" || "$moved" -eq 0 ]] || needed="$API_SETTLE_READS"
   for ((attempt = 1; attempt <= API_SETTLE_READS; attempt++)); do
-    read_rc=0
-    api_state "$issue" || read_rc=$?
-    if [[ "$read_rc" -eq 0 ]]; then
-      [[ "$API_TIP" != "$wanted" ]] || return 0
-      [[ "$moved" -eq 0 || "$API_TIP" == "$before" ]] || return 0
+    [[ "$attempt" -eq 1 ]] || sleep "$API_SETTLE_SECONDS"
+    api_state "$issue" || continue
+    if [[ "$API_TIP" == "$last" ]]; then
+      seen=$((seen + 1))
+    else
+      last="$API_TIP" seen=1
     fi
-    [[ "$attempt" -eq "$API_SETTLE_READS" ]] || sleep "$API_SETTLE_SECONDS"
+    if [[ "$API_TIP" == "$wanted" ]]; then
+      if [[ "$seen" -ge "$needed" ]]; then
+        API_SETTLED="there"
+        return 0
+      fi
+    elif [[ -n "$API_TIP" && "$API_TIP" != "$before" && "$seen" -ge 2 ]] &&
+      api_move_ref "$issue" "$API_TIP" "$API_TIP" false; then
+      API_SETTLED="taken"
+      return 0
+    fi
   done
-  return "$read_rc"
+  API_SETTLED="unknown"
+}
+
+# Read the tip until it is <expected>, or begins with it. Returns 0 when it is,
+# 1 when every read in a row says otherwise, and 2 when one could not be read.
+api_expect() {
+  local issue="$1" expected="$2" attempt
+  for ((attempt = 1; attempt <= API_SETTLE_READS; attempt++)); do
+    [[ "$attempt" -eq 1 ]] || sleep "$API_SETTLE_SECONDS"
+    api_state "$issue" || return 2
+    [[ "$API_TIP" != "$expected"* ]] || return 0
+  done
+  return 1
 }
 
 api_cmd_acquire() {
@@ -817,34 +852,33 @@ api_cmd_acquire() {
   # takeover never leaves the ref absent in between.
   api_move_ref "$issue" "${existing:-$ZERO_SHA}" "$sha" "$force" || moved=1
 
-  if ! api_settle "$issue" "$sha" "$existing" "$moved"; then
-    echo "agent-claim: UNKNOWN — the claim may have been published to ${branch}; candidate-sha=${sha}. Retain this token and retry tip/verify/retire after connectivity recovers" >&2
-    printf '%s\n' "$sha"
-    exit 2
-  fi
-  if [[ "$API_TIP" == "$sha" ]]; then
+  api_settle "$issue" "$sha" "$existing" "$moved"
+  if [[ "$API_SETTLED" == "there" ]]; then
     echo "agent-claim: WON ${branch} tip=${sha}" >&2
     printf '%s\n' "$sha"
     return 0
   fi
-  if [[ -z "$API_TIP" || "$API_TIP" == "$existing" ]]; then
-    echo "agent-claim: UNKNOWN — FAILED to publish ${branch}: no competing tip is there (tip ${API_TIP:-absent}), so this is a capability or service failure, or a swap that has not landed yet; candidate-sha=${sha}. Retain this token and retry tip/verify/retire" >&2
-    printf '%s\n' "$sha"
-    exit 2
+  # A swap GitHub accepted is never reported lost, whatever was read after it.
+  if [[ "$API_SETTLED" == "taken" && "$moved" -ne 0 ]]; then
+    echo "agent-claim: LOST — tip ${API_TIP} is not ours (ours=${sha})" >&2
+    exit 1
   fi
-  echo "agent-claim: LOST — tip ${API_TIP} is not ours (ours=${sha})" >&2
-  exit 1
+  echo "agent-claim: UNKNOWN — the claim may have been published to ${branch}: no tip read after it settles that, so this is a late read, or a capability or service failure; candidate-sha=${sha}. Retain this token and retry verify/retire" >&2
+  printf '%s\n' "$sha"
+  exit 2
 }
 
 api_cmd_renew() {
-  local issue="$1" expected="$2" branch sha moved=0
+  local issue="$1" expected="$2" branch sha moved=0 expect_rc=0
   require_issue "$issue"
   [[ "$expected" =~ ^[0-9a-f]{40}$ ]] ||
     fail "acquired-sha must be the full SHA returned by acquire/renew (got '$expected')"
   branch="$(claim_branch "$issue")"
-  api_state "$issue" ||
+  api_expect "$issue" "$expected" || expect_rc=$?
+  if [[ "$expect_rc" -eq 2 ]]; then
     fail "UNKNOWN — could not read ${branch} in ${REPO} before renew; retain $expected and retry"
-  if [[ "$API_TIP" != "$expected" ]]; then
+  fi
+  if [[ "$expect_rc" -ne 0 ]]; then
     echo "agent-claim: LOST — cannot renew ${branch}; tip ${API_TIP:-absent} is not the acquired tip $expected" >&2
     exit 1
   fi
@@ -853,41 +887,34 @@ api_cmd_renew() {
   fi
   api_move_ref "$issue" "$expected" "$sha" false || moved=1
 
-  if ! api_settle "$issue" "$sha" "$expected" "$moved"; then
-    echo "agent-claim: UNKNOWN — renew may have updated ${branch}; candidate-sha=${sha}, previous ${expected}. Retain both and retry tip/verify/retire after connectivity recovers" >&2
-    printf '%s\n' "$sha"
-    exit 2
-  fi
-  if [[ "$API_TIP" == "$sha" ]]; then
+  api_settle "$issue" "$sha" "$expected" "$moved"
+  if [[ "$API_SETTLED" == "there" ]]; then
     echo "agent-claim: RENEWED ${branch} tip=${sha}" >&2
     printf '%s\n' "$sha"
     return 0
   fi
-  if [[ "$API_TIP" == "$expected" ]]; then
-    echo "agent-claim: UNKNOWN — renew did not update ${branch}; candidate-sha=${sha}, previous ${expected}. Retain both and retry tip/verify" >&2
-    printf '%s\n' "$sha"
-    exit 2
+  if [[ "$API_SETTLED" == "taken" && "$moved" -ne 0 ]]; then
+    echo "agent-claim: LOST — ${branch} moved to ${API_TIP} during renew (ours=$sha)" >&2
+    exit 1
   fi
-  echo "agent-claim: LOST — ${branch} moved to ${API_TIP:-absent} during renew (ours=$sha)" >&2
-  exit 1
+  echo "agent-claim: UNKNOWN — renew may have updated ${branch}; candidate-sha=${sha}, previous ${expected}. Either may be the live one: retain both and retry verify/retire with each" >&2
+  printf '%s\n' "$sha"
+  exit 2
 }
 
 api_cmd_verify() {
-  local issue="$1" expected="$2"
+  local issue="$1" expected="$2" expect_rc=0
   require_issue "$issue"
   [[ "$expected" =~ ^[0-9a-f]{7,40}$ ]] || fail "expected-sha looks invalid: '$expected'"
-  api_state "$issue" ||
-    fail "UNKNOWN — could not verify $(claim_branch "$issue") in ${REPO}; retain $expected and retry"
-  if [[ -z "$API_TIP" ]]; then
-    echo "agent-claim: LOST — $(claim_branch "$issue") is absent (expected $expected)" >&2
-    exit 1
-  fi
-  if [[ "$API_TIP" == "$expected"* ]]; then
-    printf '%s\n' "$API_TIP"
-    return 0
-  fi
-  echo "agent-claim: LOST — tip $API_TIP is not yours (expected $expected)" >&2
-  exit 1
+  api_expect "$issue" "$expected" || expect_rc=$?
+  case "$expect_rc" in
+    0) printf '%s\n' "$API_TIP" ;;
+    1)
+      echo "agent-claim: LOST — tip ${API_TIP:-absent} is not yours (expected $expected)" >&2
+      exit 1
+      ;;
+    *) fail "UNKNOWN — could not verify $(claim_branch "$issue") in ${REPO}; retain $expected and retry" ;;
+  esac
 }
 
 api_cmd_tip() {
@@ -924,33 +951,24 @@ api_cmd_retire() {
   require_issue "$issue"
   [[ "$expected" =~ ^[0-9a-f]{40}$ ]] || fail "acquired-sha must be the full SHA returned by acquire/renew (got '$expected')"
   branch="$(claim_branch "$issue")"
+  # This read only names the repository for the delete. What it shows may be
+  # late, so the compare-and-delete is sent whatever the tip looks like: it can
+  # remove nothing but the acquired sha.
   api_state "$issue" ||
     fail "UNKNOWN — could not read ${branch} in ${REPO} before retire; retain $expected and retry"
-  if [[ -z "$API_TIP" ]]; then
-    echo "agent-claim: nothing to retire — ${branch} absent"
-    return 0
-  fi
-  if [[ "$API_TIP" != "$expected" ]]; then
-    echo "agent-claim: LOST — cannot retire ${branch}; tip $API_TIP is not the acquired tip $expected" >&2
-    exit 1
-  fi
   api_move_ref "$issue" "$expected" "$ZERO_SHA" false || moved=1
-  api_settle "$issue" "" "$expected" "$moved" ||
-    fail "UNKNOWN — retire of ${branch} could not be confirmed; retain $expected and retry"
-  if [[ -z "$API_TIP" ]]; then
-    echo "agent-claim: retired ${branch} (was $expected)"
-    return 0
-  fi
-  # Deleted, and claimed again by someone else before it was read back.
-  if [[ "$moved" -eq 0 && "$API_TIP" != "$expected" ]]; then
-    echo "agent-claim: retired ${branch} (was $expected; another holder has claimed it since)"
-    return 0
-  fi
-  if [[ "$API_TIP" == "$expected" ]]; then
-    fail "UNKNOWN — retire did not remove ${branch}; retain $expected and retry"
-  fi
-  echo "agent-claim: LOST — ${branch} moved to $API_TIP during retire; it was left alone" >&2
-  exit 1
+  api_settle "$issue" "" "$expected" "$moved"
+  case "$API_SETTLED" in
+    there) echo "agent-claim: retired ${branch} ($([[ "$moved" -eq 0 ]] && echo "was $expected" || echo "already absent"))" ;;
+    taken)
+      if [[ "$moved" -ne 0 ]]; then
+        echo "agent-claim: LOST — cannot retire ${branch}; tip $API_TIP is not the acquired tip $expected" >&2
+        exit 1
+      fi
+      echo "agent-claim: retired ${branch} (was $expected; another holder has claimed it since)"
+      ;;
+    *) fail "UNKNOWN — retire of ${branch} could not be confirmed; retain $expected and retry" ;;
+  esac
 }
 
 # ---------------------------------------------------------------------------

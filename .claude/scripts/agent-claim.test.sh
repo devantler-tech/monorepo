@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-timeout-seconds: 900
 # test-inputs: .claude/guides/** .claude/plugin-consumption/agent-instances.json
 # test-inputs: .claude/scripts/agent-claim-sweep.sh .claude/scripts/agent-claim-sweep.test.sh
 # test-inputs: .claude/scripts/claim-lease-timeline-contract.test.sh
@@ -1123,6 +1124,8 @@ check "trap16: no usage error creates a claim" "" "$(tip16u)"
 #     comparison at all.
 #   - A lost compare-and-swap is answered with the same untyped error as a
 #     server failure, and `zeros -> zeros` on an absent ref answers success.
+#   - A swap from a value to itself is compared like any other.
+#   - A read can show what the ref held a moment before.
 #   - A commit created with no author, committer and signature is signed and
 #     verified; one that names any of them is not.
 #   - A renamed repository answers to its old name with its new one, and a name
@@ -1149,8 +1152,10 @@ cat > "$api_shim/gh" <<'FAKE'
 # Fault switches (environment):
 #   FAKE_READ_FILTER   jq program applied to a state answer (FAKE_READ_WHEN: pre, post or always)
 #   FAKE_READ_RAW      printed instead of a state answer, with FAKE_READ_RC
+#   FAKE_READ_AT       the one state read of the call that the two above apply to
 #   FAKE_STALE_READS   how many state reads after a move still show the tip before it
-#   FAKE_STALE_TIP     what those reads show instead
+#   FAKE_STALE_TIP     what those reads show instead: a sha, or absent
+#   FAKE_STALE_WHEN    always: the reads before a move are late too
 #   FAKE_ERRORS_RC     gh's exit status for a lost compare-and-swap (default 1)
 #   FAKE_LIE_RC        gh's exit status for a lie (default 0)
 #   FAKE_POST_FILTER / FAKE_POST_RAW / FAKE_POST_RC    the created-commit answer
@@ -1158,6 +1163,8 @@ cat > "$api_shim/gh" <<'FAKE'
 #   FAKE_UNSIGNED      GitHub does not sign (a personal token)
 #   FAKE_DATE          the server clock, in unix seconds
 #   FAKE_MOVE          fail-before, fail-after, lie, refuse or garble-after
+#   FAKE_MOVE_RAW      what a lie answers
+#   FAKE_MOVE_ONCE     FAKE_MOVE applies to the first move of the call only
 #   FAKE_BEFORE_MOVE / FAKE_AFTER_MOVE   a script run once around the move
 #   FAKE_SECOND_READ   a script run before the second state read answers
 #   FAKE_BARRIER       wait at the move until this many callers have arrived
@@ -1244,11 +1251,17 @@ if jq -e '.query | startswith("mutation")' <<<"$body" >/dev/null; then
     bash "$FAKE_BEFORE_MOVE"
   fi
   old="$(g rev-parse -q --verify "$ref" || echo "$zero")"
-  echo "$old" > "$FAKE_DIR/moved-from"
+  [[ -f "$FAKE_DIR/moved-from" ]] || echo "$old" > "$FAKE_DIR/moved-from"
   [[ "$id" == R_fixture ]] || not_found
+  if [[ -n "${FAKE_MOVE_ONCE:-}" ]] && (( $(grep -c . "$FAKE_DIR/moves") > 1 )); then
+    FAKE_MOVE=""
+  fi
   case "${FAKE_MOVE:-}" in
     fail-before) echo "gh: HTTP 502" >&2; answer '<html>502 Bad Gateway</html>' 1 ;;
-    lie) answer '{"data":{"updateRefs":{"clientMutationId":null}}}' "${FAKE_LIE_RC:-0}" ;;
+    lie)
+      accepted='{"data":{"updateRefs":{"clientMutationId":null}}}'
+      answer "${FAKE_MOVE_RAW:-$accepted}" "${FAKE_LIE_RC:-0}"
+      ;;
     refuse) refused "Resource not accessible by integration" ;;
   esac
   [[ "$before" == none || "$before" == "$old" ]] || went_wrong
@@ -1284,10 +1297,11 @@ ref="$(jq -r .variables.ref <<<"$body")"
 number="$(jq -r .variables.number <<<"$body")"
 main="$(g for-each-ref --format='%(objectname) %(tree)' refs/heads/main)"
 tip="$(g for-each-ref --format='%(objectname) %(tree) %(committerdate:unix)' "$ref")"
-if [[ "$when" == post && -n "${FAKE_STALE_READS:-}" ]]; then
+if [[ -n "${FAKE_STALE_READS:-}" ]] && [[ "$when" == post || "${FAKE_STALE_WHEN:-}" == always ]]; then
   echo x >> "$FAKE_DIR/stale-reads"
   if (( $(grep -c . "$FAKE_DIR/stale-reads") <= FAKE_STALE_READS )); then
     old="${FAKE_STALE_TIP:-$(cat "$FAKE_DIR/moved-from")}"
+    [[ "$old" != absent ]] || old="$zero"
     tip=""
     [[ "$old" == "$zero" ]] || tip="$(g log -1 --format='%H %T %ct' "$old")"
   fi
@@ -1303,7 +1317,8 @@ state="$(jq -cn --arg main "$main" --arg tip "$tip" --arg ref "$ref" --arg pull 
         target: {__typename: "Commit", oid: $t[0], committedDate: ($t[2] | tonumber | todate), tree: {oid: $t[1]}}} end)}
       + (if $subject then {issueOrPullRequest: (if $pull == "" then {__typename: "Issue", number: $number}
           else {__typename: "PullRequest", number: $number, headRefOid: $pull} end)} else {} end))}}')"
-if [[ "${FAKE_READ_WHEN:-always}" == always || "${FAKE_READ_WHEN:-always}" == "$when" ]]; then
+if [[ "${FAKE_READ_WHEN:-always}" == always || "${FAKE_READ_WHEN:-always}" == "$when" ]] &&
+  (( ${FAKE_READ_AT:-0} == 0 || $(grep -c . "$FAKE_DIR/reads") == ${FAKE_READ_AT:-0} )); then
   [[ -z "${FAKE_READ_RAW+set}" ]] || answer "$FAKE_READ_RAW" "${FAKE_READ_RC:-0}"
   state="$(jq -c "${FAKE_READ_FILTER:-.}" <<<"$state")"
   answer "$state" "${FAKE_READ_RC:-0}"
@@ -1325,6 +1340,9 @@ api() {
   out="$(cat "$tmp/api-out")" err="$(cat "$tmp/api-err")"
 }
 tip_of() { git --git-dir="$bare" for-each-ref --format='%(objectname)' "refs/heads/agent-claim/$1"; }
+reads() { if [[ -f "$api_dir/reads" ]]; then grep -c . "$api_dir/reads"; else echo 0; fi; }
+swap() { sed -n "${1}p" "$api_dir/moves" | cut -d' ' -f2-; } # the <n>th move: before, after, force
+zero_sha=0000000000000000000000000000000000000000
 moves() { if [[ -f "$api_dir/moves" ]]; then grep -c . "$api_dir/moves"; else echo 0; fi; }
 posts() { if [[ -f "$api_dir/posts" ]]; then grep -c . "$api_dir/posts"; else echo 0; fi; }
 says() { # <description> <text>
@@ -1404,7 +1422,7 @@ api renew 7101 "$a1"
 check "api trap5: a replaced token cannot renew" "1 " "$rc $out"
 api retire 7101 "$a1"
 check "api trap5: a replaced token cannot retire" 1 "$rc"
-check "api trap5: the replaced token moved nothing" "$a2 0" "$(tip_of 7101) $(moves)"
+check "api trap5: the replaced token moved nothing" "$a2" "$(tip_of 7101)"
 api retire 7101 "${a2:0:12}"
 check "api trap5: retire refuses an abbreviated token" "2 $a2" "$rc $(tip_of 7101)"
 api renew 7101 "${a2:0:12}"
@@ -1415,7 +1433,8 @@ check "api trap5: retire is a compare-and-delete" \
   "refs/heads/agent-claim/7101 $a2 0000000000000000000000000000000000000000 false" "$(cat "$api_dir/moves")"
 check "api: the claim is gone" "" "$(tip_of 7101)"
 api retire 7101 "$a2"
-check "api: retire is idempotent" "0 0" "$rc $(moves)"
+check "api: retire is idempotent" "0 $a2 $zero_sha false" "$rc $(swap 1)"
+check "api trap11: an absent tip that no delete accounts for is read five times" 6 "$(reads)"
 for command in verify renew; do
   api "$command" 7101 "$a2"
   check "api: $command of an absent claim exits 1" "1 " "$rc $out"
@@ -1473,7 +1492,14 @@ rival_hook 7104 "$rival"
 FAKE_BEFORE_MOVE="$tmp/rival-hook" api acquire 7104
 check "api trap5: an acquire beaten to the swap loses" "1 " "$rc $out"
 says "api trap5: it names the tip that won" "LOST — tip $rival is not ours"
-check "api trap5: the rival's claim survives the acquire" "$rival 1" "$(tip_of 7104) $(moves)"
+check "api trap5: the rival's claim survives the acquire" "$rival" "$(tip_of 7104)"
+check "api trap5: the loss was read twice and confirmed by a swap that changes nothing" "3 $rival $rival false" \
+  "$(reads) $(swap 2)"
+drop 7104
+rival_hook 7104 "$rival"
+FAKE_BEFORE_MOVE="$tmp/rival-hook" FAKE_MOVE=fail-before api acquire 7104
+check "api trap7: a loss that cannot be confirmed is UNKNOWN" "2 $rival" "$rc $(tip_of 7104)"
+is_sha "api trap15: and returns the candidate token" "$out"
 drop 7104
 held="$(plant 7104 60)"
 rival="$(rival_tip renew)"
@@ -1494,7 +1520,7 @@ check "api trap2: an answer with errors is no success, whatever gh's status" "1 
 held="$(plant 7104 60)"
 rival_hook 7104 "$rival"
 FAKE_BEFORE_MOVE="$tmp/rival-hook" FAKE_MOVE=lie FAKE_LIE_RC=1 api retire 7104 "$held"
-check "api trap2: a failing status is no success, whatever the answer" "1 $rival" "$rc $(tip_of 7104)"
+check "api trap2: a failing status is no success, whatever the answer" "2 $rival" "$rc $(tip_of 7104)"
 held="$(plant 7104 10800)"
 renewed="$(git --git-dir="$bare" commit-tree "$main_tree" -p "$held" -m "chore: the holder renews")"
 rival_hook 7104 "$renewed"
@@ -1518,7 +1544,7 @@ for command in renew retire takeover; do
     *) FAKE_SECOND_READ="$tmp/rival-hook" api "$command" 7104 "$held" ;;
   esac
   check "api trap5: $command swaps only from the tip it judged" "$rival $held" \
-    "$(tip_of 7104) $(cut -d' ' -f2 "$api_dir/moves")"
+    "$(tip_of 7104) $(swap 1 | cut -d' ' -f1)"
   drop 7104
 done
 # The other order: the swap lands, and somebody else has claimed it again before
@@ -1605,6 +1631,139 @@ held="$(plant 7108 10800)"
 FAKE_STALE_READS=4 api acquire 7108 --takeover
 check "api trap2: late reads of the stale tip do not hide a takeover" "0 $(tip_of 7108)" "$rc $out"
 drop 7108
+
+# --- A late read shows what the ref held a moment before (traps 2, 7 and 11). ---
+# No single read that is not the wanted one is believed, whatever was answered.
+earlier="$(rival_tip "an earlier claim, retired before ours")"
+for late in absent "$earlier"; do
+  name=earlier
+  [[ "$late" != absent ]] || name=absent
+  export FAKE_STALE_WHEN=always FAKE_STALE_TIP="$late"
+  held="$(plant 7120 60)"
+  for count in 1 4; do
+    FAKE_STALE_READS="$count" api verify 7120 "$held"
+    check "api late ($name): verify reads past $count late reads" "0 $held" "$rc $out"
+  done
+  FAKE_STALE_READS=4 api renew 7120 "$held"
+  check "api late ($name): renew reads past four late reads before it" "0 $(tip_of 7120)" "$rc $out"
+  is_sha "api late ($name): and its tip is a claim" "$out"
+  held="$out"
+  FAKE_STALE_READS=1 api retire 7120 "$held"
+  check "api late ($name): retire deletes the claim that one late read hides" "0 " "$rc $(tip_of 7120)"
+  held="$(plant 7120 60)"
+  for count in 1 2 3 5; do
+    FAKE_STALE_READS="$count" FAKE_MOVE=fail-before api retire 7120 "$held"
+    check "api late ($name): a failed delete and $count late reads are UNKNOWN" "2  $held" "$rc $out $(tip_of 7120)"
+    silent_on "api late ($name): a failed delete and $count late reads are no loss" "LOST"
+  done
+  FAKE_STALE_READS=6 FAKE_MOVE=fail-before FAKE_MOVE_ONCE=1 api retire 7120 "$held"
+  if [[ "$name" == earlier ]]; then
+    check "api late ($name): six late reads of it are no loss and no retirement either" "2 $held" "$rc $(tip_of 7120)"
+  fi
+  drop 7120
+  unset FAKE_STALE_WHEN
+
+  for count in 1 4; do
+    FAKE_STALE_READS="$count" FAKE_MOVE=fail-after FAKE_MOVE_ONCE=1 api acquire 7120
+    check "api late ($name): acquire wins past $count late reads behind a failure" "0 $(tip_of 7120)" "$rc $out"
+    is_sha "api late ($name): and that tip is a claim" "$out"
+    drop 7120
+  done
+  for fault in fail-after none; do
+    FAKE_STALE_READS=5 FAKE_MOVE="$fault" FAKE_MOVE_ONCE=1 api acquire 7120
+    check "api late ($name): five late reads after acquire ($fault) are UNKNOWN, with the live token" \
+      "2 $(tip_of 7120)" "$rc $out"
+    is_sha "api late ($name): which is a claim ($fault)" "$out"
+    silent_on "api late ($name): and no loss ($fault)" "LOST"
+    drop 7120
+    held="$(plant 7120 60)"
+    FAKE_STALE_READS=1 FAKE_MOVE="$fault" FAKE_MOVE_ONCE=1 api renew 7120 "$held"
+    check "api late ($name): renew holds past one late read ($fault)" "0 $(tip_of 7120)" "$rc $out"
+    held="$out"
+    FAKE_STALE_READS=5 FAKE_MOVE="$fault" FAKE_MOVE_ONCE=1 api renew 7120 "$held"
+    check "api late ($name): five late reads after renew ($fault) are UNKNOWN, with the live token" \
+      "2 $(tip_of 7120)" "$rc $out"
+    says "api late ($name): and both tokens are named ($fault)" "candidate-sha=$out, previous $held"
+    silent_on "api late ($name): renew is no loss ($fault)" "LOST"
+    drop 7120
+  done
+  unset FAKE_STALE_TIP
+done
+# Nothing read after an accepted swap makes it a loss, not even a confirmed tip.
+rival="$(rival_tip "after an accepted swap")"
+rival_hook 7120 "$rival"
+FAKE_AFTER_MOVE="$tmp/rival-hook" api acquire 7120
+check "api late: another tip after an accepted acquire is UNKNOWN" "2 $rival" "$rc $(tip_of 7120)"
+is_sha "api late: and returns the token of the accepted swap" "$out"
+held="$(plant 7120 60)"
+FAKE_AFTER_MOVE="$tmp/rival-hook" api renew 7120 "$held"
+check "api late: another tip after an accepted renew is UNKNOWN" "2 $rival" "$rc $(tip_of 7120)"
+is_sha "api late: and returns the token of the accepted renewal" "$out"
+# The tip the swap started from is never another holder's.
+held="$(plant 7120 10800)"
+FAKE_MOVE=fail-before FAKE_MOVE_ONCE=1 api acquire 7120 --takeover
+check "api late: a takeover that left the judged tip in place is UNKNOWN" "2 $held" "$rc $(tip_of 7120)"
+FAKE_MOVE=fail-before FAKE_MOVE_ONCE=1 api renew 7120 "$held"
+check "api late: a renew that left the held tip in place is UNKNOWN" "2 $held" "$rc $(tip_of 7120)"
+FAKE_MOVE=fail-before FAKE_MOVE_ONCE=1 api retire 7120 "$held"
+check "api late: a delete that left the held tip in place is UNKNOWN" "2 $held" "$rc $(tip_of 7120)"
+# An answer that only resembles success is none: with it, one late "absent"
+# read would report a claim retired while it is live.
+while IFS='|' read -r name raw; do
+  FAKE_STALE_READS=1 FAKE_STALE_TIP=absent FAKE_MOVE=lie FAKE_MOVE_RAW="$raw" api retire 7120 "$held"
+  check "api late: $name is no success" "2 $held" "$rc $(tip_of 7120)"
+done <<'ROWS'
+an answer with data and errors|{"data":{"updateRefs":{"clientMutationId":null}},"errors":[{"message":"Something went wrong"}]}
+two answers|{"data":{"updateRefs":{"clientMutationId":null}}} {"data":{"updateRefs":{"clientMutationId":null}}}
+a null answer|{"data":{"updateRefs":null}}
+no answer to the mutation|{"data":{}}
+ROWS
+drop 7120
+# Five absent reads count only in a row, and a read that fails is not one.
+FAKE_READ_AT=4 FAKE_READ_RAW='{"data":' api retire 7120 "$held"
+check "api late: absent reads around one that failed prove nothing" "2 " "$rc $(tip_of 7120)"
+some_tip=".data.repository.ref = {name: \"agent-claim/7120\", prefix: \"refs/heads/\", target: {__typename: \"Commit\",
+  oid: \"$earlier\", committedDate: \"2026-11-29T14:00:00Z\", tree: {oid: \"$main_tree\"}}}"
+FAKE_READ_AT=2 FAKE_READ_FILTER="$some_tip" api retire 7120 "$held"
+check "api late: four absent reads after another tip prove nothing" "2 " "$rc $(tip_of 7120)"
+rival="$(rival_tip "behind one late read")"
+rival_hook 7120 "$rival"
+FAKE_BEFORE_MOVE="$tmp/rival-hook" FAKE_STALE_READS=1 FAKE_STALE_TIP=absent api acquire 7120
+check "api late: another tip is read twice, whatever was read before it" "1 4 $rival" "$rc $(reads) $(tip_of 7120)"
+drop 7120
+held="$(plant 7120 60)"
+FAKE_STALE_WHEN=always FAKE_STALE_READS=1 FAKE_STALE_TIP=absent FAKE_READ_AT=2 FAKE_READ_RAW='{"data":' api verify 7120 "$held"
+check "api late: verify that cannot read again is UNKNOWN" "2 " "$rc $out"
+silent_on "api late: and no loss" "LOST"
+FAKE_STALE_WHEN=always FAKE_STALE_READS=1 FAKE_STALE_TIP=absent FAKE_READ_AT=2 FAKE_READ_RAW='{"data":' api renew 7120 "$held"
+check "api late: renew that cannot read again is UNKNOWN" "2  $held" "$rc $out $(tip_of 7120)"
+silent_on "api late: and it is no loss either" "LOST"
+drop 7120
+api verify 7120 "$held"
+check "api late: a claim that is gone is lost after five reads" "1 5" "$rc $(reads)"
+# A retired holder really is told so: another tip, confirmed.
+rival="$(rival_tip "the holder that followed")"
+rival_hook 7120 "$rival"
+bash "$tmp/rival-hook"
+api retire 7120 "$held"
+check "api trap5: retire of another holder's claim loses and leaves it" "1 $rival" "$rc $(tip_of 7120)"
+check "api trap5: having sent only a delete of its own sha" "$held $zero_sha false" "$(swap 1)"
+FAKE_MOVE=fail-before api retire 7120 "$held"
+check "api trap5: without an answer it is UNKNOWN" "2 $rival" "$rc $(tip_of 7120)"
+drop 7120
+
+# --- A renewal keeps its own tree, however far the default branch has moved. ----
+held="$(plant 7121 60)"
+grown_tree="$(printf '100644 blob %s\tGROWN\n' "$(printf 'grown\n' | git --git-dir="$bare" hash-object -w --stdin)" |
+  git --git-dir="$bare" mktree)"
+git --git-dir="$bare" update-ref refs/heads/main \
+  "$(git --git-dir="$bare" commit-tree "$grown_tree" -p "$main_tip" -m "chore: the default branch moves")" "$main_tip"
+api renew 7121 "$held"
+check "api trap13: renew carries the held claim's tree" "0 $main_tree" "$rc $(jq -r .tree "$api_dir/posts")"
+check "api trap13: fixture — the default branch has another tree" other \
+  "$([[ "$(git --git-dir="$bare" rev-parse 'main^{tree}')" != "$main_tree" ]] && echo other)"
+git --git-dir="$bare" update-ref refs/heads/main "$main_tip"
+drop 7121
 
 # --- An answer that cannot be read is never "absent" and never a lost race. ----
 held="$(plant 7109 10800)"
@@ -1839,7 +1998,7 @@ drop 7113
 api_usage() { # <description> <args...>
   local description="$1"
   shift
-  rm -f "$api_dir/calls" "$api_dir/unexpected"
+  rm -f "$api_dir/calls"
   rc=0
   FAKE_GIT="$real_git_api" FAKE_BARE="$bare" FAKE_DIR="$api_dir" PATH="$api_shim:$PATH" \
     "$tool" "$@" >"$tmp/api-out" 2>"$tmp/api-err" || rc=$?
