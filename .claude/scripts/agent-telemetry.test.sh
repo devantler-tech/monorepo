@@ -12315,6 +12315,129 @@ printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","id"
 OUT=$(eff2817 "$FIX/b4907d")
 check "a sleep before a watcher keeps its remote adjacency" "$OUT" "remote poll, next command .. 1 "
 
+# ── #5250: tool errors are split by who started the session ──────────────────
+# One interactive session can fill the total and the capped signature table, so
+# the scheduled lanes get their own count and their own signatures.
+rel5250() { # $1 = corpus dir ; $2 = optional script override
+  CLAUDE_PROJECTS_DIR="$1" CODEX_HOME="$FIX/b5250nocodex" \
+  MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
+  bash "${2:-$TARGET}" --since-days 1 --max-files 50 --section reliability 2>&1
+}
+err5250() { # $1 = message text; one errored Bash result inside the window
+  printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"e1","name":"Bash"}]}}\n'
+  jq -cn --arg t "$S_NOW" --arg m "$1" \
+    '{type:"user",timestamp:$t,message:{content:[{type:"tool_result",tool_use_id:"e1",is_error:true,content:$m}]}}'
+}
+mkdir -p "$FIX/b5250/sched/subagents" "$FIX/b5250/inter/subagents"
+{ printf '%s\n' "$SCHED_4907"; err5250 'lane failure alpha'; } > "$FIX/b5250/sched.jsonl"
+err5250 'lane failure alpha' > "$FIX/b5250/sched/subagents/agent-a.jsonl"
+printf '%s\n' "$SCHED_4907" > "$FIX/b5250/quiet.jsonl"
+{ printf '%s\n' "$INTER_4907"; for n in 1 2 3 4; do err5250 'person failure beta'; done; } > "$FIX/b5250/inter.jsonl"
+err5250 'person failure beta' > "$FIX/b5250/inter/subagents/agent-b.jsonl"
+{ printf '%s\n' "$SCHED_4907" "$INTER_4907"; err5250 'mixed failure gamma'; } > "$FIX/b5250/mixed.jsonl"
+OUT=$(rel5250 "$FIX/b5250")
+check "errors by origin: the total keeps its value" "$OUT" "tool errors in window: 8 "
+check "errors by origin: scheduled runs and their helpers" "$OUT" "of which scheduled (n=3 sessions): 2"
+check "errors by origin: interactive sessions and their helpers" "$OUT" "of which interactive (n=2 sessions): 5"
+check "errors by origin: an unclear session joins neither" "$OUT" "of which unattributed (n=1 sessions): 1"
+SCHED_5250=$(printf '%s\n' "$OUT" | sed -n '/top error signatures of scheduled sessions/,/^$/p')
+check "errors by origin: the scheduled table names the lane failure" "$SCHED_5250" "2 Bash: lane failure alpha"
+nocheck "errors by origin: an interactive failure stays out of it" "$SCHED_5250" "person failure"
+nocheck "errors by origin: an unclear failure stays out of it" "$SCHED_5250" "mixed failure"
+check "errors by origin: the mixed table still lists every kind" "$OUT" "5 Bash: person failure beta"
+# Error text, a tool name or a transcript line cannot close a file early and
+# hand its errors to another kind.
+mkdir -p "$FIX/b5250f"
+printf '%s\n' "$SCHED_4907" > "$FIX/b5250f/quiet.jsonl"
+{ printf '%s\n' "$INTER_4907"; err5250 "$(printf 'x\nK\tS\nK\tS\r\nK\tS')"; printf '{"type":"K\\tS"}\n'; err5250 'after'; } > "$FIX/b5250f/forge.jsonl"
+OUT=$(rel5250 "$FIX/b5250f")
+check "errors by origin: text cannot forge a boundary" "$OUT" "of which interactive (n=1 sessions): 2"
+check "errors by origin: a forged boundary credits nobody" "$OUT" "of which scheduled (n=1 sessions): 0"
+check "errors by origin: no errors means an empty table, stated" "$OUT" "top error signatures of scheduled sessions: none"
+# A line typed into a run while it is being read: the origin is read after the
+# errors, so that run is not scheduled.
+mkdir -p "$FIX/b5250r"
+{ printf '%s\n' "$SCHED_4907"; err5250 'live'; } > "$FIX/b5250r/live.jsonl"
+S5250=$(fixture_script_path err-origin-race) || exit 1
+awk '/printf .K.t%s.n. "\$\(session_kind "\$f"\)"/ { print "      printf \"%s\\n\" \"$RACE_LINE_5250\" >> \"$f\""; n++ } { print } END { exit n != 1 }' "$TARGET" > "$S5250" \
+  && ok "errors by origin: race ablation rewrote one site" || bad "errors by origin: race ablation rewrote one site" "anchor"
+OUT=$(RACE_LINE_5250="$INTER_4907" rel5250 "$FIX/b5250r" "$S5250")
+check "errors by origin: a line typed during the read is not scheduled" "$OUT" "of which unattributed (n=1 sessions): 1"
+# A lost boundary row, or a transcript that could not be read, is UNKNOWN and
+# never a partial split. The mixed total still prints, and the exit says so.
+for m5250 in boundary program; do
+  S5250=$(fixture_script_path "err-origin-$m5250") || exit 1
+  if [ "$m5250" = boundary ]; then
+    awk '/printf .K.t%s.n. "\$\(session_kind "\$f"\)"/ { n++; next } { print } END { exit n != 1 }' "$TARGET" > "$S5250"
+  else
+    awk '/printf x >> "\$XFREL"/ { sub(/\|\| printf x/, "; printf x"); n++ } { print } END { exit n != 1 }' "$TARGET" > "$S5250"
+  fi && ok "errors by origin: $m5250 ablation rewrote one site" || bad "errors by origin: $m5250 ablation rewrote one site" "anchor"
+  RC5250=0; OUT=$(rel5250 "$FIX/b5250" "$S5250") || RC5250=$?
+  check "errors by origin: a $m5250 failure is UNKNOWN" "$OUT" "by session origin: UNKNOWN"
+  nocheck "errors by origin: a $m5250 failure prints no scheduled count" "$OUT" "of which scheduled"
+  nocheck "errors by origin: a $m5250 failure prints no scheduled table" "$OUT" "top error signatures of scheduled"
+  check "errors by origin: a $m5250 failure keeps the total" "$OUT" "tool errors in window: 8 "
+  [ "$RC5250" -eq 2 ] && ok "errors by origin: a $m5250 failure exits 2" || bad "errors by origin: a $m5250 failure exits 2" "rc=$RC5250"
+done
+
+# The first file's boundary lost: its errors would join the next file's kind. Only the
+# session count can tell, so it is proven alone.
+mkdir -p "$FIX/b5250o"
+{ printf '%s\n' "$SCHED_4907"; err5250 'lane failure alpha'; } > "$FIX/b5250o/a-sched.jsonl"
+{ printf '%s\n' "$INTER_4907"; err5250 'person failure beta'; } > "$FIX/b5250o/b-inter.jsonl"
+for m5250 in one-boundary error-sum; do
+  S5250=$(fixture_script_path "err-origin-$m5250") || exit 1
+  if [ "$m5250" = one-boundary ]; then
+    awk '/printf .K.t%s.n. "\$\(session_kind "\$f"\)"/ { print "      if [ -z \"${lost5250:-}\" ]; then lost5250=1; continue; fi"; n++ } { print } END { exit n != 1 }' "$TARGET" > "$S5250"
+  else
+    # An error row lost from one reading only: the parts no longer add up.
+    awk '/^    \$1=="D" \{ held/ { print "    $1==\"D\" && !lost++ { next }"; n++ } { print } END { exit n != 1 }' "$TARGET" > "$S5250"
+  fi && ok "errors by origin: $m5250 ablation rewrote one site" || bad "errors by origin: $m5250 ablation rewrote one site" "anchor"
+  OUT=$(rel5250 "$FIX/b5250o" "$S5250")
+  check "errors by origin: $m5250 loss is UNKNOWN" "$OUT" "by session origin: UNKNOWN"
+  nocheck "errors by origin: $m5250 loss prints no count" "$OUT" "of which scheduled"
+done
+OUT=$(rel5250 "$FIX/b5250o")
+check "errors by origin: the same files read in full print the split" "$OUT" "of which interactive (n=1 sessions): 1"
+check "errors by origin: a boundary row is not a corrupt row" "$OUT" "untagged rows (corruption canary, expect 0): 0"
+# A key marker with no end masks everything after it. The boundaries survive, so
+# neither the split nor the corruption count is lost for the whole window.
+{ printf '%s\n' "$SCHED_4907"; err5250 'sed: -----BEGIN RSA PRIVATE''KEY----- x'; } > "$FIX/b5250o/a-sched.jsonl"
+sed -i.bak 's/PRIVATEKEY/PRIVATE KEY/' "$FIX/b5250o/a-sched.jsonl" && rm -f "$FIX/b5250o/a-sched.jsonl.bak"
+OUT=$(rel5250 "$FIX/b5250o")
+check "errors by origin: a key marker keeps the scheduled count" "$OUT" "of which scheduled (n=1 sessions): 1"
+check "errors by origin: a key marker keeps the interactive count" "$OUT" "of which interactive (n=1 sessions): 1"
+check "errors by origin: a key marker corrupts no row" "$OUT" "untagged rows (corruption canary, expect 0): 0"
+check "errors by origin: the key marker was masked" "$OUT" "redacted-key-material"
+# A line that does not parse lost a record, so the split is UNKNOWN. A last line
+# without its line break is a write in progress and loses nothing yet.
+mkdir -p "$FIX/b5250p"
+{ printf '%s\n' "$SCHED_4907"; err5250 'lane failure alpha'; printf '{"type":"user","cut\n'; } > "$FIX/b5250p/cut.jsonl"
+RC5250=0; OUT=$(rel5250 "$FIX/b5250p") || RC5250=$?
+check "errors by origin: an unparsable line is UNKNOWN" "$OUT" "by session origin: UNKNOWN"
+[ "$RC5250" -eq 2 ] && ok "errors by origin: an unparsable line exits 2" || bad "errors by origin: an unparsable line exits 2" "rc=$RC5250"
+check "errors by origin: an unparsable line keeps the total" "$OUT" "tool errors in window: 1 "
+check "errors by origin: an unparsable line is not a corrupt row" "$OUT" "untagged rows (corruption canary, expect 0): 0"
+{ printf '%s\n' "$SCHED_4907"; err5250 'lane failure alpha'; printf '{"type":"user","cut'; } > "$FIX/b5250p/cut.jsonl"
+OUT=$(rel5250 "$FIX/b5250p")
+check "errors by origin: a write in progress keeps the split" "$OUT" "of which scheduled (n=1 sessions): 1"
+# The same in a helper, whose parent is whole: nothing else in the report can
+# exit 2 here. An unended key marker before it must not mask the lost-line row
+# into a corrupt one.
+mkdir -p "$FIX/b5250h/sched/subagents"
+printf '%s\n' "$SCHED_4907" > "$FIX/b5250h/sched.jsonl"
+cp "$FIX/b5250o/a-sched.jsonl" "$FIX/b5250h/key.jsonl"
+{ err5250 'lane failure alpha'; printf '{"type":"user","cut\n'; } > "$FIX/b5250h/sched/subagents/agent-h.jsonl"
+touch -t "$(date -v-1H '+%Y%m%d%H%M' 2>/dev/null || date -d '1 hour ago' '+%Y%m%d%H%M')" "$FIX/b5250h/sched/subagents/agent-h.jsonl"
+RC5250=0; OUT=$(rel5250 "$FIX/b5250h") || RC5250=$?
+check "errors by origin: a cut helper is UNKNOWN" "$OUT" "by session origin: UNKNOWN"
+[ "$RC5250" -eq 2 ] && ok "errors by origin: a cut helper exits 2" || bad "errors by origin: a cut helper exits 2" "rc=$RC5250"
+check "errors by origin: a masked lost-line row is not a corrupt row" "$OUT" "untagged rows (corruption canary, expect 0): 0"
+# Denials have their own block, so a run with nothing else has an empty table.
+{ printf '%s\n' "$SCHED_4907"; err5250 'Permission for this action was denied by the Claude Code auto mode classifier. Reason: [Example]'; } > "$FIX/b5250p/cut.jsonl"
+OUT=$(rel5250 "$FIX/b5250p")
+check "errors by origin: denials alone leave the table empty, stated" "$OUT" "top error signatures of scheduled sessions: none"
+
 # ── monorepo#4117: DISPATCH HEALTH counts a lane's engineer entries as a set ──
 # A lane may have more than one engineer entry. The section selected one role by
 # name, so a second entry's runs were filed under "other scheduled roles" and a

@@ -1521,7 +1521,9 @@ function mask_line(s) {
   # excluded. It holds no tool field and no message text, so there is nothing
   # to redact and nothing to preserve — return it whole. Masking it to PH would
   # destroy the very marker the undated count is derived from.
-  if (s == "U") return s
+  # `K<TAB>kind` closes a file and `B` marks a line that could not be parsed (#5250).
+  # Neither holds transcript text.
+  if (s == "U" || s == "B" || s ~ ("^K" TAB "[SIU]$")) return s
   if (match(s, TAG_RE)) return masked_tag(s)
   return PH
 }
@@ -4735,6 +4737,38 @@ if [ "$SECTION" = signature ] || { [ "$SECTION" = all ] && [ "$SIGNATURE_SET" -e
   fi
 fi
 
+# The grouped signature table of "tool<TAB>kind<TAB>message" rows on stdin,
+# at most $1 lines. Denials have their own uncapped block.
+error_signatures() {
+  awk -F'\t' '$2!="denial" {print "E " $1": " substr($3,1,72)}' \
+    | redact \
+    | sed -E '/^E / { s/[0-9a-f]{8,}/<hash>/g; s/[0-9]+/<n>/g; }' \
+    | sort | uniq -c \
+    | sed -E 's/^([[:space:]]*[0-9]+) [DE] /\1 /' \
+    | sort -rn | awk -v n="$1" 'NR<=n' \
+    | awk '{if (length($0)>200) print substr($0,1,160)" ... "substr($0,length($0)-30); else print}' \
+    | sed 's/^/    /'
+}
+
+# Splits the tagged reliability rows ($1) by who started the session (#5250).
+# First line: sessions and errors of S, I and U, or nothing when a row is out of
+# place. Then the error rows of the scheduled sessions.
+errors_by_origin() {
+  LC_ALL=C awk -F'\t' '
+    BEGIN { n["S"]; n["I"]; n["U"]; e["S"]; e["I"]; e["U"] }
+    $1=="D" { held[++h]=substr($0,3); next }
+    $1=="K" && NF==2 && ($2 in n) {
+      n[$2]++; e[$2]+=h
+      if ($2=="S") for (i=1; i<=h; i++) keep[++k]=held[i]
+      h=0; next }
+    $0=="U" { next }
+    { bad=1 }
+    END {
+      if (bad || h) exit 1
+      print n["S"]+0, e["S"]+0, n["I"]+0, e["I"]+0, n["U"]+0, e["U"]+0
+      for (i=1; i<=k; i++) print keep[i] }' "$1"
+}
+
 # ── 1. RELIABILITY ────────────────────────────────────────────────────────────
 # Tool failures attributed to the tool that produced them, so a recurring
 # misuse (wrong flag, bad path) surfaces as a fixable definition defect.
@@ -4761,7 +4795,13 @@ if want reliability; then
     # numbers share a unit and `U` is directly comparable to the total above it.
     printf '%s\n' "$SF_CACHE" | while IFS= read -r f; do
       [ -n "$f" ] || continue
-      jq -Rrs --arg since "$WINDOW_SINCE" "$JQ_SHAPE_DEFS"'split("\n")|map(select(length>0)|(try fromjson catch empty))|
+      # A line that does not parse is a lost record: it emits `B`, so the origin
+      # split reads UNKNOWN. An unterminated LAST line is a write in progress in a
+      # live transcript, and is skipped without one.
+      jq -Rrs --arg since "$WINDOW_SINCE" "$JQ_SHAPE_DEFS"'split("\n") as $l
+        | [range(0; ($l|length) - 1) as $i | $l[$i] | select(length>0) | (try fromjson catch null)] as $body
+        | ($body[] | select(. == null) | "B"),
+        (($body | map(select(. != null))) + [$l[-1] // "" | select(length>0) | (try fromjson catch empty)] |
         # The tool-name map is built from EVERY assistant record in the file and
         # is deliberately NOT window-filtered. It is a lookup table, not a
         # counted population: a tool_use can sit just outside the window while
@@ -4817,8 +4857,13 @@ if want reliability; then
             # every message rather than sanitising it.
             | "D\t\($tool)\t\(if $denial then "denial" else "error" end)\t\($msg | gsub("[[:cntrl:]]+";" ")
                 | if $denial then . else .[0:100] end)"
-          else empty end
+          else empty end)
       ' "$f" 2>/dev/null || printf x >> "$XFREL"
+      # Closes this file's rows with who started it. Read AFTER the rows, so a line
+      # typed into a live run between the two reads can never file them as
+      # scheduled. Rows open with D, U or B and carry no line break, so no error
+      # text can forge this one (#5250).
+      printf 'K\t%s\n' "$(session_kind "$f")"
     done | redact > "$RAWTMP" || true
 
     # An errored result carrying no timestamp is EXCLUDED by the filter above,
@@ -4840,11 +4885,28 @@ if want reliability; then
     # section stayed internally consistent. A corruption that survives into a
     # silent deflation is the failure mode this whole section guards against, so
     # it gets its own visible number rather than trusting the fix to hold.
-    UNTAGGED_ERR=$(grep -cvE '^(U|D	)' "$RAWTMP" || true)
+    UNTAGGED_ERR=$(grep -cvE '^(U$|B$|D	|K	[SIU]$)' "$RAWTMP" || true)
 
     TOTAL_ERR=$(wc -l < "$ERRTMP" | tr -d ' ')
     extraction_canary "$XFREL" "$(printf '%s\n' "$SF_CACHE" | grep -cv '^$' || true)" reliability
     echo "  tool errors in window: ${TOTAL_ERR}   [Claude instance only — see note]"
+    # One long interactive session can hold most of the total and most of the
+    # capped table below, so the lanes' own failures get their own numbers
+    # (#5250). Printed only when every file reported its rows and its origin and
+    # the parts add up to the total: a partial split would look like a low count.
+    ORIGIN_ROWS=$(errors_by_origin "$RAWTMP") || ORIGIN_ROWS=''
+    read -r OR_SN OR_SE OR_IN OR_IE OR_UN OR_UE <<<"$ORIGIN_ROWS" || true
+    if [ -n "${OR_UE:-}" ] && [ ! -s "$XFREL" ] \
+      && [ "$((OR_SN + OR_IN + OR_UN))" -eq "$SF_COUNT" ] \
+      && [ "$((OR_SE + OR_IE + OR_UE))" -eq "$TOTAL_ERR" ]; then
+      echo "      of which scheduled (n=${OR_SN} sessions): ${OR_SE}   ← trend THIS for the scheduled lanes"
+      echo "      of which interactive (n=${OR_IN} sessions): ${OR_IE}"
+      echo "      of which unattributed (n=${OR_UN} sessions): ${OR_UE}   (counted as neither)"
+    else
+      ORIGIN_ROWS=''
+      echo "      by session origin: UNKNOWN — a transcript was not fully read, or the parts do not add up"
+      main_rc=2
+    fi
     echo "  window: records at or after ${WINDOW_SINCE}   (record timestamps, not file mtime)"
     echo "  undated errored results (excluded, expect 0): ${UNDATED_ERR}"
     echo "  untagged rows (corruption canary, expect 0): ${UNTAGGED_ERR}"
@@ -4860,14 +4922,22 @@ if want reliability; then
     # Bound display only AFTER counting, so a shared prefix cannot merge keys.
     # Carry the classifier decision separately: ordinary error text may itself
     # start with the displayed denial label and must retain normal grouping.
-    awk -F'\t' '$2!="denial" {print "E " $1": " substr($3,1,72)}' "$ERRTMP" \
-      | redact \
-      | sed -E '/^E / { s/[0-9a-f]{8,}/<hash>/g; s/[0-9]+/<n>/g; }' \
-      | sort | uniq -c \
-      | sed -E 's/^([[:space:]]*[0-9]+) [DE] /\1 /' \
-      | sort -rn | head -12 \
-      | awk '{if (length($0)>200) print substr($0,1,160)" ... "substr($0,length($0)-30); else print}' \
-      | sed 's/^/    /'
+    error_signatures 12 < "$ERRTMP"
+    if [ -n "$ORIGIN_ROWS" ]; then
+      echo
+      # A failed read here must not print as an empty table.
+      if SCHED_SIGS=$(printf '%s\n' "$ORIGIN_ROWS" | sed '1d' | error_signatures 12); then
+        if [ -n "$SCHED_SIGS" ]; then
+          echo "  top error signatures of scheduled sessions (auto-mode denials excluded):"
+          printf '%s\n' "$SCHED_SIGS"
+        else
+          echo "  top error signatures of scheduled sessions: none"
+        fi
+      else
+        echo "  top error signatures of scheduled sessions: UNKNOWN — the rows could not be read"
+        main_rc=2
+      fi
+    fi
     # Denial categories get their own uncapped block (monorepo#4629). They are
     # rare — usually one or two a day each — so in the capped table above they
     # ranked below busier ordinary errors and were cut off, leaving most
