@@ -45,8 +45,10 @@ workflow.
    - for an organization secret, the exact repositories it is shared with;
    - the readers it exists for: each a workflow, or a Dependabot configuration with a registry entry.
      A reader is a file in the repository that holds or shares the secret, and it names the secret
-     itself, also when it passes it on. A caller with `secrets: inherit` names none, so it does not
-     count;
+     itself, also when it passes it on. A shared workflow in another repository is never the reader:
+     its caller passes the secret by name, and the caller is the reader. A secret that reaches a
+     workflow only through `secrets: inherit` has no reader, so the check fails until the caller
+     names it;
    - why it has to be stored, and how to replace it if it is lost.
 
    The file holds names only, and only names that a file in a public repository already shows. A
