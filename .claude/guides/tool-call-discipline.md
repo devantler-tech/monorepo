@@ -214,6 +214,25 @@ window, unnoticed. The work was never the bottleneck; the **scheduling** was.
   nothing; issuing the setup and the verb as separate calls is the recovery that has actually worked.
   Never touch the permission surface to work around this: like the control-byte guard below, refusing
   what it cannot classify is the guard behaving correctly, and the command is what changes.
+- **A refusal that reads `Permission to use Bash with command … has been denied` is a deny rule of the
+  host's settings matching the TEXT of the call.** It names no rule and nothing in the call ran, so
+  six were filed as unexplained and one production fix was duplicated (monorepo#5236). Read
+  `permissions.deny` in the host's settings and find the match first; a missing reason is
+  never a reason to call the refusal unexplained. All 50 in the 7 days to 2026-11-29 hold text a rule
+  matches; two held a write verb other than these, and the rest fall in three shapes:
+  - **`git stash` anywhere, 29 calls,** nearly all a needless `git stash list`. Use
+    `git for-each-ref refs/stash`, or leave it out.
+  - **`git add -A`, 10 calls.** Name the paths.
+  - **A cluster read with `--context` before the verb, 9 calls.** Such a rule ignores everything
+    between the context and the verb word, so `gh run list` later in the same call, or the `delete`
+    in an `auth can-i delete` question, reads as a cluster write. Put the verb first:
+    `kubectl get pods -n <namespace> --context "$ctx"`,
+    `kubectl auth can-i delete pods --context "$ctx"`. Writes stay refused in that order too.
+    Proved 2026-11-29 with one pair of reads: refused with the context first, run with the verb first.
+
+  This repairs a read the rule was never about, and nothing else. When the refused verb is one the
+  call would really have performed, the rule is right: stop, and use
+  no other form of a refused write.
 - **A raw non-whitespace C0 control byte anywhere in a `Bash` command loses the WHOLE call — write the
   delimiter as an escape instead.** The runtime refuses the call outright with
   `InputValidationError: command contains control characters that would be hidden in the approval

@@ -5,6 +5,8 @@
 # Guards the tool-call-discipline rule that a Bash call never starts an unquoted word with `=`
 # (monorepo#5075).
 #
+# It also pins the rule beside it for calls the host's own deny rules refuse (monorepo#5236).
+#
 # Why: the Claude lane's Bash tool runs zsh, where a word beginning with `=` is replaced by the
 # path of the command it names. `echo ===` therefore looks for a command `==`, prints
 # `== not found`, exits 1 and skips every later command in the call. 58 agent calls in about 45
@@ -47,6 +49,23 @@ grep -qF 'echo ===' <<<"${section}" || fail "the rule no longer names the failin
 grep -qF '== not found' <<<"${section}" || fail "the rule no longer quotes zsh's '== not found' error"
 grep -qF "printf '%s\\n' '==='" <<<"${section}" || fail "the rule no longer prescribes printf '%s\\n' '==='"
 grep -qF 'echo ---' <<<"${section}" || fail "the rule no longer prescribes 'echo ---'"
+
+# 1b. The rule for a call one of the host's own deny rules refused sits beside it (monorepo#5236).
+#     The bullet is cut out first: the words must stand together, not somewhere in the section.
+deny_rule="$(awk '
+  /^- \*\*A refusal that reads `Permission to use Bash with command/ { inside = 1; print; next }
+  inside && /^(- \*\*|## )/ { exit }
+  inside { print }
+' <<<"${section}")"
+[ -n "${deny_rule}" ] || fail "the Latency discipline section has no deny-rule refusal bullet"
+for needle in \
+  'kubectl get pods -n <namespace> --context "$ctx"' \
+  'kubectl auth can-i delete pods --context "$ctx"' \
+  'git for-each-ref refs/stash' \
+  'never a reason to call the refusal unexplained' \
+  'no other form of a refused write'; do
+  grep -qF -- "${needle}" <<<"${deny_rule}" || fail "the deny-rule refusal bullet no longer states: ${needle}"
+done
 
 # 2. Behaviour under zsh: a safe separator keeps the call running; the bare one stops it.
 if ! command -v zsh >/dev/null 2>&1; then
