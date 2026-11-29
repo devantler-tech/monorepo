@@ -115,8 +115,10 @@ inference API credential this deployment holds. It is bound by all of these:
   cost: the run prompt runs them in the foreground and uploads their transcripts
   ([platform#6262](https://github.com/devantler-tech/platform/pull/6262),
   [platform#6310](https://github.com/devantler-tech/platform/pull/6310)).
-- **One run a day, with no time limit:** at most one scheduled run a day, and a run goes until the
-  agent ends it. Cutting a run off mid-task wastes what it has already spent (maintainer decision
+- **Paced to use the credit, with no time limit:** the runs of the cadence table's row, one at a
+  time, so that each month's credit is used and none is lost
+  ([cadence guide](cadence.md#the-kagent-lane-in-cluster-one-entry); maintainer direction
+  2026-11-29, which replaced one run a day). A run goes until the agent ends it: cutting one off mid-task wastes what it has already spent (maintainer decision
   2026-11-09, which replaced the earlier cap of about $6 a run). An API workspace spend limit equal to
   the credit is the lane's only spend cap and the hard stop; the maintainer confirms it before the
   schedule is resumed.
@@ -125,13 +127,15 @@ inference API credential this deployment holds. It is bound by all of these:
   workload identity federation for a short-lived access token, and kagent's gateway injects it at
   egress. Neither token enters the run's sandbox, environment, logs or artifacts. The federation
   rule pins one service account and one audience.
-- **Exhaustion stops the lane:** reaching the monthly limit ends the run and queues its work. Nothing buys, tops up or reloads credit, raises the limit, or adds or switches a
+- **Exhaustion stops the lane:** reaching the monthly limit ends the run and queues its work. That run
+  cannot release the lane store's lease, so the lease lapses on its own after four hours. Nothing buys, tops up or reloads credit, raises the limit, or adds or switches a
   credential.
 - **In the run, a backstop:** the run stops on what it observes: a model ID other than
   `claude-opus-5-5`, or a billing route other than the credit.
 
-The schedule has run daily since 2026-11-15. The maintainer turned it on for a trial of about half
-a month before every sub-issue of #4866 was done (ADR 0014, amendment of 2026-11-15).
+The schedule has run since 2026-11-15, daily at first. The maintainer turned it on for a trial of
+about half a month before every sub-issue of #4866 was done (ADR 0014, amendment of 2026-11-15), and
+then asked for the pace that uses the whole credit (amendment of 2026-11-29).
 
 **No-Fable is a protected limit:** the entire Fable model family is prohibited in recurring parent
 runs, children, advisors, fallback, retries and experiments, even if a provider describes it as

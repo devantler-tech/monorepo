@@ -1658,8 +1658,16 @@ sed -i.bak 's/| 1 run\/day; suspended |/| 1 run\/day |/' "$FIX/monorepo/AGENTS.m
 OUT=$(run --section drift)
 check "kagent row: a resumed lane reads as scheduled, one entry a day" "$OUT" \
   "kagent engineer: expected=1/day entries=1 state=scheduled improver=none UNOBSERVED"
+# The lane's one entry can start several runs a day, and the pace is printed as the row gives it.
+for kagent_pace in 3 24; do
+  sed -i.bak -E "s/\\| [0-9]+ runs?\\/day \\|/| $kagent_pace runs\\/day |/" "$FIX/monorepo/AGENTS.md"
+  OUT=$(run --section drift)
+  check "kagent row: $kagent_pace runs a day from one entry" "$OUT" \
+    "kagent engineer: expected=$kagent_pace/day entries=1 state=scheduled improver=none UNOBSERVED"
+  nocheck "kagent row: $kagent_pace runs a day is not drift" "$OUT" "DRIFT: kagent"
+done
 # An unreadable row is an unreadable input, so drift exits 2 (UNKNOWN), never 0.
-sed -i.bak 's/| 1 run\/day |/| 2 runs\/day |/' "$FIX/monorepo/AGENTS.md"
+sed -i.bak 's/| 24 runs\/day |/| 25 runs\/day |/' "$FIX/monorepo/AGENTS.md"
 OUT=$(run --section drift); kagent_drift_rc=$?
 check "kagent row: a cell the lane cannot have is unknown" "$OUT" \
   "UNKNOWN: kagent engineer schedule absent from or unreadable in the AGENTS.md cadence table"

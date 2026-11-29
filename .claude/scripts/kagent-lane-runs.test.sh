@@ -488,12 +488,22 @@ cadence_md '1 run/day; suspended' >"$FAKE/AGENTS.md"
 run cadence --agents-md "$FAKE/AGENTS.md"
 expect "a suspended row reads as one entry a day, suspended" 0 "engineer=1/day state=suspended improver=none"
 run cadence
-expect "the real AGENTS.md row is readable" 0 "engineer=1/day state="
+expect "the real AGENTS.md row is readable" 0 "/day state="
 asserts=$((asserts + 1))
-if grep -qxE 'engineer=1/day state=(scheduled|suspended) improver=none' <<<"$out"; then
-  pass "the real AGENTS.md row reads as one entry a day and no improver entry"
+if grep -qxE 'engineer=([1-9]|1[0-9]|2[0-4])/day state=(scheduled|suspended) improver=none' <<<"$out"; then
+  pass "the real AGENTS.md row reads as a daily pace and no improver entry"
 else note_fail "the real AGENTS.md row reads as: $out"; fi
-for bad in '2 runs/day' 'Every hour at `:10`' '1 run/day; paused' '1 capped run/day; suspended' ''; do
+for n in 2 3 9 10 19 20 24; do
+  cadence_md "$n runs/day" >"$FAKE/AGENTS.md"
+  run cadence --agents-md "$FAKE/AGENTS.md"
+  expect "a row of $n runs a day is readable" 0 "engineer=$n/day state=scheduled improver=none"
+done
+cadence_md '3 runs/day; suspended' >"$FAKE/AGENTS.md"
+run cadence --agents-md "$FAKE/AGENTS.md"
+expect "a suspended row of several runs a day keeps its pace" 0 "engineer=3/day state=suspended improver=none"
+for bad in '0 runs/day' '1 runs/day' '3 run/day' '25 runs/day' '30 runs/day' '03 runs/day' '1.5 runs/day' '-3 runs/day' \
+  '3 runs/day, then none' 'about 3 runs/day' '3 runs/week' '3 runs/day; suspended; suspended' '; suspended' \
+  'Every hour at `:10`' '1 run/day; paused' '1 capped run/day; suspended' ''; do
   cadence_md "$bad" >"$FAKE/AGENTS.md"
   run cadence --agents-md "$FAKE/AGENTS.md"
   expect "an engineer cell of '$bad' is unreadable" 2 - "missing or unreadable"
