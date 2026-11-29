@@ -12201,13 +12201,13 @@ printf '%s\n' "$WAIT_CMD_2817" > "$FIX/b4907/plain.jsonl"
 OUT=$(eff2817 "$FIX/b4907")
 check "wait rate by origin: scheduled runs and their helpers" "$OUT" "of which scheduled (n=3): 0.67/session"
 check "wait rate by origin: interactive sessions and their helpers" "$OUT" "of which interactive (n=3): 1.33/session"
-check "wait rate by origin: an unclear session joins neither" "$OUT" "of which UNKNOWN origin (n=3): 0.67/session"
+check "wait rate by origin: an unclear session joins neither" "$OUT" "of which unattributed (n=3): 0.67/session"
 check "wait rate by origin: the mixed series keeps its value" "$OUT" "per-session (Claude, n=9): 0.89/session"
 # A helper whose parent transcript cannot be found is UNKNOWN, never scheduled.
 rm "$FIX/b4907/sched.jsonl"
 OUT=$(eff2817 "$FIX/b4907")
 check "wait rate by origin: a helper without its parent is not scheduled" "$OUT" "of which scheduled (n=1): 0.00/session"
-check "wait rate by origin: a helper without its parent is UNKNOWN" "$OUT" "of which UNKNOWN origin (n=4): 0.75/session"
+check "wait rate by origin: a helper without its parent is UNKNOWN" "$OUT" "of which unattributed (n=4): 0.75/session"
 OUT=$(eff2817 "$FIX/b4907" "$S2817")
 check "wait rate by origin: a failed pass prints UNKNOWN" "$OUT" "by session origin: UNKNOWN"
 nocheck "wait rate by origin: a failed pass prints no origin rate" "$OUT" "of which scheduled"
@@ -12221,7 +12221,7 @@ printf '%s\n' "$SCHED_4907" '{"type":"user","origin":{"kind":"human"},"message":
 printf '%s\n' "$SCHED_4907" '{"type":"attachment","attachment":{"type":"queued_command","origin":{"kind":"human"}}}' > "$FIX/b4907b/typed.jsonl"
 OUT=$(eff2817 "$FIX/b4907b")
 check "wait rate by origin: nested and foreign stamps are ignored" "$OUT" "of which interactive (n=2): 0.00/session"
-check "wait rate by origin: an unreadable stamp or a typed line is UNKNOWN" "$OUT" "of which UNKNOWN origin (n=2): 0.00/session"
+check "wait rate by origin: an unreadable stamp or a typed line is UNKNOWN" "$OUT" "of which unattributed (n=2): 0.00/session"
 check "wait rate by origin: none of them is scheduled" "$OUT" "of which scheduled (n=0): no session"
 # Command text cannot close the file early and hand its polls to another kind.
 mkdir -p "$FIX/b4907c"

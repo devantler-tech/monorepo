@@ -5633,7 +5633,7 @@ if want efficiency; then
         # above by itself (#4907). Never trend the rate that mixes the two.
         fg_kind_rate "scheduled" S "$WT_FGSCHED" "   ← trend THIS for the scheduled lanes"
         fg_kind_rate "interactive" I "$WT_FGINTER" ""
-        fg_kind_rate "UNKNOWN origin" U "$WT_FGUNK" "   (counted as neither)"
+        fg_kind_rate "unattributed" U "$WT_FGUNK" "   (counted as neither)"
         # A RATE, not a raw count: window session counts swing, so WT_BGREM alone can
         # fall while per-run polling rises. This is the series the backgrounded-poller
         # baseline is trended on.
