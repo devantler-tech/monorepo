@@ -216,23 +216,25 @@ window, unnoticed. The work was never the bottleneck; the **scheduling** was.
   what it cannot classify is the guard behaving correctly, and the command is what changes.
 - **A refusal that reads `Permission to use Bash with command … has been denied` is a deny rule of the
   host's settings matching the TEXT of the call.** It names no rule and nothing in the call ran, so
-  six were filed as unexplained and one production fix was duplicated (monorepo#5236). Read
-  `permissions.deny` in the host's settings and find the match first; a missing reason is
-  never a reason to call the refusal unexplained. All 50 in the 7 days to 2026-11-29 hold text a rule
-  matches; two held a write verb other than these, and the rest fall in three shapes:
-  - **`git stash` anywhere, 29 calls,** nearly all a needless `git stash list`. Use
-    `git for-each-ref refs/stash`, or leave it out.
+  five were filed as unexplained and one production fix was duplicated (monorepo#5236). Read
+  `permissions.deny` in the host's settings and find the match before reporting one. No match there
+  means stop and file it. All 50 in the 7 days to 2026-11-29 hold text a rule matches; 48 fall in
+  three shapes. Two of those rules ban a form and have a sanctioned one, and the third misreads a read:
+  - **`git stash` anywhere, 29 calls,** 25 of them only a needless `git stash list`. Leave it out; to
+    ask whether a stash exists, run `git for-each-ref refs/stash`. Never stash by another route.
   - **`git add -A`, 10 calls.** Name the paths.
   - **A cluster read with `--context` before the verb, 9 calls.** Such a rule ignores everything
     between the context and the verb word, so `gh run list` later in the same call, or the `delete`
     in an `auth can-i delete` question, reads as a cluster write. Put the verb first:
     `kubectl get pods -n <namespace> --context "$ctx"`,
-    `kubectl auth can-i delete pods --context "$ctx"`. Writes stay refused in that order too.
+    `kubectl auth can-i delete pods --context "$ctx"`. A read that is alone in its call and asks no
+    such question passes in either order, so the prescribed `kubectl --context` reads stand.
     Proved 2026-11-29 with one pair of reads: refused with the context first, run with the verb first.
 
-  This repairs a read the rule was never about, and nothing else. When the refused verb is one the
-  call would really have performed, the rule is right: stop, and use
-  no other form of a refused write.
+  The action is what decides, not the spelling. When the call would really have written to the
+  cluster, force-pushed, reset or stashed:
+  stop, and use no other form of a refused write.
+  Not being refused never makes a write allowed.
 - **A raw non-whitespace C0 control byte anywhere in a `Bash` command loses the WHOLE call — write the
   delimiter as an escape instead.** The runtime refuses the call outright with
   `InputValidationError: command contains control characters that would be hidden in the approval

@@ -58,12 +58,16 @@ deny_rule="$(awk '
   inside { print }
 ' <<<"${section}")"
 [ -n "${deny_rule}" ] || fail "the Latency discipline section has no deny-rule refusal bullet"
+case "${section}" in *'<!--'*) fail "the Latency discipline section hides text in an HTML comment" ;; esac
+# Wrapping is not part of the rule: compare with every run of white space as one space.
+deny_rule="$(tr -s '[:space:]' ' ' <<<"${deny_rule}")"
 for needle in \
-  'kubectl get pods -n <namespace> --context "$ctx"' \
-  'kubectl auth can-i delete pods --context "$ctx"' \
-  'git for-each-ref refs/stash' \
-  'never a reason to call the refusal unexplained' \
-  'no other form of a refused write'; do
+  'Read `permissions.deny` in the host'"'"'s settings and find the match before reporting one' \
+  'No match there means stop and file it' \
+  'Leave it out; to ask whether a stash exists, run `git for-each-ref refs/stash`. Never stash by another route.' \
+  '**`git add -A`, 10 calls.** Name the paths.' \
+  'Put the verb first: `kubectl get pods -n <namespace> --context "$ctx"`, `kubectl auth can-i delete pods --context "$ctx"`' \
+  'or stashed: stop, and use no other form of a refused write. Not being refused never makes a write allowed.'; do
   grep -qF -- "${needle}" <<<"${deny_rule}" || fail "the deny-rule refusal bullet no longer states: ${needle}"
 done
 
