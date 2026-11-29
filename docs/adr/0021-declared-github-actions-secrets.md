@@ -43,25 +43,29 @@ workflow.
    `devantler-tech/.github`. Creating a secret starts with a pull request there. An entry gives:
    - the name and where it lives (repository, environment, Dependabot or organization);
    - for an organization secret, the exact repositories it is shared with;
-   - every workflow that reads it;
+   - every file that reads it: a workflow, or a Dependabot configuration with a registry entry;
    - why it has to be stored, and how to replace it if it is lost.
 
-   The file holds names only, and only names that a workflow in a public repository already shows.
-   A private repository's entries live in that repository instead.
+   The file holds names only, and only names that a file in a public repository already shows. A
+   private repository keeps no stored secret. If one ever needs one, where its entry lives and how
+   the check reads it are decided then.
 3. **A scheduled check compares the file with GitHub,** every day and after each change to the file.
    It fails when:
    - a secret exists that the file does not declare, at any level, in any active repository;
    - a declared secret does not exist;
-   - a declared reader is gone, is disabled, or no longer reads the name;
+   - an entry lists no reader;
+   - a listed reader is gone, is a disabled workflow, or no longer reads the name;
    - an organization secret is shared with a repository that is not listed.
 
    It reports like the other scheduled checks in `devantler-tech/.github`: one tracking issue that
    opens on a failure and closes on the next pass.
    - **Its public output gives counts, never names,** because an undeclared secret's name is not
      public. Run locally, the same script prints the names.
-   - **It can only read names.** GitHub's API never returns a secret's value. The check gets a
-     broker token that can read secret names and environments and nothing else, and the required
-     broker policy check allows those permissions in that one policy only.
+   - **It can only read names.** GitHub's API never returns a secret's value. The check uses two
+     tokens. A broker token reads secret names and environments and nothing else, and the required
+     broker policy check allows those permissions in that one policy only. The workflow's own token
+     (`contents: read`) reads the declared file, and the readers and their workflow state, which are
+     public.
    - It never creates, changes or deletes a secret. The maintainer confirms each removal.
 4. **A secret lives as close to its reader as possible.** It is an environment secret when only
    default-branch jobs read it, otherwise a repository secret. An organization secret is for a value
