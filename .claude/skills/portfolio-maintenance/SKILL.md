@@ -691,7 +691,7 @@ measurement the first valuable slice when evidence is missing. Record `last_valu
    run.** Across all `devantler-tech` repos, drive every **actionable** PR, whoever authored it, to merge per
    the contract (clear the current-head pentad, then merge with the **command that matches the author**:
    the **`--auto`-eligible authors are exactly three, and every one of them is eligible
-   unconditionally** — `github-actions`, `botantler-1` and `botantler-2` — may arm
+   outside the agent namespaces** — `github-actions`, `botantler-1` and `botantler-2` — may arm
    `--auto` once review-finding surfaces are clear, while your own/`devantler` PRs merge directly
    with `gh pr merge <n> --repo devantler-tech/<repo> --squash --match-head-commit <the head you
    evaluated>` once CLEAN and self-promoted on genuine readiness; incl. majors;
