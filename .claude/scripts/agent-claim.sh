@@ -596,7 +596,8 @@ cmd_acquire() {
 #   - A read can be late: it shows a value the ref held a moment before, which
 #     may be absent, or a claim retired before ours. So no single read that is
 #     not the wanted one is believed, and one that contradicts a swap GitHub
-#     accepted is never believed.
+#     accepted is never believed. (A takeover is refused on one read: it holds
+#     nothing yet, and the refusal sends nothing.)
 #   - A swap whose beforeOid and afterOid are the same changes nothing, but is
 #     compared all the same: it is refused unless the ref is at that value. That
 #     is how another holder's tip is told from a late read of a retired claim.
@@ -765,7 +766,7 @@ api_move_ref() {
     '{query: $query, variables: {input: {repositoryId: $id,
       refUpdates: [{name: $ref, beforeOid: $before, afterOid: $after, force: $force}]}}}')" || return 1
   answer="$(api_gh graphql --input - <<<"$body")" || return 1
-  jq -es 'length == 1 and (.[0] | has("errors") | not) and (.[0].data.updateRefs | type == "object")' \
+  jq -es 'length == 1 and (.[0] | has("errors") | not) and (.[0].data.updateRefs | type == "object" and has("clientMutationId"))' \
     <<<"$answer" >/dev/null 2>&1
 }
 
@@ -778,9 +779,13 @@ api_move_ref() {
 #            itself that the ref is there now. A claim that was retired before
 #            our swap can still be read for a moment, but fails that swap.
 #   unknown  anything else, including a tip that could not be read.
+# The move may have been made, so from here only an explicit verdict may end the
+# run: with errexit still on, a failing sleep would exit 1, which reads as a lost
+# race, and print no token for a claim that may be live.
 API_SETTLED=""
 api_settle() {
   local issue="$1" wanted="$2" before="$3" moved="$4" attempt last="none" seen=0 needed=1
+  set +e
   [[ -n "$wanted" || "$moved" -eq 0 ]] || needed="$API_SETTLE_READS"
   for ((attempt = 1; attempt <= API_SETTLE_READS; attempt++)); do
     [[ "$attempt" -eq 1 ]] || sleep "$API_SETTLE_SECONDS"
@@ -804,35 +809,42 @@ api_settle() {
   API_SETTLED="unknown"
 }
 
-# Read the tip until it is <expected>, or begins with it. Returns 0 when it is,
-# 1 when every read in a row says otherwise, and 2 when one could not be read.
+# Read the tip until it is <expected> or begins with it, or until it is absent
+# when <expected> is empty. Returns 0 when it is, 1 when every read in a row says
+# otherwise, and 2 when one could not be read.
 api_expect() {
   local issue="$1" expected="$2" attempt
   for ((attempt = 1; attempt <= API_SETTLE_READS; attempt++)); do
     [[ "$attempt" -eq 1 ]] || sleep "$API_SETTLE_SECONDS"
     api_state "$issue" || return 2
-    [[ "$API_TIP" != "$expected"* ]] || return 0
+    if [[ "$API_TIP" == "$expected" || ( -n "$expected" && "$API_TIP" == "$expected"* ) ]]; then
+      return 0
+    fi
   done
   return 1
 }
 
 api_cmd_acquire() {
-  local issue="$1" branch existing subject=false record="" force=false
+  local issue="$1" branch existing record="" force=false read_rc=0
   require_issue "$issue"
   branch="$(claim_branch "$issue")"
-  [[ "$TAKEOVER" -ne 1 ]] || subject=true
-  api_state "$issue" "$subject" ||
+  if [[ "$TAKEOVER" -eq 1 ]]; then
+    api_state "$issue" true || read_rc=2
+  else
+    api_expect "$issue" "" || read_rc=$?
+  fi
+  [[ "$read_rc" -ne 2 ]] ||
     fail "UNKNOWN — could not read ${branch} in ${REPO} before acquire"
+  if [[ "$read_rc" -ne 0 ]]; then
+    echo "agent-claim: LOST — ${branch} already held at $API_TIP (pass --takeover after confirming no open PR + lease expiry)" >&2
+    exit 1
+  fi
   existing="$API_TIP"
   if [[ "$TAKEOVER" -eq 1 ]]; then
     api_require_pr_head_for_takeover "$issue"
     [[ -z "$PR_HEAD" ]] || record="takeover-pr-head=${PR_HEAD}"
   fi
   if [[ -n "$existing" ]]; then
-    if [[ "$TAKEOVER" -ne 1 ]]; then
-      echo "agent-claim: LOST — ${branch} already held at $existing (pass --takeover after confirming no open PR + lease expiry)" >&2
-      exit 1
-    fi
     # The lease clock is the commit the swap below is pinned to, read in the
     # same answer, so no other tip's age can be judged in its place.
     if (( ($(date -u +%s) - API_TIP_UNIX) / 3600 < LEASE_HOURS )); then
@@ -965,6 +977,8 @@ api_cmd_retire() {
         echo "agent-claim: LOST — cannot retire ${branch}; tip $API_TIP is not the acquired tip $expected" >&2
         exit 1
       fi
+      # GitHub has just confirmed that the ref is at another tip, so the acquired
+      # sha is not on it: better proof that it is gone than an absent read.
       echo "agent-claim: retired ${branch} (was $expected; another holder has claimed it since)"
       ;;
     *) fail "UNKNOWN — retire of ${branch} could not be confirmed; retain $expected and retry" ;;

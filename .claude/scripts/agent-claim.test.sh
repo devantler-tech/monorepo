@@ -1146,6 +1146,7 @@ SHIM
 cat > "$api_shim/sleep" <<SHIM
 #!/usr/bin/env bash
 echo "\$*" >> "$api_dir/sleeps"
+exit "\${FAKE_SLEEP_RC:-0}"
 SHIM
 cat > "$api_shim/gh" <<'FAKE'
 #!/usr/bin/env bash
@@ -1167,6 +1168,7 @@ cat > "$api_shim/gh" <<'FAKE'
 #   FAKE_MOVE_ONCE     FAKE_MOVE applies to the first move of the call only
 #   FAKE_BEFORE_MOVE / FAKE_AFTER_MOVE   a script run once around the move
 #   FAKE_SECOND_READ   a script run before the second state read answers
+#   FAKE_SLEEP_RC      sleep's exit status
 #   FAKE_BARRIER       wait at the move until this many callers have arrived
 set -uo pipefail
 zero=0000000000000000000000000000000000000000
@@ -1183,15 +1185,17 @@ refused() { answer "{\"data\":{\"updateRefs\":null},\"errors\":[{\"type\":\"UNPR
 
 [[ "${1-} ${2-} ${3-}" == "api --hostname github.com" ]] || unexpected "$*"
 shift 3
-method=GET path="" body=""
+# gh sends POST when --input gives it a body and no method is named.
+method="" path="" body="" implied=GET
 while (($#)); do
   case "$1" in
     -X) method="$2"; shift 2 ;;
-    --input) [[ "$2" == "-" ]] || unexpected "input $2"; body="$(cat)"; shift 2 ;;
+    --input) [[ "$2" == "-" ]] || unexpected "input $2"; body="$(cat)"; implied=POST; shift 2 ;;
     -*) unexpected "flag $1" ;;
     *) [[ -z "$path" ]] || unexpected "second path $1"; path="$1"; shift ;;
   esac
 done
+method="${method:-$implied}"
 echo "$method $path" >> "$FAKE_DIR/calls"
 
 commit_json() { # <sha>
@@ -1227,7 +1231,7 @@ case "$method $path" in
     commit_json "${path##*/}" | jq -c "${FAKE_BACK_FILTER:-.}"
     exit "${FAKE_BACK_RC:-0}"
     ;;
-  "GET graphql") ;;
+  "POST graphql") ;;
   *) unexpected "$method $path" ;;
 esac
 
@@ -1408,7 +1412,7 @@ says "api: a live claim says so" "LIVE — tip $a1"
 api acquire 7101
 check "api trap1: a second acquire loses, with nothing on stdout" "1 " "$rc $out"
 says "api trap1: the loss is reported as a loss" "LOST"
-check "api trap1: a lost acquire creates and moves nothing" "0 0" "$(posts) $(moves)"
+check "api trap1: a lost acquire creates and moves nothing, after five reads" "0 0 5" "$(posts) $(moves) $(reads)"
 api renew 7101 "$a1"
 a2="$out"
 check "api trap12: renew exits 0" 0 "$rc"
@@ -1450,7 +1454,12 @@ fake_post() {
   FAKE_GIT="$real_git_api" FAKE_BARE="$bare" FAKE_DIR="$api_dir" FAKE_DATE=1795953600 \
     "$api_shim/gh" api --hostname github.com -X POST "repos/$API_REPO/git/commits" --input - <<<"$same_body" | jq -r .sha
 }
-check "api trap3 RED: the same request in the same second is the same commit" "$(fake_post)" "$(fake_post)"
+# Two failed requests would compare equal as well, so each must have made a commit.
+same_left="$(fake_post)" || same_left="failed"
+same_right="$(fake_post)" || same_right="failed"
+is_sha "api trap3 RED: fixture — the first request made a commit" "$same_left"
+is_sha "api trap3 RED: fixture — the second request made a commit" "$same_right"
+check "api trap3 RED: the same request in the same second is the same commit" "$same_left" "$same_right"
 export FAKE_DATE
 FAKE_DATE="$(date -u +%s)"
 api acquire 7103
@@ -1689,6 +1698,43 @@ for late in absent "$earlier"; do
   done
   unset FAKE_STALE_TIP
 done
+# Before its swap, acquire reads a held number five times: it may be free.
+for count in 1 4; do
+  FAKE_STALE_WHEN=always FAKE_STALE_TIP="$earlier" FAKE_STALE_READS="$count" api acquire 7122
+  check "api late: acquire wins a number that $count late reads show as held" "0 $(tip_of 7122)" "$rc $out"
+  is_sha "api late: and its tip is a claim ($count)" "$out"
+  check "api late: having swapped from absent ($count)" "$zero_sha $out false" "$(swap 1)"
+  drop 7122
+done
+held="$(plant 7122 60)"
+FAKE_STALE_WHEN=always FAKE_STALE_TIP=absent FAKE_STALE_READS=1 api acquire 7122
+check "api late: a late absent read does not win a held number" "1  $held" "$rc $out $(tip_of 7122)"
+FAKE_READ_AT=2 FAKE_READ_RAW='{"data":' api acquire 7122
+check "api late: acquire that cannot read again is UNKNOWN" "2  0 $held" "$rc $out $(posts) $(tip_of 7122)"
+silent_on "api late: and it claims no loss" "LOST"
+drop 7122
+
+# A failing sleep may not end a run that has sent its swap: exit 1 and no token
+# would read as a lost race for a claim that is live.
+export FAKE_SLEEP_RC=1
+FAKE_STALE_READS=5 api acquire 7123
+check "api settle: acquire survives a failing sleep, with the live token" "2 $(tip_of 7123)" "$rc $out"
+is_sha "api settle: which is a claim" "$out"
+drop 7123
+FAKE_STALE_READS=2 api acquire 7123
+check "api settle: acquire wins past late reads and a failing sleep" "0 $(tip_of 7123)" "$rc $out"
+held="$out"
+FAKE_STALE_READS=5 api renew 7123 "$held"
+check "api settle: renew survives a failing sleep, with the live token" "2 $(tip_of 7123)" "$rc $out"
+held="$out"
+FAKE_STALE_WHEN=always FAKE_STALE_TIP=absent FAKE_STALE_READS=2 api verify 7123 "$held"
+check "api settle: verify survives a failing sleep" "0 $held" "$rc $out"
+FAKE_MOVE=fail-before api retire 7123 "$held"
+check "api settle: an unconfirmed retire survives a failing sleep" "2 $held" "$rc $(tip_of 7123)"
+FAKE_MOVE=fail-after api retire 7123 "$held"
+check "api settle: a confirmed retire survives a failing sleep" "0 " "$rc $(tip_of 7123)"
+unset FAKE_SLEEP_RC
+
 # Nothing read after an accepted swap makes it a loss, not even a confirmed tip.
 rival="$(rival_tip "after an accepted swap")"
 rival_hook 7120 "$rival"
@@ -1717,6 +1763,7 @@ an answer with data and errors|{"data":{"updateRefs":{"clientMutationId":null}},
 two answers|{"data":{"updateRefs":{"clientMutationId":null}}} {"data":{"updateRefs":{"clientMutationId":null}}}
 a null answer|{"data":{"updateRefs":null}}
 no answer to the mutation|{"data":{}}
+an answer without the field that was asked for|{"data":{"updateRefs":{}}}
 ROWS
 drop 7120
 # Five absent reads count only in a row, and a read that fails is not one.
@@ -1887,7 +1934,7 @@ another message|.message = "chore: agent-claim"
 no committer date|del(.committer.date)
 ROWS
 FAKE_POST_FILTER='.sha = "../../../../user"' candidate_fault "create answer that is a path"
-check "api candidate: a sha that is a path is never requested" "GET graphql POST repos/$API_REPO/git/commits" \
+check "api candidate: a sha that is a path is never requested" "POST graphql POST repos/$API_REPO/git/commits" \
   "$(tr '\n' ' ' < "$api_dir/calls" | sed 's/ $//')"
 FAKE_UNSIGNED=1 api acquire 7110
 says "api trap17: an unsigned candidate is named as such" "did not sign and verify the claim candidate"

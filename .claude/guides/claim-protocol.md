@@ -57,9 +57,12 @@ against each other. What differs:
   no commit work with any token.
 - **The swap is GraphQL `updateRefs`**, whose `beforeOid` is the compare-and-swap. GitHub answers a
   lost swap and its own failure with the same error (measured 2026-11-29), so only the tip read back
-  decides. A read can also be late and show what the ref held a moment before. So lost (exit `1`)
-  takes another holder's tip that was read more than once and that GitHub confirms is there now, and
-  a swap GitHub accepted is never reported lost. Anything else unsettled is UNKNOWN (exit `2`).
+  decides. A read can also be late and show what the ref held a moment before. So before a swap,
+  `acquire`, `verify` and `renew` report lost (exit `1`) only when five reads in a row do not show the tip
+  they need. After a swap, lost takes another holder's tip that was read more than once and that
+  GitHub confirms is there now, and a swap GitHub accepted is never reported lost. Only a takeover is
+  refused on one read: for a claim inside its lease, or a head that has moved. Anything else
+  unsettled is UNKNOWN (exit `2`).
 - **An exit `2` that prints a SHA may have published that claim.** Keep the token, and settle it with
   `verify` or `retire` before selecting the issue again. After a `renew`, keep **both** the printed token
   and the one you held: the printed one may never have been published, and then yours is still the
