@@ -263,6 +263,12 @@ for where in brew local; do
   [ $? -eq 0 ] && [ ! -e "${home9}/worktrees/branch" ] || fail "9: gh in ${where} was not used: $out"
   rm -f "${tmp}/${where}/gh"
 done
+# A gh on PATH is still used when neither fixed folder holds one.
+mkdir -p "${tmp}/pathgh"
+cp "${bin}/gh" "${tmp}/pathgh/gh"
+fixture9
+out=$(run9 PATH="${tmp}/pathgh:${tools}")
+[ $? -eq 0 ] && [ ! -e "${home9}/worktrees/branch" ] || fail "9: gh on PATH was not used: $out"
 # The found gh is really asked: an open pull request on the branch still keeps the folder.
 cp "${bin}/gh" "${tmp}/brew/gh"
 cp "${bin}/prs" "${tmp}/prs.saved" 2>/dev/null || : > "${tmp}/prs.saved"
