@@ -130,8 +130,9 @@ workflow.
    - It acts on listed names only, never on everything that is undeclared. A mistake in the file
      cannot remove what the file does not name.
    - It refuses the platform's `prod` environment, so decision 5 holds.
-   - It refuses a name that is still declared, and one that a workflow may still read in a repository
-     that would lose it. To see that, its token reads the files of every repository.
+   - It refuses to delete a name that is still declared. It refuses a deletion and narrower sharing
+     alike when a workflow may still read the name in a repository that would lose it. To see that, its
+     token reads the files of every repository.
    - It refuses more than five changes in one run. One refusal, and nothing at all is changed.
    - The check keeps its own read-only token, so what judges the result cannot change it.
 
