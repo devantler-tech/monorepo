@@ -726,7 +726,7 @@ result at the current head — self-promotion is forbidden before that. Request 
     **fixed-or-refuted and their threads resolved** like a bot's, before promotion.
     Judge a round by its shape, never by eye: pipe the PR's review objects into
     [`local-review-verdict.sh --head <headRefOid>`](../scripts/local-review-verdict.sh), which
-    prints `GREEN self@<sha>` (exit 0) only for the newest `devantler` round at that head —
+    prints `GREEN self@<sha>` (exit 0) only for the newest round at that head by a registered author of the [instance registry](../plugin-consumption/agent-instances.json), such as `devantler` or the kagent lane's App (#5061; GraphQL mode admits only a login GraphQL writes the same, since it drops `[bot]`) —
     submitted as a `COMMENT` review, because an `APPROVED` or `CHANGES_REQUESTED` one is a verdict
     on someone's work rather than a stand-in for a lane — whose `Reviewed commit:` line (bold and
     backticks optional) names that same full head, since a body carried over from an earlier head keeps the old SHA while the

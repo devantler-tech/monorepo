@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # test-inputs: .claude/agents/daily-maintainer.md .claude/agents/portfolio-surveyor.md
 # test-inputs: .claude/guides/** .claude/plugin-consumption/agentic-engineering-surveyor-diff.md
+# test-inputs: .claude/plugin-consumption/agent-instances.json
 # test-inputs: .claude/scripts/coderabbit-comment-verdict.sh
 # test-inputs: .claude/scripts/coderabbit-comment-verdict.test.sh
 # test-inputs: .claude/scripts/coderabbit-review-verdict.sh
@@ -183,10 +184,29 @@ expect "clean round minus its verdict" 1 "NONE no-verdict" "${green_head}" "${tm
 edit_green 'gsub("(?m)^## Self-review \\(fallback"; "## Review notes (")' "${tmp}/no-heading.json"
 expect "clean round minus the fallback heading" 1 "NONE no-self-review" "${green_head}" "${tmp}/no-heading.json"
 
-# Only `devantler` may author a local round; the same body from anyone else is not one.
+# Only a registered author may author a local round; the same body from anyone else is not one.
 jq --arg h "${green_head}" 'map(if .commit_id == $h then .user.login = "coderabbitai[bot]" else . end)' \
   "${fixture}" >"${tmp}/other-author.json"
 expect "clean round by another author" 1 "NONE no-self-review" "${green_head}" "${tmp}/other-author.json"
+# The kagent lane's App is registered (monorepo#5061): its REST login authors a round. The bare
+# name, which GraphQL writes and a user may hold, does not.
+jq --arg h "${green_head}" 'map(if .commit_id == $h then .user.login = "devantler-tech-engineering[bot]" else . end)' \
+  "${fixture}" >"${tmp}/kagent-author.json"
+expect "clean round by the registered kagent App" 0 "GREEN self@${green_head}" "${green_head}" "${tmp}/kagent-author.json"
+jq --arg h "${green_head}" 'map(if .commit_id == $h then .user.login = "devantler-tech-engineering" else . end)' \
+  "${fixture}" >"${tmp}/bare-author.json"
+expect "clean round by the App's bare name" 1 "NONE no-self-review" "${green_head}" "${tmp}/bare-author.json"
+# A registry that cannot be read whole authenticates nobody.
+printf '{"version":1,"instances":{}}\n' >"${tmp}/empty-registry.json"
+checks=$((checks + 1))
+set +e
+AGENT_INSTANCES_FILE="${tmp}/empty-registry.json" bash "${tool}" --head "${green_head}" --input "${fixture}" >/dev/null 2>&1
+rc=$?
+set -e
+if [ "${rc}" = 2 ]; then echo "ok   an empty instance registry judges nothing"; else
+  echo "FAIL an empty instance registry must exit 2, got ${rc}" >&2
+  failures=$((failures + 1))
+fi
 
 # A newer round at the same head decides: a later round with findings defeats the earlier green.
 jq --arg h "${green_head}" '
@@ -253,6 +273,9 @@ done
 { gql_page "${green_head}" 4 true '.[0:3]' "${fixture}"
   gql_page "${green_head}" 4 false '.[3:]' "${fixture}"; } >"${tmp}/json-paged.json"
 expect_json "graphql: two complete pages" 0 "GREEN self@${green_head}" "${tmp}/json-paged.json"
+# GraphQL writes an App's login without `[bot]`, and a user may hold that name: not a round there.
+gql_page "${green_head}" 4 false '.' "${tmp}/bare-author.json" >"${tmp}/json-bare-author.json"
+expect_json "graphql: clean round by an App's bare name" 1 "NONE no-self-review" "${tmp}/json-bare-author.json"
 # Completeness (CodeRabbit and Codex on #3546): the pipe reports this helper's status, not gh's, so a
 # read that stopped part-way must never be judged. The first page alone of that passing read is the
 # truncation, and without this check it returns GREEN. A short page is no proof of an end.
