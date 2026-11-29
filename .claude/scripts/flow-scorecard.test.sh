@@ -165,6 +165,24 @@ if env "${fixture_env[@]}" FLOW_PRS_JSON="$tmp/prs-registered.json" bash "$tool"
 else
   fail "registered-instance fixture succeeds"
 fi
+# An instance may register further authors: each counts for its own lane, by its GraphQL spelling only.
+jq '.instances["build-worker"].furtherAuthors = [{"cli":"app/second","rest":"second[bot]","graphql":"second","search":"app/second"}]' \
+  "$tmp/instances.json" > "$tmp/instances-further.json"
+jq '[.[0], (.[0] | .author.login = "second"), (.[0] | .author.login = "app/second"), (.[0] | .author.login = "second" | .headRefName = "codex/forged")]' \
+  "$tmp/prs-registered.json" > "$tmp/prs-further.json"
+if env "${fixture_env[@]}" AGENT_INSTANCES_FILE="$tmp/instances-further.json" FLOW_PRS_JSON="$tmp/prs-further.json" bash "$tool" --section mix > "$out" 2>&1; then
+  contains "mix counts a further author in its own lane only" "$out" 'merged agent PRs: 2'
+else
+  fail "further-author fixture succeeds"
+fi
+for further in '[{"cli":"app/second"}]' '[{"cli":"a","rest":"","graphql":"c","search":"d"}]' '["second"]' '{}' false true 0 '"second"'; do
+  jq --argjson f "$further" '.instances["build-worker"].furtherAuthors = $f' "$tmp/instances.json" > "$tmp/instances-bad.json"
+  if env "${fixture_env[@]}" AGENT_INSTANCES_FILE="$tmp/instances-bad.json" FLOW_PRS_JSON="$tmp/prs-further.json" bash "$tool" --section mix > "$out" 2>&1; then
+    fail "malformed further authors $further are UNKNOWN"
+  else
+    contains "malformed further authors $further are UNKNOWN" "$out" 'UNKNOWN'
+  fi
+done
 for field in author isCrossRepository headRefName; do
   jq "[.[0] | del(.$field)]" "$tmp/prs-registered.json" > "$tmp/prs-missing.json"
   if env "${fixture_env[@]}" FLOW_PRS_JSON="$tmp/prs-missing.json" bash "$tool" --section mix > "$out" 2>&1; then
