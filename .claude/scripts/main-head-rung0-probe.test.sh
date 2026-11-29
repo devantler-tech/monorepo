@@ -422,7 +422,7 @@ cases=$((cases + 1))
 rm -rf "${tmp}/codex-home"
 mkdir -p "${tmp}/codex-home/sessions"
 codex_record 2026-11-28T10:00:00Z codex 99 10080 ${half} >"${tmp}/codex-home/sessions/rollout-a.jsonl"
-touch -t 202001010000 "${tmp}/codex-home/sessions/rollout-a.jsonl"
+touch -t "$(date -v-45M +%Y%m%d%H%M 2>/dev/null || date -d "45 minutes ago" +%Y%m%d%H%M)" "${tmp}/codex-home/sessions/rollout-a.jsonl"
 if [ -s "${tmp}/codex-week.sh" ] && [ -z "$(CODEX_HOME="${tmp}/codex-home" bash "${tmp}/codex-week.sh" 2>&1)" ]; then
   pass "codex pacing: an old log is no reading"
 else flunk "codex pacing: an old log was read"; fi

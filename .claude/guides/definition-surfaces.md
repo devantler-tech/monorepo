@@ -165,8 +165,8 @@ the text beside it — so it cannot carry private runtime state into an artifact
 🔴 **An inbox item is not proof of work.** A run that stops at its start-up checks writes one saying
 so, and about 145 consecutive hourly runs did exactly that from 2026-10-01 while the check read each
 as producing. A run that ended inside the pre-flight window (`--preflight-seconds`, default 600) does
-not prove work, with or without an inbox item. A window made only of such runs is `2` unless a
-runtime refusal explains it (monorepo#3929, monorepo#4208).
+not prove work, with or without an inbox item. A window made only of such runs is `2`, unless
+every run is a stub or a runtime refusal explains it (monorepo#3929, monorepo#4208).
 🔴 **A lane that stops DISPATCHING has no new runs to classify, so the check reads `next_run_at`
 first.** An ACTIVE automation whose scheduled next run is overdue by more than the grace window is a
 `1` whatever its older runs look like, and a missing next-run time is a `2`. Without this, the newest
