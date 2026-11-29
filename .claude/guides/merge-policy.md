@@ -23,10 +23,15 @@ resolve findings, root-cause-fix failing required checks, set a
 Conventional-Commit title, then **merge with the command that matches the author** —
 - an actionable **single-author App** uses pre-CLEAN auto-merge only after the review/current-head
   parts of that pentad are clear. 🔴 **The `--auto`-eligible authors are exactly three, and every one
-  of them is eligible unconditionally:** `github-actions`, `botantler-1` and `botantler-2` (the
+  of them is eligible outside the agent namespaces:** `github-actions`, `botantler-1` and `botantler-2` (the
   organisation Apps replaced the deleted `ksail-bot`, maintainer 2026-11-24). Eligibility
-  there is a property of the **author**, which a later head cannot change — which is exactly what
+  there is a property of the **author** and its head branch, which a later head cannot change — which is exactly what
   `--auto` needs, because it merges whatever head passes checks later and re-evaluates nothing.
+  🔴 **A botantler PR from an agent namespace is agent work, never automation.** The token broker mints
+  from either App for every caller, agents included (ADR 0020, #5182), so a head branch in a registered
+  namespace (`kagent/*`, `claude/*`, `codex/*`) always takes the green-review gate and a head-pinned
+  **direct** merge, never `--auto`, whichever App authored it. The arming workflow refuses it too
+  (`devantler-tech/.github` `.scripts/is-armable-bot-branch.sh`).
   🔴 **A review-waived (exit-0) programmed PR is NEVER merged with `--auto`, even though `botantler-1`
   and `botantler-2` are `--auto` authors — because its waiver comes from a CLASSIFIER RESULT about one specific
   commit, and `--auto` cannot carry a condition.**
@@ -367,7 +372,7 @@ three — `github-actions`, `botantler-1` and `botantler-2` — and prescribing 
 would put `devantler`, an external contributor and the classifier-conditioned updater through exactly
 the deferred path their author policy forbids. It is also unnecessary: on a queue-gated branch, a PR
 whose checks have passed is **added to the queue by a plain merge**, so the enqueue happens either way.
-So the three `--auto` authors use
+So the three `--auto` authors, outside the agent namespaces, use
 `gh pr merge <n> --repo devantler-tech/<repo> --auto --match-head-commit <sha>`, and **every other
 author enqueues with `gh pr merge <n> --repo devantler-tech/<repo> --match-head-commit <sha>`** once
 the gates are clear. **Record per-repo

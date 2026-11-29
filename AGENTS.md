@@ -149,8 +149,8 @@ Plugin agents and skills fail closed unless these sections resolve:
 - **Maintainer-PR driving: `attribution-only`.** Drive the maintainer's interactive PRs to a terminal
   state like any other; the interactive marker only attributes his comments, and an actionable one
   stays a named blocker. The plugin reads a missing value as `hands-off`; changing it is his call.
-- **Merge mechanics:** `--auto` only for `github-actions`, `botantler-1` and `botantler-2`; every
-  other author merges directly with
+- **Merge mechanics:** `--auto` only for `github-actions`, `botantler-1` and `botantler-2`, never from
+  an agent namespace; every other PR merges directly with
   `gh pr merge <n> --repo devantler-tech/<repo> --squash --match-head-commit <sha>` once `CLEAN`
   (merge-queue repositories drop `--squash`). Never `--admin`.
 
