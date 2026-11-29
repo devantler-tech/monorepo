@@ -72,7 +72,8 @@ The canary runs (monorepo#4869) record:
   of the 2026-11-14 and 2026-11-15 runs and in the 2026-11-15 run's survey-subagent transcript. The
   subagent ran inside the parent run on its model and credential, so it is not a routed child (the
   spend and inference guide's *kagent credit lane*).
-- **Per-run cost:** about $3.80 for the 2026-11-15 run, the first whose subagent transcript reached
+- **Per-run cost:** $2.41 to $4.25, about $3 on average, for the seven runs of 2026-11-23 to
+  2026-11-29, subagents included. About $3.80 for the 2026-11-15 run, the first whose subagent transcript reached
   the lane store. The main session cost about $2.13 and the portfolio-surveyor subagent about
   $1.67. Each is counted from its transcript's token usage at Opus 5.5 prices, taking each
   message's largest count, because the first streamed line of a message carries only part of its

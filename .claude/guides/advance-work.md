@@ -317,7 +317,7 @@ organization, and the organization's security policy promises the reporter an an
 business days ([monorepo#4294](https://github.com/devantler-tech/monorepo/issues/4294)).
 
 **Find them every run.** Run [`security-advisory-sweep.sh`](../scripts/security-advisory-sweep.sh)
-once per run. It prints each open advisory's repository, GHSA id, state, severity and age, and
+once per run (a kagent focus run leaves it to the full run). It prints each open advisory's repository, GHSA id, state, severity and age, and
 nothing else. Every `triage` or `draft` row is **rung 2 work**, a critical obligation that comes
 ahead of value-ordered Ready work. Exit `1` means an advisory is past its window. Exit `2` is
 UNKNOWN, never "no reports": say so in the run report and read again next run.

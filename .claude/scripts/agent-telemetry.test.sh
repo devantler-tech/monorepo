@@ -1658,8 +1658,16 @@ sed -i.bak 's/| 1 run\/day; suspended |/| 1 run\/day |/' "$FIX/monorepo/AGENTS.m
 OUT=$(run --section drift)
 check "kagent row: a resumed lane reads as scheduled, one entry a day" "$OUT" \
   "kagent engineer: expected=1/day entries=1 state=scheduled improver=none UNOBSERVED"
+# The lane's one entry can start several runs a day, and the pace is printed as the row gives it.
+for kagent_pace in 3 24; do
+  sed -i.bak -E "s/\\| [0-9]+ runs?\\/day \\|/| $kagent_pace runs\\/day |/" "$FIX/monorepo/AGENTS.md"
+  OUT=$(run --section drift)
+  check "kagent row: $kagent_pace runs a day from one entry" "$OUT" \
+    "kagent engineer: expected=$kagent_pace/day entries=1 state=scheduled improver=none UNOBSERVED"
+  nocheck "kagent row: $kagent_pace runs a day is not drift" "$OUT" "DRIFT: kagent"
+done
 # An unreadable row is an unreadable input, so drift exits 2 (UNKNOWN), never 0.
-sed -i.bak 's/| 1 run\/day |/| 2 runs\/day |/' "$FIX/monorepo/AGENTS.md"
+sed -i.bak 's/| 24 runs\/day |/| 25 runs\/day |/' "$FIX/monorepo/AGENTS.md"
 OUT=$(run --section drift); kagent_drift_rc=$?
 check "kagent row: a cell the lane cannot have is unknown" "$OUT" \
   "UNKNOWN: kagent engineer schedule absent from or unreadable in the AGENTS.md cadence table"
@@ -1678,13 +1686,16 @@ cp "$FIX/monorepo/AGENTS.md.with-kagent" "$FIX/monorepo/AGENTS.md"
 # A reader answer the drift section does not recognise is unknown too, and exits 2.
 KAGENT_ODD=$(fixture_script_path kagent-odd-cadence) || exit 1
 cp "$TARGET" "$KAGENT_ODD" || exit 1
-printf '#!/usr/bin/env bash\necho "engineer=3/day state=odd improver=none"\n' >"${KAGENT_ODD%/*}/kagent-lane-runs.sh"
+for kagent_odd in 'engineer=3/day state=odd improver=none' 'engineer=25/day state=scheduled improver=none' \
+  'engineer=0/day state=scheduled improver=none'; do
+printf '#!/usr/bin/env bash\necho "%s"\n' "$kagent_odd" >"${KAGENT_ODD%/*}/kagent-lane-runs.sh"
 OUT=$(TARGET="$KAGENT_ODD" run --section drift); kagent_drift_rc=$?
 check "kagent row: an unrecognised reader answer is unknown" "$OUT" \
   "UNKNOWN: kagent engineer schedule unreadable from the AGENTS.md cadence table"
 nocheck "kagent row: an unrecognised reader answer claims no schedule" "$OUT" "kagent engineer: expected="
 if [ "$kagent_drift_rc" -eq 2 ]; then ok "kagent row: an unrecognised reader answer makes drift exit 2"
 else bad "kagent row: an unrecognised reader answer makes drift exit 2" "exit=$kagent_drift_rc"; fi
+done
 
 # Schedule-only observations must not depend on unused transcript scratch.
 mkdir -p "$FIX/drift-no-scratch"

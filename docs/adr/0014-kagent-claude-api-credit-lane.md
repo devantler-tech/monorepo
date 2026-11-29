@@ -119,3 +119,17 @@ The maintainer decided on 2026-11-07:
   did the work it judges important and stopped when that was done. The lane still runs at most once a day,
   and the workspace spend limit stays its only spend cap
   ([platform#6340](https://github.com/devantler-tech/platform/pull/6340)).
+- **2026-11-29: the pace uses the whole credit.** Decision 2 and every amendment so far kept the lane
+  to one run a day. By 29 November it had used about $30 of that month's $200, and unused credit is
+  lost at the end of the month. The maintainer asked that the rest of November's credit be used before 1
+  December and the whole $200 every month after. The lane's pace is now two runs a day, about $180 a
+  month at the measured $3 a run. Until 1 December it starts one every half hour. What those runs
+  cost, and whether the limit stops them, decides the pace from December on, which rises until the
+  whole credit is used
+  ([platform#6834](https://github.com/devantler-tech/platform/issues/6834)). The 05:15 run is the full run loop. The
+  others are focus runs: one piece of work each, with no survey, since the host lanes already survey
+  the portfolio every half hour and repeating that would spend the credit without adding anything
+  (cadence guide, *The kagent lane*). Because reaching the limit now ends a run most months, the
+  lane store's lease lapses after four hours instead of waiting for a restart of the store, except
+  while a run uploads its memory, which must never be handed on half written. One run
+  at a time, the one model and the workspace limit as the only spend cap are unchanged.
