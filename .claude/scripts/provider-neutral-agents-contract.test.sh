@@ -60,18 +60,21 @@ case "$scan_status" in
   1) : ;;
   *) fail "retired-wiring scan could not read its inputs (grep status $scan_status)" ;;
 esac
-jq -e '
+valid_registry() {
+  jq -e '
   .version == 1 and (.instances | type == "object" and length > 0)
   and (.policyPublisher as $id | .instances[$id].roles | index("agent-improver") != null)
   and ([.instances[].namespace] | length == (unique | length))
   and all(.instances[];
     (.namespace | type == "string" and test("^[a-z][a-z0-9-]*$"))
-    and ((.furtherAuthors // []) | type == "array")
+    and (.furtherAuthors | . == null or type == "array")
     and all(.authors, (.furtherAuthors // [])[];
       keys == ["cli","graphql","rest","search"] and all(.[]; type == "string" and length > 0))
     and (.definitionAdapter | type == "string" and length > 0)
     and (.roles | type == "array" and length > 0))
-' "$ROOT/.claude/plugin-consumption/agent-instances.json" > /dev/null || fail 'invalid instance registry'
+' > /dev/null 2>&1
+}
+valid_registry < "$ROOT/.claude/plugin-consumption/agent-instances.json" || fail 'invalid instance registry'
 # A review lane's identity never registers as a writer: a row carrying one would let that
 # lane's review artifacts satisfy checks written for our own instances (#3490).
 reviewer_free() {
@@ -99,6 +102,13 @@ if reviewer_free < "$probe"; then
   rm -f "$probe"
   fail 'reviewer-identity check accepted a review lane identity as a further author'
 fi
+for further in false 0 '{}' '"app"' '["app"]' '[{"rest":"x[bot]"}]'; do
+  jq --argjson f "$further" '.instances["kagent-cluster"].furtherAuthors = $f' "$ROOT/.claude/plugin-consumption/agent-instances.json" > "$probe"
+  if valid_registry < "$probe"; then
+    rm -f "$probe"
+    fail "registry check accepted malformed further authors: $further"
+  fi
+done
 rm -f "$probe"
 jq -e --slurpfile registry "$ROOT/.claude/plugin-consumption/agent-instances.json" '
   all(.routes[]; .runtime as $id | $registry[0].instances | has($id))

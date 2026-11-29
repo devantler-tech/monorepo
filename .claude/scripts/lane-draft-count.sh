@@ -81,6 +81,8 @@ is_count "$CAP" || unknown "--cap must be a non-negative integer"
 # identities are used because the drafts are read from the REST pulls endpoint.
 lanes=$(jq -ec '
   .instances | select(type == "object" and length > 0)
+  | select(all(.[]; .furtherAuthors | . == null or (type == "array" and all(.[]; type == "object"
+      and ([.cli, .rest, .graphql, .search] | all(type == "string" and length > 0))))))
   | [.[] | {ns: .namespace, authors: [.authors.rest, (.furtherAuthors // [])[].rest]}]
   | select(all(.ns | type == "string" and test("^[a-z][a-z0-9-]*$")))
   | select(all(.[].authors[]; type == "string" and length > 0))

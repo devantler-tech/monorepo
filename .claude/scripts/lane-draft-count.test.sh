@@ -133,13 +133,20 @@ echo '{"version":1,"instances":{}}' > "$FIX/empty.json"
 T_REGISTRY="$FIX/empty.json" check "an empty registry is UNKNOWN" 2 "verdict=UNKNOWN" "$FIX/three.json" --lane claude
 echo '{"version":1,"instances":{"claude-local":{"namespace":"claude"}}}' > "$FIX/noauthor.json"
 # An instance may register further authors: every one of them counts for its own lane, and only there.
-jq '.instances["codex-local"].furtherAuthors = [{"rest":"second[bot]"},{"rest":"third[bot]"}]' "$FIX/registry.json" > "$FIX/further.json"
+jq 'def author($n): {cli: "app/\($n)", rest: "\($n)[bot]", graphql: $n, search: "app/\($n)"};
+  .instances["codex-local"].furtherAuthors = [author("second"), author("third")]' "$FIX/registry.json" > "$FIX/further.json"
 jq '.[0].author.login = "second[bot]" | .[3].author.login = "third[bot]"' "$FIX/three.json" > "$FIX/further-drafts.json"
 T_REGISTRY="$FIX/further.json" check "a further author counts for its own lane only" 0 "open_drafts: claude=2 codex=1 other=2 total=5" "$FIX/further-drafts.json" --lane codex
 check "an unregistered further author counts for no lane" 0 "open_drafts: claude=2 codex=0 other=3 total=5" "$FIX/further-drafts.json" --lane codex
-for further in '[{"cli":"app/second"}]' '[{"rest":""}]' '[{"rest":7}]' '["second[bot]"]' '"second[bot]"'; do
+for further in '[{"cli":"app/second"}]' '[{"rest":"second[bot]"}]' '[{"cli":"a","rest":"","graphql":"c","search":"d"}]' \
+  '[{"cli":"a","rest":7,"graphql":"c","search":"d"}]' '["second[bot]"]' '"second[bot]"' false true 0 '{}' \
+  '{"alias":{"cli":"a","rest":"second[bot]","graphql":"c","search":"d"}}'; do
   jq --argjson f "$further" '.instances["codex-local"].furtherAuthors = $f' "$FIX/registry.json" > "$FIX/further-bad.json"
   T_REGISTRY="$FIX/further-bad.json" check "malformed further authors $further are UNKNOWN" 2 "verdict=UNKNOWN" "$FIX/three.json" --lane claude
+done
+for further in '[]' null; do
+  jq --argjson f "$further" '.instances["codex-local"].furtherAuthors = $f' "$FIX/registry.json" > "$FIX/further-none.json"
+  T_REGISTRY="$FIX/further-none.json" check "further authors $further are none" 0 "lane=claude drafts=3 cap=20 verdict=WITHIN" "$FIX/three.json" --lane claude
 done
 T_REGISTRY="$FIX/noauthor.json" check "a registry lane without an author is UNKNOWN" 2 "verdict=UNKNOWN" "$FIX/three.json" --lane claude
 

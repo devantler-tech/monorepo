@@ -519,7 +519,8 @@ jq -e '
 for author_surface in cli rest graphql search; do
   jq -e --arg surface "$author_surface" '
     .instances | type == "object" and length > 0 and
-    all(.[]; all((.authors, (.furtherAuthors // [])[])[$surface]; type == "string" and length > 0))
+    all(.[]; (.furtherAuthors | . == null or type == "array") and
+      all((.authors, (.furtherAuthors // [])[])[$surface]; type == "string" and length > 0))
   ' "${instance_registry}" >/dev/null ||
     fail "an instance is missing its exact ${author_surface} author mapping"
 done

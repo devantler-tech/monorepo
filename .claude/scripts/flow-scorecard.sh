@@ -496,8 +496,8 @@ if want mix; then
         (.namespace | type == "string" and test("^[a-z][a-z0-9-]*$")) and
         (.authors | type == "object") and
         ([.authors.cli, .authors.rest, .authors.graphql, .authors.search] | all(nonempty)) and
-        (.furtherAuthors // [] | type == "array" and all(.[]; type == "object" and
-          ([.cli, .rest, .graphql, .search] | all(nonempty)))) and
+        (.furtherAuthors | . == null or (type == "array" and all(.[]; type == "object" and
+          ([.cli, .rest, .graphql, .search] | all(nonempty))))) and
         (.definitionAdapter | nonempty) and
         (.roles | type == "array" and length > 0 and all(nonempty))))
     | select([.instances[].namespace] | length == (unique | length))

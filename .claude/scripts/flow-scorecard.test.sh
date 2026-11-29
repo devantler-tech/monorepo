@@ -175,7 +175,7 @@ if env "${fixture_env[@]}" AGENT_INSTANCES_FILE="$tmp/instances-further.json" FL
 else
   fail "further-author fixture succeeds"
 fi
-for further in '[{"cli":"app/second"}]' '[{"cli":"a","rest":"","graphql":"c","search":"d"}]' '["second"]' '{}'; do
+for further in '[{"cli":"app/second"}]' '[{"cli":"a","rest":"","graphql":"c","search":"d"}]' '["second"]' '{}' false true 0 '"second"'; do
   jq --argjson f "$further" '.instances["build-worker"].furtherAuthors = $f' "$tmp/instances.json" > "$tmp/instances-bad.json"
   if env "${fixture_env[@]}" AGENT_INSTANCES_FILE="$tmp/instances-bad.json" FLOW_PRS_JSON="$tmp/prs-further.json" bash "$tool" --section mix > "$out" 2>&1; then
     fail "malformed further authors $further are UNKNOWN"

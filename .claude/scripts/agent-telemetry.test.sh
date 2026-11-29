@@ -1273,7 +1273,7 @@ jq '[.[0], (.[0] | .user.login = "second[bot]"), (.[0] | .user.login = "app/seco
   "$FIX/outcomes/rest-prs.json" > "$FIX/outcomes/rest-further.json"
 OUT=$(OUTCOMES_PR_LIST_FAIL=1 OUTCOMES_REST_PAGE1="$FIX/outcomes/rest-further.json" outcomes_run); RC=$?
 check "outcomes count a further author through REST in its own lane only" "$OUT" 'devantler-tech/monorepo                    2'
-for further in '[{"cli":"app/second"}]' '["second"]' '{}'; do
+for further in '[{"cli":"app/second"}]' '["second"]' '{}' false 0; do
   jq --argjson f "$further" '.instances["build-worker"].furtherAuthors = $f' "$FIX/outcomes/instances.keep" > "$FIX/outcomes/instances.json"
   OUT=$(outcomes_run 2>&1); RC=$?
   check "outcomes malformed further authors $further are UNKNOWN" "$OUT" 'instance registry is unreadable or malformed -- UNKNOWN'

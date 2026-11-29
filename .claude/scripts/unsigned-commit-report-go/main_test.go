@@ -169,7 +169,7 @@ func TestRegistryIsTheAuthority(t *testing.T) {
 	if more.writerOK("codex", "second[bot]", "rest") || more.writerOK("worker", "app/second", "rest") || more.writerOK("worker", "", "rest") {
 		t.Fatal("a further author is a writer elsewhere, or under another surface's spelling")
 	}
-	for _, list := range []string{`{}`, `"second"`, `["second"]`, `[{"cli":"app/second"}]`, `[{"cli":"a","rest":"","graphql":"c","search":"d"}]`, `[{"cli":"a","REST":"b","graphql":"c","search":"d"}]`} {
+	for _, list := range []string{`{}`, `"second"`, `["second"]`, `[{"cli":"app/second"}]`, `[{"cli":"a","rest":"","graphql":"c","search":"d"}]`, `[{"cli":"a","REST":"b","graphql":"c","search":"d"}]`, `false`, `0`} {
 		broken = append(broken, further(list))
 	}
 	for _, list := range []string{`[]`, `null`} {
