@@ -221,6 +221,63 @@ out=$(CODEX_WORKTREE_RETENTION_HOME="${tmp}/no-codex" CODEX_WORKTREE_RETENTION_L
   CODEX_WORKTREE_RETENTION_GH="${bin}/gh" bash "$impl" apply 2>&1)
 [ $? -eq 0 ] && grep -qF 'no Codex worktrees at ' <<<"$out" || fail "8: a missing root was not a clean no-op: $out"
 
+# 9. With no gh on PATH (as under the LaunchAgent that runs the clean-up), gh is found where
+# Homebrew installs it, so a checkout on a branch is judged instead of staying UNKNOWN
+# (monorepo#5197). The fixed folders are swapped for fixture ones in a copy, and PATH holds every
+# system tool except gh.
+tools="${tmp}/tools"
+mkdir -p "$tools" "${tmp}/brew" "${tmp}/local"
+for t in /bin/* /usr/bin/*; do
+  [ "${t##*/}" = gh ] || ln -sf "$t" "${tools}/${t##*/}"
+done
+for t in git bash; do ln -sf "$(command -v "$t")" "${tools}/${t}"; done
+(PATH=$tools; command -v gh > /dev/null 2>&1) && fail '9: the fixture PATH still holds gh'
+copy="${tmp}/retention-copy.sh"
+sed -e "s#/opt/homebrew/bin/gh#${tmp}/brew/gh#" -e "s#/usr/local/bin/gh#${tmp}/local/gh#" "$impl" > "$copy"
+grep -qF "${tmp}/brew/gh ${tmp}/local/gh" "$copy" || fail '9: the fallback folders were not swapped'
+home9="${tmp}/home9"
+run9() {
+  env -u CODEX_WORKTREE_RETENTION_GH PATH="$tools" CODEX_WORKTREE_RETENTION_HOME="$home9" \
+    CODEX_WORKTREE_RETENTION_LSOF="${bin}/lsof" "$@" bash "$copy" apply 2>&1
+}
+fixture9() {
+  rm -rf "$home9"
+  mkdir -p "${home9}/worktrees/branch"
+  git clone -q "$remote" "${home9}/worktrees/branch/repo" || exit 2
+  git -C "${home9}/worktrees/branch/repo" remote set-url origin https://github.com/devantler-tech/example.git
+  age "${home9}/worktrees/branch"
+}
+kept9() {
+  fixture9
+  out=$(run9 "${@:2}")
+  [ $? -eq 2 ] && [ -d "${home9}/worktrees/branch" ] && grep -qF 'could not be judged; kept' <<<"$out" ||
+    fail "9: $1 did not keep the folder as UNKNOWN: $out"
+}
+kept9 'no gh anywhere'
+for where in brew local; do
+  cp "${bin}/gh" "${tmp}/${where}/gh"
+  # An explicit override that cannot run is never replaced by another gh.
+  kept9 "an unusable override beside ${where}/gh" CODEX_WORKTREE_RETENTION_GH="${tmp}/missing-gh"
+  fixture9
+  out=$(run9)
+  [ $? -eq 0 ] && [ ! -e "${home9}/worktrees/branch" ] || fail "9: gh in ${where} was not used: $out"
+  rm -f "${tmp}/${where}/gh"
+done
+# A gh on PATH is still used when neither fixed folder holds one.
+mkdir -p "${tmp}/pathgh"
+cp "${bin}/gh" "${tmp}/pathgh/gh"
+fixture9
+out=$(run9 PATH="${tmp}/pathgh:${tools}")
+[ $? -eq 0 ] && [ ! -e "${home9}/worktrees/branch" ] || fail "9: gh on PATH was not used: $out"
+# The found gh is really asked: an open pull request on the branch still keeps the folder.
+cp "${bin}/gh" "${tmp}/brew/gh"
+cp "${bin}/prs" "${tmp}/prs.saved" 2>/dev/null || : > "${tmp}/prs.saved"
+printf 'main\n' > "${bin}/prs"
+fixture9
+out=$(run9)
+[ $? -eq 0 ] && [ -d "${home9}/worktrees/branch" ] || fail "9: an open pull request did not keep the folder: $out"
+mv "${tmp}/prs.saved" "${bin}/prs"
+
 tests_finished=1
 if [ "$failures" -gt 0 ]; then
   printf '%d failure(s)\n' "$failures" >&2

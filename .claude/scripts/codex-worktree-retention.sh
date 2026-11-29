@@ -22,7 +22,9 @@
 #   CODEX_WORKTREE_RETENTION_LSOF   the open-file lister; default lsof from PATH, then
 #                                   /usr/sbin, /usr/bin, /bin
 #   CODEX_WORKTREE_RETENTION_GH     the GitHub CLI used for the open pull-request check;
-#                                   default gh from PATH
+#                                   default gh from PATH, then /opt/homebrew/bin and /usr/local/bin
+#                                   (a LaunchAgent's PATH holds neither, and the clean-up runs
+#                                   from one)
 #
 # SAFETY -- this deletes, so every rule below fails closed. A task directory <id> directly below
 # <home>/worktrees is removed only when ALL of these hold; anything that cannot be read is KEPT:
@@ -242,8 +244,21 @@ dir_kb() {
 }
 
 LSOF=$(resolve_lsof) || LSOF=''
-GH=${CODEX_WORKTREE_RETENTION_GH:-$(command -v gh 2>/dev/null || true)}
-[ -z "$GH" ] || [ -x "$GH" ] || GH=''
+# The scheduled clean-up runs from a LaunchAgent, whose PATH holds no Homebrew folder; without gh
+# every checkout on a branch stays UNKNOWN and is never reclaimed (monorepo#5197).
+resolve_gh() {
+  local candidate
+  if [ -n "${CODEX_WORKTREE_RETENTION_GH:-}" ]; then
+    [ -x "$CODEX_WORKTREE_RETENTION_GH" ] && { printf '%s' "$CODEX_WORKTREE_RETENTION_GH"; return 0; }
+    return 1
+  fi
+  candidate=$(command -v gh 2>/dev/null) && [ -x "$candidate" ] && { printf '%s' "$candidate"; return 0; }
+  for candidate in /opt/homebrew/bin/gh /usr/local/bin/gh; do
+    [ -x "$candidate" ] && { printf '%s' "$candidate"; return 0; }
+  done
+  return 1
+}
+GH=$(resolve_gh) || GH=''
 
 if ! open_snapshot "$work/open"; then
   log "UNKNOWN: the open-file list could not be read; nothing under ${ROOT} is removed"
