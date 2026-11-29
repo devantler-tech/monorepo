@@ -145,8 +145,13 @@ each token still carries only what its reviewed policy grants.
          server's own list does not change what they accept. Today that is the Anthropic federation.
          Each of its exchanges names one rule, and a rule binds one issuer, so a second issuer beside
          the first would not be used. Its keys are registered inline, so it only compares the issuer's
-         name: the maintainer changes that name right after step 3, keeping the rule and the keys. The
-         access token it issued before stays valid for up to an hour.
+         name, and the maintainer changes that name right after step 3, keeping the rule and the keys.
+         Ready means they have confirmed before step 3 that the Console allows it; if it does not, a
+         second issuer and rule are added and used instead. The gap is bounded: the lane's proxy
+         exchanges each identity token once, when the kubelet rotates it (every 24 minutes), and an
+         access token lasts an hour. So no exchange fails if the name changes before the first rotation
+         after step 3, and model access continues if it changes within half an hour. Nothing else uses
+         the federation, and the lane runs once a day.
       3. The API server signs with the new issuer, and still accepts the former one. The same change
          sets `--service-account-jwks-uri` to `https://oidc.platform.devantler.tech/openid/v1/jwks`.
          Without it, the discovery document would give the API server's own address for the keys. The
