@@ -1,6 +1,7 @@
 # ADR 0021: Every GitHub Actions secret is declared, used and needed
 
-Status: Proposed.
+Status: Accepted. The maintainer accepted it on 2026-11-29, and chose External Secrets as the next step
+if pushed values become many (decision 7).
 
 Date: 2026-11-29
 
@@ -91,6 +92,13 @@ workflow.
      still stored.
    - The rest stay stored. No workload identity was found for the Hetzner and Cloudflare APIs, and
      Docker Hub's needs a Docker organization. Each is looked at again when it is next rotated.
+7. **External Secrets is the next step, not the first one.** Pushing a value from OpenBao to GitHub
+   gives one place to rotate it. Today it would cover two values: every other stored secret must work
+   while the cluster is down or before it exists, so the cluster cannot be its source. It also needs
+   one more App with write access to secrets and its key in the cluster, because External Secrets
+   takes an App key and not a broker token. It is adopted once more than a few values could use it,
+   or once it can use the broker. Its App then reaches only the repositories that receive a value,
+   and the declared file stays the list.
 
 ## Options compared
 
@@ -101,12 +109,9 @@ workflow.
 | Workload identity (OIDC) from the workflow to the provider | No stored secret | Chosen wherever the provider supports it |
 | The token broker (ADR 0020) | No stored GitHub credential | Chosen for GitHub access |
 | Workload identity to OpenBao, which holds the provider's token | The value lives in one place | Rejected: it exposes the secret store to the internet, CI stops when OpenBao does, and the workflow still receives the same long-lived value |
-| External Secrets pushes values from OpenBao to GitHub | Values are declared and refreshed from OpenBao | Rejected for now: the cluster would hold write access to every repository's secrets, and recovery credentials could not use it. It suits many rotating values, and only a handful of stored secrets remain |
-| Crossplane's GitHub provider manages each secret | Declared beside the repositories it already manages | Rejected for now, for the same reasons. It can also manage an organization secret's repository list only together with its value |
+| External Secrets pushes values from OpenBao to GitHub | Values are declared and rotated in one place | Chosen as the next step (decision 7): today it covers two values and costs an App with write access to secrets |
+| Crossplane's GitHub provider manages each secret | Declared beside the repositories it already manages | Rejected: the same limits as External Secrets, its App already reaches every repository, and it can manage an organization secret's repository list only together with its value |
 | The organization-level audit log as the check | Reports creations | Rejected: it shows what changed, not what is unused |
-
-External Secrets is the one to pick up again if stored secrets that rotate on a schedule ever become
-many. The declared file then becomes its input.
 
 ## Consequences
 
