@@ -12421,6 +12421,18 @@ check "errors by origin: an unparsable line is not a corrupt row" "$OUT" "untagg
 { printf '%s\n' "$SCHED_4907"; err5250 'lane failure alpha'; printf '{"type":"user","cut'; } > "$FIX/b5250p/cut.jsonl"
 OUT=$(rel5250 "$FIX/b5250p")
 check "errors by origin: a write in progress keeps the split" "$OUT" "of which scheduled (n=1 sessions): 1"
+# The same in a helper, whose parent is whole: nothing else in the report can
+# exit 2 here. An unended key marker before it must not mask the lost-line row
+# into a corrupt one.
+mkdir -p "$FIX/b5250h/sched/subagents"
+printf '%s\n' "$SCHED_4907" > "$FIX/b5250h/sched.jsonl"
+cp "$FIX/b5250o/a-sched.jsonl" "$FIX/b5250h/key.jsonl"
+{ err5250 'lane failure alpha'; printf '{"type":"user","cut\n'; } > "$FIX/b5250h/sched/subagents/agent-h.jsonl"
+touch -t "$(date -v-1H '+%Y%m%d%H%M' 2>/dev/null || date -d '1 hour ago' '+%Y%m%d%H%M')" "$FIX/b5250h/sched/subagents/agent-h.jsonl"
+RC5250=0; OUT=$(rel5250 "$FIX/b5250h") || RC5250=$?
+check "errors by origin: a cut helper is UNKNOWN" "$OUT" "by session origin: UNKNOWN"
+[ "$RC5250" -eq 2 ] && ok "errors by origin: a cut helper exits 2" || bad "errors by origin: a cut helper exits 2" "rc=$RC5250"
+check "errors by origin: a masked lost-line row is not a corrupt row" "$OUT" "untagged rows (corruption canary, expect 0): 0"
 # Denials have their own block, so a run with nothing else has an empty table.
 { printf '%s\n' "$SCHED_4907"; err5250 'Permission for this action was denied by the Claude Code auto mode classifier. Reason: [Example]'; } > "$FIX/b5250p/cut.jsonl"
 OUT=$(rel5250 "$FIX/b5250p")
