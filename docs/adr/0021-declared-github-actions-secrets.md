@@ -43,7 +43,9 @@ workflow.
    `devantler-tech/.github`. Creating a secret starts with a pull request there. An entry gives:
    - the name and where it lives (repository, environment, Dependabot or organization);
    - for an organization secret, the exact repositories it is shared with;
-   - the readers it exists for: each a workflow, or a Dependabot configuration with a registry entry;
+   - the readers it exists for: each a workflow, or a Dependabot configuration with a registry entry.
+     A workflow names the secret itself, also when it passes it on: `secrets: inherit` is not used, and
+     the workflow security scan refuses it;
    - why it has to be stored, and how to replace it if it is lost.
 
    The file holds names only, and only names that a file in a public repository already shows. A
@@ -53,7 +55,9 @@ workflow.
    It fails when:
    - a secret exists that the file does not declare, at any level, in any active repository;
    - a declared secret does not exist;
-   - an entry lists no reader;
+   - an entry lists no reader, or an organization secret is shared with a repository that has none of
+     its own;
+   - a repository holds the same name at two levels, so the lower one hides the other from its reader;
    - a listed reader is gone, is a disabled workflow, or no longer reads the name;
    - an organization secret is shared with a repository that is not listed.
 
