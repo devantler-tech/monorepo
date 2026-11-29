@@ -2409,6 +2409,23 @@ denied_ids() {
     | jq -Rs 'split("\n")|map(select(length>0))' 2>/dev/null
 }
 
+# Who started a Claude transcript: S (the scheduler), I (a person) or U (#4907).
+# The runtime records it in `origin` on user records, where message text cannot
+# put it. A helper belongs to its parent transcript, whose own age does not
+# matter. Both origins in one transcript, neither, or any failed read is U, so a
+# session that cannot be told apart is never counted as scheduled.
+session_kind() {
+  local root="$1" origins rc=0
+  case "$root" in */subagents/*) root="${root%%/subagents/*}.jsonl" ;; esac
+  origins=$(LC_ALL=C grep -F '"origin"' "$root" 2>/dev/null) || rc=$?
+  [ "$rc" -eq 0 ] || { echo U; return; }
+  jq -Rnr '[inputs | (try fromjson catch empty) | objects | select(.type=="user") | .origin | objects] as $o
+    | any($o[]; .kind=="task-notification" and .subkind=="scheduled-trigger") as $s
+    | any($o[]; .kind=="human") as $h
+    | if $s and ($h|not) then "S" elif $h and ($s|not) then "I" else "U" end' \
+    <<<"$origins" 2>/dev/null || echo U
+}
+
 # ONE traversal per transcript emitting EVERY command tagged with its launch
 # class, so the three class counts come from a single consistent read instead of
 # one re-parse per class. Each LINE of a command is prefixed \001<CLS>\002 so a
@@ -5061,6 +5078,7 @@ if want efficiency; then
     # signals the top-level PID. Rather than harden the copy, the copy is gone —
     # a single pass is inherently self-consistent, needs no snapshot, and cannot
     # leave anything on disk to clean up.
+    SF_KINDS=$(printf '%s\n' "$SF_CACHE" | grep -v '^$' | while IFS= read -r f; do session_kind "$f"; done)
     TAGGED=$(printf '%s\n%s\n' "$SF_CACHE" "$CX_CACHE" | grep -v '^$' \
              | while IFS= read -r f; do
                  # A jq PROGRAM error empties EVERY file at once, which would
@@ -5075,8 +5093,11 @@ if want efficiency; then
                  # command of one transcript would be adjacent to the first of
                  # the next — manufacturing a cross-session correlation that
                  # never happened.
-                 printf '\001EOF\002\n'
-               done)
+                 # SF_KINDS lists the Claude transcripts in this order; Codex
+                 # files follow them and carry no kind.
+                 k=''; IFS= read -r k <&3 || true
+                 printf '\001EOF\002%s\n' "$k"
+               done 3<<<"$SF_KINDS")
     # One count per transcript was written by the walk. Fewer lines than files
     # means a read never reported: say so instead of printing a short count.
     INT_FILES=$(printf '%s\n%s\n' "$SF_CACHE" "$CX_CACHE" | grep -cv '^$' || true)
@@ -5100,6 +5121,16 @@ if want efficiency; then
     class_lines() { printf '%s\n' "$TAGGED" | LC_ALL=C awk -v c="$1" '
         index($0, "\001" c "\002")==1  { print substr($0, length(c)+3); next }
         index($0, "\001" c "*\002")==1 { print "\003" substr($0, length(c)+4) }'; }
+    # One origin's share of the recognised-poll rate, with its own denominator.
+    fg_kind_rate() {
+      local n
+      n=$(printf '%s\n' "$SF_KINDS" | grep -cx "$2" || true)
+      if [ "$n" -gt 0 ]; then
+        echo "      of which $1 (n=${n}): $(awk -v a="$3" -v b="$n" 'BEGIN{printf "%.2f", a/b}')/session$4"
+      else
+        echo "      of which $1 (n=0): no session"
+      fi
+    }
     SLEEP_FG=$(class_lines FG | count_sleeps)
     SLEEP_BG=$(class_lines BG | count_sleeps)
     SLEEP_CX=$(class_lines CX | count_sleeps)
@@ -5169,7 +5200,7 @@ if want efficiency; then
     # sleep regex is anchored at line start and a marker would break it.
     boundary_lines() {
       printf '%s\n' "$TAGGED" | LC_ALL=C awk '
-        index($0, "\001EOF\002")==1 { print "\004"; next }
+        index($0, "\001EOF\002")==1 { print "\004" substr($0, 6); next }
         {
           i = index($0, "\002"); if (i == 0) next
           tag = substr($0, 2, i-2); rest = substr($0, i+1)
@@ -5459,14 +5490,18 @@ if want efficiency; then
       function resolve() { if (pending) { n_none += pending; pending = 0 } }
       function addline(s) { buf = buf " " s; lines[++nlines] = s }
       # A pending sleep at a file boundary has no next command in ITS session.
-      /^\004$/ { classify(); resolve(); next }
+      /^\004/ { classify(); resolve()
+                 # The file just closed: its foreground polls go to its own kind.
+                 k = substr($0, 2); fg_kind[k] += fg_rem + fg_task - fg_seen
+                 fg_seen = fg_rem + fg_task; next }
       /^\003/  { classify()
                  i = index($0, "\002")
                  cls = substr($0, 2, i-2)
                  started = 1; addline(substr($0, i+1)); next }
                  { if (started) addline($0) }
       END { classify(); resolve()
-            printf "%d %d %d %d %d %d %d %d %d %d %d %d", n_tot, n_same, n_next, n_task_same, n_task_next, n_none, fg_rem, fg_next, fg_task, fg_task_next, bg_rem, bg_task }')
+            printf "%d %d %d %d %d %d %d %d %d %d %d %d", n_tot, n_same, n_next, n_task_same, n_task_next, n_none, fg_rem, fg_next, fg_task, fg_task_next, bg_rem, bg_task
+            printf " %d %d %d", fg_kind["S"], fg_kind["I"], fg_kind["U"] }')
     WT_RC=$?
     # #2817: an ABORTED pass must never render as a measurement. The locale is
     # pinned to C.UTF-8 because the credential detector needs [[:space:]] to stay
@@ -5477,15 +5512,15 @@ if want efficiency; then
     # as 0, so the primary estimate printed `0.00/session` — a clean-looking zero
     # that trends as "busy-waiting solved" rather than "the counter did not run".
     # Exit status alone is NOT a sufficient test, because a short write can still
-    # exit 0, so the full 12-field payload is required as well.
+    # exit 0, so the full 15-field payload is required as well.
     WT_OK=1
     [ "$WT_RC" -eq 0 ] || WT_OK=0
-    [ "$(printf '%s' "$WT" | wc -w | tr -d ' ')" -eq 12 ] || WT_OK=0
+    [ "$(printf '%s' "$WT" | wc -w | tr -d ' ')" -eq 15 ] || WT_OK=0
     if [ "$WT_OK" -eq 1 ]; then
       # `read`, not `set --`: the latter would clobber the script's positional
       # parameters. (A here-string is a bash/zsh extension — fine under this
       # file's bash shebang, and never to be copied into a /bin/sh script.)
-      read -r WT_TOT WT_SAME WT_NEXT WT_TASK_SAME WT_TASK_NEXT WT_NONE WT_FGREM WT_FGNEXT WT_FGTASK WT_FGTASK_NEXT WT_BGREM WT_BGTASK <<< "$WT"
+      read -r WT_TOT WT_SAME WT_NEXT WT_TASK_SAME WT_TASK_NEXT WT_NONE WT_FGREM WT_FGNEXT WT_FGTASK WT_FGTASK_NEXT WT_BGREM WT_BGTASK WT_FGSCHED WT_FGINTER WT_FGUNK <<< "$WT"
       WT_NOREMOTE=$((WT_TASK_SAME + WT_TASK_NEXT + WT_NONE))
       WT_FGALL=$((WT_FGREM + WT_FGTASK))
       # Mirrors WT_FGALL: a BACKGROUNDED runtime-task-output poll is the same
@@ -5501,6 +5536,7 @@ if want efficiency; then
       WT_TASK_SAME=UNKNOWN; WT_TASK_NEXT=UNKNOWN; WT_NONE=UNKNOWN
       WT_FGREM=UNKNOWN; WT_FGNEXT=UNKNOWN; WT_FGTASK=UNKNOWN; WT_FGTASK_NEXT=UNKNOWN
       WT_BGREM=UNKNOWN; WT_BGTASK=UNKNOWN
+      WT_FGSCHED=UNKNOWN; WT_FGINTER=UNKNOWN; WT_FGUNK=UNKNOWN
       WT_NOREMOTE=UNKNOWN; WT_FGALL=UNKNOWN; WT_BGALL=UNKNOWN
     fi
     # The total is the SUM of the classes, not a separate scan. That makes
@@ -5582,6 +5618,11 @@ if want efficiency; then
       if [ "$WT_OK" -eq 1 ]; then
         echo "    per-session (Claude, n=${SF_COUNT}): $(awk -v a="$WT_FGALL" -v b="$SF_COUNT" 'BEGIN{printf "%.2f", a/b}')/session   ← the recognised-poll metric to trend"
         echo "    remote-only continuity (n=${SF_COUNT}): $(awk -v a="$WT_FGREM" -v b="$SF_COUNT" 'BEGIN{printf "%.2f", a/b}')/session"
+        # The scheduled lanes alone: one interactive session can move the line
+        # above by itself (#4907). Never trend the rate that mixes the two.
+        fg_kind_rate "scheduled" S "$WT_FGSCHED" "   ← trend THIS for the scheduled lanes"
+        fg_kind_rate "interactive" I "$WT_FGINTER" ""
+        fg_kind_rate "UNKNOWN origin" U "$WT_FGUNK" "   (counted as neither)"
         # A RATE, not a raw count: window session counts swing, so WT_BGREM alone can
         # fall while per-run polling rises. This is the series the backgrounded-poller
         # baseline is trended on.
@@ -5592,6 +5633,7 @@ if want efficiency; then
         # to stop rendering.
         echo "    per-session (Claude, n=${SF_COUNT}): UNKNOWN   ← the recognised-poll metric to trend"
         echo "    remote-only continuity (n=${SF_COUNT}): UNKNOWN"
+        echo "    by session origin: UNKNOWN"
         echo "    backgrounded-poller (n=${SF_COUNT}): UNKNOWN   ← trend THIS for the poller rule"
       fi
     fi

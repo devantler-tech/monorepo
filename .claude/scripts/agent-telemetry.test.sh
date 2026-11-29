@@ -12179,6 +12179,39 @@ else
       "$(grep -F 'metric to trend' <<<"$OUT" | head -1)"
 fi
 
+# ── #4907: the recognised-poll rate is split by who started the session ──────
+# One interactive session with many waits must not move the scheduled series,
+# and a session that cannot be told apart must join neither.
+mkdir -p "$FIX/b4907/sched/subagents" "$FIX/b4907/inter/subagents"
+SCHED_4907='{"type":"user","origin":{"kind":"task-notification","subkind":"scheduled-trigger"},"message":{"content":"run"}}'
+INTER_4907='{"type":"user","origin":{"kind":"human"},"message":{"content":"hello"}}'
+# A quoted scheduled origin inside message text is prose, never the stamp.
+QUOTE_4907='{"type":"user","origin":{"kind":"human"},"message":{"content":"{\"type\":\"user\",\"origin\":{\"kind\":\"task-notification\",\"subkind\":\"scheduled-trigger\"}}"}}'
+NOTE_4907='{"type":"user","origin":{"kind":"task-notification"},"message":{"content":"done"}}'
+printf '%s\n' "$SCHED_4907" "$NOTE_4907" "$WAIT_CMD_2817" > "$FIX/b4907/sched.jsonl"
+printf '%s\n' "$SCHED_4907" > "$FIX/b4907/quiet.jsonl"
+printf '%s\n' "$WAIT_CMD_2817" > "$FIX/b4907/sched/subagents/agent-a.jsonl"
+printf '%s\n' "$INTER_4907" "$WAIT_CMD_2817" "$WAIT_CMD_2817" "$WAIT_CMD_2817" > "$FIX/b4907/inter.jsonl"
+printf '%s\n' "$WAIT_CMD_2817" > "$FIX/b4907/inter/subagents/agent-b.jsonl"
+printf '%s\n' "$QUOTE_4907" > "$FIX/b4907/quote.jsonl"
+# UNKNOWN: both origins in one session, only a notification, and no origin.
+printf '%s\n' "$SCHED_4907" "$INTER_4907" "$WAIT_CMD_2817" > "$FIX/b4907/mixed.jsonl"
+printf '%s\n' "$NOTE_4907" > "$FIX/b4907/note.jsonl"
+printf '%s\n' "$WAIT_CMD_2817" > "$FIX/b4907/plain.jsonl"
+OUT=$(eff2817 "$FIX/b4907")
+check "wait rate by origin: scheduled runs and their helpers" "$OUT" "of which scheduled (n=3): 0.67/session"
+check "wait rate by origin: interactive sessions and their helpers" "$OUT" "of which interactive (n=3): 1.33/session"
+check "wait rate by origin: an unclear session joins neither" "$OUT" "of which UNKNOWN origin (n=3): 0.67/session"
+check "wait rate by origin: the mixed series keeps its value" "$OUT" "per-session (Claude, n=9): 0.89/session"
+# A helper whose parent transcript cannot be found is UNKNOWN, never scheduled.
+rm "$FIX/b4907/sched.jsonl"
+OUT=$(eff2817 "$FIX/b4907")
+check "wait rate by origin: a helper without its parent is not scheduled" "$OUT" "of which scheduled (n=1): 0.00/session"
+check "wait rate by origin: a helper without its parent is UNKNOWN" "$OUT" "of which UNKNOWN origin (n=4): 0.75/session"
+OUT=$(eff2817 "$FIX/b4907" "$S2817")
+check "wait rate by origin: a failed pass prints UNKNOWN" "$OUT" "by session origin: UNKNOWN"
+nocheck "wait rate by origin: a failed pass prints no origin rate" "$OUT" "of which scheduled"
+
 # ── monorepo#4117: DISPATCH HEALTH counts a lane's engineer entries as a set ──
 # A lane may have more than one engineer entry. The section selected one role by
 # name, so a second entry's runs were filed under "other scheduled roles" and a
