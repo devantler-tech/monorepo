@@ -148,9 +148,9 @@ each token still carries only what its reviewed policy grants.
          name, and the maintainer changes that name right after step 3, keeping the rule and the keys.
          Ready means they have confirmed before step 3 that the Console allows it; if it does not, a
          second issuer and rule are added and used instead. The gap is bounded: the lane's proxy
-         exchanges each identity token once, when the kubelet rotates it (every 24 minutes), and an
+         exchanges each identity token once, when the kubelet rotates it (about every 24 minutes), and an
          access token lasts an hour. So no exchange fails if the name changes before the first rotation
-         after step 3 starts. If it changes later but within 24 minutes of that start, at most one
+         after step 3 starts. If it changes later but within 20 minutes of that start, at most one
          exchange fails and the access token before it outlasts the next one. Nothing else uses the
          federation, and the lane runs once a day.
       3. The API server signs with the new issuer, and still accepts the former one. The same change
