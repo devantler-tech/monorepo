@@ -5,6 +5,8 @@
 # Guards the tool-call-discipline rule that a Bash call never starts an unquoted word with `=`
 # (monorepo#5075).
 #
+# It also pins the rule beside it for calls the host's own deny rules refuse (monorepo#5236).
+#
 # Why: the Claude lane's Bash tool runs zsh, where a word beginning with `=` is replaced by the
 # path of the command it names. `echo ===` therefore looks for a command `==`, prints
 # `== not found`, exits 1 and skips every later command in the call. 58 agent calls in about 45
@@ -47,6 +49,28 @@ grep -qF 'echo ===' <<<"${section}" || fail "the rule no longer names the failin
 grep -qF '== not found' <<<"${section}" || fail "the rule no longer quotes zsh's '== not found' error"
 grep -qF "printf '%s\\n' '==='" <<<"${section}" || fail "the rule no longer prescribes printf '%s\\n' '==='"
 grep -qF 'echo ---' <<<"${section}" || fail "the rule no longer prescribes 'echo ---'"
+
+# 1b. The rule for a call one of the host's own deny rules refused sits beside it (monorepo#5236).
+#     The bullet is cut out first: the words must stand together, not somewhere in the section.
+deny_rule="$(awk '
+  /^- \*\*A refusal that reads `Permission to use Bash with command/ { inside = 1; print; next }
+  inside && /^(- \*\*|## )/ { exit }
+  inside { print }
+' <<<"${section}")"
+[ -n "${deny_rule}" ] || fail "the Latency discipline section has no deny-rule refusal bullet"
+case "${section}" in *'<!--'*) fail "the Latency discipline section hides text in an HTML comment" ;; esac
+# Wrapping is not part of the rule: compare with every run of white space as one space.
+deny_rule="$(tr -s '[:space:]' ' ' <<<"${deny_rule}")"
+for needle in \
+  'Read `permissions.deny` in the host'"'"'s settings and find the match before reporting one' \
+  'No match there means stop and file it' \
+  'Leave it out; to ask whether a stash exists, run `git for-each-ref refs/stash`. Never stash by another route.' \
+  '**`git add -A`, 10 calls.** Name the paths.' \
+  'Put the verb first: `kubectl get pods -n <namespace> --context "$ctx"`, `kubectl auth can-i delete pods --context "$ctx"`' \
+  'A plain `get` or `logs` whose whole call holds none of those verb words passes in either order' \
+  'Respell only what these three shapes name. When the call would really have run the refused kubectl verb (`exec` and `debug` included, whatever they read), force-pushed, reset or stashed: stop, and use no other form of a refused write. Not being refused never makes a write allowed.'; do
+  grep -qF -- "${needle}" <<<"${deny_rule}" || fail "the deny-rule refusal bullet no longer states: ${needle}"
+done
 
 # 2. Behaviour under zsh: a safe separator keeps the call running; the bare one stops it.
 if ! command -v zsh >/dev/null 2>&1; then
