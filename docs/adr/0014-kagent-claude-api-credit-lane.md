@@ -127,7 +127,7 @@ The maintainer decided on 2026-11-07:
   cost, and whether the limit stops them, decides the pace from December on, which rises until the
   whole credit is used
   ([platform#6834](https://github.com/devantler-tech/platform/issues/6834)). The 05:15 run is the full run loop. The
-  others are focus runs: one piece of work each, with no survey, since the host lanes already survey
+  others are focus runs: one piece of work at a time, with no survey, since the host lanes already survey
   the portfolio every half hour and repeating that would spend the credit without adding anything
   (cadence guide, *The kagent lane*). Because reaching the limit now ends a run most months, the
   lane store's lease lapses after four hours instead of waiting for a restart of the store, except
