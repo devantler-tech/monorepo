@@ -5085,9 +5085,8 @@ if want efficiency; then
     # signals the top-level PID. Rather than harden the copy, the copy is gone —
     # a single pass is inherently self-consistent, needs no snapshot, and cannot
     # leave anything on disk to clean up.
-    SF_KINDS=$(printf '%s\n' "$SF_CACHE" | grep -v '^$' | while IFS= read -r f; do session_kind "$f"; done)
     TAGGED=$(printf '%s\n%s\n' "$SF_CACHE" "$CX_CACHE" | grep -v '^$' \
-             | while IFS= read -r f; do
+             | { i=0; while IFS= read -r f; do
                  # A jq PROGRAM error empties EVERY file at once, which would
                  # read as "the agent stopped busy-waiting" rather than as a
                  # broken instrument. Record the failure; the canary below
@@ -5100,11 +5099,16 @@ if want efficiency; then
                  # command of one transcript would be adjacent to the first of
                  # the next — manufacturing a cross-session correlation that
                  # never happened.
-                 # SF_KINDS lists the Claude transcripts in this order; Codex
-                 # files follow them and carry no kind.
-                 k=''; IFS= read -r k <&3 || true
+                 # The kind is read AFTER the commands: a person may type into a
+                 # live run between the two reads, and transcripts only grow, so
+                 # this order can never file their commands as scheduled.
+                 # Codex files follow the Claude ones and carry no kind.
+                 i=$((i+1)); k=''
+                 if [ "$i" -le "$SF_COUNT" ]; then k=$(session_kind "$f"); fi
                  printf '\001EOF\002%s\n' "$k"
-               done 3<<<"$SF_KINDS")
+               done; })
+    # Every file closes with one marker, and no command line can start with it.
+    SF_KINDS=$(printf '%s\n' "$TAGGED" | LC_ALL=C awk 'index($0, "\001EOF\002")==1 { print substr($0, 6) }')
     # One count per transcript was written by the walk. Fewer lines than files
     # means a read never reported: say so instead of printing a short count.
     INT_FILES=$(printf '%s\n%s\n' "$SF_CACHE" "$CX_CACHE" | grep -cv '^$' || true)
@@ -5588,7 +5592,7 @@ if want efficiency; then
     echo "    ├ foreground launch ...... ${SLEEP_FG}   [Claude, synchronous]"
     echo "    ├ background launch ...... ${SLEEP_BG}   [Claude, run_in_background]"
     echo "    └ launch mode unknown .... ${SLEEP_CX}   [Codex — see gap note below]"
-    echo "    watcher polls (Monitor) .. ${SLEEP_MN}   [not in the total: the compliant wait; counted as foreground before #4907]"
+    echo "    watcher sleeps (Monitor) . ${SLEEP_MN}   [not in the total: the compliant wait; counted as foreground before #4907]"
     # Rates, because a raw total is not a rate. The window selects FILES by
     # mtime, so session counts swing hard day to day and a raw count fell while
     # the per-session rate ROSE (442→328 total, but 2.02→3.73/session). Every

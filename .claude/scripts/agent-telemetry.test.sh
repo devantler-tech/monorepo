@@ -12230,12 +12230,21 @@ printf '%s\n' "$INTER_4907" "$WAIT_CMD_2817" '{"type":"assistant","message":{"co
 OUT=$(eff2817 "$FIX/b4907c")
 check "wait rate by origin: command text cannot forge a boundary" "$OUT" "of which interactive (n=1): 1.00/session"
 check "wait rate by origin: a forged boundary credits nobody" "$OUT" "of which scheduled (n=1): 0.00/session"
+# A person may type into a run while it is being read. The origin is read after
+# the commands, so that run is not scheduled.
+mkdir -p "$FIX/b4907e"
+printf '%s\n' "$SCHED_4907" "$WAIT_CMD_2817" > "$FIX/b4907e/live.jsonl"
+S4907=$(fixture_script_path origin-race) || exit 1
+awk '/tagged_commands_in "\$f" \|\| printf x/ { print; print "                 printf \"%s\\n\" \"$RACE_LINE_4907\" >> \"$f\""; n++; next } { print } END { exit n != 1 }' "$TARGET" > "$S4907" \
+  && ok "origin race ablation rewrote exactly one site" || bad "origin race ablation rewrote exactly one site" "anchor"
+OUT=$(RACE_LINE_4907="$INTER_4907" eff2817 "$FIX/b4907e" "$S4907")
+check "wait rate by origin: a line typed during the read is not scheduled" "$OUT" "of which unattributed (n=1): 1.00/session"
 # A watcher is the wait the contract asks for. It is not a foreground launch,
 # and the same command through Bash still is.
 mkdir -p "$FIX/b4907d"
 printf '%s\n' "$SCHED_4907" '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"m1","name":"Monitor","input":{"command":"while true; do gh pr checks 1; sleep 30; done"}}]}}' "$WAIT_CMD_2817" > "$FIX/b4907d/s.jsonl"
 OUT=$(eff2817 "$FIX/b4907d")
-check "a Monitor watcher is its own series" "$OUT" "watcher polls (Monitor) .. 1 "
+check "a Monitor watcher is its own series" "$OUT" "watcher sleeps (Monitor) . 1 "
 check "a Monitor watcher is not a foreground launch" "$OUT" "foreground launch ...... 1 "
 check "a Monitor watcher is not in the busy-wait estimate" "$OUT" "recognised-poll-adjacent ... 1   [PRIMARY BUSY-WAIT ESTIMATE]"
 nocheck "a Monitor watcher keeps the two passes in agreement" "$OUT" "the two passes disagree"
