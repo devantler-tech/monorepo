@@ -1,7 +1,9 @@
 # ADR 0021: Every GitHub Actions secret is declared, used and needed
 
 Status: Accepted. The maintainer accepted it on 2026-11-29, and chose External Secrets as the next step
-if pushed values become many (decision 7).
+if pushed values become many (decision 7). Amended the same day: the maintainer asked for variables to
+be covered (decision 8) and for a way not to apply changes by hand, and chose a reviewed workflow for it
+(decision 9).
 
 Date: 2026-11-29
 
@@ -69,11 +71,13 @@ workflow.
    - **Its public output gives counts, never names,** because an undeclared secret's name is not
      public. Run locally, the same script prints the names.
    - **It can only read names.** GitHub's API never returns a secret's value. The check uses two
-     tokens. A broker token reads secret names and environments and nothing else, and the required
-     broker policy check allows those permissions in that one policy only. The workflow's own token
+     tokens. A broker token reads the names of secrets, variables and environments, and has Actions
+     read access because GitHub lists a private repository's environments only with it. The required
+     broker policy check allows the name permissions in that one policy only. The workflow's own token
      (`contents: read`) reads the declared file, and the readers and their workflow state, which are
      public.
-   - It never creates, changes or deletes a secret. The maintainer confirms each removal.
+   - It never creates, changes or deletes anything. The maintainer confirms each removal, and another
+     workflow applies it (decision 9).
 4. **A secret lives as close to its reader as possible.** It is an environment secret when only
    default-branch jobs read it, otherwise a repository secret. An organization secret is for a value
    that two or more repositories read, shared with exactly those. Existing organization secrets are
@@ -110,6 +114,26 @@ workflow.
    takes an App key and not a broker token. It is adopted once more than a few values could use it,
    or once it can use the broker. Its App then reaches only the repositories that receive a value,
    and the declared file stays the list.
+8. **Variables are declared and checked like secrets.** A variable is not a credential, but it steers
+   workflows. GitHub returns a variable's value together with its name, so the check drops the value
+   as it arrives: nothing writes or prints it. A value that is not secret and does not change on its
+   own belongs in the workflow instead of a variable.
+9. **A reviewed workflow applies the file,** so the maintainer does not. It runs on `main` only, with a
+   broker token that no other workflow may have. The maintainer gave both botantler Apps that write
+   access on 2026-11-29. The workflow does two things:
+   - it deletes a name that the file lists under `remove`, with the day the maintainer confirmed it;
+   - it takes an organization secret or variable away from a repository that its entry does not list.
+
+   Everything else stays out of its reach:
+   - It never creates, reads or changes a value, and never shares a name with one more repository.
+     Creating a credential and entering its value stays with the maintainer.
+   - It acts on listed names only, never on everything that is undeclared. A mistake in the file
+     cannot remove what the file does not name.
+   - It refuses the platform's `prod` environment, so decision 5 holds.
+   - It refuses a name that is still declared, and one that a workflow may still read in a repository
+     that would lose it. To see that, its token reads the files of every repository.
+   - It refuses more than five changes in one run. One refusal, and nothing at all is changed.
+   - The check keeps its own read-only token, so what judges the result cannot change it.
 
 ## Options compared
 
@@ -123,15 +147,21 @@ workflow.
 | External Secrets pushes values from OpenBao to GitHub | Values are declared and rotated in one place | Chosen as the next step (decision 7): today it covers two values and costs an App with write access to secrets |
 | Crossplane's GitHub provider manages each secret | Declared beside the repositories it already manages | Rejected: the same limits as External Secrets, its App already reaches every repository, and it can manage an organization secret's repository list only together with its value |
 | The organization-level audit log as the check | Reports creations | Rejected: it shows what changed, not what is unused |
+| A reviewed workflow applies listed removals and narrower sharing | The maintainer does nothing by hand, and each change is reviewed | Chosen (decision 9): it adds write access, which one workflow on `main` can use |
+| Organization admin rights on the login that agents use | Agents can do all of it | Rejected: every session shares that login, so every session could change any secret |
+| The check deletes what is undeclared | Nothing to list | Rejected: a mistake in the file would delete a live credential, and a deleted value cannot be brought back |
 
 ## Consequences
 
 - A leftover secret fails a check within a day, and so does a secret created without review.
 - Retiring a workflow that was a secret's only reader fails the check until the secret's entry, and
   then the secret, are removed too.
-- The botantler Apps need read access to secret names at repository, environment, Dependabot and
-  organization level. Only the maintainer can grant that. It is the one new permission, and it can
-  neither read values nor change anything.
+- The botantler Apps hold write access to secrets, variables and environments, which only the
+  maintainer can grant. GitHub never returns a secret's value to it. The write access could overwrite
+  or delete one, so the required broker policy check gives it to the apply workflow alone, and a
+  change to that workflow, its script or its policy is reviewed first.
+- A removed value cannot be brought back. The refusals of decision 9 are there for that, and each entry
+  says how to get a new value before it is ever removed.
 - The check does not cover deploy keys or Codespaces. Deploy keys are switched off for the whole
   organization, and switching Codespaces off would cover the rest.
 - Rotating a stored secret stays manual. Fewer, narrower secrets is the gain here, not automatic
@@ -141,3 +171,4 @@ workflow.
   2. Organization secrets are narrowed to the repositories that read them.
   3. The Marketplace token moves, then the registry token.
   4. Each secret that stays is moved to its place when it is next rotated.
+  5. The check covers variables, and the apply workflow takes over what was done by hand.
