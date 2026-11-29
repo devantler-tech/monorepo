@@ -152,7 +152,7 @@ each token still carries only what its reviewed policy grants.
          access token lasts an hour. So no exchange fails if the name changes before the first rotation
          after step 3 starts. If it changes later but within 20 minutes of that start, at most one
          exchange fails and the access token before it outlasts the next one. Nothing else uses the
-         federation, and the lane ran once a day then.
+         federation, and the lane ran once a day when this was decided.
       3. The API server signs with the new issuer, and still accepts the former one. The same change
          sets `--service-account-jwks-uri` to `https://oidc.platform.devantler.tech/openid/v1/jwks`.
          Without it, the discovery document would give the API server's own address for the keys. The

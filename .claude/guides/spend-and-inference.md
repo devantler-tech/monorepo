@@ -134,9 +134,9 @@ inference API credential this deployment holds. It is bound by all of these:
 - **In the run, a backstop:** the run stops on what it observes: a model ID other than
   `claude-opus-5-5`, or a billing route other than the credit.
 
-The provider enforces the workspace limit, and the lane has not reached it yet. Until a run has been
-seen to stop at it, no pace may plan to spend more than the credit pays for, apart from the rest of
-November 2026's credit (platform#6834).
+The lane has not reached the workspace limit yet, so its enforcement by the provider is documented and
+not observed. Until a run has been seen to stop at it, no pace may plan to spend more than the credit
+pays for. The last two days of November 2026 spend what is left of that month's credit (platform#6834).
 
 The schedule has run since 2026-11-15, daily at first. The maintainer turned it on for a trial of
 about half a month before every sub-issue of #4866 was done (ADR 0014, amendment of 2026-11-15), and
