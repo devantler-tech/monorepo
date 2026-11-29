@@ -5007,14 +5007,19 @@ if want efficiency; then
     # at the START of the result text, so prose or a file that merely quotes the
     # phrase is not a timeout. It is its own series; the killed-form line keeps
     # its history unchanged.
+    # A call that set a longer timeout is moved at the runtime's own limit and
+    # says so in other words: "Command was moved to the background (ID: X) after
+    # running for <N>s". It blocked the run just the same, so it is read here too
+    # (L), under the same Bash-only, start-of-text guards and as a sibling series
+    # of its own (monorepo#4920).
     # Matching stays structural after JSON decoding, so
     # escaped keys and timeout text split across blocks are still found.
     # A read that fails makes the whole list, and the moved-form count, UNKNOWN
     # (exit 2): a partial list beside the clean-empty footer would read as a
     # complete observation (#4793 review). Rows are tagged D (description),
-    # M (one moved-form timeout) and U (unread) on a channel transcript text
-    # cannot reach: jq folds any newline inside a description, so every line
-    # awk prints starts with D or M.
+    # M (one moved-form timeout), L (one runtime-limit move) and U (unread) on a
+    # channel transcript text cannot reach: jq folds any newline inside a description, so every line
+    # awk prints starts with D, M or L.
     # shellcheck disable=SC2016  # $t is a jq variable, not a shell expansion
     TIMEOUT_DESC_JQ="$JQ_SHAPE_DEFS"'select(length>0)|(try fromjson catch empty)
         | if .type=="assistant" then content_blocks | select(.type=="tool_use")
@@ -5025,6 +5030,7 @@ if want efficiency; then
             | (block_text) as $t
             | if .is_error==true and ($t | test("Command timed out after")) then "E\t\(.tool_use_id)"
               elif ($t | test("^Command did not complete within its [0-9][^ ]* timeout and was moved to the background")) then "M\t\(.tool_use_id)"
+              elif .is_error != true and ($t | test("^Command was moved to the background \\(ID: [^)]*\\) after running for [0-9]")) then "L\t\(.tool_use_id)"
               else empty end
           else empty end
       '
@@ -5032,10 +5038,12 @@ if want efficiency; then
     TIMEOUT_DESC_JOIN='$1=="T" { d[$2] = substr($0, length($2) + 4); next }
       $1=="B" { b[$2] = 1; next }
       $1=="E" { e[++n] = $2; next }
-      $1=="M" { m[++k] = $2 }
+      $1=="M" { m[++k] = $2; next }
+      $1=="L" { l[++j] = $2 }
       END {
         for (i = 1; i <= n; i++) print "D\t" ((e[i] in d) ? d[e[i]] : "<unknown command>")
         for (i = 1; i <= k; i++) if (m[i] in b) { print "M"; print "D\t" d[m[i]] }
+        for (i = 1; i <= j; i++) if (l[i] in b) { print "L"; print "D\t" d[l[i]] }
       }'
     TIMEOUT_DESC_ROWS=$(printf '%s\n%s\n' "$SF_CACHE" "$CX_CACHE" | grep -v '^$' | while IFS= read -r f; do
       jq -Rr "$TIMEOUT_DESC_JQ" "$f" 2>/dev/null | awk -F'\t' "$TIMEOUT_DESC_JOIN"
@@ -5046,8 +5054,10 @@ if want efficiency; then
     [ "$TIMEOUT_DESC_UNREAD" = 0 ] && TIMEOUT_DESC_UNREAD=''
     if [ -n "$TIMEOUT_DESC_UNREAD" ]; then
       TIMEOUTS_MOVED=UNKNOWN
+      LIMIT_MOVED=UNKNOWN
     else
       TIMEOUTS_MOVED=$(printf '%s\n' "$TIMEOUT_DESC_ROWS" | grep -c '^M$' || true)
+      LIMIT_MOVED=$(printf '%s\n' "$TIMEOUT_DESC_ROWS" | grep -c '^L$' || true)
     fi
     # Interrupted tool calls are counted by the tagged walk below, in the same
     # read that lists each transcript's denied calls (#4823).
@@ -5562,6 +5572,7 @@ if want efficiency; then
     echo "  [BOTH instances: ${SF_COUNT} Claude + ${CX_COUNT} Codex sessions]"
     echo "  bash timeouts .............. ${TIMEOUTS}   (each = a foreground block that produced nothing)"
     echo "  bash timeouts backgrounded . ${TIMEOUTS_MOVED}   (runtime moved the call to the background at its timeout; separate series, #4896)"
+    echo "  bash moved at runtime limit  ${LIMIT_MOVED}   (a longer timeout was set; the runtime moved the call at its own limit; separate series, #4920)"
     echo "  interrupted tool calls ..... ${INTERRUPT}"
     # Extraction canary. Every number in this section derives from TAGGED,
     # so an extractor that failed makes them all read 0 — indistinguishable

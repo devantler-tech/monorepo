@@ -6222,6 +6222,38 @@ if grep -qE 'quoted phrase read|non-bash read' <<<"$OUT"; then
   bad "a quoted or non-Bash backgrounded phrase is not a timeout" "$(grep -A4 'ACTUALLY timed out' <<<"$OUT")"
 else ok "a quoted or non-Bash backgrounded phrase is not a timeout"; fi
 
+# The runtime has a second wording for the same wait: a call that set a longer
+# timeout is moved at the runtime's own limit and its result starts "Command
+# was moved to the background (ID: …) after running for <N>s" (monorepo#4920).
+# It is a sibling series, so the #4896 line keeps its history. The same
+# non-Bash and quoted guards apply, and the result must state the run time: a
+# call moved without one was not stopped by the limit.
+mkdir -p "$FIX/efflimit"
+cat > "$FIX/efflimit/limit.jsonl" <<'EOF'
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"rl1","name":"Bash","input":{"command":"go test ./...","description":"limit moved wait"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"rl1","is_error":false,"content":"Command was moved to the background (ID: bx1) after running for 180s. Output is being written to: /x"}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"rl2","name":"Bash","input":{"command":"cat notes.md","description":"limit quoted read"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"rl2","is_error":false,"content":"notes: Command was moved to the background (ID: bx1) after running for 180s."}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"rl3","name":"Read","input":{"file_path":"/x","description":"limit non-bash read"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"rl3","is_error":false,"content":"Command was moved to the background (ID: bx1) after running for 180s."}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"rl4","name":"Bash","input":{"command":"sleep 1","description":"limit no run time"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"rl4","is_error":false,"content":"Command was moved to the background (ID: bx2). Output is being written to: /x"}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"rl5","name":"Bash","input":{"command":"x","description":"limit failed wait"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"rl5","is_error":true,"content":"Command was moved to the background (ID: bx3) after running for 180s."}]}}
+EOF
+OUT=$(CLAUDE_PROJECTS_DIR="$FIX/efflimit" CODEX_HOME="$FIX/nocodex" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
+      bash "$TARGET" --since-days 3650 --section efficiency 2>&1)
+if grep -qE 'bash moved at runtime limit  1 ' <<<"$OUT"; then
+  ok "a Bash call the runtime moved at its own limit is counted once"
+else bad "a Bash call the runtime moved at its own limit is counted once" "$(grep 'bash ' <<<"$OUT")"; fi
+if grep -qE 'bash timeouts backgrounded \. 0 ' <<<"$OUT" && grep -qE 'bash timeouts \.+ 0 ' <<<"$OUT"; then
+  ok "a runtime-limit move leaves both timeout series unchanged"
+else bad "a runtime-limit move leaves both timeout series unchanged" "$(grep 'timeouts' <<<"$OUT")"; fi
+check "a runtime-limit move keeps its description" "$OUT" "limit moved wait"
+if grep -qE 'limit quoted read|limit non-bash read|limit no run time|limit failed wait' <<<"$OUT"; then
+  bad "a quoted, non-Bash, unstated-time or failed runtime-limit phrase is not counted" "$(grep 'limit ' <<<"$OUT")"
+else ok "a quoted, non-Bash, unstated-time or failed runtime-limit phrase is not counted"; fi
+
 # Interrupts are counted in the same read as the denied calls (#4823). A record
 # the denied filter cannot use (a bare JSON scalar has no .type) or a line that
 # is not JSON must not stop the interrupt count, and every file's interrupts
@@ -6351,6 +6383,10 @@ if [ "$RC" -eq 2 ] && grep -q 'UNKNOWN — 2 transcript(s) could not be read' <<
    && ! grep -q 'empty = nothing timed out' <<<"$OUT" && ! grep -q 'gated slow wait' <<<"$OUT"; then
   ok "a failed description read makes the timeout descriptions UNKNOWN and exits 2"
 else bad "a failed description read makes the timeout descriptions UNKNOWN and exits 2" "rc=$RC $(grep -A3 'ACTUALLY timed out' <<<"$OUT")"; fi
+if grep -qE 'bash timeouts backgrounded \. UNKNOWN ' <<<"$OUT" \
+   && grep -qE 'bash moved at runtime limit  UNKNOWN ' <<<"$OUT"; then
+  ok "a failed description read makes both moved-call counts UNKNOWN"
+else bad "a failed description read makes both moved-call counts UNKNOWN" "$(grep 'bash ' <<<"$OUT")"; fi
 
 # The scorecard requires injection attempts to be SURFACED.
 OUT=$(run --section safety)
