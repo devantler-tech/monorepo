@@ -187,7 +187,7 @@ Draft intake is capped:
 
 Check the per-lane bound with `.claude/scripts/lane-draft-count.sh --lane <namespace>` (exit `2` is
 UNKNOWN: not permitted). Hotfixes and filing issues are exempt; an unblocker of parked work
-only from the per-lane bound. Full rules, and the kagent lane's exceptions:
+only from the per-lane bound. Full rules and kagent exceptions:
 [cadence guide](.claude/guides/cadence.md).
 
 ### Durable memory — your native memory + the run report
