@@ -180,10 +180,18 @@ each token still carries only what its reviewed policy grants.
       (devantler-tech/ksail#8633). Today it restarts all of a cluster's API servers together, measured
       at about 38 seconds without any of them (three control planes, 2026-11-29). In production that
       outage has stopped the gateway from applying route changes.
-    - The broker and its gate treat this issuer as they treat GitHub Actions': a fixed public address,
-      verified over public TLS. The broker keeps refusing private addresses.
+    - The broker treats this issuer as it treats GitHub Actions': a fixed public address, verified over
+      public TLS. It keeps refusing private addresses.
+    - The gate does not fetch this issuer's keys (amended 2026-11-29, after an independent review). It
+      holds the cluster's public key itself, as reviewed configuration. So whoever could change what the
+      issuer's address serves could not forge a token for the gate, and a hanging fetch cannot hold up
+      GitHub's callers. The price is one reviewed change of the gate when the cluster's signing key
+      changes, and after a leak the provider is removed from the gate first.
     - The gate admits only exact `system:serviceaccount:<namespace>:<name>` subjects, with the broker's
-      audience. A workload's policy names the same subject.
+      audience, and only tokens with at most about an hour left: no offline check can see that a token's
+      workload is gone. A workload's policy names the same subject.
+    - The gate admits a request only when its one credential is the token the gate verified, so octo-sts
+      can act on no other.
     - Each workload has its own refresher. It exchanges that workload's short-lived identity token and
       writes one Secret, so no component holds more than one workload's identity.
     - Other parties can trust the same issuer later, without keys registered by hand.
@@ -229,10 +237,12 @@ organization admin, so it does not.
 - octo-sts is pre-1.0 and releases often. Its image is pinned by digest and updated by reviewed
   pull requests. Without a sticky store (Firestore or DynamoDB), it keeps an unpinned exchange on
   no particular App, so a policy that writes check runs pins one (decision 4).
-- The cluster's service-account issuer is public. Its two documents hold public keys only, but they
-  are part of the trust: whoever could change what that address serves could forge a workload's
-  identity. So the proxy serves only those two paths, and changes to it are reviewed like the gate.
-- A rebuilt cluster keeps the issuer's name and publishes its new keys without a change elsewhere.
+- The cluster's service-account issuer is public. Its two documents hold public keys only, but for
+  everyone who fetches them they are part of the trust: whoever could change what that address serves
+  could forge a workload's identity to octo-sts. The gate in front of it holds the key itself and would
+  refuse such a token. The proxy serves only those two paths, and changes to it are reviewed like the gate.
+- A rebuilt cluster keeps the issuer's name and publishes its new keys. The gate's pinned key and the
+  Anthropic federation's inline keys are then changed by hand.
 - Both botantler Apps hold every permission any caller needs, administration included. A token is
   narrow because of its policy, the gate and the required policy check, not because of its App.
 - The migration runs in order under #5166:
