@@ -141,8 +141,12 @@ each token still carries only what its reviewed policy grants.
     - The API server signs service-account tokens under that name. It moves there in order, and each
       step is verified before the next:
       1. The API server accepts the new issuer, and still signs with the former one.
-      2. Everyone outside the cluster who trusts the former issuer trusts the new one beside it. Today
-         that is the Anthropic federation. The API server's own list does not change what they accept.
+      2. Everyone outside the cluster who trusts the former issuer is ready for the new one: the API
+         server's own list does not change what they accept. Today that is the Anthropic federation.
+         Each of its exchanges names one rule, and a rule binds one issuer, so a second issuer beside
+         the first would not be used. Its keys are registered inline, so it only compares the issuer's
+         name: the maintainer changes that name right after step 3, keeping the rule and the keys. The
+         access token it issued before stays valid for up to an hour.
       3. The API server signs with the new issuer, and still accepts the former one. The same change
          sets `--service-account-jwks-uri` to `https://oidc.platform.devantler.tech/openid/v1/jwks`.
          Without it, the discovery document would give the API server's own address for the keys. The
