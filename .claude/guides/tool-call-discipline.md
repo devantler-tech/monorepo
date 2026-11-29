@@ -227,12 +227,13 @@ window, unnoticed. The work was never the bottleneck; the **scheduling** was.
     between the context and the verb word, so `gh run list` later in the same call, or the `delete`
     in an `auth can-i delete` question, reads as a cluster write. Put the verb first:
     `kubectl get pods -n <namespace> --context "$ctx"`,
-    `kubectl auth can-i delete pods --context "$ctx"`. A read that is alone in its call and asks no
-    such question passes in either order, so the prescribed `kubectl --context` reads stand.
+    `kubectl auth can-i delete pods --context "$ctx"`.
+    A plain `get` or `logs` whose whole call holds none of those verb words passes in either order, so
+    the prescribed `kubectl --context` reads stand.
     Proved 2026-11-29 with one pair of reads: refused with the context first, run with the verb first.
 
-  The action is what decides, not the spelling. When the call would really have written to the
-  cluster, force-pushed, reset or stashed:
+  Respell only what these three shapes name. When the call would really have run the refused kubectl
+  verb (`exec` and `debug` included, whatever they read), force-pushed, reset or stashed:
   stop, and use no other form of a refused write.
   Not being refused never makes a write allowed.
 - **A raw non-whitespace C0 control byte anywhere in a `Bash` command loses the WHOLE call — write the

@@ -67,7 +67,8 @@ for needle in \
   'Leave it out; to ask whether a stash exists, run `git for-each-ref refs/stash`. Never stash by another route.' \
   '**`git add -A`, 10 calls.** Name the paths.' \
   'Put the verb first: `kubectl get pods -n <namespace> --context "$ctx"`, `kubectl auth can-i delete pods --context "$ctx"`' \
-  'or stashed: stop, and use no other form of a refused write. Not being refused never makes a write allowed.'; do
+  'A plain `get` or `logs` whose whole call holds none of those verb words passes in either order' \
+  'Respell only what these three shapes name. When the call would really have run the refused kubectl verb (`exec` and `debug` included, whatever they read), force-pushed, reset or stashed: stop, and use no other form of a refused write. Not being refused never makes a write allowed.'; do
   grep -qF -- "${needle}" <<<"${deny_rule}" || fail "the deny-rule refusal bullet no longer states: ${needle}"
 done
 
