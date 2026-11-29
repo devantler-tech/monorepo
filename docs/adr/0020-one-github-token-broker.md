@@ -150,8 +150,9 @@ each token still carries only what its reviewed policy grants.
          second issuer and rule are added and used instead. The gap is bounded: the lane's proxy
          exchanges each identity token once, when the kubelet rotates it (every 24 minutes), and an
          access token lasts an hour. So no exchange fails if the name changes before the first rotation
-         after step 3, and model access continues if it changes within half an hour. Nothing else uses
-         the federation, and the lane runs once a day.
+         after step 3 starts. If it changes later but within 24 minutes of that start, at most one
+         exchange fails and the access token before it outlasts the next one. Nothing else uses the
+         federation, and the lane runs once a day.
       3. The API server signs with the new issuer, and still accepts the former one. The same change
          sets `--service-account-jwks-uri` to `https://oidc.platform.devantler.tech/openid/v1/jwks`.
          Without it, the discovery document would give the API server's own address for the keys. The
