@@ -6,7 +6,7 @@ brokers to his own systems, set work outside his organization apart on a broker 
 made the two botantler Apps interchangeable. On 2026-11-28 he chose a public issuer for the
 platform's workloads, and confirmed one pool of Apps.
 
-Date: 2026-11-24. Amended 2026-11-25 and 2026-11-28.
+Date: 2026-11-24. Amended 2026-11-25, 2026-11-28 and 2026-11-29.
 
 Issue: the epic [#5166](https://github.com/devantler-tech/monorepo/issues/5166)
 
@@ -163,8 +163,13 @@ each token still carries only what its reviewed policy grants.
       and its signing keys, and nothing else. It reads them from the API server with its own service
       account. Anonymous access to the API server stays off, and the Dex login is unchanged. The proxy
       is deployed with no way to reach it, and gets its public route only after step 3, once its
-      document is verified to name only public addresses. Until then the document names the API
-      server's own address, which is never published.
+      document is verified to name the public issuer and the public keys address. Until then it names
+      the former issuer and the API server's own address for the keys, so no outside verifier could use
+      it.
+    - Steps 1, 3 and 4 restart the API servers. They wait until KSail restarts them one at a time
+      (devantler-tech/ksail#8633). Today it restarts all of a cluster's API servers together, measured
+      at about 38 seconds without any of them (three control planes, 2026-11-29). In production that
+      outage has stopped the gateway from applying route changes.
     - The broker and its gate treat this issuer as they treat GitHub Actions': a fixed public address,
       verified over public TLS. The broker keeps refusing private addresses.
     - The gate admits only exact `system:serviceaccount:<namespace>:<name>` subjects, with the broker's
