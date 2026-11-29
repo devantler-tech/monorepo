@@ -1159,6 +1159,7 @@ cat > "$api_shim/gh" <<'FAKE'
 #   FAKE_DATE          the server clock, in unix seconds
 #   FAKE_MOVE          fail-before, fail-after, lie, refuse or garble-after
 #   FAKE_BEFORE_MOVE / FAKE_AFTER_MOVE   a script run once around the move
+#   FAKE_SECOND_READ   a script run before the second state read answers
 #   FAKE_BARRIER       wait at the move until this many callers have arrived
 set -uo pipefail
 zero=0000000000000000000000000000000000000000
@@ -1269,6 +1270,9 @@ if jq -e '.query | startswith("mutation")' <<<"$body" >/dev/null; then
 fi
 
 printf '%s\n' "$body" >> "$FAKE_DIR/reads"
+if [[ -n "${FAKE_SECOND_READ:-}" ]] && (( $(grep -c . "$FAKE_DIR/reads") == 2 )); then
+  bash "$FAKE_SECOND_READ"
+fi
 when=pre
 [[ ! -f "$FAKE_DIR/moved-from" ]] || when=post
 asked="$(jq -r '.variables.owner + "/" + .variables.name' <<<"$body" | tr '[:upper:]' '[:lower:]')"
@@ -1503,6 +1507,20 @@ FAKE_BEFORE_MOVE="$tmp/rival-hook" api acquire 7104 --takeover
 check "api trap7: a takeover of a claim retired meanwhile is UNKNOWN, not lost" 2 "$rc"
 check "api trap7: and it creates no claim the swap did not allow" "" "$(tip_of 7104)"
 is_sha "api trap15: it returns the candidate token" "$out"
+# A swap is pinned to the tip that was judged, never to a fresher read of it: a
+# rival that lands before any second read has to survive.
+for command in renew retire takeover; do
+  held="$(plant 7104 10800)"
+  rival="$(rival_tip "before a second read, $command")"
+  rival_hook 7104 "$rival"
+  case "$command" in
+    takeover) FAKE_SECOND_READ="$tmp/rival-hook" api acquire 7104 --takeover ;;
+    *) FAKE_SECOND_READ="$tmp/rival-hook" api "$command" 7104 "$held" ;;
+  esac
+  check "api trap5: $command swaps only from the tip it judged" "$rival $held" \
+    "$(tip_of 7104) $(cut -d' ' -f2 "$api_dir/moves")"
+  drop 7104
+done
 # The other order: the swap lands, and somebody else has claimed it again before
 # the retire is read back.
 held="$(plant 7104 60)"
