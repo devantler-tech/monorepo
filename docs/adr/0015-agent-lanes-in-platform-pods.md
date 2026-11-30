@@ -204,6 +204,17 @@ to pay-per-token billing.
      call only kagent's bootstrap and task-store services. This covers the API-credit lane too, and a
      run completed under it.
 
+  6. **Client work comes first, in all three agents** (replaces point 6 of 2026-11-29). The internal portfolio
+     is worked on when client work needs it or there is none. A lane signed in with a subscription may take
+     a request the maintainer approved. One that contains a customer's personal data, credentials or
+     private code goes to the API-credit agent only: the portal decides that at the approval, and its
+     server refuses such a request to the other two. Client work nobody approved one by one stays on the
+     API-credit agent too. The bounded proof runs take no client work.
+  7. **The end state is three agents in kagent**: `agentic-engineer-claude-api`, `agentic-engineer-claude`
+     and `agentic-engineer-codex`, each on a schedule that uses its limit and no more. The plan is on
+     [#4853](https://github.com/devantler-tech/monorepo/issues/4853#issuecomment-7282422094). Codex runs in
+     a pod beside kagent until it can run inside it.
+
   *Still open.* A signed-in run of either runtime and what it is billed to, the Claude sandbox's network
   report, a Codex sign-in that survives a refresh, one measured build, worktrees on a volume for Claude,
   and an alarm for a run outside a schedule. Starting either lane on a schedule is asked of the maintainer
