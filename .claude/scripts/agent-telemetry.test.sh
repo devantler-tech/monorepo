@@ -12441,7 +12441,7 @@ check "errors by origin: denials alone leave the table empty, stated" "$OUT" "to
 # ── #5261: a launched session takes the origin of the session that started it ──
 # The runtime's first record names the launcher. A helper belongs to its parent
 # transcript first. Anything unclear is unattributed, never scheduled.
-mkdir -p "$FIX/b5261/child-s/subagents" "$FIX/b5261x"
+mkdir -p "$FIX/b5261/child-s/subagents"
 launched5261() { # $1 = own id ; $2 = launcher id ; $3 = optional jq edit of the record
   jq -cn --arg me "$1" --arg up "$2" \
     '{type:"derived-from",v:1,sessionId:$me,sessions:[{type:"claude_code_session",id:$up,via:"launch",started:$me}]} | '"${3:-.}"
@@ -12501,6 +12501,20 @@ launched5261 kid hop4 > "$D5261/kid.jsonl"; unclear5261 "a chain of five launche
 { launched5261 kid root-s | cut -c1-60; printf '%s\n' "$NOTE_4907"; } > "$D5261/kid.jsonl"; unclear5261 "a cut launch record" U
 { launched5261 kid root-s; printf '%s\n' '{"type":"user","origin":{"kind":"human"},"message":{"content":"cut"'; } > "$D5261/kid.jsonl"; unclear5261 "an unreadable stamp" U
 : > "$D5261/kid.jsonl"; unclear5261 "an empty transcript" U
+# The runtime may write the launch record again, with more launchers.
+{ launched5261 kid root-s; launched5261 kid root-s; } > "$D5261/kid.jsonl"; unclear5261 "a repeated launch record" S
+{ launched5261 kid root-s; launched5261 kid root-s '.sessions += [{type:"unknown",id:null,via:"launch"}]'; } > "$D5261/kid.jsonl"; unclear5261 "a later record with another launcher" U
+{ launched5261 kid root-s; launched5261 kid root-i; } > "$D5261/kid.jsonl"; unclear5261 "a later record with a different launcher" U
+{ launched5261 kid root-s; launched5261 kid root-s | cut -c1-60; } > "$D5261/kid.jsonl"; unclear5261 "a cut later record" U
+launched5261 kid root-s '.v=2' > "$D5261/kid.jsonl"; unclear5261 "a launch record of another version" U
+# Only known neutral stamps leave the question to the launcher.
+for o5261 in '"human"' '["human"]' '{"kind":"channel"}' '{}' 7; do
+  { launched5261 kid root-s; printf '{"type":"user","origin":%s,"message":{"content":"x"}}\n' "$o5261"; } > "$D5261/kid.jsonl"
+  unclear5261 "an unknown user stamp $o5261" U
+  { launched5261 kid root-s; printf '{"type":"attachment","attachment":{"origin":%s}}\n' "$o5261"; } > "$D5261/kid.jsonl"
+  unclear5261 "an unknown attachment stamp $o5261" U
+done
+{ launched5261 kid root-s; printf '%s\n' "$NOTE_4907" '{"type":"user","origin":{"kind":"peer"},"message":{"content":"x"}}'; } > "$D5261/kid.jsonl"; unclear5261 "a message from another session" S
 launched5261 kid root-s > "$D5261/kid.jsonl"; chmod 000 "$D5261/root-s.jsonl"
 GOT5261=$(kind5261); chmod 600 "$D5261/root-s.jsonl"
 [ "$(id -u)" = 0 ] || { [ "$GOT5261" = U ] && ok "launched sessions: an unreadable launcher is U" || bad "launched sessions: an unreadable launcher is U" "got=$GOT5261"; }
