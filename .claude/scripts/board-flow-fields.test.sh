@@ -203,6 +203,30 @@ check "a failed control read is UNKNOWN" 2 "$rc" "$out" "board control read fail
 live env FAKE_ITEMS_FAIL=1
 check "a failed item read is UNKNOWN" 2 "$rc" "$out" "In Progress item read failed"
 
+# The board guide's column read (monorepo#5264). A filter on a plain status name matches nothing and
+# returns 0 without an error, so the guide must prescribe the wildcard form and the two reads that
+# tell an empty column from an unmatched name. The rule is cut out first and an empty cut fails.
+guide="${BOARD_GUIDE_FILE:-$here/../guides/issues-and-board.md}"
+rule="$(awk '
+  /^\*\*Read one column by its full option name/ { inside = 1 }
+  inside && /^Project 5 uses the existing/       { exit }
+  inside                                         { print }
+' "$guide")"
+query="$(awk '/^```bash$/ { inside = 1; next } /^```$/ { inside = 0 } inside { print }' <<<"$rule")"
+check "the guide has the column-read rule" 0 0 "$rule" 'never by its plain name'
+check "the rule says a plain name returns a silent zero" 0 0 "$rule" 'count of **0 with no error**'
+check "the rule says when a zero counts" 0 0 "$rule" "0 counts only when"
+check "the rule calls any other zero unknown" 0 0 "$rule" 'otherwise it is UNKNOWN'
+check "the query carries the unfiltered count" 0 0 "$query" 'all:items{totalCount}'
+check "the query carries the option names" 0 0 "$query" 'ProjectV2SingleSelectField{options{name}}'
+for name in 'Ready' 'In Progress' 'In Review' 'Ready to Merge' 'Verifying'; do
+  # shellcheck disable=SC1003 # The backslashes are literal guide text.
+  check "the query reads ${name} by wildcard" 0 0 "$query" 'status:\"*'"${name}"'\" is:open is:issue -type:Epic'
+done
+filters="$(grep -oF 'status:\"' <<<"$query" | grep -c . || true)"
+wild="$(grep -oF 'status:\"*' <<<"$query" | grep -c . || true)"
+check "every filter in the query is a wildcard" "$filters" "$wild" "$query"
+
 echo "board-flow-fields.test.sh: ${pass} passed, ${fail} failed"
 completed=1
 [ "$fail" -eq 0 ]

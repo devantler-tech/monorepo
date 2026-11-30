@@ -288,6 +288,25 @@ stage stops new implementation and redirects effort toward finishing/unblocking 
 Selection freshness is **15 minutes** (`maxAgeSeconds=900`), measured from the oldest required observation,
 not the last page; re-read capacity before claim and before the Ready-to-In-Progress write.
 
+**Read one column by its full option name or by a leading wildcard, never by its plain name.** Every
+Status option starts with an emoji, so `items(query:"status:Ready")` matches nothing and returns a
+count of **0 with no error**; a guessed emoji does the same. Use the wildcard, with the rest of the
+name in full, and read the unfiltered count and the option names in the same call:
+
+```bash
+gh api graphql -f query='{organization(login:"devantler-tech"){projectV2(number:5){
+  all:items{totalCount}
+  status:field(name:"Status"){... on ProjectV2SingleSelectField{options{name}}}
+  ready:items(query:"status:\"*Ready\" is:open is:issue -type:Epic"){totalCount}
+  progress:items(query:"status:\"*In Progress\" is:open is:issue -type:Epic"){totalCount}
+  review:items(query:"status:\"*In Review\" is:open is:issue -type:Epic"){totalCount}
+  merge:items(query:"status:\"*Ready to Merge\" is:open is:issue -type:Epic"){totalCount}
+  verifying:items(query:"status:\"*Verifying\" is:open is:issue -type:Epic"){totalCount}}}}'
+```
+
+A column's **0 counts only when** `all` is above zero and the returned `options` hold a name that ends
+in the words you filtered on; otherwise it is UNKNOWN, never an empty column or spare capacity.
+
 Project 5 uses the existing **native organization issue fields** **Priority** (Urgent, High, Medium,
 Low), **Effort** (Low, Medium, High), **Start date** and **Target date**, attached as project columns.
 Prefer native GitHub fields whenever they represent the same meaning; discover before creating.
