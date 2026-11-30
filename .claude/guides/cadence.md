@@ -141,8 +141,9 @@ focus run. At that cost two runs a day spend about $175 a month. The limit has n
 run, so the pace does not plan beyond what the credit pays for; instead, **measure on the 20th of each
 month** what the remaining runs will leave unused, and when that is more than $10, start more runs
 for the rest of the month. When the credit runs out more than ten days early, start fewer. A changed
-pace is a change of the manifest, its test and the AGENTS.md row. The lane's one worker runs one
-session at a time, so a start that meets a running session is refused and costs nothing.
+pace changes the manifest and its test in the platform, and here the AGENTS.md row and this section's
+times and estimate. The lane's one worker runs one session at a time, so a start that meets a running
+session is refused and costs nothing.
 
 **The 05:15 run is the full run loop. Every other run is a focus run**: it does one piece of work at a
 time, in depth (that is what its prompt's "one piece of work" means). A piece that is finished early
