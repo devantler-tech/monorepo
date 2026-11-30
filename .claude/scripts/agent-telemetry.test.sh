@@ -12438,6 +12438,80 @@ check "errors by origin: a masked lost-line row is not a corrupt row" "$OUT" "un
 OUT=$(rel5250 "$FIX/b5250p")
 check "errors by origin: denials alone leave the table empty, stated" "$OUT" "top error signatures of scheduled sessions: none"
 
+# ── #5261: a launched session takes the origin of the session that started it ──
+# The runtime's first record names the launcher. A helper belongs to its parent
+# transcript first. Anything unclear is unattributed, never scheduled.
+mkdir -p "$FIX/b5261/child-s/subagents" "$FIX/b5261x"
+launched5261() { # $1 = own id ; $2 = launcher id ; $3 = optional jq edit of the record
+  jq -cn --arg me "$1" --arg up "$2" \
+    '{type:"derived-from",v:1,sessionId:$me,sessions:[{type:"claude_code_session",id:$up,via:"launch",started:$me}]} | '"${3:-.}"
+}
+printf '%s\n' "$SCHED_4907" > "$FIX/b5261/root-s.jsonl"
+printf '%s\n' "$INTER_4907" > "$FIX/b5261/root-i.jsonl"
+{ launched5261 child-s root-s; printf '%s\n' "$NOTE_4907" "$WAIT_CMD_2817"; err5250 'lane failure alpha'; } > "$FIX/b5261/child-s.jsonl"
+{ printf '%s\n' "$WAIT_CMD_2817"; err5250 'lane failure alpha'; } > "$FIX/b5261/child-s/subagents/agent-a.jsonl"
+{ launched5261 grand-s child-s; printf '%s\n' "$NOTE_4907"; } > "$FIX/b5261/grand-s.jsonl"
+{ launched5261 child-i root-i; err5250 'person failure beta'; } > "$FIX/b5261/child-i.jsonl"
+# Its own stamp wins over the launcher's.
+{ launched5261 own-i root-s; printf '%s\n' "$INTER_4907"; } > "$FIX/b5261/own-i.jsonl"
+OUT=$(rel5250 "$FIX/b5261")
+check "launched sessions: scheduled errors" "$OUT" "of which scheduled (n=4 sessions): 2"
+check "launched sessions: interactive errors" "$OUT" "of which interactive (n=3 sessions): 1"
+check "launched sessions: none is left unattributed" "$OUT" "of which unattributed (n=0 sessions): 0"
+OUT=$(eff2817 "$FIX/b5261")
+check "launched sessions: scheduled wait rate" "$OUT" "of which scheduled (n=4): 0.50/session"
+check "launched sessions: interactive wait rate" "$OUT" "of which interactive (n=3): 0.00/session"
+# The unclear cases read the function itself over a list of admitted files. A
+# scheduled launcher sits beside each one and must not lend its origin.
+D5261="$FIX/b5261u"; mkdir -p "$D5261/two" "$D5261/root-h/subagents"
+F5261=$(awk '/^session_kind\(\) \{/ { on=1 } on { print } on && /^}/ { exit }' "$TARGET")
+kind5261() ( SF_CACHE=$(find "$D5261" -name '*.jsonl'); eval "$F5261"; session_kind "$D5261/${1:-kid}.jsonl" )
+unclear5261() { # $1 = name ; $2 = wanted kind, of the transcript written just before
+  local got; got=$(kind5261)
+  if [ "$got" = "$2" ]; then ok "launched sessions: $1 is $2"; else bad "launched sessions: $1 is $2" "got=$got"; fi
+}
+printf '%s\n' "$SCHED_4907" | tee "$D5261/root-s.jsonl" "$D5261/twin.jsonl" "$D5261/two/twin.jsonl" > "$D5261/root-h/subagents/agent-h.jsonl"
+printf '%s\n' "$SCHED_4907" "$INTER_4907" > "$D5261/mixed.jsonl"
+launched5261 loop-b loop-a > "$D5261/loop-b.jsonl"; launched5261 loop-a loop-b > "$D5261/loop-a.jsonl"
+prev=root-s; for n in 1 2 3 4 5; do launched5261 "hop$n" "$prev" > "$D5261/hop$n.jsonl"; prev="hop$n"; done
+launched5261 kid root-s > "$D5261/kid.jsonl"; unclear5261 "a readable launcher" S
+{ launched5261 kid root-s; printf '%s\n' "$INTER_4907"; } > "$D5261/kid.jsonl"; unclear5261 "a person's own stamp" I
+launched5261 kid root-s '.type="other"' > "$D5261/kid.jsonl"; unclear5261 "another record type" U
+launched5261 kid root-s '.sessions[0].type="unknown"' > "$D5261/kid.jsonl"; unclear5261 "a launcher of another type" U
+launched5261 kid root-s '.sessions[0].via="import"' > "$D5261/kid.jsonl"; unclear5261 "a session that was not launched" U
+launched5261 kid root-s '.sessions[0].id=null' > "$D5261/kid.jsonl"; unclear5261 "a launcher without an id" U
+launched5261 kid root-s '.sessions[0].id=["root-s"]' > "$D5261/kid.jsonl"; unclear5261 "a launcher id of another shape" U
+launched5261 kid root-s '.sessions[0].id="root-s\n"' > "$D5261/kid.jsonl"; unclear5261 "a launcher id with a line break" U
+launched5261 kid root-s '.sessions += .sessions' > "$D5261/kid.jsonl"; unclear5261 "a session with two launchers" U
+launched5261 kid root-s '.sessions=.sessions[0]' > "$D5261/kid.jsonl"; unclear5261 "a launcher list of another shape" U
+launched5261 kid root-s '.sessions[0].started="other"' > "$D5261/kid.jsonl"; unclear5261 "a launch of another session" U
+launched5261 other root-s '.sessions[0].started="kid"' > "$D5261/kid.jsonl"; unclear5261 "a record of another session" U
+launched5261 kid absent > "$D5261/kid.jsonl"; unclear5261 "a launcher outside the admitted files" U
+launched5261 kid 'root-.' > "$D5261/kid.jsonl"; unclear5261 "a launcher id that is a pattern" U
+launched5261 kid 'b5261u/root-s' > "$D5261/kid.jsonl"; unclear5261 "a launcher id that is a path" U
+launched5261 kid oot-s > "$D5261/kid.jsonl"; unclear5261 "a launcher id that is a suffix" U
+launched5261 kid agent-h > "$D5261/kid.jsonl"; unclear5261 "a launcher that is a helper" U
+launched5261 kid twin > "$D5261/kid.jsonl"; unclear5261 "a launcher found twice" U
+launched5261 kid mixed > "$D5261/kid.jsonl"; unclear5261 "a launcher with both origins" U
+launched5261 kid kid > "$D5261/kid.jsonl"; unclear5261 "a session that launched itself" U
+launched5261 kid loop-a > "$D5261/kid.jsonl"; unclear5261 "a launch loop" U
+launched5261 kid hop3 > "$D5261/kid.jsonl"; unclear5261 "a chain of four launches" S
+launched5261 kid hop4 > "$D5261/kid.jsonl"; unclear5261 "a chain of five launches" U
+{ printf '%s\n' "$NOTE_4907"; launched5261 kid root-s; } > "$D5261/kid.jsonl"; unclear5261 "a launch record that is not the first line" U
+{ launched5261 kid root-s | cut -c1-60; printf '%s\n' "$NOTE_4907"; } > "$D5261/kid.jsonl"; unclear5261 "a cut launch record" U
+{ launched5261 kid root-s; printf '%s\n' '{"type":"user","origin":{"kind":"human"},"message":{"content":"cut"'; } > "$D5261/kid.jsonl"; unclear5261 "an unreadable stamp" U
+: > "$D5261/kid.jsonl"; unclear5261 "an empty transcript" U
+launched5261 kid root-s > "$D5261/kid.jsonl"; chmod 000 "$D5261/root-s.jsonl"
+GOT5261=$(kind5261); chmod 600 "$D5261/root-s.jsonl"
+[ "$(id -u)" = 0 ] || { [ "$GOT5261" = U ] && ok "launched sessions: an unreadable launcher is U" || bad "launched sessions: an unreadable launcher is U" "got=$GOT5261"; }
+# An admitted transcript that cannot be read is never attributed by absence.
+GOT5261=$(kind5261 missing)
+[ "$GOT5261" = U ] && ok "launched sessions: a missing transcript is U" || bad "launched sessions: a missing transcript is U" "got=$GOT5261"
+# A failed stamp read is not "no stamp": the launcher must not stand in for it.
+launched5261 kid root-s > "$D5261/kid.jsonl"
+GOT5261=$( SF_CACHE=$(find "$D5261" -name '*.jsonl'); eval "$F5261"; grep() { case "$*" in *kid.jsonl) return 2 ;; esac; command grep "$@"; }; session_kind "$D5261/kid.jsonl" )
+[ "$GOT5261" = U ] && ok "launched sessions: a failed stamp read is U" || bad "launched sessions: a failed stamp read is U" "got=$GOT5261"
+
 # ── monorepo#4117: DISPATCH HEALTH counts a lane's engineer entries as a set ──
 # A lane may have more than one engineer entry. The section selected one role by
 # name, so a second entry's runs were filed under "other scheduled roles" and a
