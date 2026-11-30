@@ -445,19 +445,19 @@ and read each result with `kata-measure-date.sh`. Read back every `DUE` Kata who
 the Agentic Engineer disclosure line, and record its decision on the issue, before pulling new work.
 That line, not a judgement of who owns the Kata, decides it: the Agent Improver reads back its own.
 
-Compare native issue Priority (Urgent, High, Medium, Low) first, then current product outcomes,
-audience impact, deadline/cost of waiting, risk reduction and prerequisites unlocked relative to
-**end-to-end** effort, including CI,
-review, deployment and verification. Evidence belongs on the issue; do not invent scores or infer
-priority from type, labels, comments or age. Read native Effort rather than a duplicate project-local
+Compare Ready work in the one order that *Client products* below sets; its Priority is the native
+issue Priority (Urgent, High, Medium, Low). Judge an issue's effect on profit by current product
+outcomes, audience impact, deadline/cost of waiting, risk reduction and prerequisites unlocked, and
+its cost in agent time **end-to-end**, including CI, review, deployment and verification. Evidence
+belongs on the issue; do not invent scores or infer priority from type, labels, comments or age. Read native Effort rather than a duplicate project-local
 estimate; an unset priority requires refinement, not a default Medium. A critical obligation is refined promptly
 without trading away its safety deadline. Large important work gets a valuable independent slice, not skipped
 for small low-value work. Backlog is a near-term refinement/replenishment queue; Icebox is deferred.
 
 **Client products** (maintainer direction 2026-10-11, monorepo#4116). The maintainer named two
 portfolio products as work for his business's clients: `devantler-tech/ascoachingogvaner` and
-`devantler-tech/business-site`. Only he extends this list. The direction is carried by native
-Priority alone, so every ordering rule in this guide applies to client work as written:
+`devantler-tech/business-site`. Only he extends this list. The direction sets the default Priority
+of their issues, and the order between client work and other work is the last point here:
 
 - When you refine an actionable issue in a client product and its native Priority is unset, set
   **High** and record this direction as the reason. That is a deliberate raise over the Medium and
@@ -466,9 +466,21 @@ Priority alone, so every ordering rule in this guide applies to client work as w
   priority for a class of work (Blog Stewardship on the business site stays low priority and
   bounded, as the cadence guide says), or to an issue this guide says is never worked, such as an
   automation-owned dashboard. Leave those untouched.
-- There is no separate client ordering. Rung order, delivery-stage order, the Priority comparison
-  above, age, rotation, Icebox, stage ceilings, the readiness gate, review, claims and the trust
-  gate are unchanged, and live breakage still preempts client work.
+- **Client work comes first, and everything is ordered towards a profitable business** (maintainer
+  direction 2026-11-30, monorepo#5271). Live breakage, urgent security and finishing what was
+  started stay above it. Of the Ready work that is left, take:
+
+  1. a client request that the maintainer approved (*Client requests* below), and the internal work
+     without which it can't be delivered;
+  2. work that lets the business earn: it helps to sell, onboard, deliver, bill or keep a customer,
+     or lowers what a request costs;
+  3. other portfolio work.
+
+  Within each, native Priority decides first, then the expected effect on profit, then the smaller
+  cost in agent time, then age. An issue that counts as 1 or 2 names the request or the effect in
+  one line. Without that line it is 3. Rotation, Icebox, stage ceilings, the readiness gate, review,
+  claims, the WIP rules, the trust gate and monorepo#4885 are unchanged. Run the assessment below on
+  the first of the three that has a Ready candidate.
 
 **This does not widen scope.** A client product is a repository that devantler-tech owns and the
 Portfolio map lists; both were products of this portfolio before the direction. The

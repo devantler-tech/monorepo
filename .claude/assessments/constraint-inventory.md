@@ -310,7 +310,7 @@ The cross-check disagreed with 151 of the 4,308 classes.
 | `s04-009` | replaceable default | Creating a board view may be scripted, but a change to an existing view is proposed precisely and applied by the maintainer. |
 | `s04-049` | replaceable default | A wait on anything outside the portfolio is recorded and verified under skip (b), never as a native dependency. |
 | `s04-050` | outcome contract | When (g) skips a critical-obligation issue whose record names an in-portfolio blocker, confirm it is an open blocker by comparing node ids only, and if actionable select the blocker at the skipped issue's rung. |
-| `s04-149` | replaceable default | Client work has no separate ordering: rungs, stage order, priority comparison, ceilings, readiness, review, claims and the trust gate apply unchanged, and live breakage still preempts it. |
+| `s04-149` | replaceable default | Approved client work comes first in the Ready pull, then what lets the business earn, then the rest; live breakage, urgent security and finishing started work stay above it, and ceilings, readiness, review, claims and the trust gate apply unchanged. |
 | `s05-086` | replaceable default | A devantler assignee means an instance claimed the issue, not that the maintainer took it; never treat it as hands-off or let it park an issue past expiry. |
 | `s06-021` | outcome contract | Plugin agents and skills fail closed unless every named contract section of AGENTS.md resolves. |
 | `s07-099` | replaceable default | Fix the own instance's routine prompt directly in its machine-local entry; there is no PR for it. |
