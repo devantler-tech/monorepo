@@ -1000,9 +1000,9 @@ blog experiment/PR through review, deployment, and measurement before starting a
 finds no worthwhile story is useful but does not move the publication clock; marketing, positioning,
 discovery, and adoption are product work, while filler and traffic-only vanity are not.
 
-**Fairness & ordering:** **documented priority and cost of waiting precede age** (contract
-*The work-selection ladder*). Compare outcomes, audience impact, urgency, risk reduction and
-dependencies unlocked against end-to-end effort; age breaks comparable ties and triggers explicit
+**Fairness & ordering:** compare Ready work only in the one order of the work selection guide
+([*Value-prioritized Kanban pull*](../../guides/work-selection.md#value-prioritized-kanban-pull), its
+*Client products*). Age comes last in it, breaks comparable ties and triggers explicit
 anti-starvation review. Preserve original clocks, never use comment-driven `updatedAt` as age.
 When importance and age are comparable, prefer the product with the
 oldest `last_worked` (and oldest strategy review). Aim over time to advance every product, not just the
