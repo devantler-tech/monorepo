@@ -203,6 +203,49 @@ check "a failed control read is UNKNOWN" 2 "$rc" "$out" "board control read fail
 live env FAKE_ITEMS_FAIL=1
 check "a failed item read is UNKNOWN" 2 "$rc" "$out" "In Progress item read failed"
 
+# The board guide's column read (monorepo#5264). A filter on a plain status name matches nothing and
+# returns 0 without an error, so the guide must prescribe the quoted wildcard and the two reads that
+# tell an empty column from an unmatched name. The rule is cut out first; a cut that is empty or
+# never meets its end line fails.
+guide="${BOARD_GUIDE_FILE:-$here/../guides/issues-and-board.md}"
+cut_rc=0
+rule="$(awk '
+  /^\*\*Read a column with a quoted wildcard/ { inside = 1 }
+  inside && /^Project 5 uses the existing/    { ended = 1; exit }
+  inside                                      { print }
+  END                                         { exit !ended }
+' "$guide")" || cut_rc=$?
+check "the guide has the whole column-read rule" 0 "$cut_rc" "$rule" 'never by its plain name'
+check "the rule says a plain name returns a silent zero" 0 0 "$rule" 'count of **0 with no error**'
+check "the rule says to keep the quotes" 0 0 "$rule" 'Keep the quotes'
+# One line, so a rewrap does not matter.
+flat="$(tr '\n' ' ' <<<"$rule")"
+# shellcheck disable=SC2016 # The backticks are literal guide text.
+check "the rule states when a zero counts" 0 0 "$flat" \
+  'A **0 counts only when** the filter was the quoted form `"*<name>"`, `<name>` is the whole text after the emoji of an option that call returned, and `all` is above zero. Any other 0 is UNKNOWN'
+# The query is compared whole: a lost control, a commented line or an added plain filter all differ.
+query="$(awk '/^```bash$/ { inside = 1; next } /^```$/ { inside = 0 } inside { print }' <<<"$rule")"
+# No heredoc inside "$( )": bash 3.2 cannot parse one that holds a quote.
+want="gh api graphql -f query='{organization(login:\"devantler-tech\"){projectV2(number:5){
+  all:items{totalCount}
+  status:field(name:\"Status\"){... on ProjectV2SingleSelectField{options{name}}}"
+last=''
+while IFS=: read -r alias name; do
+  [ "$alias" != verifying ] || last="}}}'"
+  want="${want}
+  ${alias}:items(query:\"status:\\\"*${name}\\\" is:open is:issue -type:Epic\"){totalCount}${last}"
+done <<'COLUMNS'
+icebox:Icebox
+backlog:Backlog
+ready:Ready
+progress:In Progress
+review:In Review
+merge:Ready to Merge
+verifying:Verifying
+COLUMNS
+if [ "$query" = "$want" ]; then same=0; else same=1; fi
+check "the query reads every column by quoted wildcard beside its controls" 0 "$same" "$query"
+
 echo "board-flow-fields.test.sh: ${pass} passed, ${fail} failed"
 completed=1
 [ "$fail" -eq 0 ]

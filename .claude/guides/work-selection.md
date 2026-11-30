@@ -405,7 +405,9 @@ applies).
 
 Use project 5's state and flow fields, not a type-filtered or oldest-created issue list. The
 [board guide](issues-and-board.md#flow-fields-and-wip-capacity) declares the fields and maintainer WIP
-ceilings. Read the complete current portfolio PR census, due verification and all board stages;
+ceilings, and the [query that reads a column](issues-and-board.md#flow-fields-and-wip-capacity): a plain
+status name silently returns 0.
+Read the complete current portfolio PR census, due verification and all board stages;
 join visibility, dependencies, ownership, priority rationale and acceptance criteria. Missing,
 truncated or stale joins are `QUERY-UNKNOWN`/`HOLD`, never spare capacity or permission to descend.
 
