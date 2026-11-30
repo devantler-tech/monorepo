@@ -169,3 +169,34 @@ to pay-per-token billing.
   *Still open.* The signed-in run of either runtime and what it is billed to; the network probe from
   inside both pods (by configuration a kagent sandbox reaches only Substrate's gateway, which allows
   named origins and no IP addresses, but that is not yet observed); and worktrees on a volume for Claude.
+
+- **2026-11-30: both places are built, Codex's network proof holds, and the Claude lane waits for a
+  sign-in that can be ended.** No schedule has run, no agent has signed in, and this record stays
+  Proposed. The evidence is on [#4940](https://github.com/devantler-tech/monorepo/issues/4940) and
+  [#4941](https://github.com/devantler-tech/monorepo/issues/4941).
+
+  1. **Codex: the network half of its condition holds.** A probe inside the lane's own pod reached the
+     model, the sign-in and GitHub, and was refused everything else it tried: name lookups, the cluster's
+     API, a node, private ranges, the metadata address, a public address, an unlisted host, and the
+     per-token API by name and by `Host` header. Still missing is a signed-in run, what it is billed to,
+     and a second run that refreshes the sign-in.
+  2. **Codex reaches the outside through a proxy of its own.** Cilium's filter on the TLS server name
+     did not complete a connection to any allowed host on this cluster, and a filter on addresses alone
+     is too wide, because unrelated hosts share them. The lane's pods therefore reach one small Envoy
+     proxy that opens a connection only to the listed name in the request, and they get no name lookups.
+  3. **Claude: the place is built and idle.** The agent, its worker, the store for its sign-in and the
+     wrapper described in point 2 of 2026-11-29 are live. It has no sign-in and no schedule.
+  4. **The Claude sign-in is not made, because nobody could end it.** The written steps to revoke a
+     sign-in are one of the safeguards above. On 2026-11-30 the account showed no list of such sign-ins,
+     and the vendor's pages that were read document no way to list or end one, which would last a year.
+     The Claude lane stays off until that changes, and its work stays on the host lane and on the
+     API-credit lane of ADR 0014. **Codex has the same gap in a milder form.** No way to end a copied
+     sign-in from a distance is documented there either. Its pod can ask the vendor to revoke its own
+     sign-in, without a confirmation that it worked, and a copy counts as valid until its tokens expire.
+  5. **What a run can reach of kagent itself is limited to what a run needs.** An agent's sandbox may
+     call only kagent's bootstrap and task-store services. This covers the API-credit lane too, and a
+     run completed under it.
+
+  *Still open.* A signed-in run of either runtime and what it is billed to, the Claude sandbox's network
+  probe, a Codex sign-in that survives a refresh, one measured build, and worktrees on a volume for
+  Claude. Starting either lane on a schedule is asked of the maintainer first.
