@@ -170,9 +170,9 @@ to pay-per-token billing.
   inside both pods (by configuration a kagent sandbox reaches only Substrate's gateway, which allows
   named origins and no IP addresses, but that is not yet observed); and worktrees on a volume for Claude.
 
-- **2026-11-30: both places are built, Codex's network proof holds, and the Claude lane waits for a
-  sign-in that can be ended.** No schedule has run, no agent has signed in, and this record stays
-  Proposed. The evidence is on [#4940](https://github.com/devantler-tech/monorepo/issues/4940) and
+- **2026-11-30: both places are built, Codex's network proof holds, and the maintainer accepted one risk of
+  the Claude sign-in.** No schedule has run, no agent has signed in, and this record stays Proposed. The
+  evidence is on [#4940](https://github.com/devantler-tech/monorepo/issues/4940) and
   [#4941](https://github.com/devantler-tech/monorepo/issues/4941).
 
   1. **Codex: the network half of its condition holds.** A probe inside the lane's own pod reached the
@@ -184,19 +184,25 @@ to pay-per-token billing.
      did not complete a connection to any allowed host on this cluster, and a filter on addresses alone
      is too wide, because unrelated hosts share them. The lane's pods therefore reach one small Envoy
      proxy that opens a connection only to the listed name in the request, and they get no name lookups.
-  3. **Claude: the place is built and idle.** The agent, its worker, the store for its sign-in and the
-     wrapper described in point 2 of 2026-11-29 are live. It has no sign-in and no schedule.
-  4. **The Claude sign-in is not made, because nobody could end it.** The written steps to revoke a
-     sign-in are one of the safeguards above. On 2026-11-30 the account showed no list of such sign-ins,
-     and the vendor's pages that were read document no way to list or end one, which would last a year.
-     The Claude lane stays off until that changes, and its work stays on the host lane and on the
-     API-credit lane of ADR 0014. **Codex has the same gap in a milder form.** No way to end a copied
-     sign-in from a distance is documented there either. Its pod can ask the vendor to revoke its own
-     sign-in, without a confirmation that it worked, and a copy counts as valid until its tokens expire.
+  3. **A sign-in may be one that nobody can end.** On 2026-11-30 the account showed no list of Claude
+     sign-ins, and the vendor's pages that were read document no way to list or end one, which lasts for
+     a year. The maintainer accepted that one risk and nothing else: running the lane matters more, the
+     agent can always be stopped, and it is kept as secure as possible while it runs. Stopping the agent
+     does not end a copy. Codex has the same gap in a milder form: its pod can ask the vendor to revoke
+     its own sign-in, without a confirmation that it worked, and a copy counts as valid until its tokens
+     expire. The maintainer lets its first run go ahead with that.
+  4. **What makes up for it in the Claude lane** (replaces "the agent can read its own sign-in" above).
+     The commands a run executes are in Claude Code's own sandbox, proven in this platform's gVisor with a
+     planted marker: they reach neither the sign-in, nor Claude Code's process, nor any host but GitHub.
+     The gateway replaces every GitHub credential a run sends with a token that only reads one repository.
+     The sign-in is stored where kagent may not read it. A run starts only while the lane's switch, an
+     issue, is open, and one under way ends when it is closed. The steps to end the sign-in, what a copy
+     can do, and what cannot be prevented are written beside the manifests.
   5. **What a run can reach of kagent itself is limited to what a run needs.** An agent's sandbox may
      call only kagent's bootstrap and task-store services. This covers the API-credit lane too, and a
      run completed under it.
 
   *Still open.* A signed-in run of either runtime and what it is billed to, the Claude sandbox's network
-  probe, a Codex sign-in that survives a refresh, one measured build, and worktrees on a volume for
-  Claude. Starting either lane on a schedule is asked of the maintainer first.
+  report, a Codex sign-in that survives a refresh, one measured build, worktrees on a volume for Claude,
+  and an alarm for a run outside a schedule. Starting either lane on a schedule is asked of the maintainer
+  first.
