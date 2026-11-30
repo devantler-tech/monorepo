@@ -12509,7 +12509,10 @@ GOT5261=$(kind5261 missing)
 [ "$GOT5261" = U ] && ok "launched sessions: a missing transcript is U" || bad "launched sessions: a missing transcript is U" "got=$GOT5261"
 # A failed stamp read is not "no stamp": the launcher must not stand in for it.
 launched5261 kid root-s > "$D5261/kid.jsonl"
-GOT5261=$( SF_CACHE=$(find "$D5261" -name '*.jsonl'); eval "$F5261"; grep() { case "$*" in *kid.jsonl) return 2 ;; esac; command grep "$@"; }; session_kind "$D5261/kid.jsonl" )
+failread5261() ( SF_CACHE=$(find "$D5261" -name '*.jsonl'); eval "$F5261"
+  grep() { case "$*" in *kid.jsonl) return 2 ;; esac; command grep "$@"; }
+  session_kind "$D5261/kid.jsonl" )
+GOT5261=$(failread5261)
 [ "$GOT5261" = U ] && ok "launched sessions: a failed stamp read is U" || bad "launched sessions: a failed stamp read is U" "got=$GOT5261"
 
 # ── monorepo#4117: DISPATCH HEALTH counts a lane's engineer entries as a set ──
