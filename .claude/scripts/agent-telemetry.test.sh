@@ -12498,6 +12498,7 @@ launched5261 kid loop-a > "$D5261/kid.jsonl"; unclear5261 "a launch loop" U
 launched5261 kid hop3 > "$D5261/kid.jsonl"; unclear5261 "a chain of four launches" S
 launched5261 kid hop4 > "$D5261/kid.jsonl"; unclear5261 "a chain of five launches" U
 { printf '%s\n' "$NOTE_4907"; launched5261 kid root-s; } > "$D5261/kid.jsonl"; unclear5261 "a launch record that is not the first line" U
+{ printf '%s\n' "$WAIT_CMD_2817"; launched5261 kid root-s; } > "$D5261/kid.jsonl"; unclear5261 "a launch record behind an unstamped line" U
 { launched5261 kid root-s | cut -c1-60; printf '%s\n' "$NOTE_4907"; } > "$D5261/kid.jsonl"; unclear5261 "a cut launch record" U
 { launched5261 kid root-s; printf '%s\n' '{"type":"user","origin":{"kind":"human"},"message":{"content":"cut"'; } > "$D5261/kid.jsonl"; unclear5261 "an unreadable stamp" U
 : > "$D5261/kid.jsonl"; unclear5261 "an empty transcript" U
@@ -12515,6 +12516,17 @@ for o5261 in '"human"' '["human"]' '{"kind":"channel"}' '{}' 7; do
   unclear5261 "an unknown attachment stamp $o5261" U
 done
 { launched5261 kid root-s; printf '%s\n' "$NOTE_4907" '{"type":"user","origin":{"kind":"peer"},"message":{"content":"x"}}'; } > "$D5261/kid.jsonl"; unclear5261 "a message from another session" S
+{ launched5261 kid root-s; launched5261 kid root-s '.sessions[0].type="unknown"'; } > "$D5261/kid.jsonl"; unclear5261 "a later record with one unclear launcher" U
+# Nothing is inherited past a line that does not decode, whatever its raw text.
+{ launched5261 kid root-s; printf '{"type":"deri\n'; } > "$D5261/kid.jsonl"; unclear5261 "a later record cut before its type" U
+{ launched5261 kid root-s; launched5261 kid root-i | sed 's/derived-from/derived-\\u0066rom/'; } > "$D5261/kid.jsonl"; unclear5261 "an escaped later record" U
+{ launched5261 kid root-s; printf '%s\n' '{"type":"user","origin":{"kind":"channel"}}' | sed "s/origin/or\\\\u0069gin/"; } > "$D5261/kid.jsonl"; unclear5261 "an escaped unknown stamp" U
+{ launched5261 kid root-s; printf '%s\n' '{"type":"user","origin":{"kind":"human"}}' | sed "s/origin/or\\\\u0069gin/"; } > "$D5261/kid.jsonl"; unclear5261 "an escaped person's stamp" U
+# An unknown stamp is not settled by a known one beside it.
+{ launched5261 kid root-s; printf '%s\n' "$SCHED_4907" '{"type":"user","origin":{"kind":"channel"}}'; } > "$D5261/kid.jsonl"; unclear5261 "a scheduled stamp beside an unknown one" U
+{ launched5261 kid root-s; printf '%s\n' "$INTER_4907" '{"type":"user","origin":{"kind":"channel"}}'; } > "$D5261/kid.jsonl"; unclear5261 "a person's stamp beside an unknown one" U
+{ launched5261 kid root-s; printf '%s\n' "$SCHED_4907" "$NOTE_4907"; } > "$D5261/kid.jsonl"; unclear5261 "a scheduled stamp beside a neutral one" S
+{ launched5261 kid root-s; printf '%s\n' '7' '[{"type":"derived-from"}]' '{"type":"user","message":{"content":"\"derived-from\""}}'; } > "$D5261/kid.jsonl"; unclear5261 "unrelated records" S
 launched5261 kid root-s > "$D5261/kid.jsonl"; chmod 000 "$D5261/root-s.jsonl"
 GOT5261=$(kind5261); chmod 600 "$D5261/root-s.jsonl"
 [ "$(id -u)" = 0 ] || { [ "$GOT5261" = U ] && ok "launched sessions: an unreadable launcher is U" || bad "launched sessions: an unreadable launcher is U" "got=$GOT5261"; }
@@ -12524,7 +12536,7 @@ GOT5261=$(kind5261 missing)
 # A failed stamp read is not "no stamp": the launcher must not stand in for it.
 launched5261 kid root-s > "$D5261/kid.jsonl"
 failread5261() ( SF_CACHE=$(find "$D5261" -name '*.jsonl'); eval "$F5261"
-  grep() { case "$*" in *kid.jsonl) return 2 ;; esac; command grep "$@"; }
+  grep() { case "$*" in *\"origin\"*kid.jsonl) return 2 ;; esac; command grep "$@"; }
   session_kind "$D5261/kid.jsonl" )
 GOT5261=$(failread5261)
 [ "$GOT5261" = U ] && ok "launched sessions: a failed stamp read is U" || bad "launched sessions: a failed stamp read is U" "got=$GOT5261"
