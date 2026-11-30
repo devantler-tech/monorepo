@@ -2417,20 +2417,52 @@ denied_ids() {
 # The runtime records it in `origin` on user records, where message text cannot
 # put it. A helper belongs to its parent transcript, whose own age does not
 # matter. A line typed into a running session is an attachment.
-# Both origins in one transcript, neither, or any failed or unparsable read is U,
-# so a session that cannot be told apart is never counted as scheduled.
+# Both origins in one transcript, a stamp this list does not know, an unreadable
+# file or an unparsable stamp is U, so a session that cannot be told apart is never
+# counted as scheduled.
+# A transcript whose only stamps are neutral ones may be a session another one
+# launched: the runtime's first record then names the launcher, and its origin
+# counts (#5261). The runtime may write that record again, so every copy must name
+# the same single launcher. That read decodes every line, and a line that does not
+# decode makes it U. The launcher is looked up among the admitted files only, so no
+# other store is opened, and at most four launches are followed.
 session_kind() {
-  local root="$1" origins rc=0
+  local root="$1" origins rc kind up hop
+  local stamp='if .type=="user" then .origin elif .type=="attachment" then .attachment.origin? else empty end
+    | select(. != null) | if type=="object" then .kind as $k
+        | if $k=="human" then "I"
+          elif $k=="task-notification" and .subkind=="scheduled-trigger" then "S"
+          elif $k=="task-notification" or $k=="peer" then "N" else "U" end
+      else "U" end'
+  local merge='unique - ["N"] | if length==0 then "N" elif length==1 then .[0] else "U" end'
   case "$root" in */subagents/*) root="${root%%/subagents/*}.jsonl" ;; esac
-  origins=$(LC_ALL=C grep -F '"origin"' "$root" 2>/dev/null) || rc=$?
-  [ "$rc" -eq 0 ] || { echo U; return; }
-  jq -Rnr '[inputs | fromjson | objects
-      | if .type=="user" then .origin elif .type=="attachment" then .attachment.origin? else empty end
-      | objects] as $o
-    | any($o[]; .kind=="task-notification" and .subkind=="scheduled-trigger") as $s
-    | any($o[]; .kind=="human") as $h
-    | if $s and ($h|not) then "S" elif $h and ($s|not) then "I" else "U" end' \
-    <<<"$origins" 2>/dev/null || echo U
+  for hop in 1 2 3 4 5; do
+    rc=0
+    origins=$(LC_ALL=C grep -F '"origin"' "$root" 2>/dev/null) || rc=$?
+    [ "$rc" -le 1 ] || break
+    kind=$(jq -Rnr "[inputs | select(length>0) | fromjson | objects | $stamp] | $merge" \
+      <<<"$origins" 2>/dev/null) || break
+    [ "$kind" = N ] || { echo "$kind"; return; }
+    [ "$hop" -lt 5 ] || break
+    up=$(jq -Rnr --arg me "$(basename "$root" .jsonl)" '[inputs | fromjson
+        | if type=="object" and .type=="derived-from" then {launch: .}
+          else (objects | {stamp: ('"$stamp"')}), {other: true} end] as $r
+      | select($r[0].launch)
+      | select([$r[].stamp // empty] | '"$merge"' == "N")
+      | [$r[].launch // empty
+         | select(.v==1 and .sessionId==$me and (.sessions | length)==1) // error("unclear")
+         | .sessions[0]
+         | select(.type=="claude_code_session" and .via=="launch" and .started==$me) // error("unclear")
+         | .id] | unique | select(length==1) | .[0]
+      | select(test("\\A[A-Za-z0-9][A-Za-z0-9_-]*\\z"))' "$root" 2>/dev/null) || break
+    [ -n "$up" ] || break
+    root=$(printf '%s\n' "$SF_CACHE" | LC_ALL=C awk -v name="/$up.jsonl" '
+      index($0, "/subagents/") { next }
+      substr($0, length($0) - length(name) + 1) == name { n++; hit = $0 }
+      END { if (n == 1) print hit }')
+    [ -n "$root" ] || break
+  done
+  echo U
 }
 
 # ONE traversal per transcript emitting EVERY command tagged with its launch
