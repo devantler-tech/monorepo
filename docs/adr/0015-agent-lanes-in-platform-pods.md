@@ -170,8 +170,8 @@ to pay-per-token billing.
   inside both pods (by configuration a kagent sandbox reaches only Substrate's gateway, which allows
   named origins and no IP addresses, but that is not yet observed); and worktrees on a volume for Claude.
 
-- **2026-11-30: both places are built, Codex's network proof holds, and the maintainer accepted one risk of
-  the Claude sign-in.** No schedule has run, no agent has signed in, and this record stays Proposed. The
+- **2026-11-30: the Claude proof holds, Codex's network proof holds, and the maintainer accepted one risk of
+  the Claude sign-in.** No schedule has run, and this record stays Proposed until Codex's first run. The
   evidence is on [#4940](https://github.com/devantler-tech/monorepo/issues/4940) and
   [#4941](https://github.com/devantler-tech/monorepo/issues/4941).
 
@@ -198,7 +198,8 @@ to pay-per-token billing.
      lane's commands is a change of its own.
      The gateway replaces every GitHub credential a run sends with a token that only reads one repository.
      The sign-in is stored where kagent may not read it. A run starts only while the lane's switch, an
-     issue, is open, and one under way ends when it is closed. The steps to end the sign-in, what a copy
+     issue, is open, and one under way ends when it is closed, 28 seconds later in the test. The steps to
+     end the sign-in, what a copy
      can do, and what cannot be prevented are written beside the manifests.
   5. **What a run can reach of kagent itself is limited to what a run needs.** An agent's sandbox may
      call only kagent's bootstrap and task-store services. This covers the API-credit lane too, and a
@@ -215,7 +216,12 @@ to pay-per-token billing.
      [#4853](https://github.com/devantler-tech/monorepo/issues/4853#issuecomment-7282422094). Codex runs in
      a pod beside kagent until it can run inside it.
 
-  *Still open.* A signed-in run of either runtime and what it is billed to, the Claude sandbox's network
-  report, a Codex sign-in that survives a refresh, one measured build, worktrees on a volume for Claude,
-  and an alarm for a run outside a schedule. Starting either lane on a schedule is asked of the maintainer
-  first.
+  8. **The Claude proof of 2026-11-30.** A run was switched off while at work and ended, a run with the switch
+     closed was refused before it read the sign-in, and one bounded run succeeded in 44 seconds at `xhigh`.
+     From inside, all 17 lines of the network report and all 9 of the command probe were good. It called the
+     model at its own address only and used 16 seconds of CPU and 219 MB at its peak. What it was billed to
+     is seen by the maintainer. Its commands could do nothing but look: the lane that works is the next piece.
+
+  *Still open.* A signed-in Codex run and what it is billed to, the billing of the Claude run, a Codex sign-in
+  that survives a refresh, one measured build, worktrees on a volume for Claude, the working lanes themselves,
+  and an alarm for a run outside a schedule. Starting a lane on a schedule follows its evidence.
