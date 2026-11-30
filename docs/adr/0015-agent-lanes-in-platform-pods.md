@@ -193,7 +193,9 @@ to pay-per-token billing.
      expire. The maintainer lets its first run go ahead with that.
   4. **What makes up for it in the Claude lane** (replaces "the agent can read its own sign-in" above).
      The commands a run executes are in Claude Code's own sandbox, proven in this platform's gVisor with a
-     planted marker: they reach neither the sign-in, nor Claude Code's process, nor any host but GitHub.
+     planted marker: they reach neither the sign-in, nor Claude Code's process, nor any host, and can write
+     only to a scratch folder. A run has two tools: commands and reading files. GitHub from a working
+     lane's commands is a change of its own.
      The gateway replaces every GitHub credential a run sends with a token that only reads one repository.
      The sign-in is stored where kagent may not read it. A run starts only while the lane's switch, an
      issue, is open, and one under way ends when it is closed. The steps to end the sign-in, what a copy
