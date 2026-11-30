@@ -135,17 +135,14 @@ credit is the hard stop (spend and inference guide, *kagent credit lane*). So it
 schedule is paused the lane is not scheduled at all.
 
 **The pace uses the credit up** (maintainer direction 2026-11-29). Unused credit is lost at the end
-of the month, so the workspace limit, not the calendar, should end it. The seven runs of 2026-11-23
-to 2026-11-29 cost $2.41 to $4.25, about $3 each, their survey included. At that cost two runs a day
-spend about $180 a month, which the credit pays for. A focus run (below) that ended after one
-short piece cost $1.38 (2026-11-29), what longer ones cost is not measured yet, and the limit has not been seen to stop a run, so
-[platform#6834](https://github.com/devantler-tech/platform/issues/6834) sets December's pace from
-November's last two days, and raises it until the whole credit is used. When a month ends with more than $10 unused, start more runs. When the
-credit runs out more than ten days early, start fewer. **The exception until 1 December 2026:** a
-run starts every half hour, to use what is left of November's credit. The schedule then differs from
-the AGENTS.md row on purpose, and starts nothing in December until platform#6834 is done. The lane's
-one worker runs one session at a time, so a start that meets a running session is refused and costs
-nothing.
+of the month, so the workspace limit, not the calendar, should end it. The 53 runs of 29 and 30
+November 2026 cost $2.83 on average, helpers included: $1.15 to $4.31, a full run about the same as a
+focus run. At that cost two runs a day spend about $175 a month. The limit has not been seen to stop a
+run, so the pace does not plan beyond what the credit pays for; instead, **measure on the 20th of each
+month** what the remaining runs will leave unused, and when that is more than $10, start more runs
+for the rest of the month. When the credit runs out more than ten days early, start fewer. A changed
+pace is a change of the manifest, its test and the AGENTS.md row. The lane's one worker runs one
+session at a time, so a start that meets a running session is refused and costs nothing.
 
 **The 05:15 run is the full run loop. Every other run is a focus run**: it does one piece of work at a
 time, in depth (that is what its prompt's "one piece of work" means). A piece that is finished early
