@@ -523,17 +523,20 @@ if want mix; then
     else
       printf '%s' "$prs" | jq -r --arg now "$NOW_UTC" --argjson d "$WINDOW_DAYS" --argjson registry "$registry" '
         (($now|fromdateiso8601) - ($d*86400)) as $cut
-        # GitHub gives no author once the account is deleted. Such a pull request is registered to no one and is
-        # left out, with its number shown; when no lane pull request has an author, nothing was really read.
-        | def lane: .headRefName as $h | ($h | type == "string") and any($registry.instances[]; .namespace as $ns | $h | startswith($ns + "/"));
-        def deleted: has("author") and .author == null;
-        ([.[] | select(lane)] | length) as $lane | ([.[] | select(lane and deleted)] | length) as $deleted
-        | if $lane > 0 and $deleted == $lane then error("no lane pull request has an author -- UNKNOWN") else . end
-        | map(select((lane and deleted) | not))
+        # Every branch is checked first: a damaged one means the answer was damaged, whoever its author was.
         | map(if (.headRefName | if type == "string"
                    then length > 0 and (test("[[:space:][:cntrl:]]") | not) else false end)
-                then . else error("missing or malformed PR branch -- UNKNOWN") end
-              | . as $pr
+                then . else error("missing or malformed PR branch -- UNKNOWN") end)
+        # GitHub gives no author once the account is deleted. Such a pull request is registered to no one and is
+        # left out, with its number shown; when no lane pull request has an author, nothing was really read.
+        | def lane: .headRefName as $h | any($registry.instances[]; .namespace as $ns | $h | startswith($ns + "/"));
+        def deleted: has("author") and .author == null;
+        def counted: .isCrossRepository != true and .mergedAt != null and (.mergedAt | fromdateiso8601) >= $cut;
+        ([.[] | select(lane)] | length) as $lane | ([.[] | select(lane and deleted)] | length) as $authorless
+        | ([.[] | select(lane and deleted and counted)] | length) as $deleted
+        | if $lane > 0 and $authorless == $lane then error("no lane pull request has an author -- UNKNOWN") else . end
+        | map(select((lane and deleted) | not))
+        | map(. as $pr
               | select(any($registry.instances[]; . as $instance | $pr.headRefName | startswith($instance.namespace + "/")))
               | if (.author.login | type != "string") or (.author.login | length == 0)
                    or (.isCrossRepository | type != "boolean")
