@@ -206,7 +206,7 @@ expect "CLI-shaped author.login is accepted" 0 "paired=1" \
 # request the kagent lane's App had made and would have spent a second review on that head. The
 # instance registry decides instead, and it is the only thing that does.
 shipped_registry="${script_dir}/../plugin-consumption/agent-instances.json"
-registered_apps=('devantler-tech-engineering[bot]' 'botantler-1[bot]' 'botantler-2[bot]')
+registered_apps=('botantler-1[bot]' 'botantler-2[bot]')
 pair_by() { # pair_by <marker login> <trigger login>
   payload "$(comment 1 "$1" "$issue_a" "${disclosure}"$'\n'"${marker}")" "$(comment 2 "$2" "$issue_a" '@cursor review')"
 }
@@ -233,7 +233,7 @@ expect "another registered author's pair does not end this author's window" 0 "t
     "$(comment 2 'botantler-1[bot]' "$issue_a" "${disclosure}"$'\n'"${marker}")" \
     "$(comment 3 'botantler-1[bot]' "$issue_a" '@cursor review')" \
     "$(comment 4 devantler "$issue_a" '@cursor review')")"
-for lookalike in someone devantler-tech-engineering botantler-1 botantler-2 app/botantler-1 \
+for lookalike in someone devantler-tech-engineering 'devantler-tech-engineering[bot]' botantler-1 botantler-2 app/botantler-1 \
   'botantler-1[bot] ' ' botantler-1[bot]' 'Botantler-1[bot]' 'botantler-3[bot]' 'botantler-10[bot]' 'xbotantler-1[bot]' \
   'botantler-1[bot]x' 'botantler-1bot' DEVANTLER devantler2 'devantler[bot]' 'coderabbitai[bot]' 'github-actions[bot]'; do
   expect "an unregistered login's pair counts for nothing (${lookalike})" 0 "triggers=0 paired=0" \
@@ -243,7 +243,7 @@ for lookalike in someone devantler-tech-engineering botantler-1 botantler-2 app/
 done
 # The CLI writes an App without its [bot], which is how it writes a user of that name. Skipping the
 # comment would read a live request as none, and accepting it would let the user speak for the App.
-for bare in devantler-tech-engineering app/devantler-tech-engineering botantler-1 app/botantler-2; do
+for bare in botantler-1 app/botantler-1 botantler-2 app/botantler-2; do
   expect "a CLI-shaped comment by a registered App's bare name is UNKNOWN (${bare})" 2 "bare name" \
     "$(jq -n --arg login "$bare" '[{id: 2, body: "@cursor review", author: {login: $login}}]')"
 done
@@ -254,7 +254,7 @@ jq 'del(.instances["kagent-cluster"])' "$shipped_registry" >"$tmp/registry-witho
 jq '.instances["kagent-cluster"].furtherAuthors += [{cli: "app/new", rest: "new[bot]", graphql: "new", search: "app/new"}]' \
   "$shipped_registry" >"$tmp/registry-with.json"
 AGENT_INSTANCES_FILE="$tmp/registry-without.json" expect "an instance the registry drops is refused" 0 "triggers=0" \
-  "$(pair_by 'devantler-tech-engineering[bot]' 'devantler-tech-engineering[bot]')"
+  "$(pair_by 'botantler-1[bot]' 'botantler-1[bot]')"
 AGENT_INSTANCES_FILE="$tmp/registry-with.json" expect "a further author the registry adds is accepted" 0 "paired=1" \
   "$(pair_by 'new[bot]' 'new[bot]')"
 expect "and is refused while the registry does not list it" 0 "triggers=0" "$(pair_by 'new[bot]' 'new[bot]')"
@@ -295,8 +295,8 @@ an author without graphql|$ok | del(.instances["codex-local"].authors.graphql)
 further authors false|$ok | .instances["kagent-cluster"].furtherAuthors = false
 further authors as an object|$ok | .instances["kagent-cluster"].furtherAuthors |= {a: .[0]}
 a further author that is a string|$ok | .instances["kagent-cluster"].furtherAuthors += ["botantler-1[bot]"]
-a further author without rest|$ok | del(.instances["kagent-cluster"].furtherAuthors[1].rest)
-a further author with an empty rest|$ok | .instances["kagent-cluster"].furtherAuthors[1].rest = ""
+a further author without rest|$ok | del(.instances["kagent-cluster"].furtherAuthors[0].rest)
+a further author with an empty rest|$ok | .instances["kagent-cluster"].furtherAuthors[0].rest = ""
 FAULTS
 [ "$faults" -eq 22 ] || bad "fixture: ${faults} registry faults ran, expected 22"
 

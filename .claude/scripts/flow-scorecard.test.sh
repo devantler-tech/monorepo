@@ -175,6 +175,20 @@ if env "${fixture_env[@]}" AGENT_INSTANCES_FILE="$tmp/instances-further.json" FL
 else
   fail "further-author fixture succeeds"
 fi
+# A deleted account's pull request has a null author. It is registered to no one, so it is left out; a pull
+# request without the field was not read whole and stays UNKNOWN.
+jq '[.[0], (.[0] | .author = null)]' "$tmp/prs-registered.json" > "$tmp/prs-deleted.json"
+if env "${fixture_env[@]}" FLOW_PRS_JSON="$tmp/prs-deleted.json" bash "$tool" --section mix > "$out" 2>&1; then
+  contains "mix leaves out a deleted account's pull request" "$out" 'merged agent PRs: 1'
+else
+  fail "a deleted account's pull request does not fail the section"
+fi
+jq '[.[0], (.[0] | del(.author))]' "$tmp/prs-registered.json" > "$tmp/prs-authorless.json"
+if env "${fixture_env[@]}" FLOW_PRS_JSON="$tmp/prs-authorless.json" bash "$tool" --section mix > "$out" 2>&1; then
+  fail "a pull request whose author was not read is UNKNOWN"
+else
+  contains "a pull request whose author was not read is UNKNOWN" "$out" 'UNKNOWN'
+fi
 for further in '[{"cli":"app/second"}]' '[{"cli":"a","rest":"","graphql":"c","search":"d"}]' '["second"]' '{}' false true 0 '"second"'; do
   jq --argjson f "$further" '.instances["build-worker"].furtherAuthors = $f' "$tmp/instances.json" > "$tmp/instances-bad.json"
   if env "${fixture_env[@]}" AGENT_INSTANCES_FILE="$tmp/instances-bad.json" FLOW_PRS_JSON="$tmp/prs-further.json" bash "$tool" --section mix > "$out" 2>&1; then

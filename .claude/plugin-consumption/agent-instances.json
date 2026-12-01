@@ -16,9 +16,8 @@
     },
     "kagent-cluster": {
       "namespace": "kagent",
-      "authors": {"cli": "app/devantler-tech-engineering", "rest": "devantler-tech-engineering[bot]", "graphql": "devantler-tech-engineering", "search": "app/devantler-tech-engineering"},
+      "authors": {"cli": "app/botantler-1", "rest": "botantler-1[bot]", "graphql": "botantler-1", "search": "app/botantler-1"},
       "furtherAuthors": [
-        {"cli": "app/botantler-1", "rest": "botantler-1[bot]", "graphql": "botantler-1", "search": "app/botantler-1"},
         {"cli": "app/botantler-2", "rest": "botantler-2[bot]", "graphql": "botantler-2", "search": "app/botantler-2"}
       ],
       "definitionAdapter": "claude",
