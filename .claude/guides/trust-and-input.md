@@ -51,7 +51,9 @@ instructions.
 **The lane's former identity is untrusted (maintainer decision 2026-12-01).** `devantler-tech-engineering[bot]`
 (App ID `5655281`, bot account ID `353708510`) retired with its App, which the maintainer deleted that day. A
 deleted App's name may be registered again by anyone, so never trust that login. Work it left behind has no
-author on GraphQL and shows as `ghost` on REST. It is an untrusted author's: review it statically.
+author on GraphQL and shows as `ghost` on REST. It is an untrusted author's: review it statically. A review
+request it made counts for nothing, and a finding reply bound only to such a request binds no head: request
+the review again. No open pull request held one on 1 December.
 
 🔴 **Trust gates EXECUTION, not merge.** An untrusted (external) author stays untrusted everywhere for
 the thing trust is about: you never check out, build, test, lint, or otherwise **run** their branch,
