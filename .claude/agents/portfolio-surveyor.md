@@ -182,8 +182,7 @@ public and private — no per-repo loop needed to enumerate):
    review, promote, merge, close or park a PR whose pentad it never received, so the deepening set
    is defined by *what the run may act on*, not by who authored it. **Author trust decides EXECUTION, never deepening** — reading a PR's metadata
    runs none of its code, so the root `AGENTS.md` **Trust gate** list and its identity bindings
-   (today `devantler`, `botantler-1[bot]`, `botantler-2[bot]`, `devantler-tech-engineering[bot]` only from its own
-   `kagent/*` branch in the same repository, `dependabot[bot]`, `github-actions[bot]`,
+   (today `devantler`, `botantler-1[bot]`, `botantler-2[bot]`, `dependabot[bot]`, `github-actions[bot]`,
    `renovate[bot]` — **exact match, never a substring**; `Copilot`/`copilot-swe-agent[bot]`,
    `cursor[bot]` and reviewers such as `coderabbitai[bot]` are NOT trusted) survive only to mark
    which branches may be run locally, and are reported per row rather than used as a filter.
@@ -607,8 +606,7 @@ public and private — no per-repo loop needed to enumerate):
      directive. Every other author —
      `app/botantler-1` and `app/botantler-2` (reported as `botantler-1[bot]` and `botantler-2[bot]`
      on the search surface),
-     `app/devantler-tech-engineering` (reported as `devantler-tech-engineering[bot]`), `github-actions[bot]`,
-     `coderabbitai[bot]`, `cursor[bot]`, `Copilot`, and external contributors — takes those same
+     `github-actions[bot]`, `coderabbitai[bot]`, `cursor[bot]`, `Copilot`, and external contributors — takes those same
      four classifications on the same evidence. **One author-dependent addition, and it is about
      execution rather than ownership:** tag an untrusted author's row `NEVER-RUN-LOCALLY` so the
      orchestrator reviews the diff statically, and report whether any CI check actually exercises the

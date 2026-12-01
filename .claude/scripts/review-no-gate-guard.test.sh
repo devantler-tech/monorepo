@@ -622,7 +622,7 @@ restarted_by() { # restarted_by <login> -> a round restarted only by that login'
   doc "$(list "$(review 11 "${cr}" "${head}" "${t_review}" '**Actionable comments posted: 1**')")" \
     "$(list "$(request 1 cr "${t_request}")" "$(request 8 cr "${t_rerequest}" "${head}" "$1")")" '[]'
 }
-for login in devantler 'devantler-tech-engineering[bot]' 'botantler-1[bot]' 'botantler-2[bot]'; do
+for login in devantler 'botantler-1[bot]' 'botantler-2[bot]'; do
   guard "a registered author's request binds a reply to the head (${login})" 1 \
     "REVIEWED cr@${head} FINDINGS comment:3 ${t_review}" "$(requested_by "${login}")" "${head}" cr
   guard "a registered author's request restarts the round (${login})" 0 \
@@ -630,7 +630,7 @@ for login in devantler 'devantler-tech-engineering[bot]' 'botantler-1[bot]' 'bot
   guard "a registered author's request needs the disclosure (${login})" 0 "ADMIT cr@${head}" \
     "$(requested_by "${login}" "please review")" "${head}" cr
 done
-for login in someone-else devantler-tech-engineering botantler-1 botantler-2 app/botantler-1 'botantler-1[bot] ' \
+for login in someone-else devantler-tech-engineering 'devantler-tech-engineering[bot]' botantler-1 botantler-2 app/botantler-1 'botantler-1[bot] ' \
   ' botantler-1[bot]' 'Botantler-1[bot]' 'botantler-3[bot]' 'botantler-10[bot]' 'xbotantler-1[bot]' 'botantler-1[bot]x' \
   DEVANTLER devantler2 'devantler[bot]' 'coderabbitai[bot]' 'github-actions[bot]'; do
   guard "an unregistered login's request binds nothing (${login})" 0 "ADMIT cr@${head}" \
@@ -642,7 +642,7 @@ jq 'del(.instances["kagent-cluster"])' "${shipped_registry}" >"${tmp}/registry-w
 jq '.instances["kagent-cluster"].furtherAuthors += [{cli: "app/new", rest: "new[bot]", graphql: "new", search: "app/new"}]' \
   "${shipped_registry}" >"${tmp}/registry-with.json"
 AGENT_INSTANCES_FILE="${tmp}/registry-without.json" guard "an instance the registry drops is refused" 0 "ADMIT cr@${head}" \
-  "$(requested_by 'devantler-tech-engineering[bot]')" "${head}" cr
+  "$(requested_by 'botantler-1[bot]')" "${head}" cr
 AGENT_INSTANCES_FILE="${tmp}/registry-with.json" guard "a further author the registry adds is accepted" 1 \
   "REVIEWED cr@${head} FINDINGS comment:3 ${t_review}" "$(requested_by 'new[bot]')" "${head}" cr
 # A registry that cannot be read whole authenticates no one. Read as "no request", it would leave a
@@ -683,8 +683,8 @@ an author without graphql|$ok | del(.instances["codex-local"].authors.graphql)
 further authors false|$ok | .instances["kagent-cluster"].furtherAuthors = false
 further authors as an object|$ok | .instances["kagent-cluster"].furtherAuthors |= {a: .[0]}
 a further author that is a string|$ok | .instances["kagent-cluster"].furtherAuthors += ["botantler-1[bot]"]
-a further author without rest|$ok | del(.instances["kagent-cluster"].furtherAuthors[1].rest)
-a further author with an empty rest|$ok | .instances["kagent-cluster"].furtherAuthors[1].rest = ""
+a further author without rest|$ok | del(.instances["kagent-cluster"].furtherAuthors[0].rest)
+a further author with an empty rest|$ok | .instances["kagent-cluster"].furtherAuthors[0].rest = ""
 FAULTS
 checks=$((checks + 1))
 if [ "${faults}" -ne 22 ]; then

@@ -135,7 +135,7 @@ Plugin agents and skills fail closed unless these sections resolve:
 ### Trust gate — who may be auto-driven / pushed-to / have branch code run
 
 - **Trusted authors, exact login match only:** `devantler`, `botantler-1[bot]`, `botantler-2[bot]`,
-  `devantler-tech-engineering[bot]`, `dependabot[bot]`, `github-actions[bot]`, `renovate[bot]`. Agent
+  `dependabot[bot]`, `github-actions[bot]`, `renovate[bot]`. Agent
   work needs the exact registered identity and namespace.
 - **Trust gates execution, not merge.** Never check out, build, test or run an untrusted
   author's branch — external contributors, the Copilot coding agent (`Copilot`,
