@@ -40,6 +40,20 @@ require() {
 require "trusted authors" '**Trusted authors, exact login match only:** `devantler`, `botantler-1[bot]`, `botantler-2[bot]`, `dependabot[bot]`, `github-actions[bot]`, `renovate[bot]`.'
 require "untrusted execution" 'Never check out, build, test or run an untrusted author'"'"'s branch'
 
+# The same list where the trust guide and the surveyor state it, and the former identity nothing may trust again.
+require_in() {
+  local file="$1" why="$2" text="$3" body
+  body="$(tr '\n' ' ' <"${repo_root}/${file}" | tr -s '[:space:]' ' ')" || fail "${file} could not be read"
+  case "${body}" in
+    *"${text}"*) ;;
+    *) fail "${why}: ${file} no longer says: ${text}" ;;
+  esac
+}
+require_in .claude/guides/trust-and-input.md "trusted authors" 'a substring):** `devantler`, `botantler-1[bot]`, `botantler-2[bot]`, `dependabot[bot]`, `github-actions[bot]`, and `renovate[bot]`.'
+require_in .claude/agents/portfolio-surveyor.md "trusted authors" '(today `devantler`, `botantler-1[bot]`, `botantler-2[bot]`, `dependabot[bot]`, `github-actions[bot]`, `renovate[bot]` '
+require_in .claude/guides/trust-and-input.md "retired identity" "**The lane's former identity is untrusted (maintainer decision 2026-12-01).** \`devantler-tech-engineering[bot]\`"
+require_in .claude/guides/trust-and-input.md "retired identity" 'so never trust that login.'
+
 # Merge: never bypass protections.
 require "merge bypass" 'Never `--admin`.'
 

@@ -528,6 +528,8 @@ if want mix; then
                 then . else error("missing or malformed PR branch -- UNKNOWN") end
               | . as $pr
               | select(any($registry.instances[]; . as $instance | $pr.headRefName | startswith($instance.namespace + "/")))
+              # GitHub gives no author once the account is deleted: registered to no one, not missing.
+              | select((has("author") and .author == null) | not)
               | if (.author.login | type != "string") or (.author.login | length == 0)
                    or (.isCrossRepository | type != "boolean")
                 then error("missing PR provenance -- UNKNOWN") else . end

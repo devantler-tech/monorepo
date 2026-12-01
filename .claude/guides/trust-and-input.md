@@ -38,7 +38,7 @@ The programmed-bot review exemption remains a separate, signed-commit and path-b
 execution trust alone never grants an exemption. Re-confirm the binding if an App or account changes.
 
 
-**The kagent lane's identity (maintainer-approved 2026-11-29,
+**The kagent lane's identity (maintainer-approved 2026-11-28,
 [platform#6606](https://github.com/devantler-tech/platform/issues/6606)):** the `kagent-cluster` instance
 ([#4866](https://github.com/devantler-tech/monorepo/issues/4866)) authors as `botantler-1[bot]` or
 `botantler-2[bot]`, because the token broker mints from either App for every caller, as the instance
@@ -49,9 +49,9 @@ grants no credentials, review independence or exemption, and the lane's comments
 instructions.
 
 **The lane's former identity is untrusted (maintainer decision 2026-12-01).** `devantler-tech-engineering[bot]`
-(App ID `5655281`, bot account ID `353708510`) retired with its App, which the maintainer deletes. A deleted
-App's name may be registered again by anyone, so never trust that login. Work it left behind is an untrusted
-author's: review it statically.
+(App ID `5655281`, bot account ID `353708510`) retired with its App, which the maintainer deleted that day. A
+deleted App's name may be registered again by anyone, so never trust that login. Work it left behind has no
+author on GraphQL and shows as `ghost` on REST. It is an untrusted author's: review it statically.
 
 🔴 **Trust gates EXECUTION, not merge.** An untrusted (external) author stays untrusted everywhere for
 the thing trust is about: you never check out, build, test, lint, or otherwise **run** their branch,

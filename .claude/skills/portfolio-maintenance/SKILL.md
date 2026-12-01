@@ -90,6 +90,8 @@ card.
    Use `authors.graphql` from the registered instance for `viewer.login`, `authors.rest` for
    REST `user.login`, and `authors.search` only as a search qualifier. Native adapters may expose
    different spellings; never infer one from another or treat a search input as a returned identity.
+   Where the instance has `furtherAuthors`, each entry is as exact an identity as `authors`, with the same
+   spelling for the same surface, the saved-login checks above included: accept any one of them.
    A mismatch is `wrong GitHub identity` and must not be described as an invalid credential.
    A REST 5xx (or rate-limit) followed by a successful, expected-identity GraphQL
    `viewer.login` proves the login valid. Never report that saved login as invalid.
