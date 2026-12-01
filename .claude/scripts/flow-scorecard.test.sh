@@ -189,6 +189,44 @@ if env "${fixture_env[@]}" FLOW_PRS_JSON="$tmp/prs-authorless.json" bash "$tool"
 else
   contains "a pull request whose author was not read is UNKNOWN" "$out" 'UNKNOWN'
 fi
+# The same on the live path, where the loader reads GitHub's answer: an author GitHub did not send is not a
+# deleted one, and a listing whose lane pull requests all lack an author was not really read.
+mkdir -p "$tmp/live-bin"
+cat > "$tmp/live-bin/gh" <<'EOF_GH'
+#!/usr/bin/env bash
+cat "$LIVE_PAGE"
+EOF_GH
+chmod +x "$tmp/live-bin/gh"
+live_page() { # live_page <jq filter on one complete node> -> a page of two nodes, the second one changed
+  jq -n '{title:"feat: worker change",headRefName:"worker/change",mergedAt:"2026-07-15T00:00:00Z",author:{login:"build-worker"},isCrossRepository:false,repository:{name:"alpha"}} as $n
+    | {data:{search:{pageInfo:{hasNextPage:false,endCursor:null},nodes:[$n, ($n | '"$1"')]}}}' > "$tmp/live-page.json"
+}
+live_mix() { # live_mix -> runs the mix section against that page
+  env -u FLOW_PRS_JSON AGENT_INSTANCES_FILE="$tmp/instances.json" FLOW_NOW_UTC="2026-07-19T00:00:00Z" \
+    LIVE_PAGE="$tmp/live-page.json" PATH="$tmp/live-bin:$PATH" bash "$tool" --section mix > "$out" 2>&1
+}
+live_page '.'
+if live_mix; then contains "the live control counts both pull requests" "$out" 'merged agent PRs: 2'; else fail "the live control is read"; fi
+live_page '.author = null'
+if live_mix; then
+  contains "a deleted account's pull request is left out live" "$out" 'merged agent PRs: 1'
+  contains "and its number is shown" "$out" 'left out, author deleted: 1'
+else
+  fail "a deleted account's pull request does not fail the live section"
+fi
+live_page 'del(.author)'
+if live_mix; then fail "an author GitHub did not send fails the section live"; else contains "an author GitHub did not send fails the section live" "$out" 'merged-PR query returned no JSON array'; fi
+for branch in "worker/a b" "worker/a\\u0001b" "unknown/a b"; do
+  live_page ".author = null | .headRefName = \"$branch\""
+  if live_mix; then fail "a damaged branch is UNKNOWN whoever wrote it ($branch)"; else contains "a damaged branch is UNKNOWN whoever wrote it ($branch)" "$out" 'missing or malformed PR branch -- UNKNOWN'; fi
+done
+live_page '.author = null | .isCrossRepository = true'
+if live_mix; then not_contains "a fork's branch is not among those left out" "$out" 'left out'; else fail "a fork's branch does not fail the live section"; fi
+live_page '.author = null | .mergedAt = "2026-07-01T00:00:00Z"'
+if live_mix; then not_contains "a row before the window is not among those left out" "$out" 'left out'; else fail "a row before the window does not fail the live section"; fi
+live_page '.author = null'
+jq '.data.search.nodes |= map(.author = null)' "$tmp/live-page.json" > "$tmp/live-page-2.json" && mv "$tmp/live-page-2.json" "$tmp/live-page.json"
+if live_mix; then fail "a listing without any author is UNKNOWN live"; else contains "a listing without any author is UNKNOWN live" "$out" 'no lane pull request has an author -- UNKNOWN'; fi
 for further in '[{"cli":"app/second"}]' '[{"cli":"a","rest":"","graphql":"c","search":"d"}]' '["second"]' '{}' false true 0 '"second"'; do
   jq --argjson f "$further" '.instances["build-worker"].furtherAuthors = $f' "$tmp/instances.json" > "$tmp/instances-bad.json"
   if env "${fixture_env[@]}" AGENT_INSTANCES_FILE="$tmp/instances-bad.json" FLOW_PRS_JSON="$tmp/prs-further.json" bash "$tool" --section mix > "$out" 2>&1; then

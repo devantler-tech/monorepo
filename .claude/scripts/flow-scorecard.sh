@@ -513,7 +513,7 @@ if want mix; then
         args=(-f q="$q"); [ -n "$cursor" ] && args+=(-f after="$cursor")
         resp=$(gh api graphql -f query="query(\$q:String!,\$after:String){search(query:\$q,type:ISSUE,first:100,after:\$after){pageInfo{hasNextPage endCursor} nodes{... on PullRequest{title headRefName mergedAt author{login} isCrossRepository repository{name}}}}}" "${args[@]}") || exit 1
         out=$(jq -n --argjson a "$out" --argjson r "$resp" \
-          "\$a + [\$r.data.search.nodes[] | {title, headRefName, mergedAt, author, isCrossRepository, repo: .repository.name}]")
+          "\$a + [\$r.data.search.nodes[] | if has(\"author\") then {title, headRefName, mergedAt, author, isCrossRepository, repo: .repository.name} else error(\"author not read\") end]") || exit 1
         [ "$(printf "%s" "$resp" | jq -r .data.search.pageInfo.hasNextPage)" = "true" ] || break
         cursor=$(printf "%s" "$resp" | jq -r .data.search.pageInfo.endCursor)
       done
@@ -523,13 +523,21 @@ if want mix; then
     else
       printf '%s' "$prs" | jq -r --arg now "$NOW_UTC" --argjson d "$WINDOW_DAYS" --argjson registry "$registry" '
         (($now|fromdateiso8601) - ($d*86400)) as $cut
+        # Every branch is checked first: a damaged one means the answer was damaged, whoever its author was.
         | map(if (.headRefName | if type == "string"
                    then length > 0 and (test("[[:space:][:cntrl:]]") | not) else false end)
-                then . else error("missing or malformed PR branch -- UNKNOWN") end
-              | . as $pr
+                then . else error("missing or malformed PR branch -- UNKNOWN") end)
+        # GitHub gives no author once the account is deleted. Such a pull request is registered to no one and is
+        # left out, with its number shown; when no lane pull request has an author, nothing was really read.
+        | def lane: .headRefName as $h | any($registry.instances[]; .namespace as $ns | $h | startswith($ns + "/"));
+        def deleted: has("author") and .author == null;
+        def counted: .isCrossRepository != true and .mergedAt != null and (.mergedAt | fromdateiso8601) >= $cut;
+        ([.[] | select(lane)] | length) as $lane | ([.[] | select(lane and deleted)] | length) as $authorless
+        | ([.[] | select(lane and deleted and counted)] | length) as $deleted
+        | if $lane > 0 and $authorless == $lane then error("no lane pull request has an author -- UNKNOWN") else . end
+        | map(select((lane and deleted) | not))
+        | map(. as $pr
               | select(any($registry.instances[]; . as $instance | $pr.headRefName | startswith($instance.namespace + "/")))
-              # GitHub gives no author once the account is deleted: registered to no one, not missing.
-              | select((has("author") and .author == null) | not)
               | if (.author.login | type != "string") or (.author.login | length == 0)
                    or (.isCrossRepository | type != "boolean")
                 then error("missing PR provenance -- UNKNOWN") else . end
@@ -544,6 +552,7 @@ if want mix; then
                                or . == "build" or . == "style" or . == "refactor")) | length) as $sup
         | ($types | length) as $n
         | "  merged agent PRs: \($n)\n"
+          + (if $deleted > 0 then "  left out, author deleted: \($deleted)\n" else "" end)
           + "  substantive (feat|fix|perf): \($sub)\n"
           + "  supporting  (docs|chore|ci|test|build|style|refactor): \($sup)\n"
           + "  other/unparsed titles: \($n - $sub - $sup)"
