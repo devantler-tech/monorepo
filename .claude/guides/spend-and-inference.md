@@ -136,7 +136,7 @@ inference API credential this deployment holds. It is bound by all of these:
 
 The lane has not reached the workspace limit yet, so its enforcement by the provider is documented and
 not observed. Until a run has been seen to stop at it, no pace may plan to spend more than the credit
-pays for. The last two days of November 2026 spend what is left of that month's credit (platform#6834).
+pays for. The last two days of November 2026 used most of what was left of that month's credit (platform#6834).
 
 The schedule has run since 2026-11-15, daily at first. The maintainer turned it on for a trial of
 about half a month before every sub-issue of #4866 was done (ADR 0014, amendment of 2026-11-15), and
