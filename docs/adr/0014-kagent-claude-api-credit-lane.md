@@ -133,3 +133,10 @@ The maintainer decided on 2026-11-07:
   lane store's lease lapses after four hours instead of waiting for a restart of the store, except
   while a run uploads its memory, which must never be handed on half written. One run
   at a time, the one model and the workspace limit as the only spend cap are unchanged.
+- **2026-12-01: two runs a day, and the limit not reached.** The 54 runs of 29 and 30 November cost
+  $2.84 on average, and November ended with about $20 of its credit unused. No run reached the
+  workspace limit, so the amendment above's expectation, that reaching it ends a run most months, has
+  not been observed yet. December's pace is two runs a day, about $175 a month
+  ([platform#6923](https://github.com/devantler-tech/platform/pull/6923)). What will be left is
+  measured on the 20th of each month, and the pace raised for the rest of that month when more than
+  $10 would go unused (cadence guide, *The kagent lane*).
