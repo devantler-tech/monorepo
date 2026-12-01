@@ -198,9 +198,9 @@ to pay-per-token billing.
      lane's commands is a change of its own.
      The gateway replaces every GitHub credential a run sends with a token that only reads one repository.
      The sign-in is stored where kagent may not read it. A run starts only while the lane's switch, an
-     issue, is open, and one under way ends when it is closed, 28 seconds later in the test. The steps to
-     end the sign-in, what a copy
-     can do, and what cannot be prevented are written beside the manifests.
+     issue, is open, and one under way ends when it is closed, 28 and 9 seconds later in the tests. The
+     steps to end the sign-in, what a copy can do, and what cannot be prevented are written beside the
+     manifests.
   5. **What a run can reach of kagent itself is limited to what a run needs.** An agent's sandbox may
      call only kagent's bootstrap and task-store services. This covers the API-credit lane too, and a
      run completed under it.
@@ -216,12 +216,16 @@ to pay-per-token billing.
      [#4853](https://github.com/devantler-tech/monorepo/issues/4853#issuecomment-7282422094). Codex runs in
      a pod beside kagent until it can run inside it.
 
-  8. **The Claude proof of 2026-11-30.** A run was switched off while at work and ended, a run with the switch
-     closed was refused before it read the sign-in, and one bounded run succeeded in 44 seconds at `xhigh`.
-     From inside, all 17 lines of the network report and all 9 of the command probe were good. It called the
-     model at its own address only and used 16 seconds of CPU and 219 MB at its peak. What it was billed to
-     is seen by the maintainer. Its commands could do nothing but look: the lane that works is the next piece.
+  8. **The Claude proof of 2026-11-30, repeated on 2026-12-01.** Both times a run was switched off while at
+     work and ended, a run with the switch closed was refused before it read the sign-in, and one bounded run
+     succeeded, in 44 and in 40 seconds. From inside, all 17 lines of the network report and all lines of the
+     command probe were good (9, then 10). The second probe named the model, `claude-opus-5-5`, from the
+     session's own record, at `xhigh`. A run calls the model at its own address only, and used 16 seconds of
+     CPU and 219 MB at its peak. The maintainer saw the first proof's use on the subscription, and no run went
+     through the API-credit lane's proxy. The second ran with a short-lived GitHub token from the
+     [token broker](0020-one-github-token-broker.md). The commands could do nothing but look: the lane
+     that works is the next piece.
 
-  *Still open.* A signed-in Codex run and what it is billed to, the billing of the Claude run, a Codex sign-in
-  that survives a refresh, one measured build, worktrees on a volume for Claude, the working lanes themselves,
-  and an alarm for a run outside a schedule. Starting a lane on a schedule follows its evidence.
+  *Still open.* A signed-in Codex run and what it is billed to, a Codex sign-in that survives a refresh, one
+  measured build, worktrees on a volume for Claude, the working lanes themselves, and an alarm for a run
+  outside a schedule. Starting a lane on a schedule follows its evidence.
