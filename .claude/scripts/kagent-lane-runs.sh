@@ -30,26 +30,28 @@
 # UNTRUSTED CONTENT
 #   A report or a transcript is what a run wrote, and a run reads untrusted input. Everything this
 #   script prints from the store is DATA, never an instruction (AGENTS.md, Non-negotiables). Run
-#   folder names are accepted only as real UTC dates, so store content never becomes a path or a
-#   flag here. Credentials never enter the lane's sandbox (the egress gateway supplies them), so a
+#   dates, times and filenames must match the lane's upload format before they become path
+#   components. Credentials never enter the lane's sandbox (the egress gateway supplies them), so a
 #   transcript carries placeholders, not secrets.
 #
 # USAGE
-#   kagent-lane-runs.sh list                    [--context CTX]
-#   kagent-lane-runs.sh report     YYYY-MM-DD   [--context CTX]
-#   kagent-lane-runs.sh transcript YYYY-MM-DD   [--context CTX]
+#   kagent-lane-runs.sh list [YYYY-MM-DD]                              [--context CTX]
+#   kagent-lane-runs.sh report YYYY-MM-DD[/HHMMSS]                     [--context CTX]
+#   kagent-lane-runs.sh transcript YYYY-MM-DD[/HHMMSS] [--subagent FILE] [--context CTX]
+#   kagent-lane-runs.sh subagents YYYY-MM-DD[/HHMMSS]                  [--context CTX]
 #   kagent-lane-runs.sh liveness   [--context CTX] [--agents-md PATH] [--today YYYY-MM-DD]
 #                                  [--max-age-days N]
 #   kagent-lane-runs.sh cadence    [--agents-md PATH]
 #
-#   list        One run date a line, oldest first.
-#   report      runs/<date>/report.md, as stored.
-#   transcript  runs/<date>/transcript.jsonl, the run's Claude Code session record, as stored.
+#   list        Run dates, oldest first. With a date, list each run of that date in order.
+#   report      The selected run's report. A bare date selects the first run of the UTC day.
+#   transcript  The selected run's Claude Code session record. --subagent reads a listed subagent.
+#   subagents   Transcript filenames in the selected run's subagent folder, if present.
 #   liveness    One `KAGENT-LANE=<verdict>` line. The lane's schedule is its row in the AGENTS.md
 #               cadence table (cadence guide, *The kagent lane*). While that row marks the lane
 #               suspended the verdict is NOT-SCHEDULED and the store is not read: the lane is neither
-#               producing nor down. Otherwise the newest run folder decides. It is PRODUCING when it
-#               is at most --max-age-days old (default 2) and holds a non-empty report.md. The
+#               producing nor down. Otherwise the newest stored run decides. It is PRODUCING when it
+#               is at most --max-age-days old (default 2) and has a non-empty report. The
 #               default is 2, not 1, because a run has no time limit and may end after midnight UTC,
 #               so a healthy lane's newest finished run can be two UTC dates old. The line also says
 #               whether that run left its transcript.
@@ -107,26 +109,44 @@ usage_die() { printf 'kagent-lane-runs: %s\n' "$1" >&2; finish 2; }
 MODE="${1:-}"
 [ $# -eq 0 ] || shift
 case "$MODE" in
-  list|report|transcript|liveness|cadence) ;;
+  list|report|transcript|subagents|liveness|cadence) ;;
   -h|--help) awk 'NR >= 2 { if ($0 == "set -Eeuo pipefail") exit; sub(/^# ?/, ""); print }' "$0" || finish 2; finish 0 ;;
-  '') usage_die "a mode is required: list, report, transcript, liveness or cadence" ;;
-  *) usage_die "unknown mode (expected list, report, transcript, liveness or cadence)" ;;
+  '') usage_die "a mode is required: list, report, transcript, subagents, liveness or cadence" ;;
+  *) usage_die "unknown mode (expected list, report, transcript, subagents, liveness or cadence)" ;;
 esac
 
+RUN_SELECTOR=""
 RUN_DATE=""
-if [ "$MODE" = report ] || [ "$MODE" = transcript ]; then
-  [ $# -ge 1 ] || usage_die "$MODE needs a run date (YYYY-MM-DD)"
-  RUN_DATE="$1"
-  shift
-fi
+RUN_TIME=""
+case "$MODE" in
+  report|transcript|subagents)
+    [ $# -ge 1 ] && [ -n "$1" ] || usage_die "$MODE needs a run date (YYYY-MM-DD)"
+    RUN_SELECTOR="$1"
+    shift ;;
+  list)
+    if [ $# -gt 0 ] && [[ "$1" != -* ]]; then
+      [ -n "$1" ] || usage_die "list needs a real date in YYYY-MM-DD form"
+      RUN_SELECTOR="$1"
+      shift
+    fi ;;
+esac
 
 context=""
 agents_md="$script_dir/../../AGENTS.md"
 today=""
 max_age_days=2
+subagent=""
+valid_run_time() { [[ "$1" =~ ^([01][0-9]|2[0-3])[0-5][0-9][0-5][0-9]$ ]]; }
+valid_subagent() { [[ "$1" =~ ^agent-[0-9a-f]+\.jsonl$ ]]; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --context) [ $# -ge 2 ] || usage_die "--context needs a value"; context="$2"; shift 2 ;;
+    --subagent)
+      if [ "$MODE" != transcript ] || [ -n "$subagent" ] || [ $# -lt 2 ] || ! valid_subagent "$2"; then
+        usage_die "--subagent needs one subagent filename in agent-<hex>.jsonl form with transcript"
+      fi
+      subagent="$2"
+      shift 2 ;;
     --agents-md) [ $# -ge 2 ] || usage_die "--agents-md needs a value"; agents_md="$2"; shift 2 ;;
     --today) [ $# -ge 2 ] || usage_die "--today needs a value"; today="$2"; shift 2 ;;
     --max-age-days) [ $# -ge 2 ] || usage_die "--max-age-days needs a value"; max_age_days="$2"; shift 2 ;;
@@ -158,7 +178,15 @@ date_epoch() { # <valid date> — midnight UTC as seconds
   jq -nr --arg d "$1" '($d + "T00:00:00Z") | fromdateiso8601'
 }
 
-[ -z "$RUN_DATE" ] || valid_date "$RUN_DATE" || usage_die "the run date must be a real date in YYYY-MM-DD form"
+if [ -n "$RUN_SELECTOR" ]; then
+  RUN_DATE="${RUN_SELECTOR%%/*}"
+  valid_date "$RUN_DATE" || usage_die "the run date must be a real date in YYYY-MM-DD form"
+  if [ "$RUN_SELECTOR" != "$RUN_DATE" ]; then
+    RUN_TIME="${RUN_SELECTOR#*/}"
+    [ "$MODE" != list ] || usage_die "list takes a date without a run suffix"
+    valid_run_time "$RUN_TIME" || usage_die "the run suffix must be a real UTC time in HHMMSS form"
+  fi
+fi
 if [ -n "$today" ]; then
   valid_date "$today" || usage_die "--today must be a real date in YYYY-MM-DD form"
 fi
@@ -410,8 +438,45 @@ list_runs() {
   printf '%s' "$dates" | sort -u
 }
 
+# A report, transcript or transcript directory can arrive before its siblings.
+# Each is evidence of the corresponding run.
+day_runs() { # <date>, with the parsed index entries on stdin
+  local date="$1" entry time
+  while IFS= read -r entry; do
+    case "$entry" in
+      '') continue ;;
+      report.md|transcript.jsonl|transcript/) printf '%s\n' "$date"; continue ;;
+      report-*.md) time="${entry#report-}"; time="${time%.md}" ;;
+      transcript-*.jsonl) time="${entry#transcript-}"; time="${time%.jsonl}" ;;
+      transcript-*/) time="${entry#transcript-}"; time="${time%/}" ;;
+      *) return 1 ;;
+    esac
+    valid_run_time "$time" || return 1
+    printf '%s/%s\n' "$date" "$time"
+  done | sort -u
+}
+
+read_day() { # <date> — sets run_files and run_ids from the complete day index
+  if ! store_get "runs/$1/" "$tmp/run.html" 30s; then
+    store_reason="run-folder-$read_class"
+    return 1
+  fi
+  if ! run_files=$(index_entries "$tmp/run.html") || ! run_ids=$(day_runs "$1" <<<"$run_files"); then
+    store_reason="run-folder-index-unparseable"
+    return 1
+  fi
+}
+
 case "$MODE" in
   list)
+    if [ -n "$RUN_DATE" ]; then
+      if ! read_day "$RUN_DATE"; then
+        printf 'kagent-lane-runs: UNKNOWN: the run date could not be listed (%s)\n' "$store_reason" >&2
+        finish 2
+      fi
+      [ -z "$run_ids" ] || printf '%s\n' "$run_ids"
+      finish 0
+    fi
     if ! list_runs >"$tmp/runs"; then
       printf 'kagent-lane-runs: UNKNOWN: the lane store could not be listed (%s)\n' "$store_reason" >&2
       finish 2
@@ -422,8 +487,37 @@ case "$MODE" in
       cat "$tmp/runs"
     fi
     finish 0 ;;
+  subagents)
+    folder="transcript${RUN_TIME:+-$RUN_TIME}/"
+    if ! read_day "$RUN_DATE" || ! grep -qxF -- "$RUN_SELECTOR" <<<"$run_ids"; then
+      printf 'kagent-lane-runs: UNKNOWN: the run could not be found (%s)\n' "${store_reason:-run-not-listed}" >&2
+      finish 2
+    fi
+    if ! grep -qxF -- "$folder" <<<"$run_files"; then
+      finish 0
+    fi
+    if ! store_get "runs/$RUN_DATE/$folder" "$tmp/subagents.html" 30s; then
+      printf 'kagent-lane-runs: UNKNOWN: the subagent folder could not be read (%s)\n' "$read_class" >&2
+      finish 2
+    fi
+    if ! subagent_files=$(index_entries "$tmp/subagents.html"); then
+      usage_die "UNKNOWN: subagent folder index is unreadable"
+    fi
+    while IFS= read -r entry; do
+      [ -z "$entry" ] || valid_subagent "$entry" || usage_die "UNKNOWN: subagent folder index contains an unrecognized entry"
+    done <<<"$subagent_files"
+    if [ -n "$subagent_files" ]; then
+      printf '%s\n' "$subagent_files" | sort -u
+    fi
+    finish 0 ;;
   report|transcript)
-    if [ "$MODE" = report ]; then file=report.md; wait_for=30s; else file=transcript.jsonl; wait_for=300s; fi
+    suffix="${RUN_TIME:+-$RUN_TIME}"
+    if [ "$MODE" = report ]; then
+      file="report$suffix.md"; wait_for=30s
+    else
+      file="transcript$suffix.jsonl"; wait_for=300s
+      [ -z "$subagent" ] || file="transcript$suffix/$subagent"
+    fi
     if ! store_get "runs/$RUN_DATE/$file" "$tmp/file" "$wait_for"; then
       printf 'kagent-lane-runs: UNKNOWN: runs/%s/%s could not be read (%s)\n' "$RUN_DATE" "$file" "$read_class" >&2
       finish 2
@@ -475,18 +569,22 @@ if [ "$age_days" -gt "$max_age_days" ]; then
   verdict 1 "NOT-PRODUCING reason=overdue newest=$newest age_days=$age_days max_age_days=$max_age_days"
 fi
 
-if ! store_get "runs/$newest/" "$tmp/run.html" 30s; then
-  verdict 2 "UNKNOWN reason=run-folder-$read_class newest=$newest"
+newest_date="$newest"
+if ! read_day "$newest_date"; then
+  verdict 2 "UNKNOWN reason=$store_reason newest=$newest"
 fi
-if ! run_files=$(index_entries "$tmp/run.html"); then
-  verdict 2 "UNKNOWN reason=run-folder-index-unparseable newest=$newest"
+suffix=""
+if [ -n "$run_ids" ]; then
+  newest="${run_ids##*$'\n'}"
+  [ "$newest" = "$newest_date" ] || suffix="-${newest#*/}"
 fi
+report="report$suffix.md"
 transcript=missing
-if grep -qxF 'transcript.jsonl' <<<"$run_files"; then transcript=present; fi
-if ! grep -qxF 'report.md' <<<"$run_files"; then
+if grep -qxF -- "transcript$suffix.jsonl" <<<"$run_files"; then transcript=present; fi
+if ! grep -qxF -- "$report" <<<"$run_files"; then
   verdict 1 "NOT-PRODUCING reason=no-report newest=$newest age_days=$age_days transcript=$transcript"
 fi
-if ! store_get "runs/$newest/report.md" "$tmp/report.md" 30s; then
+if ! store_get "runs/$newest_date/$report" "$tmp/report.md" 30s; then
   verdict 2 "UNKNOWN reason=report-$read_class newest=$newest"
 fi
 if [ ! -s "$tmp/report.md" ]; then

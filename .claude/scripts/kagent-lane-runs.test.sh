@@ -480,6 +480,44 @@ run transcript 2026-11-08
 expect "a transcript read that fails part way is UNKNOWN" 2 - "(failed)"
 no_stdout "a transcript read that fails part way prints none of it"
 
+scenario multiple-runs
+index report-161500.md transcript-090000.jsonl transcript-161500/ report.md \
+  transcript-161500.jsonl transcript.jsonl >"$FAKE/runs_2026-11-09_"
+printf 'evening report\n' >"$FAKE/runs_2026-11-09_report-161500.md"
+printf 'evening transcript\n' >"$FAKE/runs_2026-11-09_transcript-161500.jsonl"
+index agent-b123.jsonl agent-a456.jsonl >"$FAKE/runs_2026-11-09_transcript-161500_"
+printf 'evening subagent transcript\n' >"$FAKE/runs_2026-11-09_transcript-161500_agent-a456.jsonl"
+run list 2026-11-09
+expect "list for a date includes every run in chronological order" 0 \
+  "$(printf '2026-11-09\n2026-11-09/090000\n2026-11-09/161500')"
+run report 2026-11-09/161500
+expect "report can select a later run" 0 "evening report"
+run transcript 2026-11-09/161500
+expect "transcript can select a later run" 0 "evening transcript"
+run subagents 2026-11-09/161500
+expect "the selected run lists its subagent files" 0 "$(printf 'agent-a456.jsonl\nagent-b123.jsonl')"
+run transcript 2026-11-09/161500 --subagent agent-a456.jsonl
+expect "transcript can select a later run's subagent" 0 "evening subagent transcript"
+run transcript 2026-11-09/246000
+expect "an invalid run time is a usage error" 2 - "real UTC time"
+run transcript 2026-11-09/161500 --subagent ../report.md
+expect "a subagent selector cannot leave the transcript folder" 2 - "subagent filename"
+live
+expect "liveness reads a completed later run" 0 "PRODUCING newest=2026-11-09/161500"
+index transcript-171500.jsonl report-161500.md transcript-161500.jsonl report.md \
+  transcript.jsonl >"$FAKE/runs_2026-11-09_"
+live
+expect "a later transcript without a report cannot inherit a morning success" 1 \
+  "NOT-PRODUCING reason=no-report newest=2026-11-09/171500"
+
+scenario malformed-run-entry
+index report.md transcript-246000.jsonl >"$FAKE/runs_2026-11-09_"
+run list 2026-11-09
+expect "dated listing refuses an invalid run time in the store" 2 - "run-folder-index-unparseable"
+no_stdout "dated listing prints no run from a malformed index"
+live
+expect "liveness refuses an invalid run time in the store" 2 "UNKNOWN reason=run-folder-index-unparseable"
+
 # ── cadence ───────────────────────────────────────────────────────────────────
 scenario cadence
 run cadence --agents-md "$FAKE/AGENTS.md"
