@@ -60,9 +60,10 @@ that means reading the engineering run records and completing its documented imp
 Run recovery and overlapping-session tests to prove memory and transcript continuity, isolation
 and ownership. Check failure alerts and the recovery procedure during the observation window.
 
-Apply these conditions to each existing Engineer and Improver entry in both runtimes. Keep the
-matching desktop entry active for the agreed observation window, with shared claims preventing
-duplicate work. Retire that entry when the maintainer confirms its cutover.
+Apply these conditions to each existing Engineer and Improver entry in both runtimes. Use the
+[deployment cadence](../../AGENTS.md#cadence--focus) to identify the entries and intended start
+times. Keep the matching desktop entry active for the agreed observation window, with shared claims
+preventing duplicate work. Retire that entry when the maintainer confirms its cutover.
 [Migration scope and plan](https://github.com/devantler-tech/monorepo/issues/4853#issuecomment-7282422094).
 
 ## Options compared
