@@ -1,7 +1,7 @@
 # ADR 0015: Run the scheduled agent lanes in platform pods, with the host as the fallback
 
-Status: Proposed. It becomes accepted only when the two proofs under *Conditions* hold. Read it with the
-amendment of 2026-11-29 at the end, which replaces decision 3.
+Status: Proposed. Both subscription canaries have passed. Production cutover depends on the
+scheduled-run evidence below.
 
 Date: 2026-11-11
 
@@ -41,18 +41,29 @@ must stay that way.
 4. **Nothing moves on this record alone.** It changes no runtime, permission, schedule, identity or
    billing route. Each lane moves through its own reviewed change after its proof.
 
-## Conditions
+## Evidence and cutover conditions
 
-The decision rests on two links nobody has tried yet. Each has its own issue:
+- **Claude.** Two bounded subscription runs completed in the kagent harness. The second reported
+  `claude-opus-5-5` at `xhigh`. The network and stop controls passed, and the maintainer confirmed
+  subscription usage for the first run. A representative build still needs a capacity measurement.
+  [Claude proof](https://github.com/devantler-tech/monorepo/issues/4940#issuecomment-7296487544).
+- **Codex.** A production Job refreshed the saved ChatGPT sign-in on 2 December 2026. A separate pod
+  reused it without a device prompt, ran `gpt-6.2-sol` at `xhigh`, and passed all 19 independent
+  network checks. Provider usage accounting and production session recovery still need verification.
+  [Codex proof](https://github.com/devantler-tech/monorepo/issues/4941#issuecomment-7351797613).
 
-- [#4940](https://github.com/devantler-tech/monorepo/issues/4940): a Claude run signed in with the
-  subscription completes in the kagent harness, a probe shows it cannot reach the local network, and
-  one run's use of cluster capacity is measured.
-- [#4941](https://github.com/devantler-tech/monorepo/issues/4941): a Codex run signed in with the
-  ChatGPT plan completes in a platform pod with the same probe.
+Before retiring a desktop schedule, observe several completed runs started by its production
+schedule. Record the scheduler event, the runtime's effective model and effort, subscription or
+budgeted credit usage, and an outcome from the role's normal work. For Agentic Engineer, that means
+following the portfolio workflow through a reviewed change and verification. For Agent Improver,
+that means reading the engineering run records and completing its documented improvement workflow.
+Run recovery and overlapping-session tests to prove memory and transcript continuity, isolation
+and ownership. Check failure alerts and the recovery procedure during the observation window.
 
-If a proof fails, this record is amended before any lane moves. A failed proof never falls through
-to pay-per-token billing.
+Apply these conditions to each existing Engineer and Improver entry in both runtimes. Keep the
+matching desktop entry active for the agreed observation window, with shared claims preventing
+duplicate work. Retire that entry when the maintainer confirms its cutover.
+[Migration scope and plan](https://github.com/devantler-tech/monorepo/issues/4853#issuecomment-7282422094).
 
 ## Options compared
 
@@ -169,3 +180,62 @@ to pay-per-token billing.
   *Still open.* The signed-in run of either runtime and what it is billed to; the network probe from
   inside both pods (by configuration a kagent sandbox reaches only Substrate's gateway, which allows
   named origins and no IP addresses, but that is not yet observed); and worktrees on a volume for Claude.
+
+- **2026-11-30: the Claude proof holds, Codex's network proof holds, and the maintainer accepted one risk of
+  the Claude sign-in.** The bounded reports preceded the Codex subscription proof. The
+  evidence is on [#4940](https://github.com/devantler-tech/monorepo/issues/4940) and
+  [#4941](https://github.com/devantler-tech/monorepo/issues/4941).
+
+  1. **Codex: the network half of its condition holds.** A probe inside the lane's own pod reached the
+     model, the sign-in and GitHub, and was refused everything else it tried: name lookups, the cluster's
+     API, a node, private ranges, the metadata address, a public address, an unlisted host, and the
+     per-token API by name and by `Host` header. The signed-in proof followed on 2 December, as
+     recorded above.
+  2. **Codex reaches the outside through a proxy of its own.** Cilium's filter on the TLS server name
+     did not complete a connection to any allowed host on this cluster, and a filter on addresses alone
+     is too wide, because unrelated hosts share them. The lane's pods therefore reach one small Envoy
+     proxy that opens a connection only to the listed name in the request, and they get no name lookups.
+  3. **A sign-in may be one that nobody can end.** On 2026-11-30 the account showed no list of Claude
+     sign-ins, and the vendor's pages that were read document no way to list or end one, which lasts for
+     a year. The maintainer accepted that one risk and nothing else: running the lane matters more, the
+     agent can always be stopped, and it is kept as secure as possible while it runs. Stopping the agent
+     does not end a copy. Codex has the same gap in a milder form: its pod can ask the vendor to revoke
+     its own sign-in, without a confirmation that it worked, and a copy counts as valid until its tokens
+     expire. The maintainer lets its first run go ahead with that.
+  4. **What makes up for it in the Claude lane** (replaces "the agent can read its own sign-in" above).
+     The commands a run executes are in Claude Code's own sandbox, proven in this platform's gVisor with a
+     planted marker: they reach neither the sign-in, nor Claude Code's process, nor any host, and can write
+     only to a scratch folder. A run has two tools: commands and reading files. GitHub from a working
+     lane's commands is a change of its own.
+     The gateway replaces every GitHub credential a run sends with a token that only reads one repository.
+     The sign-in is stored where kagent may not read it. A run starts only while the lane's switch, an
+     issue, is open, and one under way ends when it is closed, 28 and 9 seconds later in the tests. The
+     steps to end the sign-in, what a copy can do, and what cannot be prevented are written beside the
+     manifests.
+  5. **What a run can reach of kagent itself is limited to what a run needs.** An agent's sandbox may
+     call only kagent's bootstrap and task-store services. This covers the API-credit lane too, and a
+     run completed under it.
+
+  6. **The portal controls client work.** Limit the subscription lanes to internal portfolio work
+     until a reviewed production change proves that the portal admits only individually approved,
+     eligible client tasks to those lanes. Verify that both subscription routes reject unapproved
+     tasks and tasks containing customer personal data, credentials or private code. These tasks
+     stay subject to the API-credit lane's separate admission policy.
+  7. **The end state includes three Agentic Engineers**: `agentic-engineer-claude-api`, `agentic-engineer-claude`
+     and `agentic-engineer-codex`, each on a schedule that uses its limit and no more. The plan is on
+     [#4853](https://github.com/devantler-tech/monorepo/issues/4853#issuecomment-7282422094). Codex runs in
+     a pod beside kagent until it can run inside it. The migration gives each desktop Agent Improver
+     entry a production schedule and verifies its cutover separately.
+
+  8. **The Claude proof of 2026-11-30, repeated on 2026-12-01.** Both times a run was switched off while at
+     work and ended, a run with the switch closed was refused before it read the sign-in, and one bounded run
+     succeeded, in 44 and in 40 seconds. From inside, all 17 lines of the network report and all lines of the
+     command probe were good (9, then 10). The second probe named the model, `claude-opus-5-5`, from the
+     session's own record, at `xhigh`. A run calls the model at its own address only, and used 16 seconds of
+     CPU and 219 MB at its peak. The maintainer saw the first proof's use on the subscription, and no run went
+     through the API-credit lane's proxy. The second ran with a short-lived GitHub token from the
+     [token broker](0020-one-github-token-broker.md). The commands could do nothing but look: the lane
+     that works is the next piece.
+
+  *Still open.* A measured build, worktrees on a volume for Claude, full production role and schedule
+  proofs, direct Codex usage accounting, and an alarm for a run outside a schedule.
