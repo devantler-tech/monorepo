@@ -352,6 +352,35 @@ rc=0
 out="$("$tool" --file "$fm_target" --from "$fm_ok" 2>&1)" || rc=$?
 check "closed frontmatter is accepted (positive control)" "0" "$rc"
 
+# CRLF stores: memory-archive.sh reads `---\r` as a frontmatter delimiter and
+# routes its rewrite through here, so both guards must see CRLF delimiters too.
+# Each candidate keeps a heading and its size, so only the frontmatter guard
+# can reject it.
+crlf_target="$tmp/crlf-frontmatter.md"
+printf -- '---\r\nname: notes\r\n---\r\n# Notes\r\nbody body body body body body\r\n' > "$crlf_target"
+crlf_original="$tmp/crlf-frontmatter-original.md"
+cp "$crlf_target" "$crlf_original"
+crlf_nofm="$tmp/crlf-nofm.md"
+printf -- '# Notes\r\nbody body body body body body body body body\r\n' > "$crlf_nofm"
+rc=0
+out="$("$tool" --file "$crlf_target" --from "$crlf_nofm" 2>&1)" || rc=$?
+check "CRLF lost frontmatter exits non-zero" "1" "$rc"
+check_unchanged "CRLF lost frontmatter leaves target untouched" "$crlf_original" "$crlf_target"
+
+crlf_unclosed="$tmp/crlf-unclosed.md"
+printf -- '---\r\nname: notes\r\n# Notes\r\nbody body body body body body body\r\n' > "$crlf_unclosed"
+rc=0
+out="$("$tool" --file "$crlf_target" --from "$crlf_unclosed" 2>&1)" || rc=$?
+check "CRLF unclosed frontmatter exits non-zero" "1" "$rc"
+check_unchanged "CRLF unclosed frontmatter leaves target untouched" "$crlf_original" "$crlf_target"
+
+crlf_ok="$tmp/crlf-closed.md"
+printf -- '---\r\nname: notes\r\n---\r\n# Notes\r\nrewritten body body body body\r\n' > "$crlf_ok"
+rc=0
+out="$("$tool" --file "$crlf_target" --from "$crlf_ok" --backup-dir "$tmp/crlf-backups" 2>&1)" || rc=$?
+check "CRLF closed frontmatter is accepted (positive control)" "0" "$rc"
+check_unchanged "CRLF closed frontmatter installs the candidate" "$crlf_ok" "$crlf_target"
+
 # ---------------------------------------------------------------------------
 # An externally prepared candidate must bind to the exact source it split.
 # Refusal happens before backup artifacts, preserving a sibling's newer bytes.
