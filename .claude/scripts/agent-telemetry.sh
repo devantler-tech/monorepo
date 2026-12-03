@@ -3890,8 +3890,9 @@ report_unobserved_instances() {
         echo " an instance with an unusable name: UNOBSERVED — no figure below counts it." ;;
       kagent-cluster)
         echo " kagent-cluster: UNOBSERVED — it runs in the platform cluster and keeps no transcripts"
-        echo "   on this host, so no figure below counts it. Read its runs and liveness with"
-        echo "   .claude/scripts/kagent-lane-runs.sh (list | transcript <date> | liveness)." ;;
+        echo "   on this host, so no figure below counts it."
+        echo "   .claude/scripts/kagent-lane-runs.sh list <date> lists each run on that UTC date."
+        echo "   Use transcript <selector> to read one run and liveness to check the lane." ;;
       *)
         echo " $inst: UNOBSERVED — it keeps no transcripts on this host, so no figure below counts it." ;;
     esac

@@ -1595,7 +1595,9 @@ check "counts sleep/poll"     "$OUT" "explicit sleep/poll calls .. 1"
 # UNOBSERVED, with the reader that does see it, so a zero below is never read as
 # that lane being quiet. The registry decides which instances are named.
 check "banner names the kagent lane as unobserved" "$OUT" "kagent-cluster: UNOBSERVED"
-check "banner names the kagent lane's reader" "$OUT" ".claude/scripts/kagent-lane-runs.sh (list | transcript <date> | liveness)"
+check "banner points to every kagent run on a UTC date" "$OUT" ".claude/scripts/kagent-lane-runs.sh list <date>"
+check "banner shows how to read a selected kagent run" "$OUT" "transcript <selector>"
+check "banner keeps the kagent liveness command visible" "$OUT" "liveness to check the lane"
 nocheck "banner never names a host instance as unobserved" "$OUT" "claude-local: UNOBSERVED"
 OUT=$(run --section efficiency --instances "$FIX/outcomes/instances.json"); unobserved_rc=$?
 check "banner names every non-host instance the registry holds" "$OUT" "build-worker: UNOBSERVED"
