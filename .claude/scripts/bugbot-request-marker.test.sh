@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# test-timeout-seconds: 900
 # test-inputs: .claude/guides/** .claude/plugin-consumption/agent-instances.json
 # test-inputs: .claude/scripts/comment-disclosure-drift-go/**
 # test-inputs: .claude/scripts/comment-disclosure-drift.sh
@@ -344,7 +343,9 @@ fi
 # it. Pin the measured rule and each measured row, and require the refuted sentence to be gone from
 # every guide: a check corrected while its premise stays in the contract gets "fixed" back.
 guides="${script_dir}/../guides"
-lanes_flat="$(tr '\n' ' ' <"${guides}/review-lanes.md" | tr -s ' ')"
+lanes_fixture="${tmp}/review-lanes.flat"
+tr '\n' ' ' <"${guides}/review-lanes.md" | tr -s ' ' >"${lanes_fixture}"
+lanes_flat="$(<"${lanes_fixture}")"
 contract_error() { # contract_error <flattened review-lanes text> — prints the first missing clause
   local flat="$1" clause
   # shellcheck disable=SC2016 # backticks are literal Markdown in the clauses, not substitutions
@@ -373,13 +374,14 @@ else
   echo "  ok   the review-lanes guide states the measured trigger rule"
 fi
 # Controls: the same check must reject a guide that lost the rule, and one that lost a measured row.
-mutated="${lanes_flat//text AFTER it voids nothing/text after it voids the request}"
+# Bash 3.2 glob substitutions can stall on the flattened guide. Edit the fixture with sed instead.
+mutated="$(sed 's/text AFTER it voids nothing/text after it voids the request/g' "${lanes_fixture}")"
 if [ "${mutated}" = "${lanes_flat}" ] || [[ "$(contract_error "${mutated}")" != *'OPENS with the command'* ]]; then
   bad "control: the contract check did not reject a guide that reverted the rule"
 else
   echo "  ok   control: a guide that reverts the rule is rejected"
 fi
-mutated="${lanes_flat//(more text on the same line) | started 8 s later/(more text on the same line) | none}"
+mutated="$(sed 's/(more text on the same line) | started 8 s later/(more text on the same line) | none/g' "${lanes_fixture}")"
 if [ "${mutated}" = "${lanes_flat}" ] || [[ "$(contract_error "${mutated}")" != *'more text on the same line'* ]]; then
   bad "control: the contract check did not reject a guide that lost a measured row"
 else
