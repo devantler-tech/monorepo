@@ -199,13 +199,17 @@ fi
 # `pipefail` set above, grep exits on the first match and the writer ahead of it
 # takes SIGPIPE, so the pipeline intermittently reports 141 on a file that IS
 # well-formed. awk reads the file directly and has no such race.
+#
+# A CRLF store ends each delimiter with a carriage return. memory-archive.sh reads
+# `---\r` as a delimiter and routes its rewrite through here, so both checks strip
+# one trailing `\r` too; otherwise a CRLF store's frontmatter could be dropped.
 old_first_line="$(head -n 1 "$file")"
 new_first_line="$(head -n 1 "$new_path")"
-if grep -qx -- '---' <<<"$old_first_line"; then
-  if ! grep -qx -- '---' <<<"$new_first_line"; then
+if [[ "${old_first_line%$'\r'}" == '---' ]]; then
+  if [[ "${new_first_line%$'\r'}" != '---' ]]; then
     fail_content "refused rebuild of $file: original had YAML frontmatter and the new content does not; target untouched"
   fi
-  if ! awk 'NR > 1 && $0 == "---" { found = 1 } END { exit !found }' "$new_path"; then
+  if ! awk '{ sub(/\r$/, "") } NR > 1 && $0 == "---" { found = 1 } END { exit !found }' "$new_path"; then
     fail_content "refused rebuild of $file: new content opens YAML frontmatter but never closes it; target untouched"
   fi
 fi
