@@ -296,10 +296,10 @@ memory-rewrite.test.sh|
 blocked-check.test.sh|
 memory-history.test.sh|
 platform-live-health.test.sh|
-python-ban-guard-build-surfaces.test.sh|
-python-ban-guard-command-surfaces.test.sh|
-python-ban-guard-symlinks.test.sh|
-python-ban-guard-wrappers.test.sh|
+python-ban-guard-build-surfaces.cases.sh|
+python-ban-guard-command-surfaces.cases.sh|
+python-ban-guard-symlinks.cases.sh|
+python-ban-guard-wrappers.cases.sh|
 python-ban-guard.test.sh|
 review-lane-health.test.sh|
 safe-clone.test.sh|

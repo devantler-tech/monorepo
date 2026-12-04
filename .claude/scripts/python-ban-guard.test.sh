@@ -708,10 +708,10 @@ r="$(mkrepo review-package-control)"; addf "$r" docs/package.json \
 run "$r"
 report "control: package metadata and script arguments are data" "$([[ $rc -eq 0 ]] && echo yes || echo no)" "rc=$rc: $out"
 
-if ! bash "$here/python-ban-guard-wrappers.test.sh"; then fail=1; fi
-if ! bash "$here/python-ban-guard-command-surfaces.test.sh"; then fail=1; fi
-if ! bash "$here/python-ban-guard-build-surfaces.test.sh"; then fail=1; fi
-if ! bash "$here/python-ban-guard-symlinks.test.sh"; then fail=1; fi
+if ! bash "$here/python-ban-guard-wrappers.cases.sh"; then fail=1; fi
+if ! bash "$here/python-ban-guard-command-surfaces.cases.sh"; then fail=1; fi
+if ! bash "$here/python-ban-guard-build-surfaces.cases.sh"; then fail=1; fi
+if ! bash "$here/python-ban-guard-symlinks.cases.sh"; then fail=1; fi
 
 # The Go parser is this guard's primary engine; its package tests pin the
 # executable-surface behaviour the shell suites cannot reach directly. Keep this
