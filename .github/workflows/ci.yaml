@@ -3174,17 +3174,69 @@ jobs:
           # Validation results remain independently enforced by status below.
           job-results: success
 
-  # One job per OS that selects tests by convention instead of per-script filters and jobs
-  # (monorepo#5052). It runs beside the per-script jobs for a week so the two selections can be
-  # compared; it gates nothing until the old jobs are removed.
-  affected-tests:
-    name: Affected tests by convention (${{ matrix.os }}) (non-blocking)
+  # Selection is independent of the runner OS. Keep comparison on every PR, without
+  # repeating the full test suite on every PR while the existing jobs still gate merges.
+  affected-test-selection:
+    name: Compare affected test selection (non-blocking)
     if: github.event_name == 'pull_request'
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      trial: ${{ steps.selection.outputs.trial }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare the two test selections
+        id: selection
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if changed="$(git diff --name-only "${BASE_SHA}" HEAD -- \
+            .github/workflows/ci.yaml .claude/scripts/run-affected-tests{,.test}.sh)"; then
+            [ -z "${changed}" ] || echo "trial=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "::warning title=Convention trial::Cannot determine whether the checkout changes CI."
+          fi
+          rc=0
+          bash .claude/scripts/run-affected-tests.sh --base "${BASE_SHA}" --list-json >"$RUNNER_TEMP/filters.raw" || rc=$?
+          bash .claude/scripts/run-affected-tests.sh --base "${BASE_SHA}" --convention --list-json >"$RUNNER_TEMP/convention.raw" || rc=$?
+          if [ "${rc}" -ne 0 ]; then
+            echo "::warning title=Convention selection::listing failed with exit ${rc}"
+            echo "Selection comparison failed with exit ${rc}." >>"$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          jq -r '.[].path' "$RUNNER_TEMP/filters.raw" | LC_ALL=C sort >"$RUNNER_TEMP/filters.txt"
+          jq -r '.[].path' "$RUNNER_TEMP/convention.raw" | LC_ALL=C sort >"$RUNNER_TEMP/convention.txt"
+          only_filters="$(LC_ALL=C comm -23 "$RUNNER_TEMP/filters.txt" "$RUNNER_TEMP/convention.txt")"
+          {
+            echo "### Affected test selection"
+            echo "Only selected by filters (must stay empty):"
+            echo '~~~'; printf '%s\n' "${only_filters:-none}"; echo '~~~'
+            echo "Only selected by convention:"
+            echo '~~~'; LC_ALL=C comm -13 "$RUNNER_TEMP/filters.txt" "$RUNNER_TEMP/convention.txt"; echo '~~~'
+          } >>"$GITHUB_STEP_SUMMARY"
+          if [ -n "${only_filters}" ]; then
+            echo "::warning title=Convention selection::Only the filters selected some tests. See the job summary."
+          fi
+
+  # Trial the replacement on CI changes (monorepo#5052). Two long suites get dedicated
+  # workers. The other three workers run disjoint partitions using the same selector.
+  affected-tests:
+    name: Affected tests by convention (${{ matrix.os }}, ${{ matrix.shard }}/5) (non-blocking)
+    needs: affected-test-selection
+    if: needs.affected-test-selection.outputs.trial == 'true'
     continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
+        shard: [1, 2, 3, 4, 5]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     permissions:
@@ -3213,42 +3265,23 @@ jobs:
         run: |
           bash .claude/scripts/submodule-init.sh libraries/agent-plugins
           bash .claude/scripts/submodule-init.sh applications/business-site
-      # Both steps report into the job summary and as warnings but always exit 0: a red check
-      # here would leave every pull request UNSTABLE, and merges wait for CLEAN, so a
-      # "non-blocking" failure would block them all. The week of evidence is the summary.
-      - name: Compare the convention selection with the filter selection
+      - name: Run the selected partition
         env:
-          BASE_REF: ${{ github.base_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          SHARD: ${{ matrix.shard }}
+          TELEMETRY_SUITE: .claude/scripts/agent-telemetry.test.sh
+          CLEANUP_SUITE: .claude/scripts/worktree-cleanup.test.sh
         run: |
+          # Keep failures visible in the summary while the existing jobs own the merge gate.
           rc=0
-          bash .claude/scripts/run-affected-tests.sh --base "origin/${BASE_REF}" --list >"$RUNNER_TEMP/filters.raw" || rc=$?
-          bash .claude/scripts/run-affected-tests.sh --base "origin/${BASE_REF}" --convention --list >"$RUNNER_TEMP/convention.raw" || rc=$?
-          grep -v ': changed=' "$RUNNER_TEMP/filters.raw" | LC_ALL=C sort >"$RUNNER_TEMP/filters.txt" || true
-          grep -v ': changed=' "$RUNNER_TEMP/convention.raw" | LC_ALL=C sort >"$RUNNER_TEMP/convention.txt" || true
-          only_filters="$(LC_ALL=C comm -23 "$RUNNER_TEMP/filters.txt" "$RUNNER_TEMP/convention.txt")"
-          {
-            echo "### Convention selection (${{ matrix.os }})"
-            echo "Listing exit status: ${rc}"
-            echo "Only selected by filters (must stay empty):"
-            echo '```'; printf '%s\n' "${only_filters:-none}"; echo '```'
-            echo "Only selected by convention:"
-            echo '```'; LC_ALL=C comm -13 "$RUNNER_TEMP/filters.txt" "$RUNNER_TEMP/convention.txt"; echo '```'
-          } >>"$GITHUB_STEP_SUMMARY"
-          if [ "${rc}" -ne 0 ] || [ -n "${only_filters}" ]; then
-            echo "::warning title=Convention selection::listing exit ${rc}; tests only the filters select: ${only_filters:-none}"
-          fi
-      - name: Run the convention selection
-        # Runs even when the comparison failed, so a comparison problem never hides the run.
-        if: ${{ !cancelled() }}
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          rc=0
-          bash .claude/scripts/run-affected-tests.sh --base "origin/${BASE_REF}" --convention >"$RUNNER_TEMP/run.txt" 2>&1 || rc=$?
+          bash .claude/scripts/run-affected-tests.sh --base "${BASE_SHA}" --convention \
+            --shard "${SHARD}/5" \
+            --isolate "${TELEMETRY_SUITE}" \
+            --isolate "${CLEANUP_SUITE}" >"$RUNNER_TEMP/run.txt" 2>&1 || rc=$?
           cat "$RUNNER_TEMP/run.txt"
           {
-            echo "### Convention run (${{ matrix.os }}): exit ${rc}"
-            echo '```'; grep -E '^(FAIL|TIMEOUT|UNKNOWN) ' "$RUNNER_TEMP/run.txt" || echo "every selected test passed"; echo '```'
+            echo "### Convention run (${RUNNER_OS}, ${SHARD}/5): exit ${rc}"
+            echo '~~~'; grep -E '^(run-affected-tests\.sh:|FAIL|TIMEOUT|UNKNOWN) ' "$RUNNER_TEMP/run.txt" || true; echo '~~~'
           } >>"$GITHUB_STEP_SUMMARY"
           [ "${rc}" -eq 0 ] || echo "::warning title=Convention run::exit ${rc}; see the job summary"
 
