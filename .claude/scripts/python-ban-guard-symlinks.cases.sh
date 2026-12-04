@@ -3,6 +3,8 @@
 set -Eeuo pipefail
 
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=go-helper-build.sh
+. "$here/go-helper-build.sh"
 tmp="$(mktemp -d)"
 tmp="$(cd -- "$tmp" && pwd -P)"
 completed=0
@@ -12,14 +14,14 @@ on_exit() {
   local status=$?
   rm -rf "$tmp"
   if [ "${completed}" != 1 ] && [ "${status}" = 0 ]; then
-    echo "python-ban-guard-symlinks.test.sh: aborted before finishing; reporting failure rather than a clean pass" >&2
+    echo "python-ban-guard-symlinks.cases.sh: aborted before finishing; reporting failure rather than a clean pass" >&2
     exit 1
   fi
 }
 trap on_exit EXIT
 fail=0
 count=0
-go -C "$here/python-ban-guard-go" build -o "$tmp/parser" .
+go_helper_build "$here/python-ban-guard-go" "$tmp/parser" .
 mkdir -p "$tmp/outside" "$tmp/bin"
 printf '%s\n' 'python3 --version' >"$tmp/outside/command"
 printf '%s\n' '# python-ban-guard: allow-file — inert external fixture' 'python3 --version' >"$tmp/outside/exempt"

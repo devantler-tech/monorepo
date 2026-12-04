@@ -10,7 +10,7 @@ on_exit() {
   local status=$?
   rm -rf "$tmp"
   if [ "${completed}" != 1 ] && [ "${status}" = 0 ]; then
-    echo "python-ban-guard-wrappers.test.sh: aborted before finishing; reporting failure rather than a clean pass" >&2
+    echo "python-ban-guard-wrappers.cases.sh: aborted before finishing; reporting failure rather than a clean pass" >&2
     exit 1
   fi
 }
