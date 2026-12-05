@@ -95,17 +95,17 @@ records the concrete surface/version, expiry, capability gaps and promotion crit
 does not establish entitlement or enforcement.
 
 **Inference spend stewardship is mandatory and separate from infrastructure FinOps opt-in.** Use
-only already-included native subscription inference, and the one **kagent credit lane** below. No
-other inference API keys, pay-as-you-go endpoints,
-purchased/reset credits, paid fallback, overage activation, automatic subscription upgrades, or
-inference brokers. The existing infrastructure `spendStewardshipEnabled: false` and private-channel
-gate remain unchanged. A quota or capability failure queues the dependent work; it never widens billing.
+only already-included native subscription inference and the grant-only kagent API lanes below. Limit
+inference API credentials to the approved lane and provider. Keep pay-as-you-go endpoints, credit
+purchases and resets, automatic recharge, paid fallback, overage, and automatic subscription upgrades
+disabled. Use the provider's billing controls directly. A quota or capability failure queues the
+dependent work.
 
-**The kagent credit lane** (maintainer decision 2026-11-07,
+**The Claude API credit lane** (maintainer decision 2026-11-07,
 [#4866](https://github.com/devantler-tech/monorepo/issues/4866),
 ADR 0014 (`docs/adr/0014-kagent-claude-api-credit-lane.md`)). The `kagent-cluster` instance's
-scheduled Agentic Engineer runs on the maintainer's **monthly Claude API credit grant**, the only
-inference API credential this deployment holds. It is bound by all of these:
+scheduled Agentic Engineer runs on the maintainer's **monthly Claude API credit grant**. The same
+controls apply to the Agent Improver before its production schedule starts:
 
 - **One model:** `claude-opus-5-5`, fixed in the lane's kagent `ModelConfig`. No fallback model,
   child, advisor, model switch or automatic routing, and No-Fable binds it like every other run.
@@ -142,6 +142,18 @@ The schedule has run since 2026-11-15, daily at first. The maintainer turned it 
 about half a month before every sub-issue of #4866 was done (ADR 0014, amendment of 2026-11-15), and
 then asked for the pace that uses the whole credit (amendment of 2026-11-29).
 
+**The OpenAI API credit lane.** The `openai-api` binding uses the existing Default project in the
+linked grant-funded organization for both roles. Allow models at the project level and pin the
+effective model in the shared kagent ModelConfig. Use `gpt-6.2-sol` through the Responses API for
+the first proof. Keep the Codex subscription binding on its separately verified ChatGPT sign-in.
+
+Before any OpenAI API canary, verify the live project and restricted credential scope, the active
+grant, hard spend enforcement, zero purchased credit balance, and Auto Recharge off.
+OpenAI applies purchased credits after the grant is exhausted. An enforced spend limit can take
+time to stop calls. Prove successful scheduled runs for both roles, tie their usage to the linked
+grant, and stop the lane on a credit or spend-limit error. Keep recurring schedules paused until
+the billing and production run evidence is complete. [OpenAI credit rules](https://developers.openai.com/api/docs/guides/chatgpt-api-credits)
+
 **No-Fable is a protected limit:** the entire Fable model family is prohibited in recurring parent
 runs, children, advisors, fallback, retries and experiments, even if a provider describes it as
 included. No automatic alias or default may resolve to it. The policy rejects visible model IDs
@@ -164,7 +176,7 @@ once across providers; stop the previous writer first. One delivery owner retain
 
 **Activation:** automatic routing is initially disabled in the policy and every runtime registration.
 Existing native parent execution may continue only on an independently confirmed permitted model
-and included billing route, within the kagent credit lane's bounds (above), or on an **accepted
+and included billing route, within the approved kagent credit lane's bounds (above), or on an **accepted
 scheduled parent route** (below). Disabled routing
 does not grandfather an unknown parent route, reconfigure
 its scheduler, or prove its initial inference is quota-protected. Outside an accepted route, missing
