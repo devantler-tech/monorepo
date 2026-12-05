@@ -111,6 +111,7 @@ jq -e '. == {version:1,"timeout-minutes":10}' "$root/.github/pr-admission.json" 
 cat >"$tmp/startup.jq" <<'JQ'
 .jobs as $jobs |
 $jobs["workflow-startup"] as $reader |
+$jobs["affected-tests"] as $tests |
 $jobs.status as $status |
 ($status.steps[0].uses) as $aggregate |
 ($status.steps[0].with["job-results"]) as $results |
@@ -135,14 +136,21 @@ $reader.steps[0].with == {
 $status.permissions == {} and
 $status.if == "always()" and
 ($status.needs | map(select(. == "workflow-startup")) | length) == 1 and
+($status.needs | map(select(. == "affected-tests")) | length) == 1 and
+($tests.strategy.matrix.os | sort) == ["macos-latest", "ubuntu-latest"] and
+($tests | has("if") or has("continue-on-error") | not) and
+($tests.steps | all(has("continue-on-error") | not)) and
+($tests.steps | any((.run // "") | test("(?m)^bash [.]claude/scripts/run-affected-tests[.]sh --base "))) and
 ($status.steps | length == 1) and
 ($status.steps[0].with | has("check-workflow-startup") | not) and
 ($results | contains("${{ needs.workflow-startup.result }}")) and
+($results | contains("${{ needs.affected-tests.result }}")) and
+($results | contains("${{ needs.affected-tests.result == 'success' && 'success' || 'failure' }}")) and
 ($results | contains("${{ needs.workflow-startup.result == 'success' && 'success' || 'failure' }}"))
 JQ
 yq -o=json '.' "$root/.github/workflows/ci.yaml" >"$tmp/startup.json"
 jq -e -f "$tmp/startup.jq" "$tmp/startup.json" >/dev/null ||
-  fail "startup inspection must follow admission with a read-only token and gate the credential-free aggregate"
+  fail "read-only startup inspection and affected tests must gate the credential-free aggregate"
 for mutation in \
   'del(.jobs["workflow-startup"])' \
   '.jobs["workflow-startup"].needs = ["changes"]' \
@@ -151,7 +159,13 @@ for mutation in \
   '.jobs["workflow-startup"].steps += [{run:"echo bypass"}]' \
   '.jobs["workflow-startup"].steps[0]."continue-on-error" = true' \
   '.jobs["workflow-startup"].steps[0].with["check-workflow-startup"] = "false"' \
+  '.jobs["affected-tests"].if = "false"' \
+  '.jobs["affected-tests"]."continue-on-error" = true' \
+  '.jobs["affected-tests"].steps[-1]."continue-on-error" = true' \
+  '.jobs["affected-tests"].steps[-1].run = "true"' \
+  '.jobs["affected-tests"].strategy.matrix.os = ["ubuntu-latest"]' \
   '.jobs.status.permissions.actions = "read"' \
+  '.jobs.status.needs |= map(select(. != "affected-tests"))' \
   '.jobs.status.needs |= map(select(. != "workflow-startup"))' \
   '.jobs.status.steps[0].with["job-results"] |= (split("\n") | map(select(contains("==") | not)) | join("\n"))' \
   '.jobs.status.steps[0].with["job-results"] = "success"'; do
@@ -159,7 +173,7 @@ for mutation in \
   mutation_status=0
   jq -e -f "$tmp/startup.jq" "$tmp/mutated.json" >/dev/null || mutation_status=$?
   [[ "$mutation_status" == 1 ]] ||
-    fail "startup reader must reject unsafe mutation without a checker error: $mutation (exit $mutation_status)"
+    fail "required CI must reject unsafe mutation without a checker error: $mutation (exit $mutation_status)"
 done
 completed=1
 echo "ci-aggregate-contract: OK"

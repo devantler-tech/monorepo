@@ -4,34 +4,18 @@
 # selection CI makes — one at a time, with a per-script deadline and a result line per
 # script as soon as it finishes.
 #
-# WHY: CI never runs the whole `.claude/scripts/*.test.sh` suite. Every script is its own
-# job, gated by a `dorny/paths-filter` filter in `.github/workflows/ci.yaml`. A local run
-# that loops over all of them does roughly twenty times the work CI asks for, and cannot
-# fit in one foreground call: a single script can take minutes (monorepo#2829). This
-# runner reads the filters and the jobs they gate from the workflow itself, so its
-# selection cannot drift from CI's.
+# The runner compares the worktree to the merge base with --base (default origin/main).
+# Each test is selected when it, its sibling shell or Go code, or a path in its
+# `# test-inputs:` declaration changes. CI runs the same selection in partitions.
 #
-# HOW IT SELECTS:
-#   1. Changed files = everything that differs from the merge base with --base (default
-#      origin/main), committed or not, plus untracked files.
-#   2. A filter is hit when any changed file matches any of its globs.
-#   3. A job is selected when its `if:` names a hit filter as needs.changes.outputs.<name>,
-#      or names no filter at all — CI runs such a job on every change.
-#   4. Its scripts are every `*.test.sh` named in its steps' `run:` text, resolved against
-#      the step's (or job's) working-directory.
-#   Other parts of a job's `if:` (event checks) are ignored, so the local selection can be
-#   a little wider than CI's, never narrower.
-#
-# USAGE
-#   run-affected-tests.sh [--base <ref>] [--list | --list-json] [--all] [--convention]
+#   run-affected-tests.sh [--base <ref>] [--list | --list-json] [--all]
 #                         [--shard <index>/<total> [--isolate <test>] ...]
 #                         [--timeout <seconds>] [--ci-file <path>] [--root <dir>]
 #
 #   --list      print the selected scripts, run nothing
 #   --list-json print the selection as a JSON array of {dir, run, path, how, timeout}, run nothing
-#   --convention  select by what each test declares instead of by ci.yaml's filters: itself, its
-#               <name>.sh and <name>-go/**, and its `# test-inputs:` header globs (monorepo#5052)
-#   --all       select every script any gated job runs. Slow: run it in the background.
+#   --all       select every repository test and Go test module.
+#   --ci-file   read an explicit workflow's legacy path filters and steps.
 #   --shard     take one 1-based partition of the convention selection, in path order
 #   --isolate   reserve one partition for an exact, repository-relative shell test.
 #               Repeat for each dedicated test, in partition order. Shared tests fill
@@ -57,7 +41,8 @@ die() { printf '%s: %s\n' "${me}" "$*" >&2; exit 2; }
 base="origin/main"
 list_only=0
 list_json=0
-convention=0
+convention=1
+convention_explicit=0
 select_all=0
 shard_index=0
 shard_total=0
@@ -74,7 +59,7 @@ while [ "$#" -gt 0 ]; do
     --base) [ "$#" -ge 2 ] || die "--base needs a ref"; base="$2"; shift 2 ;;
     --list) list_only=1; shift ;;
     --list-json) list_only=1; list_json=1; shift ;;
-    --convention) convention=1; shift ;;
+    --convention) convention=1; convention_explicit=1; shift ;;
     --all) select_all=1; shift ;;
     --shard)
       [ "$#" -ge 2 ] || die "--shard needs index/total"
@@ -95,15 +80,17 @@ while [ "$#" -gt 0 ]; do
       [ "$#" -ge 2 ] || die "--timeout needs seconds"
       case "$2" in ''|*[!0-9]*|0) die "--timeout must be a positive integer: '$2'" ;; esac
       timeout_s="$2"; timeout_explicit=1; shift 2 ;;
-    --ci-file) [ "$#" -ge 2 ] || die "--ci-file needs a path"; ci_file="$2"; shift 2 ;;
+    --ci-file) [ "$#" -ge 2 ] || die "--ci-file needs a path"; ci_file="$2"; convention=0; shift 2 ;;
     --root) [ "$#" -ge 2 ] || die "--root needs a directory"; root="$2"; shift 2 ;;
     -h|--help) sed -n "2,/^set -uo pipefail/p" "$0" | sed "\$d"; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
 done
 
+[ "${convention_explicit}" -eq 0 ] || convention=1
+
 if [ "${shard_total}" -gt 0 ]; then
-  [ "${convention}" -eq 1 ] || die "--shard requires --convention"
+  [ "${convention}" -eq 1 ] || die "--shard requires convention selection"
   [ "${isolated_count}" -lt "${shard_total}" ] || die "at least one shard must be available for shared tests"
 elif [ "${isolated_count}" -gt 0 ]; then
   die "--isolate requires --shard"
@@ -197,23 +184,24 @@ if [ "${convention}" -eq 1 ]; then
     || die "cannot list changed files"
   changed_count="$(printf '%s\n' "${changed}" | grep -c . || true)"
   fi
-  # Tracked tests and new ones not yet added, so a local run sees a test that is being written.
-  tests="$( { git ls-files -- '.claude/scripts/*.test.sh' &&
-    git ls-files --others --exclude-standard -- '.claude/scripts/*.test.sh'; } | sort -u)" ||
+  # Include new files so local previews can verify declarations before staging.
+  tests="$(git -c core.quotePath=false ls-files --cached --others --exclude-standard -- '.claude/scripts/*.test.sh' | sort -u)" ||
     die "cannot list the test scripts"
+  modules="$(git -c core.quotePath=false ls-files --cached --others --exclude-standard -- '.claude/scripts/*-go/go.mod' | sort -u)" ||
+    die "cannot list the test modules"
   selected=""
   hit_filters=""
   while IFS= read -r t; do
-    [ -n "${t}" ] || continue
+    [ -e "${t}" ] || [ -L "${t}" ] || continue
     inputs="$(test_inputs "${t}")" || die "cannot read the inputs of ${t}"
     if [ "${select_all}" -eq 1 ] || hit_any "${inputs}"; then selected+=".	${t}	bash"$'\n'; fi
   done <<<"${tests}"
   while IFS= read -r mod; do
-    [ -n "${mod}" ] || continue
+    [ -e "${mod}" ] || [ -L "${mod}" ] || continue
     dir="${mod%/go.mod}"
     inputs="$(module_inputs "${dir}")" || die "cannot read the inputs of ${dir}"
     if [ "${select_all}" -eq 1 ] || hit_any "${inputs}"; then selected+=".	go:${dir}	go"$'\n'; fi
-  done <<<"$(git ls-files -- '.claude/scripts/*-go/go.mod')"
+  done <<<"${modules}"
   selected="$(printf '%s' "${selected}" | awk '!seen[$0]++')"
 else
 # --- the filters CI evaluates ------------------------------------------------------------
