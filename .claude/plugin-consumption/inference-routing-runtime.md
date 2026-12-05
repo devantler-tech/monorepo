@@ -7,7 +7,7 @@ Adding a compatible native adapter does not require another role definition or i
 Its opt-in controls the new automatic routing and
 delegation mechanism; it does not stop or reconfigure existing native parent schedules. Existing
 parent execution also requires an independently confirmed permitted model and included billing
-route, the [kagent credit lane](#kagent-credit-lane)'s bounds, or a listing under
+route, the [kagent credit lanes](#kagent-credit-lane)'s bounds, or a listing under
 [Accepted scheduled parent routes](#accepted-scheduled-parent-routes).
 Disabled routing does not establish that compliance. Outside a listed route, missing pre-inference
 controls hold the affected startup, resume or fallback; unresolved parent enforcement remains an
@@ -60,11 +60,9 @@ The enforcement gaps recorded above for this surface are unchanged and stay open
 
 ## kagent credit lane
 
-The `kagent-cluster` instance is not an accepted subscription route. It is the one API-credit lane,
-bound by the *kagent credit lane* rules in `AGENTS.md` **Inference routing** (spend and inference
-guide), maintainer decision 2026-11-07, monorepo#4866. Unlike the host lanes it has pre-inference
-controls by construction: kagent compiles the model fixed in the lane's `ModelConfig` into the
-runtime before any turn, and the API workspace spend limit is enforced by the provider.
+The `kagent-cluster` instance uses the Claude API credit grant according to the
+[spend and inference guide](../guides/spend-and-inference.md#inference-routing) and monorepo#4866.
+Kagent compiles the model fixed in the lane's `ModelConfig` into the runtime before any turn.
 
 The canary runs (monorepo#4869) record:
 
@@ -82,6 +80,10 @@ The canary runs (monorepo#4869) record:
   the provider's enforcement of it is not yet observed. The maintainer turned the daily schedule on
   2026-11-15 for a trial of about half a month (ADR 0014, amendment of 2026-11-15).
 
+For the OpenAI API credit lane, record the effective Responses API ModelConfig, the binding to the
+existing Default project and its live billing controls, and terminal scheduler and usage evidence
+for both roles before activating their recurring schedules.
+
 ## Native verification procedure
 
 1. Bind runtime, surface/version, policy revision, loaded role/skill blob identities, and account
@@ -90,9 +92,9 @@ The canary runs (monorepo#4869) record:
    The existing currency helper covers agents, skills and declared executable assets; its `CURRENT`
    result alone does not attest this ancillary Markdown resource. Read the verified pinned copy
    whenever the installed resource cannot be verified.
-2. Confirm the subscription-authenticated native path. Disable paid fallback, on-demand usage,
-   credit overages and purchases using the native setting. Record its authoritative read-back.
-   A local dollar estimate or `--max-budget` is not subscription billing enforcement.
+2. Confirm the subscription-authenticated native path or the approved grant-funded API path.
+   Verify the provider settings that prevent paid fallback, on-demand usage, credit overages and
+   purchases. Record their authoritative read-back.
 3. Pin the intended exact model. Verify effective resolution before inference on startup, resume,
    child overrides, advisors, default selection, and fallback. Intercept prohibited requests before
    generation in negative tests; do not launch Fable to test the prohibition. A documented fallback
