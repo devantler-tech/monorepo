@@ -120,9 +120,10 @@ for both roles before activating their recurring schedules.
    revision. Only then propose enabling that registration and the policy. Configuration tests alone
    cannot satisfy these runtime probes.
 
-Use native subscription controls only. Do not add a paid inference broker or API adapter to overcome
-an unavailable native feature. An unsupported route is a measured capability gap, not a reason to
-weaken the contract or silently substitute a model.
+Use native subscription settings for subscription-authenticated runs. For an approved grant-funded
+API path, require the provider billing controls in step 2. Keep the route disabled when its controls
+cannot be verified. Paid inference brokers, unapproved API adapters, and automatic model
+substitution remain prohibited.
 
 ## Writer coordination
 

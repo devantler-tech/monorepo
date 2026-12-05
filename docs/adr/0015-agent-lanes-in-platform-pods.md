@@ -60,6 +60,11 @@ that means reading the engineering run records and completing its documented imp
 Run recovery and overlapping-session tests to prove memory and transcript continuity, isolation
 and ownership. Check failure alerts and the recovery procedure during the observation window.
 
+Before any OpenAI API Engineer or Improver schedule starts, including a canary, verify the linked
+project's enforced hard spend limit, an active grant sufficient for the run, a zero purchased credit
+balance, and Auto Recharge off. Keep that schedule paused if any billing check fails.
+[Billing verification](../../.claude/guides/spend-and-inference.md#inference-routing).
+
 Give every scheduled role the same approved operational context using kagent prompt sources and
 the shared MCP memory service. Keep provider credentials and private session data isolated. Prove
 shared memory with a write in one production schedule and a read of the same note in a fresh
