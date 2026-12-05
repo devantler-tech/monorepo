@@ -126,9 +126,12 @@ grep -Fq '### Authority model' "${constitution}" ||
 grep -Fq 'plugins/agentic-engineering/agents/agent-improver.agent.md' "${constitution}" ||
   fail "consumer does not name the upstream Agent Improver source"
 
+# Nested readers stop printing at their boundary and consume the rest of the pipe.
+# Exiting early can break the upstream reader under pipefail.
 extract_agent_definition_locations() {
-  awk '/^## Agent definition locations/ { inside = 1; found = 1; print; next }
-       inside && /^## / { ended = 1; exit }
+  awk 'ended { next }
+       /^## Agent definition locations/ { inside = 1; found = 1; print; next }
+       inside && /^## / { ended = 1; next }
        inside { print }
        END { if (!found || !ended) exit 1 }'
 }
@@ -140,8 +143,9 @@ fi
 [ -n "${agent_definition_locations_flat}" ] ||
   fail "could not extract Agent definition locations, so its telemetry authority cannot be checked"
 extract_guide_version_controlled_surfaces() {
-  awk '/^\*\*Version-controlled surfaces .*:\*\*$/ { inside = 1; found = 1; print; next }
-       inside && /^\*\*Runtime-local surfaces / { ended = 1; exit }
+  awk 'ended { next }
+       /^\*\*Version-controlled surfaces .*:\*\*$/ { inside = 1; found = 1; print; next }
+       inside && /^\*\*Runtime-local surfaces / { ended = 1; next }
        inside { print }
        END { if (!found || !ended) exit 1 }'
 }
@@ -152,11 +156,12 @@ if ! guide_version_controlled_surfaces_flat="$(
   fail "Agent definition locations has no bounded Version-controlled surfaces list"
 fi
 extract_guide_telemetry_surface_entry() {
-  awk '!inside && /^- The observation-plane implementation at `\.claude\/scripts\/agent-telemetry\.sh`/ {
+  awk 'ended { next }
+       !inside && /^- The observation-plane implementation at `\.claude\/scripts\/agent-telemetry\.sh`/ {
          inside = 1; found = 1; print; next
        }
-       inside && /^- / { ended = 1; exit }
-       inside && /^\*\*Runtime-local surfaces / { ended = 1; exit }
+       inside && /^- / { ended = 1; next }
+       inside && /^\*\*Runtime-local surfaces / { ended = 1; next }
        inside { print }
        END { if (!found || !ended) exit 1 }'
 }
@@ -179,6 +184,24 @@ assert_guide_telemetry_surface_entry_prose "${telemetry_grant}" \
 assert_guide_telemetry_surface_entry_prose \
   "records the maintainer's direct interactive direction on 2026-10-03" \
   "Agent definition locations does not record the maintainer direction that authorized the telemetry surface addition"
+
+# Exercise both nested boundaries with more trailing content than a pipe can buffer.
+large_guide="${contract_tmp}/large-definition-guide.md"
+awk -v grant="${telemetry_grant}" 'BEGIN {
+  print "## Agent definition locations"
+  print "**Version-controlled surfaces fixture:**"
+  print "- " grant
+  for (i = 0; i < 4096; i++) print "- A separate version-controlled surface outside the telemetry entry."
+  print "**Runtime-local surfaces fixture:**"
+  for (i = 0; i < 4096; i++) print "- A separate runtime-local surface outside the version-controlled list."
+  print "## Authority model"
+}' >"${large_guide}"
+if ! large_guide_telemetry="$(extract_agent_definition_locations <"${large_guide}" |
+  extract_guide_version_controlled_surfaces | extract_guide_telemetry_surface_entry)"; then
+  fail "a bounded telemetry entry could not be read from a long definition section"
+fi
+[ "${large_guide_telemetry}" = "- ${telemetry_grant}" ] ||
+  fail "telemetry extraction included content outside the bounded entry"
 
 # Negative control: the same sentence outside Agent definition locations must not satisfy
 # the authority grant.
