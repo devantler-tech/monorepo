@@ -4,6 +4,11 @@ updates:
     directory: "/"
     schedule:
       interval: "daily"
+    groups:
+      devantler-tech-actions:
+        patterns:
+          - "devantler-tech/*"
+        update-types: [minor, patch]
     cooldown:
       default-days: 7
       # Internal devantler-tech actions/reusable-workflows are trusted (our own
