@@ -141,7 +141,9 @@ printf 'exit 0\n' > scripts/nested.test.sh
 # Exits cleanly on TERM, so only the deadline itself can mark it as timed out.
 printf "trap 'exit 0' TERM\nsleep 60\n" > scripts/graceful.test.sh
 # Passes only when launched from the step's working-directory, as CI launches it.
-printf '[ "$(basename "$PWD")" = docs ] || { echo "ran from $PWD"; exit 4; }\n' > docs/scripts/where.test.sh
+cat > docs/scripts/where.test.sh <<'EOF'
+[ "$(basename "$PWD")" = docs ] || { echo "ran from $PWD"; exit 4; }
+EOF
 mkdir -p missing stubborn conf graceful wdcheck
 git add -A && git commit -q -m base
 
@@ -522,6 +524,37 @@ if [ "$("${runner}" --root "${conv}" --base main --convention --all --list 2>/de
   ok "convention --all selects every test and module"
 else
   bad "convention --all miscounted"
+fi
+
+# The matrix must cover each selected suite exactly once, including Go modules. A suite
+# with a dedicated worker must also stay off the shared workers when it is selected.
+shadow_run() { "${runner}" --root "${conv}" --base main --convention "$@"; }
+if isolated="$(shadow_run --all --shard 1/3 --isolate .claude/scripts/x.test.sh --list-json)" &&
+  shared_one="$(shadow_run --all --shard 2/3 --isolate .claude/scripts/x.test.sh --list-json)" &&
+  shared_two="$(shadow_run --all --shard 3/3 --isolate .claude/scripts/x.test.sh --list-json)" &&
+  jq -n -e --argjson isolated "${isolated}" --argjson first "${shared_one}" --argjson second "${shared_two}" '
+    ($isolated | map(.path)) == [".claude/scripts/x.test.sh"] and
+    ($first | map(.path)) == ["go:.claude/scripts/x-go"] and
+    ($second | map(.path)) == ["go:.claude/scripts/z-go"]
+  ' >/dev/null; then
+  ok "convention shards cover every selected suite once and keep isolated suites separate"
+else
+  bad "convention shard inventory differs from the unsharded inventory"
+fi
+
+if run_log="$(shadow_run --all --shard 1/3 --isolate .claude/scripts/x.test.sh 2>&1)" &&
+  grep -q '^PASS .*scripts/x.test.sh$' <<<"${run_log}" &&
+  ! grep -q 'go:.claude/scripts' <<<"${run_log}"; then
+  ok "the runner executes only the selected shard"
+else
+  bad "isolated shard execution: ${run_log}"
+fi
+
+out="$(shadow_run --all --shard 4/3 --list-json 2>&1)"; rc=$?
+if [ "${rc}" -eq 2 ] && grep -q 'shard index exceeds total' <<<"${out}"; then
+  ok "an out-of-range shard cannot look like an empty successful selection"
+else
+  bad "invalid shard: ${out} (rc=${rc})"
 fi
 # A test-inputs line below the first command would be ignored, so the whole run refuses it.
 printf '#!/usr/bin/env bash\necho body\n# test-inputs: other/**\nexit 0\n' > .claude/scripts/y.test.sh

@@ -24,6 +24,7 @@
 #
 # USAGE
 #   run-affected-tests.sh [--base <ref>] [--list | --list-json] [--all] [--convention]
+#                         [--shard <index>/<total> [--isolate <test>] ...]
 #                         [--timeout <seconds>] [--ci-file <path>] [--root <dir>]
 #
 #   --list      print the selected scripts, run nothing
@@ -31,6 +32,10 @@
 #   --convention  select by what each test declares instead of by ci.yaml's filters: itself, its
 #               <name>.sh and <name>-go/**, and its `# test-inputs:` header globs (monorepo#5052)
 #   --all       select every script any gated job runs. Slow: run it in the background.
+#   --shard     take one 1-based partition of the convention selection, in path order
+#   --isolate   reserve one partition for an exact, repository-relative shell test.
+#               Repeat for each dedicated test, in partition order. Shared tests fill
+#               the remaining partitions round-robin, even when a dedicated test is absent.
 #   --timeout   override every per-script deadline in seconds. The default is 300 unless a
 #               suite declares "# test-timeout-seconds: N" in its opening comment header
 #               (1–3600 seconds). A script past its deadline receives TERM, then KILL five
@@ -54,6 +59,10 @@ list_only=0
 list_json=0
 convention=0
 select_all=0
+shard_index=0
+shard_total=0
+isolated_tests=""
+isolated_count=0
 timeout_s=300
 timeout_explicit=0
 kill_grace_s=5
@@ -67,6 +76,21 @@ while [ "$#" -gt 0 ]; do
     --list-json) list_only=1; list_json=1; shift ;;
     --convention) convention=1; shift ;;
     --all) select_all=1; shift ;;
+    --shard)
+      [ "$#" -ge 2 ] || die "--shard needs index/total"
+      [[ "$2" =~ ^[1-9][0-9]{0,2}/[1-9][0-9]{0,2}$ ]] || die "--shard needs positive index/total"
+      shard_index="${2%/*}"
+      shard_total="${2#*/}"
+      [ "${shard_index}" -le "${shard_total}" ] || die "shard index exceeds total"
+      shift 2 ;;
+    --isolate)
+      [ "$#" -ge 2 ] || die "--isolate needs a test path"
+      [[ "$2" =~ ^\.claude/scripts/[A-Za-z0-9_-][A-Za-z0-9_.-]*\.test\.sh$ ]] ||
+        die "--isolate needs an exact .claude/scripts test path"
+      case $'\n'"${isolated_tests}" in *$'\n'"$2"$'\n'*) die "duplicate isolated test: $2" ;; esac
+      isolated_tests+="$2"$'\n'
+      isolated_count=$((isolated_count + 1))
+      shift 2 ;;
     --timeout)
       [ "$#" -ge 2 ] || die "--timeout needs seconds"
       case "$2" in ''|*[!0-9]*|0) die "--timeout must be a positive integer: '$2'" ;; esac
@@ -78,6 +102,13 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
+if [ "${shard_total}" -gt 0 ]; then
+  [ "${convention}" -eq 1 ] || die "--shard requires --convention"
+  [ "${isolated_count}" -lt "${shard_total}" ] || die "at least one shard must be available for shared tests"
+elif [ "${isolated_count}" -gt 0 ]; then
+  die "--isolate requires --shard"
+fi
+
 [ "${convention}" -eq 1 ] || command -v yq >/dev/null 2>&1 || die "yq is not installed"
 command -v jq >/dev/null 2>&1 || die "jq is not installed"
 
@@ -86,6 +117,9 @@ if [ -z "${root}" ]; then
 fi
 cd "${root}" || die "cannot enter ${root}"
 [ -r "${ci_file}" ] || die "workflow not readable: ${ci_file}"
+while IFS= read -r isolated; do
+  [ -z "${isolated}" ] || [ -f "${isolated}" ] || die "isolated test does not exist: ${isolated}"
+done <<<"${isolated_tests}"
 
 # --- selection by convention (monorepo#5052) -------------------------------------------------
 # Instead of ci.yaml's filters, a test declares what it reads. `.claude/scripts/<name>.test.sh`
@@ -348,6 +382,23 @@ if [ -n "${unrunnable}" ]; then
   exit 2
 fi
 
+if [ "${shard_total}" -gt 0 ]; then
+  # Apply the partition after validating the full selection. A malformed test must not
+  # disappear merely because it would have run on another worker.
+  runs="$(printf '%s' "${runs}" | LC_ALL=C sort -t $'\t' -k 3,3 |
+    ISOLATED_TESTS="${isolated_tests}" awk -F '\t' -v wanted="${shard_index}" -v total="${shard_total}" '
+      BEGIN {
+        count = split(ENVIRON["ISOLATED_TESTS"], paths, "\n")
+        for (i = 1; i <= count; i++) {
+          if (paths[i] != "") dedicated[paths[i]] = ++reserved
+        }
+      }
+      $3 in dedicated { if (dedicated[$3] == wanted) print; next }
+      (reserved + 1 + shared++ % (total - reserved)) == wanted { print }
+    ')" || die "cannot partition the test selection"
+  scripts="$(printf '%s\n' "${runs}" | cut -f 3)" || die "cannot list the shard's tests"
+fi
+
 n_scripts="$(printf '%s' "${scripts}" | grep -c . || true)"
 summary="$(printf '%s: changed=%s filters_hit=%s scripts=%s' "${me}" "${changed_count}" \
   "$(printf '%s' "${hit_filters}" | grep -c . || true)" "${n_scripts}")"
@@ -362,7 +413,7 @@ if [ "${list_json}" -eq 1 ]; then
   exit 0
 fi
 if [ "${list_only}" -eq 1 ]; then
-  printf '%s' "${scripts}"
+  [ -z "${scripts}" ] || printf '%s\n' "${scripts%$'\n'}"
   exit 0
 fi
 [ "${n_scripts}" -gt 0 ] || { printf '%s: no affected test scripts\n' "${me}"; exit 0; }
