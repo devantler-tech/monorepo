@@ -11,6 +11,7 @@
 # read the real agent corpus nor depend on whatever happens to be in it today.
 # With no arguments, run every case in source order. The partition runner uses
 # --list-cases and --run-cases <expected> <receipt> to divide that same registry.
+# Use --registry-only to run just the CLI and outcome registry checks.
 set -uo pipefail
 # A Git hook can export these; each would redirect every fixture command into
 # the caller's repository. Git names its own routing variables.
@@ -1568,10 +1569,6 @@ check "default all-section run reports outcomes as UNKNOWN" "$OUT" 'merged PRs: 
 check "default all-section run marks every merged-PR row UNKNOWN, never a count" "$OUT" 'UNKNOWN (query or provenance)'
 OUT=$(all_run --section outcomes); RC=$?
 if [ "$RC" = 2 ]; then ok "explicit --section outcomes still fails closed on a malformed registry"; else bad "explicit --section outcomes still fails closed on a malformed registry" "rc=$RC"; fi
-if [ "${1:-}" = --registry-only ]; then
-  echo "  passed: $PASS   failed: $FAIL"
-  [ "$FAIL" -eq 0 ]; exit
-fi
 
 }
 
@@ -10826,7 +10823,13 @@ fi
 }
 
 fixture_placeholders() {
-  grep -rl '__[A-Z0-9]*__' "$FIX" 2>/dev/null | head -20
+  local matches scan_status=0
+  matches=$(grep -rl '__[A-Z0-9]*__' "$FIX" 2>/dev/null) || scan_status=$?
+  case "$scan_status" in
+    0) sed -n '1,20p' <<<"$matches" ;;
+    1) return 0 ;;
+    *) return 2 ;;
+  esac
 }
 
 t_fixture_hygiene() {
@@ -10844,12 +10847,14 @@ t_fixture_hygiene() {
 # scan is cheap and total, so the whole class fails loudly here instead.
 echo
 echo "fixture hygiene (no unexpanded placeholders)"
-LEFTOVER=$(fixture_placeholders)
-if [ -z "$LEFTOVER" ]; then
+local leftover
+if ! leftover=$(fixture_placeholders); then
+  bad "scan fixtures for unexpanded placeholders" "fixture scan failed"
+elif [ -z "$leftover" ]; then
   ok "no fixture carries an unexpanded __PLACEHOLDER__"
 else
   bad "no fixture carries an unexpanded __PLACEHOLDER__" \
-      "$(printf '%s' "$LEFTOVER" | sed "s|$FIX/||" | tr '\n' ' ')"
+      "$(printf '%s' "$leftover" | sed "s|$FIX/||" | tr '\n' ' ')"
 fi
 
 # And the accident itself, pinned directly: if a future change reintroduces a
@@ -13640,7 +13645,7 @@ TELEMETRY_CASES
 }
 
 run_suite() {
-  local listed declared telemetry_case requested registry
+  local listed declared telemetry_case requested registry leftover
   local -a telemetry_cases
   registry="$(case_registry)"
   listed="$(printf '%s\n' "$registry" | LC_ALL=C sort)"
@@ -13651,6 +13656,7 @@ run_suite() {
   fi
   case "${1-}" in
     '') [ "$#" -eq 0 ] || exit 2; requested=$registry ;;
+    --registry-only) [ "$#" -eq 1 ] || exit 2; requested=t_cli_and_outcomes ;;
     --list-cases) [ "$#" -eq 1 ] || exit 2; printf '%s\n' "$registry"; exit 0 ;;
     --run-cases)
       [ "$#" -eq 3 ] || exit 2
@@ -13666,7 +13672,7 @@ run_suite() {
       done <<<"$requested"
       : >"$3" || exit 2
       ;;
-    *) echo 'usage: agent-telemetry.test.sh [--list-cases | --run-cases expected receipt]' >&2; exit 2 ;;
+    *) echo 'usage: agent-telemetry.test.sh [--registry-only | --list-cases | --run-cases expected receipt]' >&2; exit 2 ;;
   esac
 
   setup_portfolio_fixture
@@ -13683,13 +13689,16 @@ run_suite() {
 
   # The hygiene case can see only the fixtures in its own worker. Enforce the
   # same guard across workers without counting another passing assertion.
-  if [ "$#" -eq 3 ] && [ -n "$(fixture_placeholders)" ]; then
-    bad 'partition fixture hygiene' 'a fixture carries an unexpanded placeholder'
+  if [ "$#" -eq 3 ]; then
+    leftover=$(fixture_placeholders) || { echo 'agent-telemetry.test: partition fixture scan failed' >&2; exit 2; }
+    if [ -n "$leftover" ]; then
+      bad 'partition fixture hygiene' 'a fixture carries an unexpanded placeholder'
+    fi
   fi
 }
 
 run_suite "$@"
-echo "──────────────────────────────"
+if [ "${1-}" != --registry-only ]; then echo "──────────────────────────────"; fi
 if [ "$FAIL" -gt 0 ]; then
   # The affected runner retains a short log tail. Keep every failed check's
   # name there without repeating the synthetic payload diagnostics.
