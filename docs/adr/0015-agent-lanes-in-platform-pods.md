@@ -60,10 +60,21 @@ that means reading the engineering run records and completing its documented imp
 Run recovery and overlapping-session tests to prove memory and transcript continuity, isolation
 and ownership. Check failure alerts and the recovery procedure during the observation window.
 
-Apply these conditions to each existing Engineer and Improver entry in both runtimes. Use the
-[deployment cadence](../../AGENTS.md#cadence--focus) to identify the entries and intended start
-times. Keep the matching desktop entry active for the agreed observation window, with shared claims
-preventing duplicate work. Retire that entry when the maintainer confirms its cutover.
+Before any OpenAI API Engineer or Improver schedule starts, including a canary, verify the linked
+project's enforced hard spend limit, an active grant sufficient for the run, a zero purchased credit
+balance, and Auto Recharge off. Keep that schedule paused if any billing check fails.
+[Billing verification](../../.claude/guides/spend-and-inference.md#inference-routing).
+
+Give every scheduled role the same approved operational context using kagent prompt sources and
+the shared MCP memory service. Keep provider credentials and private session data isolated. Prove
+shared memory with a write in one production schedule and a read of the same note in a fresh
+scheduled session from another role and provider. Bind both events to their scheduler execution
+and Agent identity.
+
+Apply these conditions to each Engineer and Improver schedule on Claude API, Claude subscription,
+OpenAI API, and Codex subscription. Use the [deployment cadence](../../AGENTS.md#cadence--focus)
+to identify existing entries and intended start times. Record the maintainer's removal of the
+desktop schedules separately from the evidence that each production replacement works.
 [Migration scope and plan](https://github.com/devantler-tech/monorepo/issues/4853#issuecomment-7282422094).
 
 ## Options compared

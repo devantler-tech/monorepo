@@ -271,8 +271,8 @@ Opt into the reviewed Agent Improvement skill's kata procedure. Read the
 
 The reviewed [routing policy](.claude/plugin-consumption/inference-routing.policy.json) and instance
 registry bind task classes and runtimes; **automatic routing is disabled**. Use only included
-subscription inference and the capped kagent credit lane; no API keys, paid fallbacks or
-overage. **No Fable-family model may run in a
+subscription inference and approved grant-only kagent API lanes. Keep paid fallback and
+overage disabled. **No Fable-family model may run in a
 scheduled run, child, advisor, fallback, retry or experiment.** Details:
 [spend and inference guide](.claude/guides/spend-and-inference.md#inference-routing).
 
