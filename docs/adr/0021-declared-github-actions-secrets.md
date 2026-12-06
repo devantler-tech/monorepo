@@ -3,7 +3,9 @@
 Status: Accepted. The maintainer accepted it on 2026-11-29, and chose External Secrets as the next step
 if pushed values become many (decision 7). Amended the same day: the maintainer asked for variables to
 be covered (decision 8) and for a way not to apply changes by hand, and chose a reviewed workflow for it
-(decision 9).
+(decision 9). Amended on 2026-12-06 under the maintainer's goal of managing every system declaratively
+([#5328](https://github.com/devantler-tech/monorepo/issues/5328)): variable values and their sharing
+are declared in Git and applied by Crossplane (decision 10).
 
 Date: 2026-11-29
 
@@ -135,6 +137,15 @@ workflow.
      token reads the files of every repository.
    - It refuses more than five changes in one run. One refusal, and nothing at all is changed.
    - The check keeps its own read-only token, so what judges the result cannot change it.
+10. **Variable values are declared in Git and applied by Crossplane.** A variable is not a secret, so
+    its value can sit in a reviewed file. Each one is a resource in `deploy/actions-variables/` of
+    `devantler-tech/.github`, which the platform's GitHub provider keeps as declared, with its value
+    and the repositories it is shared with.
+    - The names file stays the census, and a test keeps the two in step.
+    - Removing a variable takes two releases. The first stops Crossplane from creating it again. The
+      second deletes its file and lists the name under `remove`, so the apply workflow deletes it.
+    - Crossplane's broker token gains write access to variables at both levels, and nothing for
+      secrets. Secrets stay as decisions 7 and 9 say.
 
 ## Options compared
 
@@ -159,8 +170,9 @@ workflow.
   then the secret, are removed too.
 - The botantler Apps hold write access to secrets, variables and environments, which only the
   maintainer can grant. GitHub never returns a secret's value to it. The write access could overwrite
-  or delete one, so the required broker policy check gives it to the apply workflow alone, and a
-  change to that workflow, its script or its policy is reviewed first.
+  or delete one, so the required broker policy check gives write access to secrets to the apply
+  workflow alone, and a change to that workflow, its script or its policy is reviewed first. Write
+  access to variables also goes to Crossplane (decision 10), under the same check.
 - A removed value cannot be brought back. The refusals of decision 9 are there for that, and each entry
   says how to get a new value before it is ever removed.
 - The check does not cover deploy keys or Codespaces. Deploy keys are switched off for the whole
@@ -173,3 +185,5 @@ workflow.
   3. The Marketplace token moves, then the registry token.
   4. Each secret that stays is moved to its place when it is next rotated.
   5. The check covers variables, and the apply workflow takes over what was done by hand.
+  6. Variable values move into Git as Crossplane resources (decision 10). Done on 2026-12-06: both
+     existing variables were adopted unchanged (devantler-tech/.github#1112).
