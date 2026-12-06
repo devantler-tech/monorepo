@@ -121,20 +121,40 @@ A paced run is short, so while several in a row are paced `codex-lane-liveness.s
 `sibling-lane-watch.sh` read UNKNOWN. That is neither an outage nor proof of work, and no rule that
 needs a live or a dead sibling may act on it.
 
-### The kagent lane (in-cluster, one entry)
+### The kagent lane (in-cluster)
 
 The `kagent` lane (instance `kagent-cluster`, monorepo#4866,
-ADR 0014 (`docs/adr/0014-kagent-claude-api-credit-lane.md`)) is not a host lane. It runs inside
-the platform cluster from a single kagent scheduled run, which starts the lane's kagent agent at
-05:15 and 17:15 (Europe/Copenhagen) with the same thin prompt the host entries use. A Job in
-the platform repository keeps that schedule equal to its manifest, and each run shows in the kagent
-UI. Its row in the AGENTS.md cadence table is its schedule. Its pacing is the monthly credit, not a
-subscription window: a run has no time limit and goes until the agent ends it, and the month's
-credit is the hard stop (spend and inference guide, *kagent credit lane*). So it never reads
-`get_usage`, *Weekly pacing* does not apply, and neither do the two-entry rules below. While the
-schedule is paused the lane is not scheduled at all.
+ADR 0014 (`docs/adr/0014-kagent-claude-api-credit-lane.md`), ADR 0015) is not a host lane. It runs inside
+the platform cluster from kagent scheduled runs, one Agent for each role and provider. Each schedule starts
+its Agent with a thin prompt that names the schedule and the Agent. A Job in the platform repository keeps
+the schedules equal to their manifests, and each run shows in the kagent UI. Its row in the AGENTS.md cadence
+table sums these schedules for each role:
 
-**The pace uses the credit up** (maintainer direction 2026-11-29). Unused credit is lost at the end
+| Provider | Agentic Engineer | Agent Improver | What stops it |
+|---|---|---|---|
+| `claude-api` | 05:15 and 17:15 (`agentic-engineer-daily`) | — | the month's API credit |
+| `claude-subscription` | every three hours at `:50` (`agentic-engineer-claude-subscription`) | 06:00 and 18:00 (`agent-improver-claude-subscription`) | the plan's limits, at a low pace |
+
+Times are Europe/Copenhagen. A run has no time limit and goes until the agent ends it. No kagent run reads
+`get_usage`, so *Weekly pacing* does not apply, and neither do the two-entry rules below. A paused
+schedule is not scheduled at all.
+
+**The subscription runs at a low pace** (maintainer decision 2026-12-06). It shares the account's weekly
+allowance with the maintainer's own sessions, and a kagent run cannot read that allowance: `get_usage` is a
+tool of the desktop app, and the subscription's sign-in may not read Anthropic's usage page. At the Claude
+row's pace the host lane ran out early, after 5.3 days unpaced and after 4.5 days with one entry
+paced (*Weekly pacing*). So the lane stays at this pace until its harness reads the weekly window
+from Claude Code's own rate-limit events and skips a run that is ahead of the week, as *Weekly
+pacing* does on the host. Then it moves to the Claude row's pace.
+
+**Every subscription run is a whole run of its role**, with no focus runs. The harness restores the role's
+memory into the folder `LANE_MEMORY_DIR` names before the run and saves it when the run ends, one store for
+each role. So a run takes no lease and uploads no memory itself, and it leaves no report in a store: its
+outcome is in the kagent UI and in what it did on GitHub.
+
+The rest of this section is the `claude-api` schedule's.
+
+**Its pace uses the credit up** (maintainer direction 2026-11-29). Unused credit is lost at the end
 of the month, so the workspace limit, not the calendar, should end it. The 54 runs of 29 and 30
 November 2026 cost $2.84 on average, helpers included: $0.92 to $5.35, the two full runs among them $2.49 and
 $3.89. At that cost two runs a day spend about $175 a month. By 1 December 2026 no run had reached the
@@ -209,12 +229,13 @@ cannot parse exits `2`, never an empty list. The other checks treat the lane lik
   tell. A later run's transcript without its report reads as `NOT-PRODUCING`. Once a month's credit is used
   up the lane runs nothing until the next month, so a `NOT-PRODUCING` in the last days of a month
   can be that and not a defect. While this table row says `suspended`, the verdict is `NOT-SCHEDULED` with exit `2`, and
-  the store is not read: the lane is neither producing nor down. `sibling-lane-watch.sh` watches
+  the store is not read: the lane is neither producing nor down. It reads the `claude-api` schedule's
+  store only, since the subscription's runs leave no report there. `sibling-lane-watch.sh` watches
   only the host lanes.
-- **Drift:** `agent-telemetry.sh --section drift` reads this row as one engineer entry, which starts the
-  row's runs a day, with no improver entry, prints it as `UNOBSERVED` because its schedule is not on this host, and keeps it
-  out of the local start figures. Any other cell shape is `UNKNOWN`. It is never a `MATCH`, and
-  never `DRIFT` for having one entry.
+- **Drift:** `agent-telemetry.sh --section drift` reads this row as the lane's schedules summed: the
+  engineer's runs a day and the improver's (`none` while that cell is `—`). It prints them as `UNOBSERVED`
+  because the schedules are not on this host, and keeps them out of the local start figures. Any other
+  cell shape is `UNKNOWN`. It is never a `MATCH`, and never `DRIFT`.
 - **Telemetry:** the transcript sections' banner names `kagent-cluster: UNOBSERVED`. No figure in
   them counts the lane, so a zero there says nothing about it.
 

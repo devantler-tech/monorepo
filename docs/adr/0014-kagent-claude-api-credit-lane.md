@@ -140,3 +140,10 @@ The maintainer decided on 2026-11-07:
   ([platform#6923](https://github.com/devantler-tech/platform/pull/6923)). What will be left is
   measured on the 20th of each month, and the pace raised for the rest of that month when more than
   $10 would go unused (cadence guide, *The kagent lane*).
+- **2026-12-06: the lane runs the Agent Improver too, and on the Claude subscription.** Decision 1
+  kept the Agent Improver on the host lanes. ADR 0015 moves both roles of every provider into the
+  cluster, so the `kagent-cluster` instance now holds the Agent Improver role as well, with one Agent
+  and one schedule for each role and provider (cadence guide, *The kagent lane*). This record still
+  governs the `claude-api` schedule. The Claude subscription's schedules start at a low pace, because
+  no kagent run can read the weekly allowance it shares with the maintainer's own sessions yet
+  (maintainer decision 2026-12-06).
