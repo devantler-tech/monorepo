@@ -435,6 +435,33 @@ if [ "${rc}" -eq 2 ] && grep -q 'cannot tell how CI runs' <<<"${out}" \
 else bad "lint-only test was not exit 2: ${out} (rc=${rc})"; fi
 rm -rf lf lo .github/workflows/lintfirst.yaml scripts/lintfirst.test.sh scripts/lintonly.test.sh
 
+mkdir -p .claude/scripts
+printf 'exit 0\n' > .claude/scripts/partitioned.test.sh
+cat > .github/workflows/partitioned.yaml <<'EOF'
+jobs:
+  changes:
+    steps:
+      - uses: dorny/paths-filter@0000000000000000000000000000000000000000
+        with:
+          filters: |
+            partitioned:
+              - '.claude/scripts/partitioned.test.sh'
+  test-partitioned:
+    if: needs.changes.outputs.partitioned == 'true'
+    steps:
+      - run: bash .claude/scripts/test-partitions.sh --suite .claude/scripts/partitioned.test.sh --jobs 4
+EOF
+out="$(run --ci-file .github/workflows/partitioned.yaml --all --list-json)"; rc=$?
+if [ "${rc}" -eq 0 ] && jq -e 'length == 1 and .[0].path == ".claude/scripts/partitioned.test.sh" and .[0].how == "bash"' >/dev/null <<<"${out}"; then
+  ok "a literal partitioned suite is selected as a Bash test"
+else bad "partitioned suite was not selected: ${out} (rc=${rc})"; fi
+sed 's/--jobs 4/--jobs 5/' .github/workflows/partitioned.yaml > .github/workflows/invalid-partition.yaml
+out="$(run --ci-file .github/workflows/invalid-partition.yaml --all --list 2>&1)"; rc=$?
+if [ "${rc}" -eq 2 ] && grep -q 'cannot tell how CI runs' <<<"${out}"; then
+  ok "invalid partition arguments remain an unproven test invocation"
+else bad "invalid partition arguments were accepted: ${out} (rc=${rc})"; fi
+rm -f .github/workflows/partitioned.yaml .github/workflows/invalid-partition.yaml .claude/scripts/partitioned.test.sh
+
 cat > .github/workflows/negcond.yaml <<'EOF'
 jobs:
   changes:
