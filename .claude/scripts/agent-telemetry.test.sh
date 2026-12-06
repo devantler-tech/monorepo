@@ -1840,10 +1840,10 @@ check "proves staggered local starts"      "$OUT" "local simultaneous starts/day
 check "proves hourly engineer slots"       "$OUT" "local engineer slots scheduled/day: 48"
 
 # ── the kagent lane's cadence row (monorepo#4870) ─────────────────────────────
-# The in-cluster lane has ONE engineer entry a day and no improver entry, unlike
-# the host lanes' two engineer entries an hour. Its row must neither break the
-# host comparisons nor read as drift for having one entry, and it stays out of
-# the local start figures. Its schedule is in the cluster, so it is UNOBSERVED.
+# The in-cluster lane's row sums its kagent schedules for each role, unlike the
+# host lanes' two engineer entries an hour. Its row must neither break the host
+# comparisons nor read as drift for its shape, and it stays out of the local
+# start figures. Its schedule is in the cluster, so it is UNOBSERVED.
 # The base fixture carries the kagent row, as the real AGENTS.md does.
 OUT=$(run --section drift); kagent_drift_rc=$?
 if [ "$kagent_drift_rc" -eq 0 ]; then ok "kagent row: drift still completes"
@@ -1853,7 +1853,7 @@ check "kagent row: the Claude improver still matches" "$OUT" "claude improver: e
 check "kagent row: the Codex engineer still matches"  "$OUT" "codex engineer:  expected=*@10 actual=*@10 MATCH"
 check "kagent row: the Codex improver still matches"  "$OUT" "codex improver:  expected=7,19@0 actual=7,19@0 MATCH"
 check "kagent row: one entry a day, suspended, reported UNOBSERVED" "$OUT" \
-  "kagent engineer: expected=1/day entries=1 state=suspended improver=none UNOBSERVED"
+  "kagent engineer: expected=1/day state=suspended improver=none UNOBSERVED"
 nocheck "kagent row: one entry a day is not drift" "$OUT" "DRIFT: kagent"
 nocheck "kagent row: a readable row is not unknown" "$OUT" "UNKNOWN: kagent"
 nocheck "kagent row: never a MATCH, which would claim a comparison nobody made" "$OUT" "kagent engineer: expected=1/day actual="
@@ -1863,15 +1863,22 @@ cp "$FIX/monorepo/AGENTS.md" "$FIX/monorepo/AGENTS.md.with-kagent"
 sed -i.bak 's/| 1 run\/day; suspended |/| 1 run\/day |/' "$FIX/monorepo/AGENTS.md"
 OUT=$(run --section drift)
 check "kagent row: a resumed lane reads as scheduled, one entry a day" "$OUT" \
-  "kagent engineer: expected=1/day entries=1 state=scheduled improver=none UNOBSERVED"
-# The lane's one entry can start several runs a day, and the pace is printed as the row gives it.
+  "kagent engineer: expected=1/day state=scheduled improver=none UNOBSERVED"
+# The lane's schedules can start several runs a day, and the pace is printed as the row gives it.
 for kagent_pace in 3 24; do
   sed -i.bak -E "s/\\| [0-9]+ runs?\\/day \\|/| $kagent_pace runs\\/day |/" "$FIX/monorepo/AGENTS.md"
   OUT=$(run --section drift)
   check "kagent row: $kagent_pace runs a day from one entry" "$OUT" \
-    "kagent engineer: expected=$kagent_pace/day entries=1 state=scheduled improver=none UNOBSERVED"
+    "kagent engineer: expected=$kagent_pace/day state=scheduled improver=none UNOBSERVED"
   nocheck "kagent row: $kagent_pace runs a day is not drift" "$OUT" "DRIFT: kagent"
 done
+# The improver cell sums the lane's improver schedules, and is printed as the row gives it.
+sed -i.bak -E "s/\\| 24 runs\\/day \\| — \\|/| 24 runs\\/day | 2 runs\\/day |/" "$FIX/monorepo/AGENTS.md"
+OUT=$(run --section drift)
+check "kagent row: an improver pace is read from the row" "$OUT" \
+  "kagent engineer: expected=24/day state=scheduled improver=2/day UNOBSERVED"
+nocheck "kagent row: an improver pace is not drift" "$OUT" "DRIFT: kagent"
+sed -i.bak -E "s/\\| 24 runs\\/day \\| 2 runs\\/day \\|/| 24 runs\\/day | — |/" "$FIX/monorepo/AGENTS.md"
 # An unreadable row is an unreadable input, so drift exits 2 (UNKNOWN), never 0.
 sed -i.bak 's/| 24 runs\/day |/| 25 runs\/day |/' "$FIX/monorepo/AGENTS.md"
 OUT=$(run --section drift); kagent_drift_rc=$?
@@ -1893,7 +1900,8 @@ cp "$FIX/monorepo/AGENTS.md.with-kagent" "$FIX/monorepo/AGENTS.md"
 KAGENT_ODD=$(fixture_script_path kagent-odd-cadence) || exit 1
 cp "$TARGET" "$KAGENT_ODD" || exit 1
 for kagent_odd in 'engineer=3/day state=odd improver=none' 'engineer=25/day state=scheduled improver=none' \
-  'engineer=0/day state=scheduled improver=none'; do
+  'engineer=0/day state=scheduled improver=none' 'engineer=3/day state=scheduled improver=25/day' \
+  'engineer=3/day state=scheduled improver=06:00'; do
 printf '#!/usr/bin/env bash\necho "%s"\n' "$kagent_odd" >"${KAGENT_ODD%/*}/kagent-lane-runs.sh"
 OUT=$(TARGET="$KAGENT_ODD" run --section drift); kagent_drift_rc=$?
 check "kagent row: an unrecognised reader answer is unknown" "$OUT" \

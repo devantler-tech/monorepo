@@ -21,7 +21,7 @@
         {"cli": "app/botantler-2", "rest": "botantler-2[bot]", "graphql": "botantler-2", "search": "app/botantler-2"}
       ],
       "definitionAdapter": "claude",
-      "roles": ["agentic-engineer"]
+      "roles": ["agentic-engineer", "agent-improver"]
     }
   }
 }
