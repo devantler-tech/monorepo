@@ -115,9 +115,9 @@ controls apply to the Agent Improver before its production schedule starts:
   cost: the run prompt runs them in the foreground and uploads their transcripts
   ([platform#6262](https://github.com/devantler-tech/platform/pull/6262),
   [platform#6310](https://github.com/devantler-tech/platform/pull/6310)).
-- **Paced to use the credit, with no time limit:** the runs of the cadence table's row, one at a
+- **Paced to use the credit, with no time limit:** the `claude-api` schedule's runs, one at a
   time, so that each month's credit is used and none is lost
-  ([cadence guide](cadence.md#the-kagent-lane-in-cluster-one-entry); maintainer direction
+  ([cadence guide](cadence.md#the-kagent-lane-in-cluster); maintainer direction
   2026-11-29, which replaced one run a day). A run goes until the agent ends it: cutting one off mid-task wastes what it has already spent (maintainer decision
   2026-11-09, which replaced the earlier cap of about $6 a run). An API workspace spend limit equal to
   the credit is the lane's only spend cap and the hard stop; the maintainer confirms it before the

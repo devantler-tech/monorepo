@@ -56,10 +56,11 @@
 #               so a healthy lane's newest finished run can be two UTC dates old. The line also says
 #               whether that run left its transcript.
 #   cadence     The lane's cadence row in a compact form (`engineer=<N>/day state=<scheduled|suspended>
-#               improver=none`), read the same way the liveness verdict reads it. agent-telemetry.sh's
-#               drift section prints it. The lane has ONE engineer entry, which starts N runs a day, and no
-#               improver entry, unlike the host lanes' two engineer entries an hour; any other cell is
-#               unreadable.
+#               improver=<none|M/day>`), read the same way the liveness verdict reads it. agent-telemetry.sh's
+#               drift section prints it. Each cell sums the lane's kagent schedules for that role across
+#               its providers (cadence guide, *The kagent lane*), unlike the host lanes' two engineer
+#               entries an hour; any other cell is unreadable. The liveness verdict reads the API-credit
+#               schedule's store only.
 #
 #   --agents-md defaults to the AGENTS.md at the root of this checkout. --today defaults to the
 #   current UTC date. KUBECTL overrides the kubectl binary; the tests use it to serve recorded
@@ -194,7 +195,8 @@ fi
 # cadence_row <AGENTS.md> — the lane's cadence row, compact. Exactly one row in the *Cadence & focus*
 # section must name the lane (`**kagent**` and `kagent/*`), and its cells are accepted only as a
 # whole: the engineer cell `1 run/day` or `<2-24> runs/day`, optionally `; suspended`, and the improver
-# cell `—`. A cell this reader does not recognise is unreadable, never a guess.
+# cell `—` or `1 run/day` or `<2-24> runs/day`. Each cell is the sum of the lane's schedules for that role
+# across its providers. A cell this reader does not recognise is unreadable, never a guess.
 cadence_row() {
   [ -f "$1" ] || return 1
   awk -F'|' '
@@ -214,16 +216,22 @@ cadence_row() {
       state = "scheduled"
       if (sub(/; suspended$/, "", engineer)) state = "suspended"
       if (engineer !~ /^(1 run|([2-9]|1[0-9]|2[0-4]) runs)\/day$/) exit 1
-      if (improver != "\342\200\224") exit 1
+      improved = "none"
+      if (improver != "\342\200\224") {
+        gsub(/`/, "", improver)
+        if (improver !~ /^(1 run|([2-9]|1[0-9]|2[0-4]) runs)\/day$/) exit 1
+        split(improver, ipace, " ")
+        improved = ipace[1] "/day"
+      }
       split(engineer, pace, " ")
-      print "engineer=" pace[1] "/day state=" state " improver=none"
+      print "engineer=" pace[1] "/day state=" state " improver=" improved
     }
   ' "$1"
 }
 
 if [ "$MODE" = cadence ]; then
   row=$(cadence_row "$agents_md") || {
-    echo "kagent-lane-runs: UNKNOWN: the kagent row of the AGENTS.md cadence table is missing or unreadable (expected \"1 run/day\" or \"<2-24> runs/day\", optionally \"; suspended\", and \"—\" for the improver)" >&2
+    echo "kagent-lane-runs: UNKNOWN: the kagent row of the AGENTS.md cadence table is missing or unreadable (expected \"1 run/day\" or \"<2-24> runs/day\", optionally \"; suspended\", and \"—\" or a pace a day for the improver)" >&2
     finish 2
   }
   printf '%s\n' "$row"

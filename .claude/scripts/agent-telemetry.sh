@@ -7194,7 +7194,7 @@ if want drift; then
   fi
 
   echo
-  echo "  cadence table vs the runtime schedule pointers (two engineer entries and one improver entry a host lane; the kagent lane: one entry):"
+  echo "  cadence table vs the runtime schedule pointers (two engineer entries and one improver entry a host lane; the kagent lane: its schedules summed):"
 
   # Canonicalise schedule slots for exact comparison. The compact form is
   # "hours@minutes" (for example 0,12@0), with * representing every hour.
@@ -7989,25 +7989,30 @@ if want drift; then
     "$CODEX_IMPROVER_POINTER_ACTUAL" "$CODEX_IMPROVER_STORE_ACTUAL" \
     "$CODEX_IMPROVER_LOADER" "$CODEX_AUTOMATION_STORE" "$CODEX_IMPROVER_MARKER" "$CODEX_IMPROVER_BASELINE"
 
-  # The kagent lane (monorepo#4866, #4870) is not a host lane. It has ONE engineer
-  # entry, a kagent scheduled run in the platform cluster, however many runs a day, and no
-  # improver entry, so none of the two-entry and hourly rules above apply to it.
+  # The kagent lane (monorepo#4866, #4870) is not a host lane. Its row sums its kagent
+  # scheduled runs in the platform cluster for each role across its providers: the engineer
+  # runs a day and the improver runs a day, if any. None of the two-entry and hourly rules above
+  # apply to it.
   # Its schedule is not on this host, so there is no pointer or store to compare
   # with: its row is read, through the same reader its liveness check uses, and
-  # reported as UNOBSERVED. It never counts as a MATCH, never as DRIFT for having
-  # one entry, and never enters the local start figures below, which count the
+  # reported as UNOBSERVED. It never counts as a MATCH, never as DRIFT for its
+  # shape, and never enters the local start figures below, which count the
   # starts this host's schedulers make.
   if KAGENT_CADENCE=$(bash "$SCRIPT_DIR/kagent-lane-runs.sh" cadence --agents-md "$AGENTS_MD" 2>/dev/null); then
-    case "$KAGENT_CADENCE" in
-      "engineer="[1-9]"/day state=scheduled improver=none"|"engineer="[1-9]"/day state=suspended improver=none"|\
-      "engineer="1[0-9]"/day state=scheduled improver=none"|"engineer="1[0-9]"/day state=suspended improver=none"|\
-      "engineer="2[0-4]"/day state=scheduled improver=none"|"engineer="2[0-4]"/day state=suspended improver=none")
+    if [[ "$KAGENT_CADENCE" =~ ^engineer=([1-9]|1[0-9]|2[0-4])/day\ state=(scheduled|suspended)\ improver=(none|([1-9]|1[0-9]|2[0-4])/day)$ ]]; then
+      KAGENT_CADENCE_READ=1
+    else
+      KAGENT_CADENCE_READ=0
+    fi
+    case "$KAGENT_CADENCE_READ" in
+      1)
         KAGENT_STATE=${KAGENT_CADENCE#*state=}
         KAGENT_STATE=${KAGENT_STATE%% *}
         KAGENT_PACE=${KAGENT_CADENCE#engineer=}
         KAGENT_PACE=${KAGENT_PACE%% *}
-        printf '    %-16s expected=%s entries=1 state=%s improver=none UNOBSERVED (in-cluster schedule, not on this host; kagent-lane-runs.sh liveness reads its runs)\n' \
-          "kagent engineer:" "$KAGENT_PACE" "$KAGENT_STATE" ;;
+        KAGENT_IMPROVER=${KAGENT_CADENCE##*improver=}
+        printf '    %-16s expected=%s state=%s improver=%s UNOBSERVED (in-cluster schedules, not on this host; kagent-lane-runs.sh liveness reads the API-credit runs)\n' \
+          "kagent engineer:" "$KAGENT_PACE" "$KAGENT_STATE" "$KAGENT_IMPROVER" ;;
       *) echo "    UNKNOWN: kagent engineer schedule unreadable from the AGENTS.md cadence table"
          main_rc=2 ;;
     esac

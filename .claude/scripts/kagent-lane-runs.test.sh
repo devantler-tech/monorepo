@@ -528,8 +528,8 @@ expect "a suspended row reads as one entry a day, suspended" 0 "engineer=1/day s
 run cadence
 expect "the real AGENTS.md row is readable" 0 "/day state="
 asserts=$((asserts + 1))
-if grep -qxE 'engineer=([1-9]|1[0-9]|2[0-4])/day state=(scheduled|suspended) improver=none' <<<"$out"; then
-  pass "the real AGENTS.md row reads as a daily pace and no improver entry"
+if grep -qxE 'engineer=([1-9]|1[0-9]|2[0-4])/day state=(scheduled|suspended) improver=(none|([1-9]|1[0-9]|2[0-4])/day)' <<<"$out"; then
+  pass "the real AGENTS.md row reads as a daily engineer pace and an improver pace or none"
 else note_fail "the real AGENTS.md row reads as: $out"; fi
 for n in 2 3 9 10 19 20 24; do
   cadence_md "$n runs/day" >"$FAKE/AGENTS.md"
@@ -550,6 +550,19 @@ done
 cadence_md '1 run/day' '06:00' >"$FAKE/AGENTS.md"
 run cadence --agents-md "$FAKE/AGENTS.md"
 expect "an improver schedule on the kagent row is unreadable" 2 - "missing or unreadable"
+# The improver cell sums the lane's improver schedules across its providers, as runs a day.
+for n in 1 2 4 24; do
+  if [ "$n" = 1 ]; then cell='1 run/day'; else cell="$n runs/day"; fi
+  cadence_md '10 runs/day' "$cell" >"$FAKE/AGENTS.md"
+  run cadence --agents-md "$FAKE/AGENTS.md"
+  expect "an improver cell of '$cell' is readable" 0 "engineer=10/day state=scheduled improver=$n/day"
+done
+for bad in '0 runs/day' '1 runs/day' '25 runs/day' '2 runs/day; suspended' '00:00, 12:00'; do
+  cadence_md '10 runs/day' "$bad" >"$FAKE/AGENTS.md"
+  run cadence --agents-md "$FAKE/AGENTS.md"
+  expect "an improver cell of '$bad' is unreadable" 2 - "missing or unreadable"
+  no_stdout "an unreadable improver cell '$bad' prints no cadence"
+done
 # Two rows, both inside the cadence section and none outside it, so only the one-row rule can
 # refuse this fixture. The insert lands just before the next heading, which ends the section.
 cadence_md '1 run/day' >"$FAKE/AGENTS.md"
