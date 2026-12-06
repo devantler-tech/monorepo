@@ -134,6 +134,7 @@ table sums these schedules for each role:
 |---|---|---|---|
 | `claude-api` | 05:15 and 17:15 (`agentic-engineer-daily`) | — | the month's API credit |
 | `claude-subscription` | every three hours at `:50` (`agentic-engineer-claude-subscription`) | 06:00 and 18:00 (`agent-improver-claude-subscription`) | the plan's limits, at a low pace |
+| `openai-api` | every three hours at `:20` from 02:20 (`agentic-engineer-openai-api`) | 09:00 and 21:00 (`agent-improver-openai-api`) | the API project's hard limit, at a low pace |
 
 Times are Europe/Copenhagen. A run has no time limit and goes until the agent ends it. No kagent run reads
 `get_usage`, so *Weekly pacing* does not apply, and neither do the two-entry rules below. A paused
@@ -147,10 +148,15 @@ paced (*Weekly pacing*). So the lane stays at this pace until its harness reads 
 from Claude Code's own rate-limit events and skips a run that is ahead of the week, as *Weekly
 pacing* does on the host. Then it moves to the Claude row's pace.
 
-**Every subscription run is a whole run of its role**, with no focus runs. The harness restores the role's
-memory into the folder `LANE_MEMORY_DIR` names before the run and saves it after a successful run, one store
-for each role ([durable memory](durable-memory.md)). So a run takes no lease and uploads no memory itself, and it leaves no report in a store: its
-outcome is in the kagent UI and in what it did on GitHub.
+**The `openai-api` schedule runs at the same low pace** until its runs are proven (maintainer decision
+2026-12-06). Its spend is capped by the OpenAI project's hard limit. Its Engineer runs halfway between the
+subscription's, because both providers share the role's memory and a run waits while the other holds it.
+
+**Every `claude-subscription` and `openai-api` run is a whole run of its role**, with no focus runs. The
+harness restores the role's memory into the folder `LANE_MEMORY_DIR` names before the run and saves it after
+a successful run, one store for each role, which both providers share ([durable memory](durable-memory.md)).
+So a run takes no lease and uploads no memory itself, and it leaves no report in a store: its outcome is in
+the kagent UI and in what it did on GitHub.
 
 The rest of this section is the `claude-api` schedule's.
 
