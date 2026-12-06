@@ -50,6 +50,30 @@ case_ wired 0 "all 1 contract tests" "jobs:
           bash .claude/scripts/a.test.sh
 $self_step" 'a.test.sh=true'
 
+case_ partition-runner 0 "all 1 contract tests" "jobs:
+  test-a:
+    steps:
+      - run: bash .claude/scripts/test-partitions.sh --suite .claude/scripts/a.test.sh --jobs 4
+$self_step" 'a.test.sh=true'
+
+case_ partition-runner-parse-only 1 "NOT-INVOKED a.test.sh" "jobs:
+  test-a:
+    steps:
+      - run: bash -n .claude/scripts/test-partitions.sh --suite .claude/scripts/a.test.sh --jobs 4
+$self_step" 'a.test.sh=true'
+
+case_ partition-runner-invalid-worker-count 1 "NOT-INVOKED a.test.sh" "jobs:
+  test-a:
+    steps:
+      - run: bash .claude/scripts/test-partitions.sh --suite .claude/scripts/a.test.sh --jobs 5
+$self_step" 'a.test.sh=true'
+
+case_ partition-runner-duplicate-suite 1 "NOT-INVOKED a.test.sh" "jobs:
+  test-a:
+    steps:
+      - run: bash .claude/scripts/test-partitions.sh --suite .claude/scripts/a.test.sh --jobs 4 --suite elsewhere
+$self_step" 'a.test.sh=true'
+
 case_ run-step-deleted 1 "NOT-INVOKED a.test.sh: job(s) test-a are wired to it" "jobs:
   test-a:
     steps:

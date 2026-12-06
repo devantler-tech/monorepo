@@ -133,10 +133,19 @@ targets() {
     function emit(l,   n, cmds, i, w, nw, j, t) {
       n = split(commands(l), cmds, SEP)
       for (i = 1; i <= n; i++) {
+        sub(/[ \t]+$/, "", cmds[i])
         nw = split(cmds[i], w, /[ \t]+/)
         j = 1
         while (j <= nw && (w[j] == "" || w[j] ~ /^(if|then|do|else|elif|while|until|time|!|\(|\{)$/ || w[j] ~ /^[A-Za-z_][A-Za-z0-9_]*=/)) j++
         if (j > nw) continue
+        # The reviewed partition runner verifies that its literal suite runs every registered case.
+        # Count only its exact workflow form, with no alternate command, options, or extra arguments.
+        if (cmds[i] ~ /^[ \t]*bash[ \t]/ && j + 5 == nw &&
+            w[j+1] == ".claude/scripts/test-partitions.sh" && w[j+2] == "--suite" &&
+            w[j+3] ~ /^\.claude\/scripts\/[A-Za-z0-9_.-]+\.test\.sh$/ &&
+            w[j+4] == "--jobs" && w[j+5] ~ /^[1-4]$/) {
+          print w[j+3]
+        }
         if (w[j] ~ /^(bash|sh|source|\.)$/) {
           j++
           while (j <= nw) {
