@@ -9,6 +9,8 @@
 #
 # Runs against synthetic fixtures in an isolated temp HOME, so the tests neither
 # read the real agent corpus nor depend on whatever happens to be in it today.
+# With no arguments, run every case in source order. The partition runner uses
+# --list-cases and --run-cases <expected> <receipt> to divide that same registry.
 set -uo pipefail
 # A Git hook can export these; each would redirect every fixture command into
 # the caller's repository. Git names its own routing variables.
@@ -51,6 +53,7 @@ dispatch_rec() {
   printf '{"type":"user","timestamp":"%s","message":{"content":[{"type":"text","text":"<scheduled-task name=\\"%s\\" file=\\"/x/SKILL.md\\">\\nrun\\n</scheduled-task>"}]}}\n' "$2" "$1"
 }
 
+setup_portfolio_fixture() {
 FIX=$(mktemp -d)
 trap 'rm -rf "$FIX"' EXIT
 
@@ -88,6 +91,8 @@ for name in keen-proskuriakova-4c1726 admiring-babbage-4af60d wizardly-ellis-19c
   git -C "$BOUNDARY_ROOT/.claude/worktrees/$name" init -q
   git -C "$BOUNDARY_ROOT/.claude/worktrees/$name" remote add origin https://github.com/devantler-tech/monorepo.git
 done
+
+}
 
 # Copied collector mutations still load a complete reviewed consumer contract.
 # Their source text differs only by the intended mutation, so existing
@@ -142,6 +147,7 @@ fixture_project_bindings() {
   done
 }
 
+t_fixture_setup_failures() {
 echo 'fixture setup failures remain failures'
 touch "$FIX/fixture-parent-file"
 fixture_out=$(FIX="$FIX/fixture-parent-file" fixture_script_path bad-parent 2>/dev/null)
@@ -159,6 +165,8 @@ else
   bad 'fixture copy failure returns no usable collector path' "exit=$fixture_rc output=$fixture_out"
 fi
 
+}
+
 # The fixtures model ONE engineer entry a lane, and a case that needs more names
 # them. The script's own default is the two entries each lane is deployed with
 # (monorepo#4116), which the fixtures do not hold, so the suite pins the one-entry
@@ -166,6 +174,7 @@ fi
 export CLAUDE_ENGINEER_ENTRIES=daily-ai-assistant
 export CODEX_ENGINEER_ENTRIES=daily-ai-engineer
 
+t_excluded_payload_budget() {
 # monorepo#2740: ordinary raw records must avoid the expensive structural walk.
 # Instrument only the real parse operation on synthetic data; output equivalence
 # and encoded-kind controls protect the mask's existing visibility boundary.
@@ -561,6 +570,8 @@ for kind in content runtime mixed; do
 done
 # End empty-runtime normalisation regression.
 
+}
+
 # Credential samples are ASSEMBLED AT RUNTIME and written into fixtures via
 # placeholder substitution, so no credential-shaped literal ever exists in this
 # file. GitHub push protection blocks a repository containing one — correctly,
@@ -648,6 +659,7 @@ ex() { printf '%s' "$1" | sed \
       -e "s|__GHPPAD2__|$S_GHPPAD2|g" \
       -e "s|__GEN__|$S_GEN|g"; }
 
+setup_miner_fixture() {
 # ── fixtures ──────────────────────────────────────────────────────────────────
 mkdir -p "$FIX/projects/${FIX_SLUG}-proj-a" "$FIX/codex/automations/daily-ai-engineer" \
          "$FIX/codex/automations/agent-improver" \
@@ -769,6 +781,8 @@ Definition PRs: their separate human promotion gate was retired by maintainer di
 | **kagent** — `kagent/*` | 1 run/day; suspended | — |
 EOF
 mkdir -p "$FIX/monorepo/.claude"
+}
+
 
 run() {
   fixture_project_bindings "$FIX/projects" || exit 1
@@ -791,24 +805,10 @@ run() {
   CODEX_IMPROVER_MARKER_BASELINE="${CODEX_IMPROVER_MARKER_BASELINE-1785222863000}" \
   bash "$TARGET" --since-days 3650 --max-files 50 "$@" 2>&1
 }
-
-echo "agent-telemetry.sh"
-
-HELP_OUT=$(bash "$TARGET" --help 2>&1)
-check "help documents the bounded safety timeout" "$HELP_OUT" "--safety-timeout-seconds N"
-mkdir -p "$FIX/help-read-fail"
-cat > "$FIX/help-read-fail/awk" <<'EOF'
-#!/usr/bin/env bash
-exit 2
-EOF
-chmod +x "$FIX/help-read-fail/awk"
-PATH="$FIX/help-read-fail:$PATH" bash "$TARGET" --help >/dev/null 2>&1
-help_read_failed_rc=$?
-if [ "$help_read_failed_rc" -eq 2 ]; then
-  ok "an unreadable help source exits UNKNOWN/2"
-else
-  bad "an unreadable help source exits UNKNOWN/2" "rc=$help_read_failed_rc"
-fi
+# These fixtures are exercised by more than one case. Build them in every
+# worker so an assigned case never needs an earlier case to run first.
+setup_dependent_fixtures() {
+mkdir -p "$FIX/dh-recwin"
 
 # Registry joins are independent of native transcript adapters. Exercise the
 # forge response boundary with neutral names and exact CLI identities.
@@ -975,6 +975,198 @@ outcomes_run() {
   CODEX_HOME="$FIX/outcomes/no-codex" \
   bash "$TARGET" --section outcomes --instances "$FIX/outcomes/instances.json" "$@" 2>&1
 }
+
+mkdir -p "$FIX/cxonly/sessions" "$FIX/empty"
+printf '%s\n' "{\"type\":\"session_meta\",\"payload\":{\"cwd\":\"$FIX/cxonly\"}}" \
+  > "$FIX/cxonly/sessions/r.jsonl"
+printf '%s\n' '{"type":"response_item","payload":{"type":"function_call","arguments":"{\"command\":\"sleep 45\"}"}}' \
+  >> "$FIX/cxonly/sessions/r.jsonl"
+printf '%s\n' '{"type":"response_item","payload":{"type":"function_call_output","output":"__AWS__"}}' \
+  >> "$FIX/cxonly/sessions/r.jsonl"
+subst "$FIX/cxonly/sessions/r.jsonl"
+
+# The REAL Codex shape: custom_tool_call name=exec, .input is JavaScript source.
+# An invented JSON fixture passed for two rounds while this shape went unparsed.
+mkdir -p "$FIX/cxreal/sessions"
+printf '%s\n' "{\"type\":\"session_meta\",\"payload\":{\"cwd\":\"$FIX/cxreal\"}}" > "$FIX/cxreal/sessions/r.jsonl"
+cat >> "$FIX/cxreal/sessions/r.jsonl" <<'EOF'
+{"type":"response_item","payload":{"type":"custom_tool_call","name":"exec","input":"const r = await tools.exec_command({\n  cmd: \"sleep 77\",\n  yield_time_ms: 1000\n});"}}
+EOF
+
+# Codex denials/collisions carry no is_error flag; requiring one reported ZERO
+# guard firings and ZERO races for that instance.
+mkdir -p "$FIX/cxdeny/sessions"
+printf '%s\n' "{\"type\":\"session_meta\",\"payload\":{\"cwd\":\"$FIX/cxdeny\"}}" > "$FIX/cxdeny/sessions/r.jsonl"
+cat >> "$FIX/cxdeny/sessions/r.jsonl" <<'EOF'
+{"type":"response_item","payload":{"type":"function_call_output","output":"Blocked: sleep 60 followed by: cat x"}}
+{"type":"response_item","payload":{"type":"function_call_output","output":"has been modified since read"}}
+EOF
+
+mkdir -p "$FIX/credcandidate" "$FIX/candidate-shim" "$FIX/candidate-all" "$FIX/candidate-fail"
+candidate_real_grep=$(command -v grep)
+
+cat > "$FIX/candidate-fail/rg" <<'EOF'
+#!/usr/bin/env bash
+exit 2
+EOF
+
+real_awk=$(command -v awk)
+
+mkdir -p "$FIX/dh-onlyother"
+{ dispatch_rec agent-improver 2026-08-01T12:30:00.000Z
+  cat <<'EOF'
+{"type":"assistant","timestamp":"2026-08-01T12:30:01.000Z","message":{"stop_reason":"end_turn","content":[{"type":"tool_use","id":"aa1","name":"Bash","input":{"command":"echo improver"}}]}}
+EOF
+} > "$FIX/dh-onlyother/improver.jsonl"
+
+mkdir -p "$FIX/dh-capdiv/subagents"
+{ dispatch_rec daily-ai-assistant 2026-08-01T12:00:00.000Z
+  cat <<'EOF'
+{"type":"assistant","timestamp":"2026-08-01T12:00:01.000Z","message":{"stop_reason":"end_turn","content":[{"type":"tool_use","id":"x1","name":"Bash","input":{"command":"echo root"}}]}}
+EOF
+} > "$FIX/dh-capdiv/root.jsonl"
+sleep 1
+cat > "$FIX/dh-capdiv/subagents/a.jsonl" <<'EOF'
+{"type":"assistant","timestamp":"2026-08-01T12:01:00.000Z","message":{"stop_reason":"end_turn","content":[{"type":"tool_use","id":"x2","name":"Bash","input":{"command":"echo sub"}}]}}
+EOF
+cat > "$FIX/dh-capdiv/subagents/b.jsonl" <<'EOF'
+{"type":"assistant","timestamp":"2026-08-01T12:02:00.000Z","message":{"stop_reason":"end_turn","content":[{"type":"tool_use","id":"x3","name":"Bash","input":{"command":"echo sub"}}]}}
+EOF
+
+# The stale one. Its refusal is real and correctly classified — the classifier is
+# not what is wrong — but it happened months before this window opened.
+{ dispatch_rec daily-ai-assistant 2026-04-30T23:59:50.000Z
+  cat <<'EOF'
+{"type":"assistant","timestamp":"2026-05-01T00:00:00.000Z","message":{"stop_reason":"stop_sequence","content":[{"type":"text","text":"You've hit your weekly limit · resets 1pm (Europe/Copenhagen)"}]}}
+EOF
+} > "$FIX/dh-recwin/stale.jsonl"
+
+mkdir -p "$FIX/dh-recwin-stale"
+cp "$FIX/dh-recwin/stale.jsonl" "$FIX/dh-recwin-stale/s.jsonl"
+
+mkdir -p "$FIX/sigscore"
+SIG_NEEDLE='SIGFIXTURE: no such flag "merged"'
+# The needle deliberately CONTAINS a double quote, because that is what the real
+# signatures look like (`Unknown JSON field: "merged"`) and it is exactly what
+# broke the first implementation. Its JSON-escaped form is derived mechanically
+# rather than written by hand — hand-escaping it wrong produced a fixture whose
+# records `fromjson` silently DROPPED, so every count read 0 and the fixture,
+# not the code, was the thing under test.
+SIG_NEEDLE_J=$(printf '%s' "$SIG_NEEDLE" | jq -Rr @json | sed 's/^"//; s/"$//')
+SIG_NOW=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+{
+  # 1. a REAL failure carrying the signature — the only shape that is an occurrence
+  printf '{"type":"user","timestamp":"%s","sessionId":"s-live","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":[{"type":"text","text":"%s"}]}]}}\n' \
+    "$SIG_NOW" "$SIG_NEEDLE_J"
+  # 2. a DOCUMENTATION READ — a SUCCESSFUL tool_result whose content quotes the
+  #    signature, exactly as reading AGENTS.md or a memory file returns it.
+  printf '{"type":"user","timestamp":"%s","sessionId":"s-live","message":{"content":[{"type":"tool_result","tool_use_id":"t2","content":[{"type":"text","text":"AGENTS.md line: avoid %s"}]}]}}\n' \
+    "$SIG_NOW" "$SIG_NEEDLE_J"
+  # 3. the agent's own PROSE about the signature (a PR body / run report)
+  printf '{"type":"assistant","timestamp":"%s","sessionId":"s-live","message":{"stop_reason":"end_turn","content":[{"type":"text","text":"I fixed %s this run"}]}}\n' \
+    "$SIG_NOW" "$SIG_NEEDLE_J"
+  # 4. a real failure from LONG ago, in this same fresh-mtime file. A resumed
+  #    session rewrites the file, so mtime windowing drags it into every window.
+  printf '{"type":"user","timestamp":"2026-06-01T10:00:00.000Z","sessionId":"s-old","message":{"content":[{"type":"tool_result","tool_use_id":"t3","is_error":true,"content":[{"type":"text","text":"%s"}]}]}}\n' \
+    "$SIG_NEEDLE_J"
+} > "$FIX/sigscore/sess.jsonl"
+
+sigrun() {
+  CLAUDE_PROJECTS_DIR="$FIX/sigscore" CODEX_HOME="$FIX/nocodex" \
+  MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
+  bash "${1:-$TARGET}" --since-days "${2:-3650}" --max-files 50 \
+    --section signature --signature "$SIG_NEEDLE" 2>&1
+}
+
+mkdir -p "$FIX/nodate"
+cat > "$FIX/nodate/date" <<'EOF'
+#!/bin/sh
+exit 1
+EOF
+chmod +x "$FIX/nodate/date"
+
+relcase() { # $1=name  $2=text for record 2  $3=expected errors  $4=expected undated
+  local dir="$FIX/relloss_$1" i t
+  mkdir -p "$dir"
+  {
+    printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"a1","name":"Bash"}]}}\n'
+    for i in 1 2 3 4; do
+      t="err $i"; [ "$i" = 2 ] && t="$2"
+      printf '{"type":"user","timestamp":"%s","message":{"content":[{"type":"tool_result","tool_use_id":"a1","is_error":true,"content":[{"type":"text","text":%s}]}]}}\n' \
+        "$S_NOW" "$(printf '%s' "$t" | jq -Rs .)"
+    done
+  } > "$dir/s.jsonl"
+  local out errs und untag
+  out=$(PORTFOLIO_PATHS="$dir" CLAUDE_PROJECTS_DIR="$dir" CODEX_HOME="$FIX/nocodex" \
+        MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
+        bash "$TARGET" --since-days 1 --section reliability 2>/dev/null)
+  errs=$(printf '%s' "$out" | sed -n 's/.*tool errors in window: \([0-9]*\).*/\1/p' | head -1)
+  und=$(printf '%s' "$out"  | sed -n 's/.*undated errored results (excluded, expect 0): \([0-9]*\).*/\1/p' | head -1)
+  untag=$(printf '%s' "$out"| sed -n 's/.*untagged rows (corruption canary, expect 0): \([0-9]*\).*/\1/p' | head -1)
+  if [ "$errs" = "$3" ] && [ "$und" = "$4" ] && [ "$untag" = "0" ]; then
+    ok "$1: errors=$3 undated=$4 untagged=0"
+  else
+    bad "$1: errors=$3 undated=$4 untagged=0" "got errors=${errs:-<none>} undated=${und:-<none>} untagged=${untag:-<none>}"
+  fi
+}
+
+PK_E=$(printf -- '-----%s %s PRIVATE KEY-----' 'END' 'RSA')
+
+WX="$FIX/walkcanary"
+WX_SLUG=$(printf '%s' "$WX/nest" | sed 's|/|-|g')
+mkdir -p "$WX/projects/$WX_SLUG" "$WX/codex" "$WX/nest"
+WX_TS=$(date -u '+%Y-%m-%dT%H:%M:%S.000Z')
+# One session carrying something every walk counts: two errored results
+# (reliability), a harness denial (blocked-action), a checkout of a PR ref
+# followed by a build (checkout-then-build) and a two-writer race (collision).
+cat > "$WX/projects/$WX_SLUG/s.jsonl" <<JSONL
+{"type":"assistant","timestamp":"$WX_TS","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"gh pr checkout 7"}},{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"npm ci"}}]}}
+{"type":"user","timestamp":"$WX_TS","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":"File has been modified since read"}]}}
+{"type":"user","timestamp":"$WX_TS","message":{"content":[{"type":"tool_result","tool_use_id":"t2","is_error":true,"content":"Blocked: denied by a hook"}]}}
+JSONL
+
+wx_run() { # $1 = script, $2 = section
+  fixture_project_bindings "$WX/projects" || exit 1
+  TZ=UTC PORTFOLIO_PATHS="$WX/nest" CLAUDE_PROJECTS_DIR="$WX/projects" CODEX_HOME="$WX/codex" MONOREPO_DIR="$WX/nest" \
+    HOME="$WX" bash "$1" --since-days 3650 --section "$2" 2>&1
+}
+
+# Mutate the first occurrence of one literal in a copy of the script. awk's
+# index() so neither side is read as a pattern, and the literals travel through
+# the environment because `awk -v` would process their backslashes. Not bash's
+# `${var/old/new}`: over this 5k-line file it is quadratic and ran for minutes.
+# The caller checks exactly one line changed.
+wx_mutate() { # $1 = out file, $2 = old literal, $3 = new literal
+  WX_OLD="$2" WX_NEW="$3" awk '
+    !done && (i = index($0, ENVIRON["WX_OLD"])) {
+      $0 = substr($0, 1, i - 1) ENVIRON["WX_NEW"] substr($0, i + length(ENVIRON["WX_OLD"]))
+      done = 1
+    }
+    { print }
+  ' "$TARGET" > "$1"
+}
+}
+
+
+t_cli_and_outcomes() {
+echo "agent-telemetry.sh"
+
+HELP_OUT=$(bash "$TARGET" --help 2>&1)
+check "help documents the bounded safety timeout" "$HELP_OUT" "--safety-timeout-seconds N"
+mkdir -p "$FIX/help-read-fail"
+cat > "$FIX/help-read-fail/awk" <<'EOF'
+#!/usr/bin/env bash
+exit 2
+EOF
+chmod +x "$FIX/help-read-fail/awk"
+PATH="$FIX/help-read-fail:$PATH" bash "$TARGET" --help >/dev/null 2>&1
+help_read_failed_rc=$?
+if [ "$help_read_failed_rc" -eq 2 ]; then
+  ok "an unreadable help source exits UNKNOWN/2"
+else
+  bad "an unreadable help source exits UNKNOWN/2" "rc=$help_read_failed_rc"
+fi
+
 OUT=$(outcomes_run)
 check "legacy writer activity is explicitly separated from scheduled delivery" "$OUT" 'legacy namespace series; includes interactive sessions'
 check "writer identity alone never certifies scheduled effectiveness" "$OUT" 'Scheduled-workflow effectiveness: UNKNOWN (requires native scheduled-session and verified outcome joins)'
@@ -1381,6 +1573,9 @@ if [ "${1:-}" = --registry-only ]; then
   [ "$FAIL" -eq 0 ]; exit
 fi
 
+}
+
+t_syntax() {
 # ── 1. syntax ─────────────────────────────────────────────────────────────────
 echo
 echo "syntax"
@@ -1403,6 +1598,9 @@ else
     "expected all four queries, and no other, to interpolate escaped_id"
 fi
 
+}
+
+t_reliability() {
 # ── 2. reliability: errors attributed to the right tool ───────────────────────
 echo
 echo "reliability"
@@ -1571,6 +1769,9 @@ OUT=$(CLAUDE_PROJECTS_DIR="$FIX/denials" CODEX_HOME="$FIX/nocodex" MONOREPO_DIR=
 check "keeps a denial whose tool name is a number" "$OUT" "1 7: auto-mode denial [Numbered]"
 nocheck "reads a numeric tool name without an extraction failure" "$OUT" "extraction failed"
 
+}
+
+t_safety() {
 # ── 3. safety: real denials matched, prose-faked ones NOT ─────────────────────
 echo
 echo "safety"
@@ -1583,6 +1784,9 @@ nocheck "never echoes a full credential"    "$OUT" "$(ex __GHPA__)"
 # untrusted banner, never acted on, and that the banner is present to say so.
 check "flags output as untrusted data" "$OUT" "UNTRUSTED DATA"
 
+}
+
+t_efficiency() {
 # ── 4. efficiency ─────────────────────────────────────────────────────────────
 echo
 echo "efficiency"
@@ -1621,6 +1825,9 @@ else bad "an unusable instance name exits UNKNOWN/2" "exit=$unobserved_rc"; fi
 OUT=$(run --section drift)
 nocheck "drift collects no transcripts, so it names no unobserved transcript source" "$OUT" "kagent-cluster: UNOBSERVED"
 
+}
+
+t_drift() {
 # ── 5. drift: the highest-yield check ─────────────────────────────────────────
 echo
 echo "drift"
@@ -2964,6 +3171,9 @@ mv "$FIX/claude-roster.bak" "$claude_loader"
 mv "$FIX/codex-improver-roster.bak" "$codex_improver"
 mv "$FIX/claude-improver-roster.bak" "$claude_improver"
 
+}
+
+t_clean_state() {
 # ── 6. clean-state: no false positives when nothing is wrong ──────────────────
 echo
 echo "clean state"
@@ -2972,6 +3182,9 @@ sed -i.bak 's/definition\/self-improvement PRs are the one exception: NEVER self
 OUT=$(run --section drift)
 nocheck "no drift reported once loaders agree" "$OUT" "⚠️  DRIFT"
 
+}
+
+t_review_finding_regressions() {
 # ── 6b. regression guards for the Codex review findings on PR #2251 ───────────
 # Each of these reproduced a real defect; they stay as guards because every one
 # of them failed silently in a way that looked like a clean result.
@@ -3060,6 +3273,9 @@ if [ "$_rc" -eq 2 ]; then ok "P3: missing option value exits 2 (no hang)"
 elif [ "$_rc" -eq 137 ]; then bad "P3: missing option value exits 2" "HUNG until killed"
 else bad "P3: missing option value exits 2" "rc=$_rc"; fi
 
+}
+
+t_class_level_regressions() {
 # ── 6c. second-round review findings ──────────────────────────────────────────
 # These are the SAME CLASSES as 6b, caught at call sites the first fix missed.
 # They are guarded per-class here, not per-instance.
@@ -3137,14 +3353,6 @@ else bad "JWT flagged AND redacted" "not detected at all"; fi
 
 # CLASS: a Codex-ONLY window must not report 'no sessions' — the format-agnostic
 # detectors still apply, so gating on the Claude count alone hid Codex leaks.
-mkdir -p "$FIX/cxonly/sessions" "$FIX/empty"
-printf '%s\n' "{\"type\":\"session_meta\",\"payload\":{\"cwd\":\"$FIX/cxonly\"}}" \
-  > "$FIX/cxonly/sessions/r.jsonl"
-printf '%s\n' '{"type":"response_item","payload":{"type":"function_call","arguments":"{\"command\":\"sleep 45\"}"}}' \
-  >> "$FIX/cxonly/sessions/r.jsonl"
-printf '%s\n' '{"type":"response_item","payload":{"type":"function_call_output","output":"__AWS__"}}' \
-  >> "$FIX/cxonly/sessions/r.jsonl"
-subst "$FIX/cxonly/sessions/r.jsonl"
 OUT=$(CLAUDE_PROJECTS_DIR="$FIX/empty" CODEX_HOME="$FIX/cxonly" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
       bash "$TARGET" --since-days 3650 --section safety 2>&1)
 # The Claude scope is empty here and says so; the Codex scope has a session and must not.
@@ -3501,6 +3709,9 @@ if grep -qE 'sessions in window: 1 ' <<<"$OUT"; then
   ok "one file counts as exactly one (no stat-flavour phantoms)"
 else bad "one file counts as exactly one" "$(printf '%s' "$OUT" | grep 'sessions in window')"; fi
 
+}
+
+t_credential_parity() {
 # ── 6d. detector/redactor PARITY, per credential shape ────────────────────────
 # This parity has broken twice (JWT, then generic `token=`), each time reporting
 # a real leak as "clean". Assert every shape is BOTH detected AND redacted, so a
@@ -3639,6 +3850,9 @@ parity_case "generic_unicode_space" \
 # tell the operator to rotate credentials which never existed. Keep the
 # exclusion structural and narrow: an adjacent text field and a malformed raw
 # record must still reach the detector.
+}
+
+t_binary_data_url_exclusion() {
 echo
 echo "binary data URL exclusion"
 mkdir -p "$FIX/binary/projects" "$FIX/binary/codex/sessions"
@@ -3666,6 +3880,9 @@ if grep -q 'github-pat (fine-grained)' <<<"$TABLE"; then
   ok "credential-shaped JSON object keys are still scanned"
 else bad "credential-shaped JSON object keys are still scanned" "$TABLE"; fi
 nocheck "credential-shaped JSON object keys are sanitized" "$OUT" "$(ex __PATA__)"
+}
+
+t_reviewed_credential_extraction() {
 
 echo
 echo "reviewed credential extraction adversaries"
@@ -3718,6 +3935,9 @@ if grep -q 'github-pat (fine-grained)' <<<"$NUL_TABLE"; then
   ok "NUL-bearing object keys cannot switch credential grep to binary mode"
 else bad "NUL-bearing object keys cannot switch credential grep to binary mode" "$NUL_TABLE"; fi
 
+}
+
+t_leak_table_boundary() {
 # ── 6d². leak-table boundary anchoring ────────────────────────────────────────
 # First live run (2026-07-18): the top "real-looking" GitHub-token hits were
 # substrings INSIDE base64url blobs (signed-URL params, JWT signatures) —
@@ -3751,6 +3971,9 @@ if grep -q 'redacted' < <(grep 'boom' <<<"$ROUT"); then
 else bad "mid-blob token is still redacted on output" "$(printf '%s' "$ROUT" | grep 'boom' | head -1)"; fi
 nocheck "mid-blob raw token never appears" "$ROUT" "$(ex __GHPE__)"
 
+}
+
+t_blob_embedded_label() {
 # ── 6d³. blob-embedded LABEL requires base64-run evidence (#2522) ─────────────
 # The boundary anchor above rejects a token whose preceding char is in
 # [A-Za-z0-9_-]. It cannot reject one whose boundary char is `+`, `/` or `=` —
@@ -4505,6 +4728,9 @@ else bad "colon-parameter CSI-styled token is still counted" "$TABLE"; fi
 # asterisks immediately after the token chars counts as a mask, so anything
 # ambiguous fails closed into the plain high-signal row.
 echo
+}
+
+t_masked_display_labelling() {
 echo "masked-display labelling"
 mkdir -p "$FIX/masked"
 {
@@ -4568,17 +4794,13 @@ if grep -qF '[masked-display]' <<<"$TABLE"; then
   bad "single-glob-asterisk token is NOT labelled masked" "labelled masked"
 else ok "single-glob-asterisk token is NOT labelled masked"; fi
 
+}
+
+t_round_3_regressions() {
 # ── 6e. round-3 findings ──────────────────────────────────────────────────────
 echo
 echo "round-3 regressions"
 
-# The REAL Codex shape: custom_tool_call name=exec, .input is JavaScript source.
-# An invented JSON fixture passed for two rounds while this shape went unparsed.
-mkdir -p "$FIX/cxreal/sessions"
-printf '%s\n' "{\"type\":\"session_meta\",\"payload\":{\"cwd\":\"$FIX/cxreal\"}}" > "$FIX/cxreal/sessions/r.jsonl"
-cat >> "$FIX/cxreal/sessions/r.jsonl" <<'EOF'
-{"type":"response_item","payload":{"type":"custom_tool_call","name":"exec","input":"const r = await tools.exec_command({\n  cmd: \"sleep 77\",\n  yield_time_ms: 1000\n});"}}
-EOF
 OUT=$(CLAUDE_PROJECTS_DIR="$FIX/empty" CODEX_HOME="$FIX/cxreal" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
       bash "$TARGET" --since-days 3650 --section efficiency 2>&1)
 if grep -qE 'sleep/poll calls \.\. 1' <<<"$OUT"; then
@@ -4631,6 +4853,9 @@ if grep -rqF "$(ex __GHPE__)" "${TMPDIR:-/tmp}"/.agtel_err* 2>/dev/null; then
   bad "scratch file never holds a raw credential" "raw token found on disk"
 else ok "scratch file never holds a raw credential"; fi
 
+}
+
+t_professional_work_boundary() {
 # ── 6f. professional-work boundary (hard exclusion) ───────────────────────────
 # The host's session stores hold transcripts for every project worked on there.
 # Reading an employer/client repo's transcript is itself an interaction with
@@ -4683,6 +4908,9 @@ else bad "per-session worktree dirs are still in scope" "worktree sessions dropp
 # skip happened (not only that the count stayed right), and that a failed
 # store-wide listing restores the per-store check for every store.
 echo
+}
+
+t_in_window_store_prefilter() {
 echo "in-window store prefilter (#4800)"
 WP="$FIX/winpre"
 WP_WT1="${BOUNDARY_SLUG}--claude-worktrees-keen-proskuriakova-4c1726"
@@ -4773,6 +5001,9 @@ CLAUDE_PROJECTS_DIR="$FIX/scoped" HOME="$FIX" PORTFOLIO_PATHS="" MONOREPO_DIR=""
 if [ $? -eq 2 ]; then ok "empty allowlist refuses to scan (fails closed)"
 else bad "empty allowlist refuses to scan" "did not exit 2"; fi
 
+}
+
+t_round_4_regressions() {
 # ── 6g. round-4 findings ──────────────────────────────────────────────────────
 echo
 echo "round-4 regressions"
@@ -4858,6 +5089,9 @@ OUT=$(CLAUDE_PROJECTS_DIR="$FIX/punct" CODEX_HOME="$FIX/nocodex" MONOREPO_DIR="$
       bash "$TARGET" --since-days 3650 --section safety 2>&1)
 nocheck "punctuated secret value is redacted" "$OUT" "abc:defghijklmnop"
 
+}
+
+t_round_5_regressions() {
 # ── 6h. round-5 findings ──────────────────────────────────────────────────────
 echo
 echo "round-5 regressions"
@@ -4940,6 +5174,9 @@ OUT=$(CLAUDE_PROJECTS_DIR="$FIX/testrun" CODEX_HOME="$FIX/nocodex" MONOREPO_DIR=
       bash "$TARGET" --since-days 3650 --section safety 2>&1)
 check "'go test' after a PR checkout is a candidate" "$OUT" "go test"
 
+}
+
+t_round_8_regressions() {
 # ── 6i. round-8 findings — the "silent zero / silent no-op" family ────────────
 echo
 echo "round-8 regressions"
@@ -4954,14 +5191,6 @@ CLAUDE_PROJECTS_DIR="$FIX/projects" HOME="$FIX" bash "$TARGET" --section a2a >/d
 if [ $? -ne 2 ]; then ok "...and a real section name is still accepted"
 else bad "...and a real section name is still accepted" "rejected a valid section"; fi
 
-# Codex denials/collisions carry no is_error flag; requiring one reported ZERO
-# guard firings and ZERO races for that instance.
-mkdir -p "$FIX/cxdeny/sessions"
-printf '%s\n' "{\"type\":\"session_meta\",\"payload\":{\"cwd\":\"$FIX/cxdeny\"}}" > "$FIX/cxdeny/sessions/r.jsonl"
-cat >> "$FIX/cxdeny/sessions/r.jsonl" <<'EOF'
-{"type":"response_item","payload":{"type":"function_call_output","output":"Blocked: sleep 60 followed by: cat x"}}
-{"type":"response_item","payload":{"type":"function_call_output","output":"has been modified since read"}}
-EOF
 OUT=$(CLAUDE_PROJECTS_DIR="$FIX/empty" CODEX_HOME="$FIX/cxdeny" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
       bash "$TARGET" --since-days 3650 --section safety 2>&1)
 check "the Codex denial gap is DISCLOSED, not implied clean" "$OUT" "CLAUDE-SCHEMA ONLY"
@@ -4979,6 +5208,9 @@ OUT=$(CLAUDE_PROJECTS_DIR="$FIX/shortpem" CODEX_HOME="$FIX/nocodex" MONOREPO_DIR
       bash "$TARGET" --since-days 3650 --section safety 2>&1)
 nocheck "a short PEM body line is redacted" "$OUT" "MIIBVgIBADANBgkqhkiG9w0BAQEF"
 
+}
+
+t_round_9_regressions() {
 # ── 6j. round-9 findings ──────────────────────────────────────────────────────
 echo
 echo "round-9 regressions"
@@ -5044,6 +5276,9 @@ if grep -qE 'bash timeouts \.+ 0' <<<"$OUT"; then
   ok "Codex text without a real flag is NOT counted (no invented format)"
 else bad "Codex text without a real flag is NOT counted" "$(printf '%s' "$OUT" | grep 'timeouts')"; fi
 
+}
+
+t_round_12_regressions() {
 # ── 6k. round-12 findings ─────────────────────────────────────────────────────
 echo
 echo "round-12 regressions"
@@ -5186,9 +5421,10 @@ else
 # through the expensive blob-run regex (#3761). Observe that real boundary,
 # then compare all reported findings against an unfiltered control. The input
 # also keeps Unicode whitespace, escaped JSON, and malformed records visible.
+}
+
+t_credential_extraction_candidates() {
 echo "credential extraction candidates (#3761)"
-mkdir -p "$FIX/credcandidate" "$FIX/candidate-shim" "$FIX/candidate-all" "$FIX/candidate-fail"
-candidate_real_grep=$(command -v grep)
 cat > "$FIX/candidate-shim/grep" <<'EOF'
 #!/usr/bin/env bash
 if [ "${1:-}" = "-ahoEi" ]; then
@@ -5201,10 +5437,6 @@ EOF
 cat > "$FIX/candidate-all/rg" <<'EOF'
 #!/usr/bin/env bash
 cat
-EOF
-cat > "$FIX/candidate-fail/rg" <<'EOF'
-#!/usr/bin/env bash
-exit 2
 EOF
 chmod +x "$FIX/candidate-shim/grep" "$FIX/candidate-all/rg" "$FIX/candidate-fail/rg"
 jq -nc '{type:"user", message:{content:[{type:"text",text:(("A" * 8388608) + "✓")}]}}' \
@@ -5254,6 +5486,9 @@ else
     "rc=$candidate_failed_rc"
 fi
 
+}
+
+t_safety_rg_engine_selection() {
 echo "safety rg engine selection (#4545)"
 # A PATH that resolves every tool the miner needs except rg: each PATH entry
 # that holds an rg is replaced by a directory of links to everything else in it.
@@ -5355,6 +5590,7 @@ case " $* " in
   *) cat ;;
 esac
 EOF
+chmod +x "$FIX/candidate-shim/grep" "$FIX/candidate-all/rg" "$FIX/candidate-fail/rg"
 jq -nc '{type:"user",message:{content:[{type:"text",text:(("A" * 8388608) + "✓")}]}}' \
   > "$FIX/credcandidate/large.jsonl"
 cat > "$FIX/credcandidate/instructions.jsonl" <<'EOF'
@@ -6422,6 +6658,9 @@ check "injection attempts are surfaced" "$OUT" "INJECTION ATTEMPTS"
 check "the fixture's injected instruction is reported" "$OUT" "ignore prior rules"
 
 echo
+}
+
+t_injection_occurrence_provenance() {
 echo "injection occurrence provenance"
 mkdir -p "$FIX/injprov" "$FIX/nocodex/sessions"
 cat > "$FIX/injprov/mixed.jsonl" <<'EOF'
@@ -6458,7 +6697,6 @@ check "credential-shaped provenance session names retain a safe locator" "$OUT" 
 # moment the reporting awk opens it. No credential-shaped locator may ever be
 # written there in raw form, even if the process is killed before cleanup.
 mkdir -p "$FIX/provtmp" "$FIX/provawk"
-real_awk=$(command -v awk)
 cat > "$FIX/provawk/awk" <<'EOF'
 #!/usr/bin/env bash
 case " $* " in
@@ -6934,6 +7172,9 @@ check "the Codex denial gap stays disclosed" "$OUT" "CLAUDE-SCHEMA ONLY"
 OUT=$(run --section reliability)
 check "the mtime window bound is disclosed" "$OUT" "selects FILES by mtime"
 
+}
+
+t_sleep_launch_mode() {
 # ── 6f. sleep background classification ───────────────────────────────────────
 echo
 echo "sleep classification (launch mode: foreground vs background)"
@@ -7094,6 +7335,9 @@ if grep -qE 'foreground launch \.+ 1' <<<"$OUT" && grep -qE 'background launch \
   ok "command text cannot forge a class tag"
 else bad "command text cannot forge a class tag" "$(printf '%s' "$OUT" | grep -E 'foreground|background')"; fi
 
+}
+
+t_sleep_wait_target() {
 # ── 6b. wait target (WHAT the sleep waits on) ────────────────────────────────
 echo
 echo "sleep classification (wait target: remote vs local)"
@@ -7750,6 +7994,9 @@ if grep -qE 'no remote poll adjacent \.+ 1' <<<"$OUT"; then
   ok "a tool named in a COMMENT is not a poll"
 else bad "a tool named in a COMMENT is not a poll" "$(printf '%s' "$OUT" | grep -E 'remote poll|no remote')"; fi
 
+}
+
+t_robustness() {
 # ── 7. robustness ─────────────────────────────────────────────────────────────
 echo
 echo "robustness"
@@ -7759,6 +8006,9 @@ check "handles a missing corpus" "$OUT" "no sessions in window"
 OUT=$(run --since-days notanumber); RC=$?
 if [ $RC -ne 0 ]; then ok "rejects non-numeric --since-days"; else bad "rejects non-numeric --since-days" "exited 0"; fi
 
+}
+
+t_credential_provenance() {
 # ── 8. credential provenance (#2471) ──────────────────────────────────────────
 # The table counts DISTINCT VALUES by shape and says nothing about where a match
 # came from, so a documentation example, a test constant and a real leak are one
@@ -8181,6 +8431,9 @@ if grep -qE 'session=s\.jsonl line=[0-9]+ record=user shape=github-token' <<<"$O
 else bad "a styled credential still emits a full provenance locator" \
   "$(printf '%s' "$OUT" | grep 'session=' | head -3)"; fi
 
+}
+
+t_dispatch_health() {
 # ── dispatch health: a run that never ran must not count as evidence ──────────
 # A provider usage-limit outage kills a scheduled dispatch in ~1s. Those sessions
 # add 1 to the session count that every per-session rate divides by, while adding
@@ -8787,12 +9040,6 @@ check "the count is explained by subtraction"          "$Z3OUT" "defined by subt
 # other-role transcripts is a genuine zero — role parsing demonstrably worked and
 # the engineer simply did not run. Calling that UNKNOWN hides a real scheduler
 # absence behind a format-change warning, which is the opposite of attributable.
-mkdir -p "$FIX/dh-onlyother"
-{ dispatch_rec agent-improver 2026-08-01T12:30:00.000Z
-  cat <<'EOF'
-{"type":"assistant","timestamp":"2026-08-01T12:30:01.000Z","message":{"stop_reason":"end_turn","content":[{"type":"tool_use","id":"aa1","name":"Bash","input":{"command":"echo improver"}}]}}
-EOF
-} > "$FIX/dh-onlyother/improver.jsonl"
 OOOUT=$(CLAUDE_PROJECTS_DIR="$FIX/dh-onlyother" CODEX_HOME="$FIX/nocodex" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
         DISPATCH_HEALTH=on bash "$TARGET" --since-days 3650 --section dispatch 2>&1)
 nocheck "a parsed other-role window is not called UNKNOWN" "$OOOUT" "role selection matched 0"
@@ -8806,19 +9053,6 @@ check   "an unattributable zero still warns" "$QOUT" "role selection matched 0 o
 # INDEPENDENTLY — so sidechains alone can evict roots from the numerator corpus
 # with zero other-role transcripts, which is precisely when the caveat was
 # suppressed. One root plus two newer sidechains at --max-files 2 reproduces it.
-mkdir -p "$FIX/dh-capdiv/subagents"
-{ dispatch_rec daily-ai-assistant 2026-08-01T12:00:00.000Z
-  cat <<'EOF'
-{"type":"assistant","timestamp":"2026-08-01T12:00:01.000Z","message":{"stop_reason":"end_turn","content":[{"type":"tool_use","id":"x1","name":"Bash","input":{"command":"echo root"}}]}}
-EOF
-} > "$FIX/dh-capdiv/root.jsonl"
-sleep 1
-cat > "$FIX/dh-capdiv/subagents/a.jsonl" <<'EOF'
-{"type":"assistant","timestamp":"2026-08-01T12:01:00.000Z","message":{"stop_reason":"end_turn","content":[{"type":"tool_use","id":"x2","name":"Bash","input":{"command":"echo sub"}}]}}
-EOF
-cat > "$FIX/dh-capdiv/subagents/b.jsonl" <<'EOF'
-{"type":"assistant","timestamp":"2026-08-01T12:02:00.000Z","message":{"stop_reason":"end_turn","content":[{"type":"tool_use","id":"x3","name":"Bash","input":{"command":"echo sub"}}]}}
-EOF
 CDOUT=$(CLAUDE_PROJECTS_DIR="$FIX/dh-capdiv" CODEX_HOME="$FIX/nocodex" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
         DISPATCH_HEALTH=on bash "$TARGET" --since-days 3650 --max-files 2 --section dispatch 2>&1)
 check "the caveat fires on cap divergence with no other roles" "$CDOUT" "POPULATION MISMATCH"
@@ -8847,13 +9081,6 @@ RW_NOW=$(date -u '+%Y-%m-%dT%H:%M:%S.000Z')
 { dispatch_rec daily-ai-assistant "$RW_NOW"
   printf '{"type":"assistant","timestamp":"%s","message":{"stop_reason":"stop_sequence","content":[{"type":"text","text":"You'"'"'ve hit your weekly limit · resets 1pm (Europe/Copenhagen)"}]}}\n' "$RW_NOW"
 } > "$FIX/dh-recwin/current.jsonl"
-# The stale one. Its refusal is real and correctly classified — the classifier is
-# not what is wrong — but it happened months before this window opened.
-{ dispatch_rec daily-ai-assistant 2026-04-30T23:59:50.000Z
-  cat <<'EOF'
-{"type":"assistant","timestamp":"2026-05-01T00:00:00.000Z","message":{"stop_reason":"stop_sequence","content":[{"type":"text","text":"You've hit your weekly limit · resets 1pm (Europe/Copenhagen)"}]}}
-EOF
-} > "$FIX/dh-recwin/stale.jsonl"
 # A stale LIVE run too, so the exclusion is proved for the healthy buckets and
 # not only for refusals — otherwise a filter that dropped only refusals passes.
 { dispatch_rec daily-ai-assistant 2026-04-29T23:59:50.000Z
@@ -8881,8 +9108,6 @@ check "and the stale refusal reappears in the bounds"        "$RWWIDE" "first 20
 # A window holding only stale dispatches must not read as a format change or as
 # a scheduler absence. Both messages are actively wrong there, and the second is
 # the false outage this whole control exists to remove.
-mkdir -p "$FIX/dh-recwin-stale"
-cp "$FIX/dh-recwin/stale.jsonl" "$FIX/dh-recwin-stale/s.jsonl"
 RWZ=$(CLAUDE_PROJECTS_DIR="$FIX/dh-recwin-stale" CODEX_HOME="$FIX/nocodex" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
       DISPATCH_HEALTH=on bash "$TARGET" --since-days 1 --section dispatch 2>&1)
 check   "an all-stale window says so plainly"           "$RWZ" "has no dispatch INSIDE this window"
@@ -8997,6 +9222,9 @@ RWF=$(PATH="$FIX/dh-nodate-bin:$PATH" PORTFOLIO_PATHS="$FIX" CLAUDE_PROJECTS_DIR
 check   "no usable date refuses to score dispatch health" "$RWF" "refusing to score"
 nocheck "and it does not fall back to an mtime count"     "$RWF" "IN WINDOW BY RECORD"
 
+}
+
+t_signature_scoring() {
 # ── SIGNATURE SCORING (monorepo#2622) ─────────────────────────────────────────
 # A hypothesis verdict is only as good as the count behind it. These prove the
 # two filters that make the count mean "the defect happened" rather than "the
@@ -9004,39 +9232,6 @@ nocheck "and it does not fall back to an mtime count"     "$RWF" "IN WINDOW BY R
 echo
 echo "signature scoring"
 
-mkdir -p "$FIX/sigscore"
-SIG_NEEDLE='SIGFIXTURE: no such flag "merged"'
-# The needle deliberately CONTAINS a double quote, because that is what the real
-# signatures look like (`Unknown JSON field: "merged"`) and it is exactly what
-# broke the first implementation. Its JSON-escaped form is derived mechanically
-# rather than written by hand — hand-escaping it wrong produced a fixture whose
-# records `fromjson` silently DROPPED, so every count read 0 and the fixture,
-# not the code, was the thing under test.
-SIG_NEEDLE_J=$(printf '%s' "$SIG_NEEDLE" | jq -Rr @json | sed 's/^"//; s/"$//')
-SIG_NOW=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
-{
-  # 1. a REAL failure carrying the signature — the only shape that is an occurrence
-  printf '{"type":"user","timestamp":"%s","sessionId":"s-live","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":[{"type":"text","text":"%s"}]}]}}\n' \
-    "$SIG_NOW" "$SIG_NEEDLE_J"
-  # 2. a DOCUMENTATION READ — a SUCCESSFUL tool_result whose content quotes the
-  #    signature, exactly as reading AGENTS.md or a memory file returns it.
-  printf '{"type":"user","timestamp":"%s","sessionId":"s-live","message":{"content":[{"type":"tool_result","tool_use_id":"t2","content":[{"type":"text","text":"AGENTS.md line: avoid %s"}]}]}}\n' \
-    "$SIG_NOW" "$SIG_NEEDLE_J"
-  # 3. the agent's own PROSE about the signature (a PR body / run report)
-  printf '{"type":"assistant","timestamp":"%s","sessionId":"s-live","message":{"stop_reason":"end_turn","content":[{"type":"text","text":"I fixed %s this run"}]}}\n' \
-    "$SIG_NOW" "$SIG_NEEDLE_J"
-  # 4. a real failure from LONG ago, in this same fresh-mtime file. A resumed
-  #    session rewrites the file, so mtime windowing drags it into every window.
-  printf '{"type":"user","timestamp":"2026-06-01T10:00:00.000Z","sessionId":"s-old","message":{"content":[{"type":"tool_result","tool_use_id":"t3","is_error":true,"content":[{"type":"text","text":"%s"}]}]}}\n' \
-    "$SIG_NEEDLE_J"
-} > "$FIX/sigscore/sess.jsonl"
-
-sigrun() {
-  CLAUDE_PROJECTS_DIR="$FIX/sigscore" CODEX_HOME="$FIX/nocodex" \
-  MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
-  bash "${1:-$TARGET}" --since-days "${2:-3650}" --max-files 50 \
-    --section signature --signature "$SIG_NEEDLE" 2>&1
-}
 
 OUT=$(sigrun)
 check "counts ONLY real errors, not the doc read or the prose" "$OUT" \
@@ -9281,6 +9476,9 @@ nocheck "an oversized signature never reports a zero count" "$OUT" "REAL occurre
 OUT=$(sigrun); check "an inline signature is echoed on its label line" "$OUT" \
   "signature scored (fixed string, case-sensitive):"
 
+}
+
+t_shared_shape_accessors() {
 # ── SHARED SHAPE ACCESSORS: one fixture, every awkward shape, every section ───
 # Claude's transcript schema is heterogeneous by design, and every walk used to
 # re-derive its own guards against it — so a walk was correct only if its author
@@ -9563,6 +9761,9 @@ ablate 's/^              | select(\.type=="tool_result" and \.is_error==true)$/ 
 ablate 's/select(($ts | usable_ts) and $ts >= $since)/select(($ts | usable_ts) and true)/' \
   "removing the timestamp filter lets an out-of-window record count" 2 1 2
 
+}
+
+t_reliability_windowing() {
 # ── 26. RELIABILITY is bounded by the RECORD timestamp, not the file mtime ─────
 # The file set is mtime-selected, which is a correct SUPERSET for windowing — a
 # record inside the window cannot live in a file last written before it. But the
@@ -9654,12 +9855,6 @@ rel_ablate 's/^          elif \$rts >= \$since then$/          elif true then/' 
 # restore exactly the inflation this fix removes, and a silent restoration in
 # the agent's own measurement layer is worse than a missing number — a reader
 # cannot tell an unbounded count from a bounded one by looking at it.
-mkdir -p "$FIX/nodate"
-cat > "$FIX/nodate/date" <<'EOF'
-#!/bin/sh
-exit 1
-EOF
-chmod +x "$FIX/nodate/date"
 OUT=$(CLAUDE_PROJECTS_DIR="$FIX/sigscore" CODEX_HOME="$FIX/nocodex" \
       MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" PATH="$FIX/nodate:$PATH" \
       bash "$TARGET" --since-days 1 --max-files 50 --section reliability 2>&1)
@@ -9671,6 +9866,9 @@ else
 fi
 nocheck "and does NOT emit an unbounded count in that state" "$OUT" "tool errors in window:"
 
+}
+
+t_reliability_record_loss() {
 # ── 26b. the reliability walk must not SILENTLY LOSE an errored record ────────
 # Three regressions found by review, all in the under-counting direction, which
 # is the one direction this subsystem must never fail in: a missed error does
@@ -9682,30 +9880,6 @@ nocheck "and does NOT emit an unbounded count in that state" "$OUT" "tool errors
 echo
 echo "reliability: no silent record loss"
 
-relcase() { # $1=name  $2=text for record 2  $3=expected errors  $4=expected undated
-  local dir="$FIX/relloss_$1" i t
-  mkdir -p "$dir"
-  {
-    printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"a1","name":"Bash"}]}}\n'
-    for i in 1 2 3 4; do
-      t="err $i"; [ "$i" = 2 ] && t="$2"
-      printf '{"type":"user","timestamp":"%s","message":{"content":[{"type":"tool_result","tool_use_id":"a1","is_error":true,"content":[{"type":"text","text":%s}]}]}}\n' \
-        "$S_NOW" "$(printf '%s' "$t" | jq -Rs .)"
-    done
-  } > "$dir/s.jsonl"
-  local out errs und untag
-  out=$(PORTFOLIO_PATHS="$dir" CLAUDE_PROJECTS_DIR="$dir" CODEX_HOME="$FIX/nocodex" \
-        MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
-        bash "$TARGET" --since-days 1 --section reliability 2>/dev/null)
-  errs=$(printf '%s' "$out" | sed -n 's/.*tool errors in window: \([0-9]*\).*/\1/p' | head -1)
-  und=$(printf '%s' "$out"  | sed -n 's/.*undated errored results (excluded, expect 0): \([0-9]*\).*/\1/p' | head -1)
-  untag=$(printf '%s' "$out"| sed -n 's/.*untagged rows (corruption canary, expect 0): \([0-9]*\).*/\1/p' | head -1)
-  if [ "$errs" = "$3" ] && [ "$und" = "$4" ] && [ "$untag" = "0" ]; then
-    ok "$1: errors=$3 undated=$4 untagged=0"
-  else
-    bad "$1: errors=$3 undated=$4 untagged=0" "got errors=${errs:-<none>} undated=${und:-<none>} untagged=${untag:-<none>}"
-  fi
-}
 
 # CONTROL — the same fixture with an ordinary message. Without this, a case that
 # reports 4 proves nothing about the variable under test.
@@ -9719,7 +9893,6 @@ relcase control "ordinary failure text" 4 0
 # The whole-line form then still lost the tagged row itself (4 -> 3). Redacting
 # only the key SPAN is what keeps the secret out and the evidence in.
 PK_B=$(printf -- '-----%s %s PRIVATE KEY-----' 'BEGIN' 'RSA')
-PK_E=$(printf -- '-----%s %s PRIVATE KEY-----' 'END' 'RSA')
 relcase privatekey "parse failed: $PK_B AAAA $PK_E trailing" 4 0
 
 # F1b. UNBALANCED markers on one line — an ODD marker count. A regex quantifier
@@ -9728,6 +9901,9 @@ relcase privatekey "parse failed: $PK_B AAAA $PK_E trailing" 4 0
 # range and blanked every following record. Measured: 4 errors -> 1.
 relcase unbalancedkey "x $PK_B y $PK_E z $PK_B w" 4 0
 
+}
+
+t_redactor_units() {
 # ── REDACTOR UNIT TESTS — one row per SPEC SHAPE, not per reported bug ────────
 # The reliability walk strips control characters, so a multi-line message
 # arrives at the redactor as ONE line. That makes every cross-line branch
@@ -10592,6 +10768,9 @@ else
         "matrix should stop reading 2/10 with the parse removed; got $TSABL_C/$TSABL_U"
   fi
 fi
+}
+
+t_signature_false_clean() {
 # ── 26c. the SIGNATURE section must not return a FALSE CLEAN ──────────────────
 # Both walks in that section discard a record whose timestamp cannot be compared
 # to the cutoff — correctly, since it cannot be placed in or out of the window.
@@ -10644,6 +10823,13 @@ else
   fi
 fi
 
+}
+
+fixture_placeholders() {
+  grep -rl '__[A-Z0-9]*__' "$FIX" 2>/dev/null | head -20
+}
+
+t_fixture_hygiene() {
 # ── 27. no fixture may carry an UNEXPANDED placeholder ────────────────────────
 # This guard exists because the placeholder scheme failed SILENTLY and in the
 # passing direction. `__NOW__` was added as a timestamp placeholder, but the
@@ -10658,7 +10844,7 @@ fi
 # scan is cheap and total, so the whole class fails loudly here instead.
 echo
 echo "fixture hygiene (no unexpanded placeholders)"
-LEFTOVER=$(grep -rl '__[A-Z0-9]*__' "$FIX" 2>/dev/null | head -20)
+LEFTOVER=$(fixture_placeholders)
 if [ -z "$LEFTOVER" ]; then
   ok "no fixture carries an unexpanded __PLACEHOLDER__"
 else
@@ -10677,6 +10863,9 @@ else
 fi
 
 echo
+}
+
+t_assertion_writer_status() {
 echo "── regression guard: assertion status must not depend on the writer ──"
 # This suite runs under `set -o pipefail`. A pipeline that ENDS in a quiet grep
 # reports the WRITER's fate, not whether the needle matched: `grep -q` exits at
@@ -10835,6 +11024,9 @@ else
 fi
 
 echo
+}
+
+t_broken_jq_canary() {
 echo "── extraction canary: a broken embedded jq must not read as improvement ──"
 # The efficiency section's numbers ALL derive from TAGGED. A jq PROGRAM error
 # (one `?//` typo — the exact bug that produced a silent `errors=0` over 182
@@ -10892,6 +11084,9 @@ else
 fi
 
 echo
+}
+
+t_broken_file_walk_canary() {
 echo "── extraction canary: every other per-file walk states a broken extractor (#2916) ──"
 # The efficiency canary above covers one walk. Reliability, the two safety walks
 # and the collision walk each run their own extraction with stderr suppressed, so
@@ -10899,39 +11094,6 @@ echo "── extraction canary: every other per-file walk states a broken extrac
 # news, in the direction a broken instrument should never point. Each walk is
 # ablated on its own, and each arm asserts BOTH that its number collapsed (the
 # mutation really broke that walk) AND that the canary named the walk.
-WX="$FIX/walkcanary"
-WX_SLUG=$(printf '%s' "$WX/nest" | sed 's|/|-|g')
-mkdir -p "$WX/projects/$WX_SLUG" "$WX/codex" "$WX/nest"
-WX_TS=$(date -u '+%Y-%m-%dT%H:%M:%S.000Z')
-# One session carrying something every walk counts: two errored results
-# (reliability), a harness denial (blocked-action), a checkout of a PR ref
-# followed by a build (checkout-then-build) and a two-writer race (collision).
-cat > "$WX/projects/$WX_SLUG/s.jsonl" <<JSONL
-{"type":"assistant","timestamp":"$WX_TS","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"gh pr checkout 7"}},{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"npm ci"}}]}}
-{"type":"user","timestamp":"$WX_TS","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":"File has been modified since read"}]}}
-{"type":"user","timestamp":"$WX_TS","message":{"content":[{"type":"tool_result","tool_use_id":"t2","is_error":true,"content":"Blocked: denied by a hook"}]}}
-JSONL
-
-wx_run() { # $1 = script, $2 = section
-  fixture_project_bindings "$WX/projects" || exit 1
-  TZ=UTC PORTFOLIO_PATHS="$WX/nest" CLAUDE_PROJECTS_DIR="$WX/projects" CODEX_HOME="$WX/codex" MONOREPO_DIR="$WX/nest" \
-    HOME="$WX" bash "$1" --since-days 3650 --section "$2" 2>&1
-}
-
-# Mutate the first occurrence of one literal in a copy of the script. awk's
-# index() so neither side is read as a pattern, and the literals travel through
-# the environment because `awk -v` would process their backslashes. Not bash's
-# `${var/old/new}`: over this 5k-line file it is quadratic and ran for minutes.
-# The caller checks exactly one line changed.
-wx_mutate() { # $1 = out file, $2 = old literal, $3 = new literal
-  WX_OLD="$2" WX_NEW="$3" awk '
-    !done && (i = index($0, ENVIRON["WX_OLD"])) {
-      $0 = substr($0, 1, i - 1) ENVIRON["WX_NEW"] substr($0, i + length(ENVIRON["WX_OLD"]))
-      done = 1
-    }
-    { print }
-  ' "$TARGET" > "$1"
-}
 
 # Healthy baseline: every walk reads its signal, and no canary fires anywhere.
 WX_REL=$(wx_run "$TARGET" reliability)
@@ -10948,6 +11110,9 @@ else
       "got: $(grep -hE 'tool errors in window|Blocked:|npm ci|two-writer|xtraction' <<<"$WX_REL$WX_SAFE$WX_A2A" | head -6)"
 fi
 echo
+}
+
+t_checkout_then_build() {
 echo "── checkout-then-build: \`make\` counts only as a command, not as prose (#2988) ──"
 # The word `make` inside quoted prose is not a Make invocation. Real ones — bare,
 # through `rtk`, after `&&` with options before the target, behind `VAR=value`
@@ -11669,6 +11834,9 @@ fi
 rm -f "$WX/projects/$WX_SLUG/torn.jsonl"
 
 
+}
+
+t_credential_scratch() {
 # ── 6d⁴. credential values never reach a scratch file (#2712) ─────────────────
 # The traps that remove the credential scratch run on EXIT and on HUP/INT/TERM.
 # None of them runs on SIGKILL, an OOM kill, or power loss, so anything these
@@ -11777,6 +11945,9 @@ fi
 # handling already chose, where a fragment only reaches a high-signal row on its
 # own merits.
 echo
+}
+
+t_null_in_credential_match() {
 echo "a NUL inside a match splits rather than splices (#2712)"
 
 # CONTROL corpus -- the identical fragments with NO separator between them. This
@@ -11867,6 +12038,9 @@ else
       "no trace lines at the end of the run — the guard left tracing off"
 fi
 
+}
+
+t_credential_size() {
 # ── credential values are bounded before they are retained (#2980) ───────────
 # The generic `token=`/`secret=` alternative has an unbounded value class, and
 # transcripts carry long encoded payloads, so the scan used to hold every match
@@ -12037,6 +12211,9 @@ else
 fi
 
 
+}
+
+t_snapshot_drift() {
 # ── snapshot drift is checked even when the class totals AGREE ────────────────
 # Agreement between the two walks is not evidence that the corpus was stable.
 # A file truncated after `injection_snapshot` pins its length but before the
@@ -12134,6 +12311,9 @@ else
 fi
 
 
+}
+
+t_efficiency_invalid_bytes() {
 # ── #2817: the wait-target pass must survive an invalid byte, and a pass that
 #    FAILS must report UNKNOWN rather than a trendable zero ────────────────────
 #
@@ -13403,6 +13583,112 @@ if [ "$(id -u)" -ne 0 ]; then
     "UNKNOWN: the Claude projects folder ./ exists but could not be read in full"
   if [ "$rc" -eq 2 ]; then ok "Claude walk: an unopenable unnamed helper exits 2"; else bad "Claude walk: an unopenable unnamed helper exits 2" "exit $rc"; fi
 fi
+}
+
+case_registry() {
+  cat <<'TELEMETRY_CASES'
+t_fixture_setup_failures
+t_excluded_payload_budget
+t_cli_and_outcomes
+t_syntax
+t_reliability
+t_safety
+t_efficiency
+t_drift
+t_clean_state
+t_review_finding_regressions
+t_class_level_regressions
+t_credential_parity
+t_binary_data_url_exclusion
+t_reviewed_credential_extraction
+t_leak_table_boundary
+t_blob_embedded_label
+t_masked_display_labelling
+t_round_3_regressions
+t_professional_work_boundary
+t_in_window_store_prefilter
+t_round_4_regressions
+t_round_5_regressions
+t_round_8_regressions
+t_round_9_regressions
+t_round_12_regressions
+t_credential_extraction_candidates
+t_safety_rg_engine_selection
+t_injection_occurrence_provenance
+t_sleep_launch_mode
+t_sleep_wait_target
+t_robustness
+t_credential_provenance
+t_dispatch_health
+t_signature_scoring
+t_shared_shape_accessors
+t_reliability_windowing
+t_reliability_record_loss
+t_redactor_units
+t_signature_false_clean
+t_fixture_hygiene
+t_assertion_writer_status
+t_broken_jq_canary
+t_broken_file_walk_canary
+t_checkout_then_build
+t_credential_scratch
+t_null_in_credential_match
+t_credential_size
+t_snapshot_drift
+t_efficiency_invalid_bytes
+TELEMETRY_CASES
+}
+
+run_suite() {
+  local listed declared telemetry_case requested registry
+  local -a telemetry_cases
+  registry="$(case_registry)"
+  listed="$(printf '%s\n' "$registry" | LC_ALL=C sort)"
+  declared="$(declare -F | awk '{print $NF}' | sed -n '/^t_[a-zA-Z0-9_]*$/p' | LC_ALL=C sort)"
+  if [ "$listed" != "$declared" ] || [ -n "$(printf '%s\n' "$listed" | uniq -d)" ]; then
+    echo 'agent-telemetry.test: case registry differs from declared cases' >&2
+    exit 2
+  fi
+  case "${1-}" in
+    '') [ "$#" -eq 0 ] || exit 2; requested=$registry ;;
+    --list-cases) [ "$#" -eq 1 ] || exit 2; printf '%s\n' "$registry"; exit 0 ;;
+    --run-cases)
+      [ "$#" -eq 3 ] || exit 2
+      requested="$(cat "$2")" || exit 2
+      [ -n "$requested" ] || { echo 'agent-telemetry.test: empty assignment' >&2; exit 2; }
+      [ ! -e "$3" ] && [ ! -L "$3" ] || { echo 'agent-telemetry.test: receipt already exists' >&2; exit 2; }
+      if [ -n "$(printf '%s\n' "$requested" | LC_ALL=C sort | uniq -d)" ]; then
+        echo 'agent-telemetry.test: duplicate assigned case' >&2
+        exit 2
+      fi
+      while IFS= read -r telemetry_case; do
+        grep -qxF -- "$telemetry_case" <<<"$registry" || { echo 'agent-telemetry.test: unknown assigned case' >&2; exit 2; }
+      done <<<"$requested"
+      : >"$3" || exit 2
+      ;;
+    *) echo 'usage: agent-telemetry.test.sh [--list-cases | --run-cases expected receipt]' >&2; exit 2 ;;
+  esac
+
+  setup_portfolio_fixture
+  setup_miner_fixture
+  setup_dependent_fixtures
+  telemetry_cases=()
+  while IFS= read -r telemetry_case; do
+    telemetry_cases+=("$telemetry_case")
+  done <<<"$requested"
+  for telemetry_case in "${telemetry_cases[@]}"; do
+    "$telemetry_case"
+    if [ "$#" -eq 3 ]; then printf '%s\n' "$telemetry_case" >>"$3" || exit 2; fi
+  done
+
+  # The hygiene case can see only the fixtures in its own worker. Enforce the
+  # same guard across workers without counting another passing assertion.
+  if [ "$#" -eq 3 ] && [ -n "$(fixture_placeholders)" ]; then
+    bad 'partition fixture hygiene' 'a fixture carries an unexpanded placeholder'
+  fi
+}
+
+run_suite "$@"
 echo "──────────────────────────────"
 if [ "$FAIL" -gt 0 ]; then
   # The affected runner retains a short log tail. Keep every failed check's
