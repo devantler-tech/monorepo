@@ -148,8 +148,8 @@ from Claude Code's own rate-limit events and skips a run that is ahead of the we
 pacing* does on the host. Then it moves to the Claude row's pace.
 
 **Every subscription run is a whole run of its role**, with no focus runs. The harness restores the role's
-memory into the folder `LANE_MEMORY_DIR` names before the run and saves it when the run ends, one store for
-each role. So a run takes no lease and uploads no memory itself, and it leaves no report in a store: its
+memory into the folder `LANE_MEMORY_DIR` names before the run and saves it after a successful run, one store
+for each role ([durable memory](durable-memory.md)). So a run takes no lease and uploads no memory itself, and it leaves no report in a store: its
 outcome is in the kagent UI and in what it did on GitHub.
 
 The rest of this section is the `claude-api` schedule's.

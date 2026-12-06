@@ -70,8 +70,9 @@ step:
    A failed commit is reported in the run report; it never blocks the run. Until this history has
    run a week beside the backup helpers below, keep using them as well.
 
-   **The kagent lane's memory lives in its in-cluster store, because every run starts in a fresh
-   sandbox** (monorepo#4869, maintainer choice 2026-11-10). The store is the `lane-store` WebDAV
+   **The kagent lane's `claude-api` schedule keeps its memory in its in-cluster store, because every
+   run starts in a fresh sandbox** (monorepo#4869, maintainer choice 2026-11-10). This paragraph is
+   that schedule's procedure; a Claude subscription run follows the next one. The store is the `lane-store` WebDAV
    server in the platform cluster's `agentic-engineer` namespace. The sandbox reaches it only
    through Substrate's egress gateway, which supplies the credential. Before reading memory, a run
    downloads the store's `memory/` into a local directory and treats that directory as its native
@@ -113,6 +114,15 @@ step:
    The maintainer and the Agent Improver read the store read-only through the Kubernetes API:
    `kubectl get --raw /api/v1/namespaces/agentic-engineer/services/lane-store-reader/proxy/<path>`
    (devantler-tech/platform#6014).
+
+   **A Claude subscription run's memory is the folder `LANE_MEMORY_DIR` names**
+   ([cadence](cadence.md#the-kagent-lane-in-cluster)). Its harness, not the run, does the store's
+   work, with one store for each role: it takes that store's single-writer lease, restores the role's
+   memory into the folder, and starts no run when either fails. When the run ends successfully, it
+   saves the folder back if the run changed it. So the run takes no lease, uploads nothing and leaves
+   no report in a store; pre-flight runs
+   `memory-hygiene.sh --layout legacy --dir "$LANE_MEMORY_DIR"`. An unset `LANE_MEMORY_DIR` is
+   UNKNOWN: the run stops before acting on memory rather than starting empty.
 
    **Bound the Codex automation-ledger read by bytes, not lines.** Start with
    `.claude/scripts/automation-memory-read.sh --file "$HOME/.codex/automations/daily-ai-engineer/memory.md"`
