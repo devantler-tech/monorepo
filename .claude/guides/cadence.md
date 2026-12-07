@@ -152,6 +152,24 @@ memory into the folder `LANE_MEMORY_DIR` names before the run and saves it after
 for each role ([durable memory](durable-memory.md)). So a run takes no lease and uploads no memory itself, and it leaves no report in a store: its
 outcome is in the kagent UI and in what it did on GitHub.
 
+**Three pre-flight checks answer differently in the kagent sandbox, by design.** It starts empty on
+every run, and its workspace is a memory-backed volume with no size of its own (monorepo#4867). None
+of the three is a fault to escalate again on each run:
+
+- `disk-preflight.sh` exits `2`, because `df` reports about 8 EiB free while the real ceiling is the
+  runtime's memory limit. So the run does no builds, tests or cluster work. It works
+  through GitHub's API (survey, triage, reviews, issues and small commits through
+  `createCommitOnBranch`) and reads CI as the place where changed code runs.
+- `worktree-lane-sweep.sh` accepts only the host lanes and exits `2` for `kagent`. A sandbox that
+  starts empty holds no worktree from an earlier run, so there is nothing to sweep.
+- `sibling-lane-watch.sh` reads UNKNOWN for both host lanes, whose transcripts stay on the agent host.
+
+The lane also writes as `botantler-1[bot]` or `botantler-2[bot]`, while `local-review-verdict.sh` and
+`blocked-check.sh` trust only `devantler`. So the lane's own local review round never satisfies the
+green-review gate: accepting it would loosen the gate, which is the maintainer's call (monorepo#5256,
+monorepo#5061). A park record or a Wait for check counts only as an edit in place of the existing
+`devantler` record, which is how those records are kept anyway.
+
 The rest of this section is the `claude-api` schedule's.
 
 **Its pace uses the credit up** (maintainer direction 2026-11-29). Unused credit is lost at the end
