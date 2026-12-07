@@ -56,6 +56,10 @@
 	path = libraries/provider-upjet-unifi
 	url = git@github.com:devantler-tech/provider-upjet-unifi.git
 	branch = main
+[submodule "libraries/provider-umami"]
+	path = libraries/provider-umami
+	url = git@github.com:devantler-tech/provider-umami.git
+	branch = main
 [submodule "applications/world-at-ruin"]
 	path = applications/world-at-ruin
 	url = git@github.com:devantler-tech/world-at-ruin.git
