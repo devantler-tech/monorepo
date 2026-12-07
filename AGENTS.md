@@ -38,6 +38,7 @@ Populate a submodule with `.claude/scripts/submodule-init.sh <path>` — never a
 | Skill actions | `devantler-tech/setup-agent-skills-action`, `update-agent-skills-action`, `guard-installed-skill-edits-action` | — | `AGENTS.md`, [product card](.claude/skills/products/agent-plugins/SKILL.md) |
 | UniFi Crossplane provider (shared lib) | `devantler-tech/provider-upjet-unifi` | `libraries/provider-upjet-unifi` | `AGENTS.md` |
 | Umami Crossplane provider (shared lib) | `devantler-tech/provider-umami` | `libraries/provider-umami` | `AGENTS.md` |
+| Healthchecks Crossplane provider (shared lib) | `devantler-tech/provider-healthchecks` | `libraries/provider-healthchecks` | `AGENTS.md` |
 | Kyverno policy library (shared lib) | `devantler-tech/kyverno-policies` | `libraries/kyverno-policies` | `AGENTS.md` |
 | World at Ruin (game) | `devantler-tech/world-at-ruin` | `applications/world-at-ruin` | `AGENTS.md` |
 | Wedding app | `devantler-tech/wedding-app` | `applications/wedding-app` | `AGENTS.md` |
@@ -58,9 +59,8 @@ cards carry the settled decisions. Details:
 ## Stack map
 
 The buildable catalogue for **conversational (vibe-coding) sessions**: the `needs-stack-mapping`
-and `allowed-stack-guardrail` skills (bundled by `devantler-tech/agent-plugins`' vibe-coding
-plugin) read this section to decide what may be built here and where out-of-stack wishes are
-filed. Needs matching no row are filed on the **default intake repo** below.
+and `allowed-stack-guardrail` skills read this section to decide what may be built here and where
+out-of-stack wishes are filed. Needs matching no row are filed on the **default intake repo** below.
 
 | Building block | Good for | Owning repo |
 |---|---|---|
@@ -82,6 +82,7 @@ filed. Needs matching no row are filed on the **default intake repo** below.
 | Cloudflare account resources | Changing THIS suite's Cloudflare resources needed before its platform starts — DNS, certificate issuance and backup storage buckets (not their in-cluster use, nor Cloudflare setups in general) | `devantler-tech/cloudflare` |
 | UniFi Crossplane provider | Developing the Crossplane provider library itself (new resource support, codegen, provider bugs) | `devantler-tech/provider-upjet-unifi` |
 | Umami Crossplane provider | Developing the Umami Crossplane provider itself (new resource support, Umami API changes, provider bugs) | `devantler-tech/provider-umami` |
+| Healthchecks Crossplane provider | Developing the Healthchecks Crossplane provider itself (new resources, API changes, provider bugs) | `devantler-tech/provider-healthchecks` |
 | Cluster guardrail policies | Shared rules that check or adjust what may run on the suite's clusters, so every platform inherits the same guardrails | `devantler-tech/kyverno-policies` |
 | Supplier invoices | Sending THIS suite's supplier invoices to Numina (not bookkeeping in general) | `devantler-tech/bookkeeper` |
 | Mac install packages | Making the suite's tools installable on a Mac via Homebrew | `devantler-tech/homebrew-tap` |
@@ -176,10 +177,7 @@ Work [*The work-selection ladder*](#the-work-selection-ladder--one-ordering-chec
 top-down every run and **keep going while actionable work remains** — the floor is at least one
 shipped artifact, never a ceiling. **Finish before you start**: drive in-flight PRs to a terminal
 state before opening new ones. Never time anything off "the next tick": the Claude scheduler drops
-overlapping dispatches. Per product, strategy/docs reviews run weekly to monthly; E2E, reliability
-and cost reviews weekly; blog reviews monthly. Autonomous real-cluster trials run at most once/day.
-Maintainer-requested trials follow
-[Temporary engineering costs](.claude/guides/spend-and-inference.md#temporary-engineering-costs).
+overlapping dispatches. Autonomous real-cluster trials run at most once/day.
 Draft intake is capped:
 
 | Bound | Rule |
@@ -189,7 +187,7 @@ Draft intake is capped:
 
 Check the per-lane bound with `.claude/scripts/lane-draft-count.sh --lane <namespace>` (exit `2` is
 UNKNOWN: not permitted). Hotfixes and filing issues are exempt; an unblocker of parked work
-only from the per-lane bound. Full rules and kagent exceptions:
+only from the per-lane bound. Review cadences, trials, full rules and kagent exceptions:
 [cadence guide](.claude/guides/cadence.md).
 
 ### Durable memory — your native memory + the run report

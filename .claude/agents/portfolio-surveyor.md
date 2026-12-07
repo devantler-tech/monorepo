@@ -1509,7 +1509,7 @@ set, and a product row the map itself marks **archived** is an
 intentional tombstone, never drift.) The list:
 `ksail`, `khoist`, `platform`, `monorepo`, `.github`,
 `application-template`, `platform-template`, `homebrew-tap`,
-`agent-plugins`, `provider-upjet-unifi`, `provider-umami`, `kyverno-policies`, `fleet-gitops`, `aws`,
+`agent-plugins`, `provider-upjet-unifi`, `provider-umami`, `provider-healthchecks`, `kyverno-policies`, `fleet-gitops`, `aws`,
 `cloudflare`, `world-at-ruin`, `wedding-app`, `ascoachingogvaner`, `unifi`, `business-site`,
 `setup-agent-skills-action`, `update-agent-skills-action`, `guard-installed-skill-edits-action`,
 `bookkeeper`.

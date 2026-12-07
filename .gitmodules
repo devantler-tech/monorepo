@@ -60,6 +60,10 @@
 	path = libraries/provider-umami
 	url = git@github.com:devantler-tech/provider-umami.git
 	branch = main
+[submodule "libraries/provider-healthchecks"]
+	path = libraries/provider-healthchecks
+	url = git@github.com:devantler-tech/provider-healthchecks.git
+	branch = main
 [submodule "applications/world-at-ruin"]
 	path = applications/world-at-ruin
 	url = git@github.com:devantler-tech/world-at-ruin.git
