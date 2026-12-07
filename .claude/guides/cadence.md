@@ -177,10 +177,11 @@ credit runs out more than ten days early, start fewer. A changed pace changes th
 in the platform, and here the AGENTS.md row and this section's table.
 
 **Every kagent run is a whole run of its role**, with no focus runs. The harness restores the role's memory
-into the folder `LANE_MEMORY_DIR` names before the run and saves it after a successful run, one store for
-each role, which every provider shares ([durable memory](durable-memory.md)). So a run takes no lease and
-uploads no memory itself. A run that fails saves no memory: what it learned is lost with its sandbox, and
-the next run starts from the last saved memory.
+into the folder `LANE_MEMORY_DIR` names before the run and saves it once the run's turn has succeeded, one
+store for each role, which every provider shares ([durable memory](durable-memory.md)). So a run takes no
+lease and uploads no memory itself. A run whose turn does not succeed saves no memory: what it learned is
+lost with its sandbox, and the next run starts from the last saved memory. A run whose turn succeeded can
+still end in an error after the save, such as a failed lease release; its memory stays saved.
 
 A suspected vulnerability found on the way goes to a private security advisory of its repository, or
 to an issue there when the repository itself is private
