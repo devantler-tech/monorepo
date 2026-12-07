@@ -1,4 +1,4 @@
 # Pinned submodules whose AGENTS.md is known to lag. Read by .claude/scripts/submodule-agents-drift.sh.
 # One row per pin: path TAB full 40-character revision TAB reason. A row matches only its exact
 # revision; when the pin moves the row turns stale and fails, so this list can only shrink.
-infrastructure/fleet-gitops	ab0fa56c56923c1a85060243be4eff69934cc8f5	private repository; not readable anonymously in CI
+infrastructure/fleet-gitops	74ecdd850f6862e916178566b7ebb20da85ee7e1	private repository; not readable anonymously in CI
