@@ -254,13 +254,18 @@ parse exits `2`, never an empty list. The other checks treat the lane like this:
   because the schedules are not on this host, and keeps them out of the local start figures. Any other
   cell shape is `UNKNOWN`. It is never a `MATCH`, and never `DRIFT`.
 - **Telemetry:** the transcript sections of `agent-telemetry.sh` read the runs in both role stores
-  from the window's first UTC date on, through `kagent-lane-runs.sh`. Claude Code transcripts join the
-  Claude figures and Codex transcripts the Codex figures, and the banner names
-  `kagent-cluster: OBSERVED` with the runs per store, harness and provider. When a store cannot be read,
-  or a report's `Harness:` or `Transcript:` line has a form the miner does not know, the banner names
-  `kagent-cluster: UNKNOWN` with the reason and the run exits `2`: no figure counts the lane, and a
-  zero there says nothing about it. The first store is not read. `AGENT_TELEMETRY_KAGENT_STORES=off`
-  switches the reads off, and the banner names `kagent-cluster: UNOBSERVED`.
+  through `kagent-lane-runs.sh`, from the UTC date before the window's first: a run is filed by the
+  date it started and can end after midnight. `--max-files` caps the lane's transcript files as one
+  set, main and subagent, across both stores, newest run first, and the banner prints the cap and the
+  runs it left out. The stores are read once a report, in one kube context, and the safety workers
+  take that fetch. Claude Code transcripts join the Claude figures and Codex transcripts the Codex
+  figures, and the banner names `kagent-cluster: OBSERVED` with the runs per store, harness and
+  provider. When a store cannot be read, a report's `Harness:`, `Transcript:` or
+  `Subagent transcripts:` line has a form the miner does not know, or a run's subagent folder does
+  not hold the number its report names, the banner names `kagent-cluster: UNKNOWN` with the reason
+  and the run exits `2`: no figure counts the lane, and a zero there says nothing about it. The first
+  store is not read. `AGENT_TELEMETRY_KAGENT_STORES=off` switches the reads off, and the banner names
+  `kagent-cluster: UNOBSERVED`.
 
 ### Two engineer entries per lane
 

@@ -39,7 +39,8 @@
 #   folder, or an empty `runs/` index. A file is printed only
 #   after the whole read succeeded, so a cut-off download never looks complete. kubectl's error text
 #   is never printed, because it can carry the API server's address; a fixed class is printed
-#   instead (refused, unauthenticated, not-found, unavailable, unreachable or failed, and
+#   instead (refused, unauthenticated, not-found for a missing file, service-not-found for a
+#   missing reader Service or namespace, unavailable, unreachable or failed, and
 #   gzip-unreadable for a gzipped file that does not decompress whole).
 #
 # UNTRUSTED CONTENT
@@ -299,7 +300,12 @@ classify() {
   case "$text" in
     *Forbidden*|*forbidden*) echo refused ;;
     *Unauthorized*|*"must be logged in"*|*"provide credentials"*) echo unauthenticated ;;
-    *NotFound*|*"could not find the requested resource"*|*"not found"*) echo not-found ;;
+    # The API server's own 404 names what it could not find (`services "<reader>" not found`, or
+    # the namespace): the reader itself is missing, which says nothing about the store's files.
+    # Only rclone's 404 of a missing file, relayed through the proxy, is `not-found`.
+    *'(NotFound): services "'*'" not found'*|*'(NotFound): namespaces "'*'" not found'*) echo service-not-found ;;
+    *"(NotFound): the server could not find the requested resource"*) echo not-found ;;
+    *NotFound*|*"not found"*) echo failed ;;
     *ServiceUnavailable*|*"no endpoints available"*|*"Service Unavailable"*) echo unavailable ;;
     *"Unable to connect"*|*"connection refused"*|*"i/o timeout"*|*"deadline exceeded"*|*"Client.Timeout"*|*"no such host"*|*"timed out"*) echo unreachable ;;
     *) echo failed ;;
@@ -590,6 +596,13 @@ case "$MODE" in
     while IFS= read -r entry; do
       [ -z "$entry" ] || valid_subagent "$entry" || usage_die "UNKNOWN: subagent folder index contains an unrecognized entry"
     done <<<"$subagent_files"
+    # One subagent saved both plain and gzipped would be read, and counted, twice. A check that
+    # could not run is refused the same way, never read as no duplicate.
+    if ! duplicate_subagents=$(printf '%s\n' "$subagent_files" | sed 's/\.gz$//' | LC_ALL=C sort | uniq -d) \
+       || [ -n "$duplicate_subagents" ]; then
+      echo "kagent-lane-runs: UNKNOWN: the subagent folder lists one subagent under two names (subagent-folder-index-unparseable)" >&2
+      finish 2
+    fi
     if [ -n "$subagent_files" ]; then
       printf '%s\n' "$subagent_files" | sort -u
     fi

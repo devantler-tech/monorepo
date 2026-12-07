@@ -13613,11 +13613,13 @@ echo "kagent cluster stores"
 local K="$FIX/kagent" store out rc requests leftover
 mkdir -p "$K/projects" "$K/codex" "$K/bin"
 # The stub answers `--context prod-ctx --request-timeout=<t> get --raw <reader proxy>/<path>`
-# from $K/<reader>/<path with / as _> (the root is `_root`), fails as Forbidden for a reader
-# holding ALL.err, and as NotFound for a key it does not hold. Every request is logged.
+# from $K/<reader>/<path with / as _> (the root is `_root`), fails with ALL.err for a reader
+# holding one, with <key>.err for a key that has one, and as NotFound for a key it does not hold.
+# Every request is logged, and so is every kubeconfig read, as the line `config`.
 cat > "$K/bin/kubectl" <<'KUBECTL_STUB'
 #!/usr/bin/env bash
 if [ "$1" = config ]; then
+  printf 'config\n' >>"$KAGENT_STUB_ROOT/requests"
   printf '{"contexts":[{"name":"admin-ctx","context":{"cluster":"prod","user":"admin"}},{"name":"prod-ctx","context":{"cluster":"prod","user":"oidc-user"}}]}'
   exit 0
 fi
@@ -13631,6 +13633,7 @@ printf '%s %s\n' "$svc" "$path" >>"$KAGENT_STUB_ROOT/requests"
 key=${path//\//_}
 [ -n "$key" ] || key=_root
 if [ -e "$KAGENT_STUB_ROOT/$svc/ALL.err" ]; then cat "$KAGENT_STUB_ROOT/$svc/ALL.err" >&2; exit 1; fi
+if [ -e "$KAGENT_STUB_ROOT/$svc/$key.err" ]; then cat "$KAGENT_STUB_ROOT/$svc/$key.err" >&2; exit 1; fi
 [ -e "$KAGENT_STUB_ROOT/$svc/$key" ] || { echo 'Error from server (NotFound): the server could not find the requested resource' >&2; exit 1; }
 cat "$KAGENT_STUB_ROOT/$svc/$key"
 KUBECTL_STUB
@@ -13641,8 +13644,11 @@ kidx() { # <entry>... — an rclone folder index the reader accepts; an entry en
   for e in "$@"; do printf '<tr class="file"><td><a href="%s">%s</a></td></tr>\n' "$e" "$e"; done
   printf '</tbody></table></div></body></html>\n'
 }
-kreport() { # <agent> <harness> <transcript line> [outcome]
-  printf '# kagent run 2026-12-07 21:50:03Z\n\n- Agent: agentic-engineer/%s\n- Harness: %s\n- Started: 2026-12-07T21:50:03Z\n- Outcome: %s\n- Transcript: %s\n\n## Final message\n\n- Harness: codex\n' "$1" "$2" "${4:-completed}" "$3"
+kreport() { # <agent> <harness> <transcript line> [outcome] [subagent count, or - for no such line]
+  printf '# kagent run 2026-12-07 21:50:03Z\n\n- Agent: agentic-engineer/%s\n- Harness: %s\n- Started: 2026-12-07T21:50:03Z\n- Outcome: %s\n- Transcript: %s\n' "$1" "$2" "${4:-completed}" "$3"
+  [ "${5:-0}" = - ] || printf -- '- Subagent transcripts: %s\n' "${5:-0}"
+  # The final message is the run's own text: its look-alike header lines are never read.
+  printf '\n## Final message\n\n- Harness: codex\n- Subagent transcripts: 9\n'
 }
 local E="$K/agentic-engineer-lane-store-reader" I="$K/agent-improver-lane-store-reader"
 mkdir -p "$E" "$I"
@@ -13655,7 +13661,7 @@ kidx report-090000.md transcript-090000.jsonl report-215003.md transcript-215003
 # A Claude Code run whose parent names its one subagent, each with a timed-out command. Its
 # transcripts are gzipped, as the harness saves them; the Codex run below is plain, as older
 # records are, and its report's outcome is one the harness writes for a run that did not finish.
-kreport agentic-engineer-claude-subscription claude-code transcript-215003.jsonl.gz >"$E/runs_2026-12-07_report-215003.md"
+kreport agentic-engineer-claude-subscription claude-code transcript-215003.jsonl.gz completed 1 >"$E/runs_2026-12-07_report-215003.md"
 {
   printf '%s\n' '{"type":"assistant","timestamp":"2026-12-07T21:50:04.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"make test","description":"run tests"}}]}}'
   printf '%s\n' '{"type":"user","timestamp":"2026-12-07T21:52:04.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":"Command timed out after 2m 0.0s"}]}}'
@@ -13705,7 +13711,13 @@ check "kagent stores: a Claude Code subagent lands where the delegated inventory
   "1 named — 1 in this walk (0 of them unreadable), 0 outside the window or file cap, 0 missing on disk"
 nocheck "kagent stores: an observed lane is not called unobserved" "$out" "kagent-cluster: UNOBSERVED"
 if [ "$rc" -eq 0 ]; then ok "kagent stores: readable stores exit 0"; else bad "kagent stores: readable stores exit 0" "exit=$rc"; fi
+check "kagent stores: the lane's file cap has a line of its own, with the files read" "$out" \
+  "File cap: 50 lane transcript files, main and subagent, newest run first; 3 read."
+check "kagent stores: the Claude count names the lane's share and its own cap" "$out" \
+  "claude sessions in window: 2 (cap 50 from this host; 2 from the kagent lane, whose own cap is 50 files)"
 requests=$(cat "$K/requests")
+if [ "$(grep -cx config <<<"$requests")" = 1 ]; then ok "kagent stores: the kube context is resolved once for every read"
+else bad "kagent stores: the kube context is resolved once for every read" "config reads: $(grep -cx config <<<"$requests")"; fi
 if grep -q '^lane-store-reader ' <<<"$requests"; then
   bad "kagent stores: the first store is never read" "$(grep '^lane-store-reader ' <<<"$requests" | head -n 3)"
 else ok "kagent stores: the first store is never read"; fi
@@ -13724,24 +13736,194 @@ if [ "$(grep -c 'runs/2026-12-07/transcript-215003.jsonl.gz$' <<<"$requests")" =
    && [ "$(grep -c 'runs/2026-12-07/transcript-090000.jsonl$' <<<"$requests")" = 1 ]; then
   ok "kagent stores: the safety workers reuse the report's fetch"
 else bad "kagent stores: the safety workers reuse the report's fetch" "$(grep 'transcript-' <<<"$requests")"; fi
+if [ "$(grep -cx config <<<"$requests")" = 1 ]; then ok "kagent stores: the full report resolves the kube context once"
+else bad "kagent stores: the full report resolves the kube context once" "config reads: $(grep -cx config <<<"$requests")"; fi
+# The Codex folders' counts add up to the Codex total: one run from the lane, none from the host.
+check "kagent stores: the Codex folder line counts the lane's transcripts" "$out" \
+  "from sessions/ 0, from archived_sessions/ 0, from kagent stores 1"
+check "kagent stores: the Codex total is the sum of its folders" "$out" "codex sessions in window ... 1  (scope-filtered)"
 leftover=$(find "$K/tmp" -name '.agtel_kagent.*')
 if [ -n "$leftover" ]; then
   bad "kagent stores: the fetched transcripts are removed when the report ends" "$leftover"
 else ok "kagent stores: the fetched transcripts are removed when the report ends"; fi
+# The drift section reads the lane's schedule into its own variable: it never rewrites the
+# lane's store state, which the banner and the exit status read.
+drift_block=$(awk '/KAGENT_CADENCE=\$\(bash/,/kagent engineer schedule absent/' "$TARGET")
+if [ -z "$drift_block" ]; then
+  bad "kagent stores: drift leaves the store state alone" "the drift cadence block was not found"
+elif grep -q 'KAGENT_STATE=' <<<"$drift_block"; then
+  bad "kagent stores: drift leaves the store state alone" "$(grep 'KAGENT_STATE=' <<<"$drift_block")"
+else ok "kagent stores: drift leaves the store state alone"; fi
 
-# A standalone safety report fetches in each worker, for its own runtime only.
-# A fetch folder named by the caller is never taken for the controller's.
+# A safety-only report reads the stores once, before its scopes start, through one resolved
+# context, and its workers take that fetch with its counts. A fetch folder named by the caller is
+# never taken for the controller's.
 mkdir -p "$K/forged/.agtel_kagent.x/claude"
 printf 'observed none\n' >"$K/forged/.agtel_kagent.x/state"
 cp "$K/claude-215003.jsonl" "$K/forged/.agtel_kagent.x/claude/forged.jsonl"
 printf 'C %s\n' "$K/forged/.agtel_kagent.x/claude/forged.jsonl" >"$K/forged/.agtel_kagent.x/files"
-out=$(kagent_run safety AGENT_TELEMETRY_KAGENT_FETCHED="$K/forged/.agtel_kagent.x"); rc=$?
+out=$(kagent_run safety TMPDIR="$K/tmp" AGENT_TELEMETRY_KAGENT_FETCHED="$K/forged/.agtel_kagent.x"); rc=$?
 check "kagent stores: a safety-only report observes the lane" "$out" "kagent-cluster: OBSERVED — 3 run(s) from"
+check "kagent stores: a safety-only report's banner has the fetch's counts" "$out" \
+  "agentic-engineer 3, agent-improver 0; Claude Code 2, Codex 1;"
+if [ "$rc" -eq 0 ]; then ok "kagent stores: a safety-only report of readable stores exits 0"
+else bad "kagent stores: a safety-only report of readable stores exits 0" "exit=$rc"; fi
 requests=$(cat "$K/requests")
 if [ "$(grep -c 'runs/2026-12-07/transcript-215003.jsonl.gz$' <<<"$requests")" = 1 ] \
    && [ "$(grep -c 'runs/2026-12-07/transcript-090000.jsonl$' <<<"$requests")" = 1 ]; then
-  ok "kagent stores: each safety worker fetches only its runtime's transcripts, never a caller's folder"
-else bad "kagent stores: each safety worker fetches only its runtime's transcripts, never a caller's folder" "$(grep 'transcript-' <<<"$requests")"; fi
+  ok "kagent stores: a safety-only report reads each transcript once, never a caller's folder"
+else bad "kagent stores: a safety-only report reads each transcript once, never a caller's folder" "$(grep 'transcript-' <<<"$requests")"; fi
+if [ "$(grep -c 'runs/2026-12-07/report-215003.md$' <<<"$requests")" = 1 ]; then
+  ok "kagent stores: a safety-only report reads the stores once, not once a worker"
+else bad "kagent stores: a safety-only report reads the stores once, not once a worker" "$(grep 'report-' <<<"$requests")"; fi
+if [ "$(grep -cx config <<<"$requests")" = 1 ]; then ok "kagent stores: a safety-only report resolves the kube context once"
+else bad "kagent stores: a safety-only report resolves the kube context once" "config reads: $(grep -cx config <<<"$requests")"; fi
+leftover=$(find "$K/tmp" -name '.agtel_kagent.*')
+if [ -n "$leftover" ]; then
+  bad "kagent stores: a safety-only report removes its fetch when it ends" "$leftover"
+else ok "kagent stores: a safety-only report removes its fetch when it ends"; fi
+
+# A worker takes only a folder its controller made, beside its own scratch folder, and only the
+# files that folder lists inside it. Each case runs one worker directly; the first is the control.
+local W="$K/handoff" hd
+kfolder() { # <folder> [files line, or none] — a hand-off as a controller writes it: one Claude
+  # run and its file, or with none one run that saved no transcript and no file at all
+  mkdir -p "$1/claude"
+  cp "$K/claude-215003.jsonl" "$1/claude/run.jsonl"
+  printf 'claude-api\n' >"$1/providers"
+  if [ "${2:-}" = none ]; then
+    printf '2026-12-06 1 0 1 0 0 0 0 1 0\n' >"$1/counts"
+    : >"$1/files"
+  else
+    printf '2026-12-06 1 0 1 0 0 0 0 0 1\n' >"$1/counts"
+    printf '%s\n' "${2:-C $1/claude/run.jsonl}" >"$1/files"
+  fi
+  printf 'observed none\n' >"$1/state"
+}
+kworker() { # <worker TMPDIR> <hand-off folder> — one standalone Claude safety worker
+  kagent_run safety TMPDIR="$1" AGENT_TELEMETRY_KAGENT_FETCHED="$2" AGENT_TELEMETRY_SAFETY_WORKER=1 \
+    AGENT_TELEMETRY_SAFETY_STANDALONE=1 AGENT_TELEMETRY_SAFETY_SCOPE=claude
+}
+mkdir -p "$W/.agtel_worker.t" "$W/sub" "$W/elsewhere"
+kfolder "$W/.agtel_kagent.ok"
+out=$(kworker "$W/.agtel_worker.t" "$W/.agtel_kagent.ok")
+check "kagent hand-off: a worker takes its controller's folder and counts" "$out" \
+  "kagent-cluster: OBSERVED — 1 run(s) from 2026-12-06 on"
+nocheck "kagent hand-off: a worker never reads a store itself" "$(cat "$K/requests")" "lane-store-reader"
+# A fetch with no file at all, so only the folder's own name can be refused.
+kfolder "$W/.agtel_kagent.up" none
+out=$(kworker "$W/.agtel_worker.t" "$W/.agtel_kagent.up")
+check "kagent hand-off: a fetch without files is taken (the control for the next case)" "$out" \
+  "kagent-cluster: OBSERVED — 1 run(s) from 2026-12-06 on"
+out=$(kworker "$W/sub/../.agtel_worker.t" "$W/sub/../.agtel_kagent.up")
+check "kagent hand-off: a folder named through a .. step is refused" "$out" \
+  "kagent-cluster: UNKNOWN — its role stores could not be read (controller-fetch-unreadable)"
+kfolder "$W/elsewhere/.agtel_kagent.ok"
+out=$(kworker "$W/.agtel_worker.t" "$W/elsewhere/.agtel_kagent.ok")
+check "kagent hand-off: a folder outside the controller's scratch is refused" "$out" \
+  "kagent-cluster: UNKNOWN — its role stores could not be read (controller-fetch-unreadable)"
+hd="$W/.agtel_kagent.dots"
+kfolder "$hd" "C $hd/claude/../claude/run.jsonl"
+out=$(kworker "$W/.agtel_worker.t" "$hd")
+check "kagent hand-off: a listed file named through a .. step is refused" "$out" \
+  "kagent-cluster: UNKNOWN — its role stores could not be read (controller-fetch-unreadable)"
+hd="$W/.agtel_kagent.count"
+kfolder "$hd"
+printf '2026-12-06 1 0 1 0 0 0 0 0 08\n' >"$hd/counts"
+out=$(kworker "$W/.agtel_worker.t" "$hd")
+check "kagent hand-off: a count not in the controller's form is refused" "$out" \
+  "kagent-cluster: UNKNOWN — its role stores could not be read (controller-fetch-unreadable)"
+out=$(kagent_run safety TMPDIR="$W/.agtel_worker.t" AGENT_TELEMETRY_SAFETY_WORKER=1 \
+  AGENT_TELEMETRY_SAFETY_STANDALONE=1 AGENT_TELEMETRY_SAFETY_SCOPE=claude)
+check "kagent hand-off: a worker without its controller's fetch is UNKNOWN, never a reader" "$out" \
+  "kagent-cluster: UNKNOWN — its role stores could not be read (no-controller-fetch)"
+
+# The cap bounds the lane's files as one set: main and subagent transcripts, both stores, newest
+# run first. Here it holds two files: the 21:50 Claude run and its subagent. The improver's later
+# Codex run does not fit, so it and every older run are left out unread.
+kidx 2026-12-07/ >"$I/runs_"
+kidx report-100000.md transcript-100000.jsonl.gz >"$I/runs_2026-12-07_"
+kreport agent-improver-openai-api codex transcript-100000.jsonl.gz >"$I/runs_2026-12-07_report-100000.md"
+gzip -c <"$E/runs_2026-12-07_transcript-090000.jsonl" >"$I/runs_2026-12-07_transcript-100000.jsonl.gz"
+: >"$K/requests"
+out=$(env TZ=UTC CLAUDE_PROJECTS_DIR="$K/projects" CODEX_HOME="$K/codex" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
+  KUBECTL="$K/bin/kubectl" KAGENT_STUB_ROOT="$K" AGENT_TELEMETRY_KAGENT_STORES=read \
+  bash "$TARGET" --since-days 3650 --max-files 2 --section efficiency 2>&1); rc=$?
+check "kagent cap: the lane's files stop at the cap" "$out" \
+  "File cap: 2 lane transcript files, main and subagent, newest run first; 2 read."
+check "kagent cap: the runs past the first that does not fit are counted as left out" "$out" \
+  "Left out: 3 run(s) beyond the file cap, 1 listed without a report"
+check "kagent cap: only the runs inside the cap are counted" "$out" \
+  "agentic-engineer 1, agent-improver 0; Claude Code 1, Codex 0;"
+check "kagent cap: the Claude count names both caps" "$out" \
+  "claude sessions in window: 2 (cap 2 from this host; 2 from the kagent lane, whose own cap is 2 files)"
+requests=$(cat "$K/requests")
+if grep -qE 'transcript-100000|transcript-090000|runs/2026-12-06/report-' <<<"$requests"; then
+  bad "kagent cap: a run outside the cap is never read" "$(grep -E 'transcript-100000|transcript-090000|runs/2026-12-06/report-' <<<"$requests")"
+else ok "kagent cap: a run outside the cap is never read"; fi
+kidx >"$I/runs_"
+
+# A Codex run's report names its subagent transcripts. A folder that holds another number, or a
+# report without the line, is UNKNOWN: a subagent that did not upload is never a quiet omission.
+cp "$E/runs_2026-12-07_report-090000.md" "$K/report-090000.md"
+kreport agentic-engineer-openai-api codex transcript-090000.jsonl completed 1 >"$E/runs_2026-12-07_report-090000.md"
+out=$(kagent_run efficiency); rc=$?
+check "kagent stores: a run missing a subagent transcript its report names is UNKNOWN" "$out" \
+  "(agentic-engineer store, subagent-count-mismatch)"
+if [ "$rc" -eq 2 ]; then ok "kagent stores: a missing subagent transcript exits 2"
+else bad "kagent stores: a missing subagent transcript exits 2" "exit=$rc"; fi
+kreport agentic-engineer-openai-api codex transcript-090000.jsonl completed - >"$E/runs_2026-12-07_report-090000.md"
+out=$(kagent_run efficiency); rc=$?
+check "kagent stores: a report with a transcript but no subagent count is UNKNOWN" "$out" \
+  "(agentic-engineer store, report-without-a-subagent-count)"
+if [ "$rc" -eq 2 ]; then ok "kagent stores: a report without a subagent count exits 2"
+else bad "kagent stores: a report without a subagent count exits 2" "exit=$rc"; fi
+mv "$K/report-090000.md" "$E/runs_2026-12-07_report-090000.md"
+
+# One subagent listed under two names would be read twice: the reader refuses the folder.
+cp "$E/runs_2026-12-07_transcript-215003_" "$K/subagent-index"
+kidx agent-a1b2.jsonl agent-a1b2.jsonl.gz >"$E/runs_2026-12-07_transcript-215003_"
+out=$(kagent_run efficiency); rc=$?
+check "kagent stores: a subagent listed under two names is UNKNOWN" "$out" \
+  "(agentic-engineer store, subagents-subagent-folder-index-unparseable)"
+if [ "$rc" -eq 2 ]; then ok "kagent stores: a subagent listed twice exits 2"
+else bad "kagent stores: a subagent listed twice exits 2" "exit=$rc"; fi
+mv "$K/subagent-index" "$E/runs_2026-12-07_transcript-215003_"
+
+# A missing reader Service is not a report still uploading: UNKNOWN, never a run left out.
+printf '%s\n' 'Error from server (NotFound): services "agentic-engineer-lane-store-reader" not found (192.0.2.10)' \
+  >"$E/runs_2026-12-07_report-215003.md.err"
+out=$(kagent_run efficiency); rc=$?
+check "kagent stores: a report read from a missing Service is UNKNOWN" "$out" \
+  "(agentic-engineer store, report-service-not-found)"
+nocheck "kagent stores: a missing Service is never a report still uploading" "$out" "kagent-cluster: OBSERVED"
+nocheck "kagent stores: a missing Service's own text never reaches the report" "$out" "192.0.2.10"
+if [ "$rc" -eq 2 ]; then ok "kagent stores: a missing Service exits 2"; else bad "kagent stores: a missing Service exits 2" "exit=$rc"; fi
+rm "$E/runs_2026-12-07_report-215003.md.err"
+
+# A run is filed by the UTC date it started and can pass midnight, so the lane is read from the
+# day before the window's first date. With a one-day window that is two days ago, not three.
+local KW="$K/window" d2 d3
+d2=$(date -u -v-2d '+%Y-%m-%d' 2>/dev/null || date -u -d '2 days ago' '+%Y-%m-%d')
+d3=$(date -u -v-3d '+%Y-%m-%d' 2>/dev/null || date -u -d '3 days ago' '+%Y-%m-%d')
+mkdir -p "$KW/agentic-engineer-lane-store-reader" "$KW/agent-improver-lane-store-reader"
+kidx runs/ >"$KW/agentic-engineer-lane-store-reader/_root"
+kidx "$d3/" "$d2/" >"$KW/agentic-engineer-lane-store-reader/runs_"
+kidx report-235500.md >"$KW/agentic-engineer-lane-store-reader/runs_${d2}_"
+kreport agentic-engineer-claude-api claude-code none >"$KW/agentic-engineer-lane-store-reader/runs_${d2}_report-235500.md"
+kidx report-120000.md >"$KW/agentic-engineer-lane-store-reader/runs_${d3}_"
+kreport agentic-engineer-claude-api claude-code none >"$KW/agentic-engineer-lane-store-reader/runs_${d3}_report-120000.md"
+kidx runs/ >"$KW/agent-improver-lane-store-reader/_root"
+kidx >"$KW/agent-improver-lane-store-reader/runs_"
+: >"$KW/requests"
+out=$(env TZ=UTC CLAUDE_PROJECTS_DIR="$K/projects" CODEX_HOME="$K/codex" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
+  KUBECTL="$K/bin/kubectl" KAGENT_STUB_ROOT="$KW" AGENT_TELEMETRY_KAGENT_STORES=read \
+  bash "$TARGET" --since-days 1 --max-files 50 --section efficiency 2>&1)
+check "kagent window: a run filed the day before the window's first date is read" "$out" \
+  "kagent-cluster: OBSERVED — 1 run(s) from ${d2} on"
+if grep -q "runs/${d3}/" "$KW/requests"; then
+  bad "kagent window: a run filed before that day is not read" "$(grep "runs/${d3}/" "$KW/requests")"
+else ok "kagent window: a run filed before that day is not read"; fi
 
 # A role store that refuses the read is UNKNOWN by name, fails the run, and
 # counts nothing: never UNOBSERVED, never a zero.

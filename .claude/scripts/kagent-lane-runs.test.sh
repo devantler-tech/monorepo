@@ -307,10 +307,32 @@ run list
 expect "a refused runs/ read is UNKNOWN" 2 - "(runs-refused)"
 no_stdout "a refused runs/ read prints no list"
 
-scenario list-missing-service
+scenario list-missing-root
 rm "$FAKE/_root"
 run list
-expect "a missing reader service is UNKNOWN, not an empty store" 2 - "(store-not-found)"
+expect "a store root the reader cannot find is UNKNOWN, not an empty store" 2 - "(store-not-found)"
+
+# The API server's own 404 (the reader Service or its namespace is missing) is its own class, never a
+# missing file: a caller counts a missing file as a report not written yet.
+scenario list-missing-service
+printf '%s\n' 'Error from server (NotFound): services "agentic-engineer-lane-store-reader" not found (192.0.2.10)' >"$FAKE/ALL.err"
+run list
+expect "a missing reader Service is UNKNOWN by its own class" 2 - "(store-service-not-found)"
+absent "a missing reader Service never prints kubectl's address" "192.0.2.10"
+run report 2026-11-09/161500
+expect "a missing reader Service's report read is not a missing file" 2 - \
+  "runs/2026-11-09/report-161500.md could not be read from the agentic-engineer store (service-not-found)"
+: >"$FAKE/requests"
+run transcript 2026-11-09/161500
+expect "a missing reader Service's transcript read is not a missing file" 2 - "(service-not-found)"
+no_exact_request "a missing reader Service is not asked again for a plain transcript" \
+  "--request-timeout=300s runs/2026-11-09/transcript-161500.jsonl"
+printf '%s\n' 'Error from server (NotFound): namespaces "agentic-engineer" not found' >"$FAKE/ALL.err"
+run list
+expect "a missing namespace is UNKNOWN by the same class" 2 - "(store-service-not-found)"
+printf '%s\n' 'Error from server (NotFound): something else "x" not found' >"$FAKE/ALL.err"
+run list
+expect "a NotFound of another shape is UNKNOWN, never a missing file" 2 - "(store-failed)"
 
 scenario list-not-an-index
 printf '{"kind":"Status","status":"Failure","message":"no"}\n' >"$FAKE/_root"
@@ -669,6 +691,12 @@ run subagents 2026-11-09/161500
 expect "a gzipped subagent transcript is listed by its stored name" 0 "agent-d1e2.jsonl.gz"
 run transcript 2026-11-09/161500 --subagent agent-d1e2.jsonl.gz
 expect "a gzipped subagent transcript prints decompressed" 0 '{"type":"user","message":"subagent"}'
+index agent-d1e2.jsonl agent-d1e2.jsonl.gz >"$FAKE/runs_2026-11-09_transcript-161500_"
+run subagents 2026-11-09/161500
+expect "a subagent listed both plain and gzipped is UNKNOWN, never counted twice" 2 - \
+  "(subagent-folder-index-unparseable)"
+no_stdout "a subagent listed under two names prints no list"
+index agent-d1e2.jsonl.gz >"$FAKE/runs_2026-11-09_transcript-161500_"
 run transcript 2026-11-09/090000
 expect "a run with only a plain transcript is still read" 0 "morning plain transcript"
 exact_request "the gzipped name is asked for first" "--request-timeout=300s runs/2026-11-09/transcript-090000.jsonl.gz"
