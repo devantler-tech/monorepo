@@ -79,8 +79,12 @@ step:
    it; a run whose turn does not succeed saves none of it, so a half-written memory never replaces the
    store's: what that run learned is lost with its sandbox, and the next run starts from the last saved
    memory. A run whose turn succeeded can still end in an error after the save, such as a failed lease
-   release; its memory stays saved. The run therefore takes no lease and uploads no memory itself;
-   pre-flight runs
+   release; its memory stays saved, even when the run's error says it could not be saved, so read the
+   store to know. A save that fails once it has started leaves the role's store locked: the harness
+   makes the lease endless before it saves, so that no run takes a half-saved memory for whole, and
+   every later run of the role, on every provider, waits four hours for it and fails. Restarting the
+   store releases the lease, so compare the store's memory with a backup before a restart. The run
+   therefore takes no lease and uploads no memory itself; pre-flight runs
    `memory-hygiene.sh --layout legacy --dir "$LANE_MEMORY_DIR"`. An unset `LANE_MEMORY_DIR` is
    UNKNOWN: the run stops before acting on memory rather than starting empty. What the lane leaves for
    other readers, and how to read it, is in the cadence guide's kagent section.

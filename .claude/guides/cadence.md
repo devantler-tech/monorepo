@@ -162,14 +162,16 @@ schedules' times keep the providers apart:
   paused, until they have reset.
 - The `claude-api` Engineer runs a quarter of the cycle before the Claude subscription's, and its Improver
   halfway between the subscription's. Both wait, paused, for the Anthropic workspace's credit, used up
-  until its next billing cycle, at the times devantler-tech/platform#7354 gave them. The change that
-  resumes them sets their pace by the rule below.
+  until its next billing cycle, at the times devantler-tech/platform#7354 gave them. Those times start
+  ten runs a day, so they are never resumed as they are: the change that resumes them first sets their
+  pace by the rule below.
 
 **The `claude-api` schedules' pace uses the credit up** (maintainer direction 2026-11-29). Unused
 credit is lost at the end of the month, so the workspace limit, not the calendar, should end it. The
 54 runs of 29 and 30 November 2026 cost $2.84 on average, helpers included: $0.92 to $5.35. At that
-cost two runs a day spend about $175 a month. By 1 December 2026 no run had reached the limit (ADR
-0014, its amendment of that day), so the pace does not plan beyond what the credit pays for. Instead,
+cost two runs a day spend about $175 a month, and the Improver's runs count against the credit as the
+Engineer's do. By 1 December 2026 no run had reached the limit (ADR 0014, its amendment of that day),
+and the credit ran out on 4 December, so the pace does not plan beyond what the credit pays for. Instead,
 **measure on the 20th of each month** what the remaining runs will leave unused, and when that is more
 than $10, start more runs for the rest of the month. Whoever raises the pace opens the change back at
 the same time, and merges it after the month's last run and before the next month's first. When the
