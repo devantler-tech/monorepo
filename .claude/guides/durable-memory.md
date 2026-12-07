@@ -76,7 +76,7 @@ step:
    shares: it takes that store's single-writer lease, waiting up to four hours while another run of the
    role holds it (devantler-tech/platform#7330), restores the role's memory into the folder, and starts
    no run when either fails. When the run ends successfully, it saves the folder back if the run changed
-   it. So the run takes no lease, uploads nothing and leaves no report in a store; pre-flight runs
+   it. So the run takes no lease and uploads no memory itself; pre-flight runs
    `memory-hygiene.sh --layout legacy --dir "$LANE_MEMORY_DIR"`. An unset `LANE_MEMORY_DIR` is
    UNKNOWN: the run stops before acting on memory rather than starting empty. What the lane leaves for
    other readers, and how to read it, is in the cadence guide's kagent section.

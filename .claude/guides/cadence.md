@@ -179,8 +179,7 @@ in the platform, and here the AGENTS.md row and this section's table.
 **Every kagent run is a whole run of its role**, with no focus runs. The harness restores the role's memory
 into the folder `LANE_MEMORY_DIR` names before the run and saves it after a successful run, one store for
 each role, which every provider shares ([durable memory](durable-memory.md)). So a run takes no lease and
-uploads no memory itself, and it leaves no report in a store: its outcome is in the kagent UI and in what it
-did on GitHub.
+uploads no memory itself.
 
 A suspected vulnerability found on the way goes to a private security advisory of its repository, or
 to an issue there when the repository itself is private
