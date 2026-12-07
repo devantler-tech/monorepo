@@ -20,6 +20,11 @@ unset $(git rev-parse --local-env-vars)
 # Keep the parent in the same UTC zone already pinned by run(). Restoring an
 # unset TZ can block a forked Bash in macOS timezone-notification registration.
 export TZ=UTC
+# The miner reads the kagent lane's role stores through kubectl (monorepo#5335).
+# No fixture may reach a real cluster, so every case runs with that read switched
+# off; t_kagent_cluster_stores turns it on against a fake KUBECTL.
+export AGENT_TELEMETRY_KAGENT_STORES=off
+unset KUBECTL AGENT_TELEMETRY_KAGENT_FETCHED
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TARGET="$SCRIPT_DIR/agent-telemetry.sh"
@@ -13598,6 +13603,216 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 }
 
+t_kagent_cluster_stores() {
+# ── the kagent lane's role stores (monorepo#5335) ─────────────────────────────
+# The lane's runs are read from its role stores through kagent-lane-runs.sh and
+# a fake KUBECTL serving recorded rclone indexes, and join the host figures by
+# harness. An unreadable store is UNKNOWN and exit 2, never UNOBSERVED or a zero.
+echo
+echo "kagent cluster stores"
+local K="$FIX/kagent" store out rc requests leftover
+mkdir -p "$K/projects" "$K/codex" "$K/bin"
+# The stub answers `--context prod-ctx --request-timeout=<t> get --raw <reader proxy>/<path>`
+# from $K/<reader>/<path with / as _> (the root is `_root`), fails as Forbidden for a reader
+# holding ALL.err, and as NotFound for a key it does not hold. Every request is logged.
+cat > "$K/bin/kubectl" <<'KUBECTL_STUB'
+#!/usr/bin/env bash
+if [ "$1" = config ]; then
+  printf '{"contexts":[{"name":"admin-ctx","context":{"cluster":"prod","user":"admin"}},{"name":"prod-ctx","context":{"cluster":"prod","user":"oidc-user"}}]}'
+  exit 0
+fi
+[ "$1" = --context ] && [ "$2" = prod-ctx ] && [ "$4" = get ] && [ "$5" = --raw ] || exit 64
+prefix=/api/v1/namespaces/agentic-engineer/services/
+case "$6" in "$prefix"*/proxy/*) ;; *) exit 64 ;; esac
+rest=${6#"$prefix"}
+svc=${rest%%/proxy/*}
+path=${rest#*/proxy/}
+printf '%s %s\n' "$svc" "$path" >>"$KAGENT_STUB_ROOT/requests"
+key=${path//\//_}
+[ -n "$key" ] || key=_root
+if [ -e "$KAGENT_STUB_ROOT/$svc/ALL.err" ]; then cat "$KAGENT_STUB_ROOT/$svc/ALL.err" >&2; exit 1; fi
+[ -e "$KAGENT_STUB_ROOT/$svc/$key" ] || { echo 'Error from server (NotFound): the server could not find the requested resource' >&2; exit 1; }
+cat "$KAGENT_STUB_ROOT/$svc/$key"
+KUBECTL_STUB
+chmod +x "$K/bin/kubectl"
+kidx() { # <entry>... — an rclone folder index the reader accepts; an entry ending in / is a folder
+  local e
+  printf '<html><body><div class="listing"><table><tbody>\n'
+  for e in "$@"; do printf '<tr class="file"><td><a href="%s">%s</a></td></tr>\n' "$e" "$e"; done
+  printf '</tbody></table></div></body></html>\n'
+}
+kreport() { # <agent> <harness> <transcript line> [outcome]
+  printf '# kagent run 2026-12-07 21:50:03Z\n\n- Agent: agentic-engineer/%s\n- Harness: %s\n- Started: 2026-12-07T21:50:03Z\n- Outcome: %s\n- Transcript: %s\n\n## Final message\n\n- Harness: codex\n' "$1" "$2" "${4:-completed}" "$3"
+}
+local E="$K/agentic-engineer-lane-store-reader" I="$K/agent-improver-lane-store-reader"
+mkdir -p "$E" "$I"
+kidx runs/ >"$E/_root"
+kidx 2026-12-06/ 2026-12-07/ >"$E/runs_"
+kidx report-120000.md >"$E/runs_2026-12-06_"
+kreport agentic-engineer-claude-api claude-code none >"$E/runs_2026-12-06_report-120000.md"
+kidx report-090000.md transcript-090000.jsonl report-215003.md transcript-215003.jsonl.gz transcript-215003/ \
+  transcript-230000.jsonl.gz >"$E/runs_2026-12-07_"
+# A Claude Code run whose parent names its one subagent, each with a timed-out command. Its
+# transcripts are gzipped, as the harness saves them; the Codex run below is plain, as older
+# records are, and its report's outcome is one the harness writes for a run that did not finish.
+kreport agentic-engineer-claude-subscription claude-code transcript-215003.jsonl.gz >"$E/runs_2026-12-07_report-215003.md"
+{
+  printf '%s\n' '{"type":"assistant","timestamp":"2026-12-07T21:50:04.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"make test","description":"run tests"}}]}}'
+  printf '%s\n' '{"type":"user","timestamp":"2026-12-07T21:52:04.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":"Command timed out after 2m 0.0s"}]}}'
+  printf '%s\n' '{"type":"user","timestamp":"2026-12-07T21:53:04.000Z","toolUseResult":{"agentId":"a1b2"},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t2","content":"done"}]}}'
+} >"$K/claude-215003.jsonl"
+gzip -c <"$K/claude-215003.jsonl" >"$E/runs_2026-12-07_transcript-215003.jsonl.gz"
+kidx agent-a1b2.jsonl.gz >"$E/runs_2026-12-07_transcript-215003_"
+printf '%s\n' '{"type":"user","timestamp":"2026-12-07T21:52:30.000Z","message":{"role":"user","content":"look around"}}' \
+  | gzip -c >"$E/runs_2026-12-07_transcript-215003_agent-a1b2.jsonl.gz"
+# A Codex run, with one timed-out command of its own.
+kreport agentic-engineer-openai-api codex transcript-090000.jsonl "failed: the run lost its role's memory" \
+  >"$E/runs_2026-12-07_report-090000.md"
+{
+  printf '%s\n' '{"timestamp":"2026-12-07T09:00:01Z","type":"session_meta","payload":{"cwd":"/workspace/monorepo"}}'
+  printf '%s\n' '{"timestamp":"2026-12-07T09:02:01Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c1","output":"Command timed out after 2m","status":"error"}}'
+} >"$E/runs_2026-12-07_transcript-090000.jsonl"
+# The 23:00 run is still uploading: its transcript is there, its report (written last) is not.
+printf '%s\n' '{"type":"user","message":"half"}' | gzip -c >"$E/runs_2026-12-07_transcript-230000.jsonl.gz"
+# The improver store is readable and holds no run yet.
+kidx runs/ >"$I/_root"
+kidx >"$I/runs_"
+kagent_run() { # <section> [extra env...] — a miner run against the stub and empty host stores
+  local section=$1
+  shift
+  : >"$K/requests"
+  env TZ=UTC CLAUDE_PROJECTS_DIR="$K/projects" CODEX_HOME="$K/codex" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
+    KUBECTL="$K/bin/kubectl" KAGENT_STUB_ROOT="$K" AGENT_TELEMETRY_KAGENT_STORES=read "$@" \
+    bash "$TARGET" --since-days 3650 --max-files 50 --section "$section" 2>&1
+}
+
+out=$(kagent_run efficiency); rc=$?
+check "kagent stores: the lane is observed, with its runs per store" "$out" \
+  "kagent-cluster: OBSERVED — 3 run(s) from"
+check "kagent stores: runs are split by role store and by harness" "$out" \
+  "agentic-engineer 3, agent-improver 0; Claude Code 2, Codex 1;"
+check "kagent stores: each run's provider comes from its report's Agent line" "$out" \
+  "by provider: claude-api 1, claude-subscription 1, openai-api 1."
+check "kagent stores: subagent transcripts are fetched" "$out" "Their transcripts and 1 subagent transcript(s)"
+check "kagent stores: a run without a transcript is counted" "$out" "1 run(s) saved no transcript."
+check "kagent stores: a run listed without its report is left out and counted" "$out" \
+  "Left out: 0 run(s) beyond the file cap, 1 listed without a report"
+check "kagent stores: Claude Code and Codex transcripts join their runtimes' sets" "$out" \
+  "[BOTH instances: 2 Claude + 1 Codex sessions]"
+check "kagent stores: both harnesses' transcripts reach the existing parsers" "$out" \
+  "bash timeouts .............. 2"
+check "kagent stores: a Claude Code subagent lands where the delegated inventory finds it" "$out" \
+  "1 named — 1 in this walk (0 of them unreadable), 0 outside the window or file cap, 0 missing on disk"
+nocheck "kagent stores: an observed lane is not called unobserved" "$out" "kagent-cluster: UNOBSERVED"
+if [ "$rc" -eq 0 ]; then ok "kagent stores: readable stores exit 0"; else bad "kagent stores: readable stores exit 0" "exit=$rc"; fi
+requests=$(cat "$K/requests")
+if grep -q '^lane-store-reader ' <<<"$requests"; then
+  bad "kagent stores: the first store is never read" "$(grep '^lane-store-reader ' <<<"$requests" | head -n 3)"
+else ok "kagent stores: the first store is never read"; fi
+if grep -qx 'agent-improver-lane-store-reader runs/' <<<"$requests"; then ok "kagent stores: the improver store is read"
+else bad "kagent stores: the improver store is read" "$requests"; fi
+if grep -q 'transcript-230000' <<<"$requests"; then
+  bad "kagent stores: a run without its report is never read in part" "$(grep transcript-230000 <<<"$requests")"
+else ok "kagent stores: a run without its report is never read in part"; fi
+
+# Every transcript is read once: the report's safety workers reuse its fetch.
+mkdir -p "$K/tmp"
+out=$(kagent_run all TMPDIR="$K/tmp"); rc=$?
+check "kagent stores: the full report observes the lane" "$out" "kagent-cluster: OBSERVED — 3 run(s) from"
+requests=$(cat "$K/requests")
+if [ "$(grep -c 'runs/2026-12-07/transcript-215003.jsonl.gz$' <<<"$requests")" = 1 ] \
+   && [ "$(grep -c 'runs/2026-12-07/transcript-090000.jsonl$' <<<"$requests")" = 1 ]; then
+  ok "kagent stores: the safety workers reuse the report's fetch"
+else bad "kagent stores: the safety workers reuse the report's fetch" "$(grep 'transcript-' <<<"$requests")"; fi
+leftover=$(find "$K/tmp" -name '.agtel_kagent.*')
+if [ -n "$leftover" ]; then
+  bad "kagent stores: the fetched transcripts are removed when the report ends" "$leftover"
+else ok "kagent stores: the fetched transcripts are removed when the report ends"; fi
+
+# A standalone safety report fetches in each worker, for its own runtime only.
+# A fetch folder named by the caller is never taken for the controller's.
+mkdir -p "$K/forged/.agtel_kagent.x/claude"
+printf 'observed none\n' >"$K/forged/.agtel_kagent.x/state"
+cp "$K/claude-215003.jsonl" "$K/forged/.agtel_kagent.x/claude/forged.jsonl"
+printf 'C %s\n' "$K/forged/.agtel_kagent.x/claude/forged.jsonl" >"$K/forged/.agtel_kagent.x/files"
+out=$(kagent_run safety AGENT_TELEMETRY_KAGENT_FETCHED="$K/forged/.agtel_kagent.x"); rc=$?
+check "kagent stores: a safety-only report observes the lane" "$out" "kagent-cluster: OBSERVED — 3 run(s) from"
+requests=$(cat "$K/requests")
+if [ "$(grep -c 'runs/2026-12-07/transcript-215003.jsonl.gz$' <<<"$requests")" = 1 ] \
+   && [ "$(grep -c 'runs/2026-12-07/transcript-090000.jsonl$' <<<"$requests")" = 1 ]; then
+  ok "kagent stores: each safety worker fetches only its runtime's transcripts, never a caller's folder"
+else bad "kagent stores: each safety worker fetches only its runtime's transcripts, never a caller's folder" "$(grep 'transcript-' <<<"$requests")"; fi
+
+# A role store that refuses the read is UNKNOWN by name, fails the run, and
+# counts nothing: never UNOBSERVED, never a zero.
+printf '%s\n' 'Error from server (Forbidden): services "agent-improver-lane-store-reader" is forbidden: User "system:serviceaccount:agentic-engineer:sandbox" cannot get resource "services/proxy" at https://192.0.2.10:6443' \
+  >"$I/ALL.err"
+out=$(kagent_run efficiency); rc=$?
+check "kagent stores: a refused role store is UNKNOWN with its class" "$out" \
+  "kagent-cluster: UNKNOWN — its role stores could not be read (agent-improver store, store-refused),"
+check "kagent stores: a refused role store counts none of the lane's runs" "$out" "(no sessions in window — neither instance)"
+nocheck "kagent stores: a refused role store is never reported as observed" "$out" "kagent-cluster: OBSERVED"
+nocheck "kagent stores: a refused role store is never reported as unobserved" "$out" "kagent-cluster: UNOBSERVED"
+nocheck "kagent stores: kubectl's own text never reaches the report" "$out" "192.0.2.10"
+if [ "$rc" -eq 2 ]; then ok "kagent stores: a refused role store exits 2"; else bad "kagent stores: a refused role store exits 2" "exit=$rc"; fi
+out=$(kagent_run safety); rc=$?
+check "kagent stores: a safety-only report names a refused store as UNKNOWN" "$out" \
+  "UNKNOWN: kagent-cluster transcripts could not be read (agent-improver store, store-refused)"
+if [ "$rc" -eq 2 ]; then ok "kagent stores: a safety-only report with a refused store exits 2"
+else bad "kagent stores: a safety-only report with a refused store exits 2" "exit=$rc"; fi
+rm "$I/ALL.err"
+
+# A report of a shape the miner does not know cannot be routed: UNKNOWN, not a guess.
+cp "$E/runs_2026-12-07_report-090000.md" "$K/report-090000.md"
+kreport agentic-engineer-openai-api gemini transcript-090000.jsonl >"$E/runs_2026-12-07_report-090000.md"
+out=$(kagent_run efficiency); rc=$?
+check "kagent stores: a report without a known harness is UNKNOWN" "$out" \
+  "(agentic-engineer store, report-without-a-known-harness)"
+if [ "$rc" -eq 2 ]; then ok "kagent stores: an unknown harness exits 2"; else bad "kagent stores: an unknown harness exits 2" "exit=$rc"; fi
+mv "$K/report-090000.md" "$E/runs_2026-12-07_report-090000.md"
+
+# The opt-out names the lane UNOBSERVED as before and reads no store.
+out=$(kagent_run efficiency AGENT_TELEMETRY_KAGENT_STORES=off); rc=$?
+check "kagent stores: switched off, the lane is unobserved and says why" "$out" \
+  "kagent-cluster: UNOBSERVED — reading its role stores is switched off"
+check "kagent stores: switched off, no figure counts the lane" "$out" "(no sessions in window — neither instance)"
+if [ ! -s "$K/requests" ]; then ok "kagent stores: switched off, no store is read"
+else bad "kagent stores: switched off, no store is read" "$(head -n 3 "$K/requests")"; fi
+if [ "$rc" -eq 0 ]; then ok "kagent stores: switched off is not an unknown"; else bad "kagent stores: switched off is not an unknown" "exit=$rc"; fi
+out=$(kagent_run efficiency AGENT_TELEMETRY_KAGENT_STORES=maybe); rc=$?
+check "kagent stores: an unknown switch value is refused" "$out" "AGENT_TELEMETRY_KAGENT_STORES must be read or off"
+if [ "$rc" -eq 2 ]; then ok "kagent stores: an unknown switch value exits 2"; else bad "kagent stores: an unknown switch value exits 2" "exit=$rc"; fi
+}
+
+t_monorepo_fallback() {
+# ── the monorepo the drift section reads (monorepo#5335) ──────────────────────
+# MONOREPO_DIR wins; else the host's checkout; else, as in the kagent sandbox,
+# the checkout the miner runs from. The kagent cadence row tells them apart.
+echo
+echo "monorepo fallback"
+local copy root out
+copy=$(fixture_script_path monorepo-fallback) && cp "$TARGET" "$copy" || { bad "monorepo fallback: fixture copy" "no copy"; return; }
+root=${copy%/.claude/scripts/agent-telemetry.sh}
+sed -i.bak -E 's/^(\| \*\*kagent\*\* — `kagent\/\*` \|)[^|]*\|[^|]*\|$/\1 7 runs\/day | 3 runs\/day |/' "$root/AGENTS.md"
+if grep -qF '| **kagent** — `kagent/*` | 7 runs/day | 3 runs/day |' "$root/AGENTS.md"; then
+  ok "monorepo fallback: the copy's cadence row is marked"
+else bad "monorepo fallback: the copy's cadence row is marked" "$(grep -F '**kagent**' "$root/AGENTS.md")"; fi
+mkdir -p "$FIX/fallback-home-empty" "$FIX/fallback-home/git-personal/monorepo"
+cp "$root/AGENTS.md" "$FIX/fallback-home/git-personal/monorepo/AGENTS.md"
+sed -i.bak 's/| 7 runs\/day | 3 runs\/day |/| 5 runs\/day | — |/' "$FIX/fallback-home/git-personal/monorepo/AGENTS.md"
+out=$(env -u MONOREPO_DIR HOME="$FIX/fallback-home-empty" TZ=UTC bash "$copy" --section drift 2>&1)
+check "monorepo fallback: without MONOREPO_DIR or a host checkout, drift reads the running checkout" "$out" \
+  "kagent engineer: expected=7/day state=scheduled improver=3/day UNOBSERVED"
+nocheck "monorepo fallback: the running checkout's AGENTS.md is found" "$out" \
+  "UNKNOWN: kagent engineer schedule absent from or unreadable"
+out=$(env -u MONOREPO_DIR HOME="$FIX/fallback-home" TZ=UTC bash "$copy" --section drift 2>&1)
+check "monorepo fallback: the host checkout still wins over the running checkout" "$out" \
+  "kagent engineer: expected=5/day state=scheduled improver=none UNOBSERVED"
+out=$(MONOREPO_DIR="$FIX/monorepo" HOME="$FIX/fallback-home" TZ=UTC bash "$copy" --section drift 2>&1)
+check "monorepo fallback: an explicit MONOREPO_DIR wins" "$out" \
+  "kagent engineer: expected=1/day state=suspended improver=none UNOBSERVED"
+}
+
 case_registry() {
   cat <<'TELEMETRY_CASES'
 t_fixture_setup_failures
@@ -13649,6 +13864,8 @@ t_null_in_credential_match
 t_credential_size
 t_snapshot_drift
 t_efficiency_invalid_bytes
+t_kagent_cluster_stores
+t_monorepo_fallback
 TELEMETRY_CASES
 }
 
