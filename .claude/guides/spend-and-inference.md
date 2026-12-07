@@ -104,8 +104,8 @@ dependent work.
 **The Claude API credit lane** (maintainer decision 2026-11-07,
 [#4866](https://github.com/devantler-tech/monorepo/issues/4866),
 ADR 0014 (`docs/adr/0014-kagent-claude-api-credit-lane.md`)). The `kagent-cluster` instance's
-scheduled Agentic Engineer runs on the maintainer's **monthly Claude API credit grant**. The same
-controls apply to the Agent Improver before its production schedule starts:
+scheduled Agentic Engineer and Agent Improver run on the maintainer's **monthly Claude API credit
+grant**, under these controls:
 
 - **One model:** `claude-opus-5-5`, fixed in the lane's kagent `ModelConfig`. No fallback model,
   child, advisor, model switch or automatic routing, and No-Fable binds it like every other run.

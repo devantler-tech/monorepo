@@ -148,12 +148,13 @@ The maintainer decided on 2026-11-07:
   no kagent run can read the weekly allowance it shares with the maintainer's own sessions yet
   (maintainer decision 2026-12-06).
 - **2026-12-08: the credit ran out, and the schedules wait paused.** December's credit ran out on 4
-  December: from then on every run stopped at the provider with a credit or spend limit error, so the
-  workspace limit has now been seen to hold. Both `claude-api` schedules, the Engineer's and the
+  December, far sooner than the 2026-12-01 estimate of two runs a day: from then on every run stopped
+  at the provider with a credit or spend limit error, so the workspace limit has now been seen to hold.
+  Both `claude-api` schedules, the Engineer's and the
   Improver's, wait paused for the next billing cycle at times that start ten runs a day
   ([platform#7354](https://github.com/devantler-tech/platform/pull/7354)), so the change that resumes
   them first sets their pace by the credit rule (cadence guide, *The kagent lane*). The two can
   overlap, so the lane no longer runs one at a time. Every run is now a whole run of its role, with no
   focus runs. The run's memory is its role's store, which every provider shares and the harness
-  restores and saves (durable memory guide), so the lease rules of the 2026-11-29 amendment no longer
-  apply. The one model and the workspace limit as the only spend cap are unchanged.
+  restores and saves (durable memory guide), so the harness, not the run, now keeps the lease rules of
+  the 2026-11-29 amendment. The one model and the workspace limit as the only spend cap are unchanged.
