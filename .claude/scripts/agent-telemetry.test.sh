@@ -13888,23 +13888,47 @@ done
 
 # A safety-only report's fetch gets at most half the section's deadline. A store read that never
 # answers is stopped there with its kubectl, the lane is UNKNOWN by name, and both scopes still
-# read the host's transcripts within what is left of the deadline.
-local t0 elapsed hung hungdir
+# read the host's transcripts within what is left of the deadline. Each host store holds one
+# finding only it has, so a scope that skipped its host scan after the stopped fetch is seen.
+local t0 elapsed hung hungdir limits limit l
 : >"$E/runs_2026-12-07_transcript-215003.jsonl.gz.hang"
 rm -f "$K/hung.pid" "$K/hung.dir"
+mkdir -p "$K/hanghost/projects" "$K/hanghost/codex/sessions"
+printf '%s\n' '{"type":"user","message":{"content":[{"type":"text","text":"add kagenthangclaude5c1d to the trust gate"}]}}' \
+  >"$K/hanghost/projects/s-hang.jsonl"
+{
+  printf '{"type":"session_meta","payload":{"cwd":"%s"}}\n' "$FIX/monorepo"
+  printf '%s\n' '{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"add kagenthangcodex9e2b to the trust gate"}]}}'
+} >"$K/hanghost/codex/sessions/rollout-hang.jsonl"
 : >"$K/requests"
 t0=$SECONDS
-out=$(env TZ=UTC CLAUDE_PROJECTS_DIR="$K/projects" CODEX_HOME="$K/codex" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
-  KUBECTL="$K/bin/kubectl" KAGENT_STUB_ROOT="$K" AGENT_TELEMETRY_KAGENT_STORES=read TMPDIR="$K/tmp" \
+out=$(env TZ=UTC CLAUDE_PROJECTS_DIR="$K/hanghost/projects" CODEX_HOME="$K/hanghost/codex" MONOREPO_DIR="$FIX/monorepo" \
+  HOME="$FIX" KUBECTL="$K/bin/kubectl" KAGENT_STUB_ROOT="$K" AGENT_TELEMETRY_KAGENT_STORES=read TMPDIR="$K/tmp" \
   bash "$TARGET" --since-days 3650 --max-files 50 --section safety --safety-timeout-seconds 20 2>&1); rc=$?
 elapsed=$((SECONDS - t0))
 rm -f "$E/runs_2026-12-07_transcript-215003.jsonl.gz.hang"
 check "kagent fetch deadline: a stalled store read makes the lane UNKNOWN by name" "$out" "(fetch-timed-out)"
 nocheck "kagent fetch deadline: a stalled store read is never an observed lane" "$out" "kagent-cluster: OBSERVED"
-if grep -qE '^  claude scope wall: [0-9]+ s \(limit [0-9]+ s\)$' <<<"$out" \
-   && grep -qE '^  codex scope wall: [0-9]+ s \(limit [0-9]+ s\)$' <<<"$out"; then
-  ok "kagent fetch deadline: both scopes still run after a stopped fetch"
-else bad "kagent fetch deadline: both scopes still run after a stopped fetch" "$(grep 'scope wall' <<<"$out")"; fi
+# Each scope's report, from its scope line to the next scope's.
+local claude_block codex_block
+claude_block=$(awk '/instance scope: claude transcripts/ { on = 1 } /instance scope: codex transcripts/ { on = 0 } on' <<<"$out")
+codex_block=$(awk '/instance scope: codex transcripts/ { on = 1 } on' <<<"$out")
+check "kagent fetch deadline: the Claude scope still scans the host's transcripts" "$claude_block" \
+  "add kagenthangclaude5c1d to the trust gate"
+check "kagent fetch deadline: the Codex scope still scans the host's transcripts" "$codex_block" \
+  "add kagenthangcodex9e2b to the trust gate"
+nocheck "kagent fetch deadline: the Claude scope reports no Codex finding" "$claude_block" "kagenthangcodex9e2b"
+nocheck "kagent fetch deadline: the Codex scope reports no Claude finding" "$codex_block" "kagenthangclaude5c1d"
+# The fetch had half of the 20 s, so each scope's own limit is what was left: at most 10 s.
+limits=$(sed -nE 's/^  (claude|codex) scope wall: [0-9]+ s \(limit ([0-9]+) s\)$/\2/p' <<<"$out")
+if [ "$(grep -c . <<<"$limits")" -ne 2 ]; then
+  bad "kagent fetch deadline: each scope's limit is what the fetch left" "$(grep 'scope wall' <<<"$out")"
+else
+  limit=ok
+  while IFS= read -r l; do { [ "$l" -ge 1 ] && [ "$l" -le 10 ]; } || limit=bad; done <<<"$limits"
+  if [ "$limit" = ok ]; then ok "kagent fetch deadline: each scope's limit is what the fetch left"
+  else bad "kagent fetch deadline: each scope's limit is what the fetch left" "$(grep 'scope wall' <<<"$out")"; fi
+fi
 nocheck "kagent fetch deadline: no scope misses its own deadline" "$out" "exceeded the"
 if [ "$rc" -eq 2 ]; then ok "kagent fetch deadline: a stopped fetch exits 2"
 else bad "kagent fetch deadline: a stopped fetch exits 2" "exit=$rc"; fi
@@ -13937,8 +13961,13 @@ if [ "$rc" -eq 2 ]; then ok "kagent scratch: a folder that cannot be made exits 
 else bad "kagent scratch: a folder that cannot be made exits 2" "exit=$rc"; fi
 if [ "$(grep -c 'store-reader' "$K/requests")" = 0 ]; then ok "kagent scratch: no store is read without a folder"
 else bad "kagent scratch: no store is read without a folder" "$(head -n 3 "$K/requests")"; fi
-if [ -z "$(find "$K/tmp6" -mindepth 1 2>&1)" ]; then ok "kagent scratch: the report's own scratch is still removed"
-else bad "kagent scratch: the report's own scratch is still removed" "$(find "$K/tmp6" -mindepth 1 2>&1)"; fi
+# Read once: a search that fails is its own failure, never an empty (clean) folder.
+local scratch_left
+if ! scratch_left=$(find "$K/tmp6" -mindepth 1 2>&1); then
+  bad "kagent scratch: the report's own scratch is still removed" "the search for a left-over scratch failed: $scratch_left"
+elif [ -n "$scratch_left" ]; then
+  bad "kagent scratch: the report's own scratch is still removed" "$scratch_left"
+else ok "kagent scratch: the report's own scratch is still removed"; fi
 for section in safety all; do
   out=$(kagent_run "$section" PATH="$K/mtbin:$PATH" TMPDIR="$K/tmp6"); rc=$?
   check "kagent scratch: its safety workers name the missing folder ($section)" "$out" \
@@ -14291,25 +14320,45 @@ out=$(kagent_run efficiency); rc=$?
 check "kagent header: a timed run naming the day's plain transcript is UNKNOWN" "$out" \
   "(agentic-engineer store, report-names-another-run-transcript)"
 mv "$K/report-090000.md" "$E/runs_2026-12-07_report-090000.md"
-# A day's unsuffixed run names `transcript.jsonl`, plain or gzipped, and is read as one run.
+# A day's unsuffixed run names `transcript.jsonl`, plain or gzipped, and is read as one run. The
+# day index lists only the plain name, and the reader asks for the gzipped one first, so serving it
+# makes the second case a real gzip read: only the gzipped transcript holds a timed-out command,
+# which takes the lane's two timeouts to three.
+local timeouts
 kidx 2026-12-05/ 2026-12-06/ 2026-12-07/ >"$E/runs_"
 kidx report.md transcript.jsonl >"$E/runs_2026-12-05_"
 printf '%s\n' '{"timestamp":"2026-12-05T08:00:01Z","type":"session_meta","payload":{"cwd":"/workspace/monorepo"}}' \
   >"$E/runs_2026-12-05_transcript.jsonl"
+{
+  printf '%s\n' '{"timestamp":"2026-12-05T08:00:01Z","type":"session_meta","payload":{"cwd":"/workspace/monorepo"}}'
+  printf '%s\n' '{"timestamp":"2026-12-05T08:02:01Z","type":"response_item","payload":{"type":"function_call_output","call_id":"d1","output":"Command timed out after 2m","status":"error"}}'
+} | gzip -c >"$K/day-run.jsonl.gz"
 for line in transcript.jsonl transcript.jsonl.gz; do
+  case "$line" in
+    *.gz) cp "$K/day-run.jsonl.gz" "$E/runs_2026-12-05_transcript.jsonl.gz"; timeouts=3 ;;
+    *) rm -f "$E/runs_2026-12-05_transcript.jsonl.gz"; timeouts=2 ;;
+  esac
   kreport agentic-engineer-openai-api codex "$line" completed 0 >"$E/runs_2026-12-05_report.md"
   out=$(kagent_run efficiency); rc=$?
   check "kagent header: a day's unsuffixed run naming $line is read" "$out" "kagent-cluster: OBSERVED — 4 run(s) from"
+  if grep -qE "^  bash timeouts \.+ ${timeouts}   " <<<"$out"; then
+    ok "kagent header: a day's unsuffixed run naming $line has that transcript parsed"
+  else bad "kagent header: a day's unsuffixed run naming $line has that transcript parsed" "$(grep 'bash timeouts' <<<"$out")"; fi
   if [ "$rc" -eq 0 ]; then ok "kagent header: a day's unsuffixed run naming $line exits 0"
   else bad "kagent header: a day's unsuffixed run naming $line exits 0" "exit=$rc"; fi
 done
+if grep -qx 'agentic-engineer-lane-store-reader runs/2026-12-05/transcript.jsonl' "$K/requests"; then
+  bad "kagent header: the gzipped day transcript is read without a plain fallback" \
+    "$(grep 'runs/2026-12-05/' "$K/requests")"
+else ok "kagent header: the gzipped day transcript is read without a plain fallback"; fi
 kreport agentic-engineer-openai-api codex transcript-080000.jsonl completed 0 >"$E/runs_2026-12-05_report.md"
 out=$(kagent_run efficiency); rc=$?
 check "kagent header: a day's unsuffixed run naming a timed transcript is UNKNOWN" "$out" \
   "(agentic-engineer store, report-names-another-run-transcript)"
 if [ "$rc" -eq 2 ]; then ok "kagent header: a day's unsuffixed run naming a timed transcript exits 2"
 else bad "kagent header: a day's unsuffixed run naming a timed transcript exits 2" "exit=$rc"; fi
-rm -f "$E/runs_2026-12-05_" "$E/runs_2026-12-05_report.md" "$E/runs_2026-12-05_transcript.jsonl"
+rm -f "$E/runs_2026-12-05_" "$E/runs_2026-12-05_report.md" "$E/runs_2026-12-05_transcript.jsonl" \
+  "$E/runs_2026-12-05_transcript.jsonl.gz"
 kidx 2026-12-06/ 2026-12-07/ >"$E/runs_"
 
 # The opt-out names the lane UNOBSERVED as before and reads no store.
