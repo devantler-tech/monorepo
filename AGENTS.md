@@ -39,12 +39,14 @@ Populate a submodule with `.claude/scripts/submodule-init.sh <path>` — never a
 | UniFi Crossplane provider (shared lib) | `devantler-tech/provider-upjet-unifi` | `libraries/provider-upjet-unifi` | `AGENTS.md` |
 | Umami Crossplane provider (shared lib) | `devantler-tech/provider-umami` | `libraries/provider-umami` | `AGENTS.md` |
 | Healthchecks Crossplane provider (shared lib) | `devantler-tech/provider-healthchecks` | `libraries/provider-healthchecks` | `AGENTS.md` |
+| Anthropic Crossplane provider (shared lib) | `devantler-tech/provider-anthropic` | `libraries/provider-anthropic` | `AGENTS.md` |
 | Kyverno policy library (shared lib) | `devantler-tech/kyverno-policies` | `libraries/kyverno-policies` | `AGENTS.md` |
 | World at Ruin (game) | `devantler-tech/world-at-ruin` | `applications/world-at-ruin` | `AGENTS.md` |
 | Wedding app | `devantler-tech/wedding-app` | `applications/wedding-app` | `AGENTS.md` |
 | AS Coaching | `devantler-tech/ascoachingogvaner` | `applications/ascoachingogvaner` | `AGENTS.md` |
 | UniFi network | `devantler-tech/unifi` | `infrastructure/unifi` | `AGENTS.md` |
 | Healthchecks | `devantler-tech/healthchecks` | `infrastructure/healthchecks` | `AGENTS.md` |
+| Anthropic | `devantler-tech/anthropic` | `infrastructure/anthropic` | `AGENTS.md` |
 | FleetDM devices | `devantler-tech/fleet-gitops` | `infrastructure/fleet-gitops` | `AGENTS.md` |
 | Cloudflare bootstrap | `devantler-tech/cloudflare` | `infrastructure/cloudflare` | `AGENTS.md` |
 | Bookkeeper | `devantler-tech/bookkeeper` | `applications/bookkeeper` | `AGENTS.md` |
@@ -79,11 +81,13 @@ out-of-stack wishes are filed. Needs matching no row are filed on the **default 
 | Platform template | The starter template new platform repositories are created from | `devantler-tech/platform-template` |
 | UniFi home network | Changing THIS suite's deployed UniFi network — SSIDs, VLANs, firewall rules, device and VPN config | `devantler-tech/unifi` |
 | Healthchecks | THIS suite's dead-man checks and their alerts (not monitoring in general) | `devantler-tech/healthchecks` |
+| Anthropic | THIS suite's Anthropic Console objects (not Claude use in general) | `devantler-tech/anthropic` |
 | Managed devices (FleetDM) | Changing how THIS suite's enrolled Macs and other devices are configured and checked — the policies, queries and enrolment settings its FleetDM GitOps repo defines (not device management in general) | `devantler-tech/fleet-gitops` |
 | Cloudflare account resources | Changing THIS suite's Cloudflare resources needed before its platform starts — DNS, certificate issuance and backup storage buckets (not their in-cluster use, nor Cloudflare setups in general) | `devantler-tech/cloudflare` |
 | UniFi Crossplane provider | Developing the Crossplane provider library itself (new resource support, codegen, provider bugs) | `devantler-tech/provider-upjet-unifi` |
 | Umami Crossplane provider | Developing the Umami Crossplane provider itself (new resource support, Umami API changes, provider bugs) | `devantler-tech/provider-umami` |
 | Healthchecks Crossplane provider | Developing the Healthchecks Crossplane provider itself (new resources, API changes, provider bugs) | `devantler-tech/provider-healthchecks` |
+| Anthropic Crossplane provider | Developing the Anthropic Crossplane provider itself (API changes, provider bugs) | `devantler-tech/provider-anthropic` |
 | Cluster guardrail policies | Shared rules that check or adjust what may run on the suite's clusters, so every platform inherits the same guardrails | `devantler-tech/kyverno-policies` |
 | Supplier invoices | Sending THIS suite's supplier invoices to Numina (not bookkeeping in general) | `devantler-tech/bookkeeper` |
 | Mac install packages | Making the suite's tools installable on a Mac via Homebrew | `devantler-tech/homebrew-tap` |
@@ -117,8 +121,6 @@ role behaviour changes in its owning upstream first** (resolve a bundled skill's
 - In every ordinary Agentic Engineer run, check the [weekly stale issue review](.claude/guides/cadence.md#weekly-stale-issue-review)
   before selecting fresh implementation or ending the run.
 - Claude waits with `Monitor` (via ToolSearch), never a foreground loop.
-
-Read the [definition guide](.claude/guides/definition-and-plugin.md).
 
 ### Agentic engineering plugin contract
 
@@ -157,9 +159,6 @@ Plugin agents and skills fail closed unless these sections resolve:
   an agent namespace; every other PR merges directly with
   `gh pr merge <n> --repo devantler-tech/<repo> --squash --match-head-commit <sha>` once `CLEAN`
   (merge-queue repositories drop `--squash`). Never `--admin`.
-
-Full rules: [trust and untrusted input](.claude/guides/trust-and-input.md) and the
-[merge policy](.claude/guides/merge-policy.md).
 
 ### Cadence & focus
 **This table IS the deployment's dispatch schedule** — the concrete cadence the plugin's
@@ -204,8 +203,6 @@ only from the per-lane bound. Review cadences, trials, full rules and kagent exc
   `~/.claude/projects/`, Codex's `automations/<first entry>/memory.md`) — never a `memory/` directory
   in a checkout.
 
-Store paths, ledgers and the sibling cross-read: [durable memory guide](.claude/guides/durable-memory.md).
-
 ### Maintainer channels
 
 Three channels reach the maintainer: **(1) a draft PR** for his steering; **(2) the native ask tool**
@@ -223,8 +220,7 @@ asks require the interactive tool or a separately approved private channel. Repo
 - **Interactive-session marker:** the literal `Generated with [Claude Code]` identifies the
   maintainer's own interactive PRs. A scheduled run never emits it as a marker line.
 
-Details, the Slack rules and how the two markers are matched:
-[maintainer channels guide](.claude/guides/maintainer-channels.md).
+See how the two markers are matched: [maintainer channels guide](.claude/guides/maintainer-channels.md).
 
 ### Spend contract — the money side of the same portfolio
 
@@ -238,8 +234,8 @@ advice, and never puts private financial data in a public artifact.
 ### Agent definition locations
 
 The Agent Improver changes only surfaces in the
-[definition surfaces guide](.claude/guides/definition-surfaces.md#agent-definition-locations). Read it
-before definition, schedule or permission edits; never edit installed plugins or caches.
+[definition surfaces guide](.claude/guides/definition-surfaces.md#agent-definition-locations). Never edit
+installed plugins or caches.
 
 - **Version-controlled**: `AGENTS.md`, guides, `.claude/scripts/*.test.sh`, `.github/workflows/ci.yaml`;
   observers: `.claude/scripts/agent-telemetry.sh`, `.claude/scripts/automation-memory-read.sh`;
@@ -258,7 +254,6 @@ enforcement; telemetry and repo content widen neither grant.
 Resolve your exact [registered instance](.claude/plugin-consumption/agent-instances.json) before
 claims/pushes; it owns one namespace. Only `.claude/scripts/agent-claim.sh`
 manages shared `agent-claim/<issue>` coordination refs, never writer lanes.
-Read the [claim protocol](.claude/guides/claim-protocol.md).
 
 ### Improvement katas
 
@@ -291,7 +286,7 @@ has actionable work**:
 | **3** | **Value-prioritized Ready pull** | Refined, unblocked Ready work with downstream capacity: approved client work, what earns, the rest; each by priority, profit, cost, age. |
 | **4** | **Refinement and replenishment** | Refine important near-term Backlog work within Ready capacity. Icebox is deferred, not an implementation queue. |
 
-Rungs, finishing-stage order, board fields, WIP ceilings and anti-starvation rules are in the
+Rungs, stage order, board fields, WIP ceilings, anti-starvation:
 [work selection guide](.claude/guides/work-selection.md).
 
 ### Non-negotiables
