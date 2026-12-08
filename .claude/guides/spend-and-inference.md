@@ -104,8 +104,8 @@ dependent work.
 **The Claude API credit lane** (maintainer decision 2026-11-07,
 [#4866](https://github.com/devantler-tech/monorepo/issues/4866),
 ADR 0014 (`docs/adr/0014-kagent-claude-api-credit-lane.md`)). The `kagent-cluster` instance's
-scheduled Agentic Engineer runs on the maintainer's **monthly Claude API credit grant**. The same
-controls apply to the Agent Improver before its production schedule starts:
+scheduled Agentic Engineer and Agent Improver run on the maintainer's **monthly Claude API credit
+grant**, under these controls:
 
 - **One model:** `claude-opus-5-5`, fixed in the lane's kagent `ModelConfig`. No fallback model,
   child, advisor, model switch or automatic routing, and No-Fable binds it like every other run.
@@ -115,8 +115,8 @@ controls apply to the Agent Improver before its production schedule starts:
   cost: the run prompt runs them in the foreground and uploads their transcripts
   ([platform#6262](https://github.com/devantler-tech/platform/pull/6262),
   [platform#6310](https://github.com/devantler-tech/platform/pull/6310)).
-- **Paced to use the credit, with no time limit:** the `claude-api` schedule's runs, one at a
-  time, so that each month's credit is used and none is lost
+- **Paced to use the credit, with no time limit:** the `claude-api` schedules' runs, the Engineer's
+  and the Improver's, so that each month's credit is used and none is lost
   ([cadence guide](cadence.md#the-kagent-lane-in-cluster); maintainer direction
   2026-11-29, which replaced one run a day). A run goes until the agent ends it: cutting one off mid-task wastes what it has already spent (maintainer decision
   2026-11-09, which replaced the earlier cap of about $6 a run). An API workspace spend limit equal to
@@ -127,16 +127,16 @@ controls apply to the Agent Improver before its production schedule starts:
   workload identity federation for a short-lived access token, and kagent's gateway injects it at
   egress. Neither token enters the run's sandbox, environment, logs or artifacts. The federation
   rule pins one service account and one audience.
-- **Exhaustion stops the lane:** reaching the monthly limit ends the run and queues its work. That run
-  cannot release the lane store's lease, so the lease lapses on its own after four hours, unless the
-  run was uploading its memory (durable memory guide). Nothing buys, tops up or reloads credit, raises the limit, or adds or switches a
-  credential.
+- **Exhaustion stops the lane:** reaching the monthly limit ends the run's turn without success, and
+  its work waits for a later run. Its harness then saves no memory and releases the role store's lease
+  ([durable memory guide](durable-memory.md)). Nothing buys, tops up or reloads credit, raises the
+  limit, or adds or switches a credential.
 - **In the run, a backstop:** the run stops on what it observes: a model ID other than
   `claude-opus-5-5`, or a billing route other than the credit.
 
-The lane has not reached the workspace limit yet, so its enforcement by the provider is documented and
-not observed. Until a run has been seen to stop at it, no pace may plan to spend more than the credit
-pays for. The last two days of November 2026 used most of what was left of that month's credit (platform#6834).
+The lane used up its credit on 2026-12-04: from then on every run stopped at the provider with a
+credit or spend limit error, so the provider's stop has been seen to hold. No pace may
+plan to spend more than the credit pays for. The last two days of November 2026 used most of what was left of that month's credit (platform#6834).
 
 The schedule has run since 2026-11-15, daily at first. The maintainer turned it on for a trial of
 about half a month before every sub-issue of #4866 was done (ADR 0014, amendment of 2026-11-15), and

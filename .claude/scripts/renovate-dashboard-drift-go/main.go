@@ -74,6 +74,8 @@ var declaredConfigRoots = []string{
 	"platform",
 	"libraries/kyverno-policies",
 	"libraries/provider-upjet-unifi",
+	"libraries/provider-umami",
+	"libraries/provider-healthchecks",
 	"templates/platform-template",
 }
 
