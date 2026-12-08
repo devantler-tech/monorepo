@@ -166,6 +166,13 @@ if [ "$MAX_FILES" -eq 0 ] 2>/dev/null; then
   echo "--max-files must be at least 1 (a zero cap scans nothing and would report an empty corpus as 'no sessions')" >&2
   exit 2
 fi
+# A cap past nine digits is no cap, and shell arithmetic would wrap it (the kagent lane's share
+# doubles it), so such a value is refused rather than turned into a negative number.
+max_files_digits=${MAX_FILES#"${MAX_FILES%%[!0]*}"}
+if [ "${#max_files_digits}" -gt 9 ]; then
+  echo "--max-files must be at most 999999999" >&2
+  exit 2
+fi
 # Decimal from here on. Shell arithmetic reads a leading 0 as octal, so `08` would be an
 # error there and `010` would be 8, while `head -n` and the tests above read 10.
 MAX_FILES=$((10#$MAX_FILES))

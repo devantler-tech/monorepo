@@ -9472,6 +9472,15 @@ for _z in 0 00 000; do
   OUT=$(HOME="$FIX" bash "$TARGET" --max-files "$_z" --section signature --signature 'x' 2>&1)
   check "--max-files $_z is rejected, not reported as an empty corpus" "$OUT" "must be at least 1"
 done
+# A cap past nine digits would wrap in shell arithmetic (the kagent lane's share doubles it),
+# so it is refused; leading zeros do not count toward the nine.
+for _z in 1000000000 4611686018427387904 99999999999999999999; do
+  OUT=$(HOME="$FIX" bash "$TARGET" --max-files "$_z" --section signature --signature 'x' 2>&1)
+  check "--max-files $_z is refused, never wrapped" "$OUT" "must be at most 999999999"
+  nocheck "--max-files $_z never reaches a scan" "$OUT" "REAL occurrences"
+done
+OUT=$(HOME="$FIX" bash "$TARGET" --max-files 000000000400 --section signature --signature 'x' 2>&1)
+nocheck "leading zeros do not count toward the cap's nine digits" "$OUT" "must be at most"
 # paired control: a positive cap still works
 OUT=$(sigrun); check "a positive --max-files still scans" "$OUT" \
   "REAL occurrences (tool_result with is_error==true): 2"
