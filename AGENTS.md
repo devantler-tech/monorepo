@@ -163,7 +163,7 @@ Full rules: [trust and untrusted input](.claude/guides/trust-and-input.md) and t
 
 ### Cadence & focus
 **This table IS the deployment's dispatch schedule** — the concrete cadence the plugin's
-`cadenceFrom: AGENTS.md#Cadence` pointer resolves to. Times are the host's local time. Each
+`cadenceFrom: AGENTS.md#Cadence` pointer resolves to. Times are host-local. Each
 host lane's engineer has two entries: its first, and `agentic-engineer-2` half an hour later. The
 runtime-local scheduler entries are **thin pointers that must match this table**; when the two
 disagree, the scheduler is the defect — reconcile it there, per *Agent definition locations*.
@@ -172,7 +172,7 @@ disagree, the scheduler is the defect — reconcile it there, per *Agent definit
 |---|---|---|
 | **Claude** — `claude/*`, hourly at `:50` | Every hour at `:20` and `:50` | 00:00, 06:00, 12:00, 18:00 |
 | **Codex** — `codex/*`, hourly at `:10` | Every hour at `:10` and `:40` | 03:00, 09:00, 15:00, 21:00 |
-| **kagent** — `kagent/*` | 16 runs/day | 4 runs/day |
+| **kagent** — `kagent/*` | 25 runs/day | 6 runs/day + 1 run/week |
 
 Work [*The work-selection ladder*](#the-work-selection-ladder--one-ordering-checked-top-down-every-run)
 top-down every run and **keep going while actionable work remains** — the floor is at least one

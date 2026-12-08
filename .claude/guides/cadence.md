@@ -128,14 +128,15 @@ ADR 0014 (`docs/adr/0014-kagent-claude-api-credit-lane.md`), ADR 0015) is not a 
 the platform cluster from kagent scheduled runs: one Agent for each role and provider, and one schedule for
 each Agent, named after it. Each schedule starts its Agent with a thin prompt that names the schedule and the
 Agent. A Job in the platform repository keeps the schedules equal to their manifests, and each run shows in
-the kagent UI. Its row in the AGENTS.md cadence table sums, for each role, the schedules that are not paused:
+the kagent UI. Its row in the AGENTS.md cadence table sums, for each role, the schedules that are not paused,
+as runs a day, then ` + ` and the runs a week of the schedules that run on one weekday:
 
 | Provider | Agentic Engineer | Agent Improver | What stops it |
 |---|---|---|---|
-| `claude-api` | every three hours at `:05` (`agentic-engineer-claude-api`) | 00:00 and 12:00 (`agent-improver-claude-api`) | the workspace's credit; **paused** until it is back |
+| `claude-api` | once a day at 00:05 (`agentic-engineer-claude-api`) | Mondays at 12:00 (`agent-improver-claude-api`) | the workspace's credit; while it is used up, each run is refused and ends at once |
 | `claude-subscription` | every three hours at `:50` (`agentic-engineer-claude-subscription`) | 06:00 and 18:00 (`agent-improver-claude-subscription`) | the plan's limits, at a low pace |
 | `openai-api` | every three hours at `:20` from 02:20 (`agentic-engineer-openai-api`) | 09:00 and 21:00 (`agent-improver-openai-api`) | the API project's hard limit, at a low pace |
-| `openai-subscription` | every three hours at `:35` from 01:35 (`agentic-engineer-openai-subscription`) | 03:05 and 15:05 (`agent-improver-openai-subscription`) | the plan's limits; **paused** until they have reset |
+| `openai-subscription` | every three hours at `:35` from 01:35 (`agentic-engineer-openai-subscription`) | 03:05 and 15:05 (`agent-improver-openai-subscription`) | the plan's limits, at a low pace; while they are spent, each run is refused and ends at once |
 
 Times are Europe/Copenhagen. A run has no time limit and goes until the agent ends it. No kagent run reads
 `get_usage`, so *Weekly pacing* does not apply, and neither do the two-entry rules below. A paused
@@ -158,13 +159,14 @@ schedules' times keep the providers apart:
   OpenAI project's hard limit.
 - The `openai-subscription` Engineer runs halfway between the Claude subscription's and the OpenAI API's,
   and its Improver halfway between its Engineer's runs, because both its Agents hold the ChatGPT plan's
-  one sign-in for a whole run. It shares the plan's limits with the maintainer's own Codex use, and waits,
-  paused, until they have reset.
-- The `claude-api` Engineer runs a quarter of the cycle before the Claude subscription's, and its Improver
-  halfway between the subscription's. Both wait, paused, for the Anthropic workspace's credit, used up
-  until its next billing cycle, at the times devantler-tech/platform#7354 gave them. Those times start
-  ten runs a day, so they are never resumed as they are: the change that resumes them first sets their
-  pace by the rule below.
+  one sign-in for a whole run. It shares the plan's limits with the maintainer's own Codex use. It is not
+  paused while they are spent: the plan refuses each run, which ends at once, and the lane works again as
+  soon as they reset (maintainer decision 2026-12-08).
+- The `claude-api` Engineer runs once a day, a quarter of the cycle before the Claude subscription's, and
+  its Improver once a week, halfway between the subscription's (maintainer decision 2026-12-08). That is
+  fewer runs than December's two a day, as the rule below asks. They are not paused while the Anthropic
+  workspace's credit is used up: the provider refuses each run, which ends at once, and the lane works
+  again when the next billing cycle brings the credit back.
 
 **The `claude-api` schedules' pace uses the credit up** (maintainer direction 2026-11-29). Unused
 credit is lost at the end of the month, so the workspace limit, not the calendar, should end it. The
@@ -176,7 +178,8 @@ so the pace does not plan beyond what the credit pays for. Instead,
 than $10, start more runs for the rest of the month. Whoever raises the pace opens the change back at
 the same time, and merges it after the month's last run and before the next month's first. When the
 credit runs out more than ten days early, start fewer. December did not hold to the estimate above: its
-credit ran out on the 4th, so that last rule sets the pace the schedules resume at. A changed pace changes the manifest and its test
+credit ran out on the 4th, so that last rule set the pace the schedules resumed at: one Engineer run a
+day and one Improver run a week, about 35 runs a month. A changed pace changes the manifest and its test
 in the platform, and here the AGENTS.md row and this section's table.
 
 **Every kagent run is a whole run of its role**, with no focus runs. The harness restores the role's memory
@@ -229,9 +232,10 @@ parse exits `2`, never an empty list. The other checks treat the lane like this:
   no store is read: the lane is neither producing nor down. `sibling-lane-watch.sh` watches only the
   host lanes.
 - **Drift:** `agent-telemetry.sh --section drift` reads this row as the lane's schedules summed: the
-  engineer's runs a day and the improver's (`none` while that cell is `—`). It prints them as `UNOBSERVED`
-  because the schedules are not on this host, and keeps them out of the local start figures. Any other
-  cell shape is `UNKNOWN`. It is never a `MATCH`, and never `DRIFT`.
+  engineer's runs a day and the improver's, with any runs a week (`none` while that cell is `—`). It prints
+  them as `UNOBSERVED` because the schedules are not on this host, and keeps them out of the local start
+  figures. Any other cell shape is `UNKNOWN`, including runs a week without runs a day: such a store would
+  stay empty longer than the two days *Liveness* allows. It is never a `MATCH`, and never `DRIFT`.
 - **Telemetry:** the transcript sections of `agent-telemetry.sh` read the runs in both role stores
   through `kagent-lane-runs.sh`, from the UTC date before the window's first: a run is filed by the
   date it started and can end after midnight. `--max-files` caps the lane's transcript files as one
