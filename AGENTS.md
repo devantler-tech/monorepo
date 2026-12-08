@@ -163,7 +163,7 @@ Full rules: [trust and untrusted input](.claude/guides/trust-and-input.md) and t
 
 ### Cadence & focus
 **This table IS the deployment's dispatch schedule** — the concrete cadence the plugin's
-`cadenceFrom: AGENTS.md#Cadence` pointer resolves to. Times are the host's local time. Each
+`cadenceFrom: AGENTS.md#Cadence` pointer resolves to. Times are host-local. Each
 host lane's engineer has two entries: its first, and `agentic-engineer-2` half an hour later. The
 runtime-local scheduler entries are **thin pointers that must match this table**; when the two
 disagree, the scheduler is the defect — reconcile it there, per *Agent definition locations*.
