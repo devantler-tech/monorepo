@@ -86,7 +86,9 @@ step:
    therefore takes no lease and uploads no memory itself; pre-flight runs
    `memory-hygiene.sh --layout legacy --dir "$LANE_MEMORY_DIR"`. An unset `LANE_MEMORY_DIR` is
    UNKNOWN: the run stops before acting on memory rather than starting empty. What the lane leaves for
-   other readers, and how to read it, is in the cadence guide's kagent section.
+   other readers, and how to read it, is in the cadence guide's kagent section. Each role store's
+   read-only reader serves only its `runs/` folder: the role's memory, `memory/private-findings.md`
+   included, cannot be read through it (monorepo#5335).
 
    **Bound the Codex automation-ledger read by bytes, not lines.** Start with
    `.claude/scripts/automation-memory-read.sh --file "$HOME/.codex/automations/daily-ai-engineer/memory.md"`
