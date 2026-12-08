@@ -125,21 +125,23 @@ needs a live or a dead sibling may act on it.
 
 The `kagent` lane (instance `kagent-cluster`, monorepo#4866,
 ADR 0014 (`docs/adr/0014-kagent-claude-api-credit-lane.md`), ADR 0015) is not a host lane. It runs inside
-the platform cluster from kagent scheduled runs, one Agent for each role and provider. Each schedule starts
-its Agent with a thin prompt that names the schedule and the Agent. A Job in the platform repository keeps
-the schedules equal to their manifests, and each run shows in the kagent UI. Its row in the AGENTS.md cadence
-table sums these schedules for each role:
+the platform cluster from kagent scheduled runs: one Agent for each role and provider, and one schedule for
+each Agent, named after it. Each schedule starts its Agent with a thin prompt that names the schedule and the
+Agent. A Job in the platform repository keeps the schedules equal to their manifests, and each run shows in
+the kagent UI. Its row in the AGENTS.md cadence table sums, for each role, the schedules that are not paused:
 
 | Provider | Agentic Engineer | Agent Improver | What stops it |
 |---|---|---|---|
-| `claude-api` | 05:15 and 17:15 (`agentic-engineer-daily`) | — | the month's API credit |
+| `claude-api` | every three hours at `:05` (`agentic-engineer-claude-api`) | 00:00 and 12:00 (`agent-improver-claude-api`) | the workspace's credit; **paused** until it is back |
 | `claude-subscription` | every three hours at `:50` (`agentic-engineer-claude-subscription`) | 06:00 and 18:00 (`agent-improver-claude-subscription`) | the plan's limits, at a low pace |
+| `openai-api` | every three hours at `:20` from 02:20 (`agentic-engineer-openai-api`) | 09:00 and 21:00 (`agent-improver-openai-api`) | the API project's hard limit, at a low pace |
+| `openai-subscription` | every three hours at `:35` from 01:35 (`agentic-engineer-openai-subscription`) | 03:05 and 15:05 (`agent-improver-openai-subscription`) | the plan's limits; **paused** until they have reset |
 
 Times are Europe/Copenhagen. A run has no time limit and goes until the agent ends it. No kagent run reads
 `get_usage`, so *Weekly pacing* does not apply, and neither do the two-entry rules below. A paused
-schedule is not scheduled at all.
+schedule is not scheduled at all, so the change that unpauses one also raises the AGENTS.md row.
 
-**The subscription runs at a low pace** (maintainer decision 2026-12-06). It shares the account's weekly
+**The Claude subscription runs at a low pace** (maintainer decision 2026-12-06). It shares the account's weekly
 allowance with the maintainer's own sessions, and a kagent run cannot read that allowance: `get_usage` is a
 tool of the desktop app, and the subscription's sign-in may not read Anthropic's usage page. At the Claude
 row's pace the host lane ran out early, after 5.3 days unpaced and after 4.5 days with one entry
@@ -147,76 +149,42 @@ paced (*Weekly pacing*). So the lane stays at this pace until its harness reads 
 from Claude Code's own rate-limit events and skips a run that is ahead of the week, as *Weekly
 pacing* does on the host. Then it moves to the Claude row's pace.
 
-**Every subscription run is a whole run of its role**, with no focus runs. The harness restores the role's
-memory into the folder `LANE_MEMORY_DIR` names before the run and saves it after a successful run, one store
-for each role ([durable memory](durable-memory.md)). So a run takes no lease and uploads no memory itself, and it leaves no report in a store: its
-outcome is in the kagent UI and in what it did on GitHub.
+**The OpenAI schedules run at the same low pace** until their runs show what they cost (maintainer
+decision 2026-12-06 for the OpenAI API; the OpenAI subscription's schedules, devantler-tech/platform#7356,
+follow it). Every provider of a role shares its memory, and a run waits while another holds it, so the
+schedules' times keep the providers apart:
 
-**Three pre-flight checks answer differently in the kagent sandbox, by design.** It starts empty on
-every run, and its workspace is a memory-backed volume with no size of its own (monorepo#4867). None
-of the three is a fault to escalate again on each run:
+- The `openai-api` Engineer runs halfway between the Claude subscription's. Its spend is capped by the
+  OpenAI project's hard limit.
+- The `openai-subscription` Engineer runs halfway between the Claude subscription's and the OpenAI API's,
+  and its Improver halfway between its Engineer's runs, because both its Agents hold the ChatGPT plan's
+  one sign-in for a whole run. It shares the plan's limits with the maintainer's own Codex use, and waits,
+  paused, until they have reset.
+- The `claude-api` Engineer runs a quarter of the cycle before the Claude subscription's, and its Improver
+  halfway between the subscription's. Both wait, paused, for the Anthropic workspace's credit, used up
+  until its next billing cycle, at the times devantler-tech/platform#7354 gave them. Those times start
+  ten runs a day, so they are never resumed as they are: the change that resumes them first sets their
+  pace by the rule below.
 
-- `disk-preflight.sh` exits `2`, because `df` reports about 8 EiB free while the real ceiling is the
-  runtime's memory limit. So the run does no builds, tests or cluster work. It works
-  through GitHub's API (survey, triage, reviews, issues and small commits through
-  `createCommitOnBranch`) and reads CI as the place where changed code runs.
-- `worktree-lane-sweep.sh` accepts only the host lanes and exits `2` for `kagent`. A sandbox that
-  starts empty holds no worktree from an earlier run, so there is nothing to sweep.
-- `sibling-lane-watch.sh` reads UNKNOWN for both host lanes, whose transcripts stay on the agent host.
+**The `claude-api` schedules' pace uses the credit up** (maintainer direction 2026-11-29). Unused
+credit is lost at the end of the month, so the workspace limit, not the calendar, should end it. The
+54 runs of 29 and 30 November 2026 cost $2.84 on average, helpers included: $0.92 to $5.35. At that
+cost two runs a day spend about $175 a month, and the Improver's runs count against the credit as the
+Engineer's do. By 1 December 2026 no run had reached the limit (ADR 0014, its amendment of that day),
+so the pace does not plan beyond what the credit pays for. Instead,
+**measure on the 20th of each month** what the remaining runs will leave unused, and when that is more
+than $10, start more runs for the rest of the month. Whoever raises the pace opens the change back at
+the same time, and merges it after the month's last run and before the next month's first. When the
+credit runs out more than ten days early, start fewer. December did not hold to the estimate above: its
+credit ran out on the 4th, so that last rule sets the pace the schedules resume at. A changed pace changes the manifest and its test
+in the platform, and here the AGENTS.md row and this section's table.
 
-The lane also writes as `botantler-1[bot]` or `botantler-2[bot]`, while `local-review-verdict.sh` and
-`blocked-check.sh` trust only `devantler`. So the lane's own local review round never satisfies the
-green-review gate: accepting it would loosen the gate, which is the maintainer's call (monorepo#5256,
-monorepo#5061). A park record or a Wait for check counts only as an edit in place of the existing
-`devantler` record, which is how those records are kept anyway.
-
-The rest of this section is the `claude-api` schedule's.
-
-**Its pace uses the credit up** (maintainer direction 2026-11-29). Unused credit is lost at the end
-of the month, so the workspace limit, not the calendar, should end it. The 54 runs of 29 and 30
-November 2026 cost $2.84 on average, helpers included: $0.92 to $5.35, the two full runs among them $2.49 and
-$3.89. At that cost two runs a day spend about $175 a month. By 1 December 2026 no run had reached the
-limit (ADR 0014, its amendment of that day), so the pace does not plan beyond what the credit pays for.
-Instead, **measure on the 20th of each month** what the remaining runs will leave unused, and when
-that is more than $10, start more runs for the rest of the month. Whoever raises the pace opens the
-change back at the same time, and merges it after the month's last run and before the next month's
-first. When the credit runs out more than ten days early, start fewer. A changed pace changes the
-manifest and its test in the platform, and here the AGENTS.md row and this section's times and
-estimate. The lane's one worker runs one session at a time, so a start that meets a running session is
-refused and costs nothing.
-
-**The 05:15 run is the full run loop. Every other run is a focus run**: it does one piece of work at a
-time, in depth (that is what its prompt's "one piece of work" means). A piece that is finished early
-does not end the run: **while fewer than 20 minutes have passed since it started, it takes the next
-piece**, so that what a run spends on its pre-flight pays for more than a few minutes of work. A run
-that started within half an hour before the full run takes none after ten minutes, so that the full
-run finds the worker free. The sandbox has no time-zone data, and `TZ=Europe/Copenhagen` there
-silently prints UTC, so a run tells them apart by UTC alone: one that started **between 04:10 and
-04:30 UTC** is the full run, and in Copenhagen's summer time one between 03:10 and 03:30 UTC. A focus run dispatches no surveyor: the host
-lanes survey every half hour, and while they are down the full run still does. The full run also
-keeps what belongs to a whole run: the security advisories sweep, the stale issue review and the
-lane's own bookkeeping. After the pre-flight, and after each finished piece, a focus run
-takes the first of these that applies:
-
-1. **Breakage.** Rung 0, when the pre-flight's live health check or the default branch of the product
-   at hand shows it and no one is on it.
-2. **Finish.** An open `kagent/*` pull request the lane can act on now (a finding, a failed check, a
-   conflict), or an answer to the lane's own question. One that only waits for a review (monorepo#5061) or
-   a merge, which is not the lane's, is not actionable.
-3. **Build.** A Ready issue it can claim through GitHub's API: `agent-claim.sh` with
-   `--transport api --repo <owner>/<repo>` ([claim protocol](claim-protocol.md)). While the helper on
-   `main` does not know that option (monorepo#5039), it skips this one. The pull follows the ladder's
-   rules: refined work, board priority and the WIP ceilings ([work selection guide](work-selection.md)).
-4. **Check.** One area of one product that the lane has not checked yet. The lane keeps the list of
-   areas checked, with the date and the commit, in its memory, and takes the products in the portfolio
-   map's order. It reads the area whole: the code, its callers, its tests and what the documentation
-   promises, tries to break it with concrete inputs, and runs what the sandbox can run. It files **at
-   most one issue an area and two a run**, and only for a defect it reproduced or traced to a concrete input and a wrong result,
-   after searching open and closed issues for the same defect. Style, hypothetical risks and missing
-   features are not findings, and finding nothing is a complete result: a focus run is exempt from
-   the floor ([work selection guide](work-selection.md)). Each product in turn gets an area before one
-   gets its second. After two issues the run checks no further area: a third proven defect goes to
-   the lane's memory with its evidence, and the next run files it first.
+**Every kagent run is a whole run of its role**, with no focus runs. The harness restores the role's memory
+into the folder `LANE_MEMORY_DIR` names before the run and saves it once the run's turn has succeeded, one
+store for each role, which every provider shares ([durable memory](durable-memory.md)). So a run takes no
+lease and uploads no memory itself. A run whose turn does not succeed saves no memory: what it learned is
+lost with its sandbox, and the next run starts from the last saved memory. A run whose turn succeeded can
+still end in an error after the save, such as a failed lease release; its memory stays saved.
 
 A suspected vulnerability found on the way goes to a private security advisory of its repository, or
 to an issue there when the repository itself is private
