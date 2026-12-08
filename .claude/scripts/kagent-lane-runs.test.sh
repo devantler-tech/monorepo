@@ -40,12 +40,14 @@ note_fail() { echo "FAIL: $1" >&2; fails=$((fails + 1)); }
 pass() { echo "ok   $1"; }
 
 # The stub answers `kubectl --context prod-ctx --request-timeout=<t> get --raw <reader proxy>/<path>`
-# from $FAKE/<path with / as _> (the root is `_root`), prints $FAKE/<key>.err and fails when that
-# exists, prints $FAKE/<key>.partial and then fails when that exists, and fails as NotFound
-# otherwise. Every request is logged. Anything outside the reader's proxy path is refused with 64,
-# so a read anywhere else fails the case that made it. Every kubeconfig read is logged to
-# $FAKE/config.calls, and every --context the stub is given, before it is checked, to
-# $FAKE/contexts.
+# from <base>/<path with / as _> (the root is `_root`), prints <base>/<key>.err and fails when that
+# exists, prints <base>/<key>.partial and then fails when that exists, and fails as NotFound
+# otherwise. <base> is $FAKE for the agentic-engineer store, the reader's default, $FAKE/improver
+# for the agent-improver store and $FAKE/first for the first store. Every request is logged, a
+# request to a store other than the default prefixed `improver:` or `first:`. Anything outside the
+# three readers' proxy paths is refused with 64, so a read anywhere else fails the case that made
+# it. Every kubeconfig read is logged to $FAKE/config.calls, and every --context the stub is given,
+# before it is checked, to $FAKE/contexts.
 cat >"$tmp/kubectl" <<'EOF'
 #!/usr/bin/env bash
 [ "$1" != --context ] || printf 'context=[%s]\n' "$2" >>"$FAKE/contexts"
@@ -58,15 +60,25 @@ fi
 [ "$1" = --context ] && [ "$2" = prod-ctx ] || { echo "stub: unexpected context" >&2; exit 64; }
 case "$3" in --request-timeout=*) ;; *) echo "stub: no request timeout" >&2; exit 64 ;; esac
 [ "$4" = get ] && [ "$5" = --raw ] && [ $# -eq 6 ] || { echo "stub: not a raw get" >&2; exit 64; }
-prefix=/api/v1/namespaces/agentic-engineer/services/lane-store-reader/proxy/
-case "$6" in "$prefix"*) path=${6#"$prefix"} ;; *) echo "stub: outside the reader proxy" >&2; exit 64 ;; esac
-printf '%s %s\n' "$3" "$path" >>"$FAKE/requests"
+services=/api/v1/namespaces/agentic-engineer/services
+case "$6" in
+  "$services/agentic-engineer-lane-store-reader/proxy/"*)
+    path=${6#"$services/agentic-engineer-lane-store-reader/proxy/"}; base=$FAKE; tag="" ;;
+  "$services/agent-improver-lane-store-reader/proxy/"*)
+    path=${6#"$services/agent-improver-lane-store-reader/proxy/"}; base=$FAKE/improver; tag="improver:" ;;
+  "$services/lane-store-reader/proxy/"*)
+    path=${6#"$services/lane-store-reader/proxy/"}; base=$FAKE/first; tag="first:" ;;
+  *) echo "stub: outside the reader proxies" >&2; exit 64 ;;
+esac
+printf '%s %s%s\n' "$3" "$tag" "$path" >>"$FAKE/requests"
 key=${path//\//_}
 [ -n "$key" ] || key=_root
-if [ -e "$FAKE/$key.err" ]; then cat "$FAKE/$key.err" >&2; exit 1; fi
-if [ -e "$FAKE/$key.partial" ]; then cat "$FAKE/$key.partial"; echo 'error: unexpected EOF' >&2; exit 1; fi
-[ -e "$FAKE/$key" ] || { echo 'Error from server (NotFound): the server could not find the requested resource' >&2; exit 1; }
-cat "$FAKE/$key"
+# <base>/ALL.err fails every read of that store, as an RBAC refusal of its Service does.
+if [ -e "$base/ALL.err" ]; then cat "$base/ALL.err" >&2; exit 1; fi
+if [ -e "$base/$key.err" ]; then cat "$base/$key.err" >&2; exit 1; fi
+if [ -e "$base/$key.partial" ]; then cat "$base/$key.partial"; echo 'error: unexpected EOF' >&2; exit 1; fi
+[ -e "$base/$key" ] || { echo 'Error from server (NotFound): the server could not find the requested resource' >&2; exit 1; }
+cat "$base/$key"
 EOF
 chmod +x "$tmp/kubectl"
 
@@ -189,6 +201,36 @@ absent() { # <label> <text> — neither stream carries the text
 }
 requests() { cat "$FAKE/requests" 2>/dev/null || true; }
 
+no_store_requests() { # <label> <tag> — no request reached the store the tag names
+  asserts=$((asserts + 1))
+  if grep -qF -- " $2" <<<"$(requests)"; then note_fail "$1: $(requests)"; else pass "$1"; fi
+}
+store_requests() { # <label> <tag> — a request reached the store the tag names
+  asserts=$((asserts + 1))
+  if grep -qF -- " $2" <<<"$(requests)"; then pass "$1"; else note_fail "$1: $(requests)"; fi
+}
+# role_store <base> — a role store as the harness writes it: a root listing runs/ alone (memory is
+# not served), one date, and one run with suffixed names only and its transcript gzipped.
+role_store() {
+  mkdir -p "$1"
+  "$index_fn" runs/ >"$1/_root"
+  "$index_fn" 2026-11-09/ >"$1/runs_"
+  "$index_fn" report-161500.md transcript-161500.jsonl.gz >"$1/runs_2026-11-09_"
+  printf '# kagent run 2026-11-09 16:15:00Z\n\n- Harness: codex\n' >"$1/runs_2026-11-09_report-161500.md"
+  printf '{"timestamp":"2026-11-09T16:15:01Z","type":"session_meta","payload":{}}\n' \
+    | gzip -c >"$1/runs_2026-11-09_transcript-161500.jsonl.gz"
+}
+# exact_request <label> <request line> — that exact request reached a store
+exact_request() {
+  asserts=$((asserts + 1))
+  if grep -qxF -- "$2" <<<"$(requests)"; then pass "$1"; else note_fail "$1: $(requests)"; fi
+}
+no_exact_request() { # <label> <request line> — that exact request never reached a store
+  asserts=$((asserts + 1))
+  if grep -qxF -- "$2" <<<"$(requests)"; then note_fail "$1: $(requests)"; else pass "$1"; fi
+}
+REFUSED='Error from server (Forbidden): services "agent-improver-lane-store-reader" is forbidden: User "system:serviceaccount:agentic-engineer:sandbox" cannot get resource "services/proxy" at https://192.0.2.10:6443'
+
 echo "kagent-lane-runs.sh"
 bash -n "$reader" || note_fail "the reader does not parse"
 [ -x "$reader" ] || note_fail "the reader is not executable"
@@ -265,10 +307,32 @@ run list
 expect "a refused runs/ read is UNKNOWN" 2 - "(runs-refused)"
 no_stdout "a refused runs/ read prints no list"
 
-scenario list-missing-service
+scenario list-missing-root
 rm "$FAKE/_root"
 run list
-expect "a missing reader service is UNKNOWN, not an empty store" 2 - "(store-not-found)"
+expect "a store root the reader cannot find is UNKNOWN, not an empty store" 2 - "(store-not-found)"
+
+# The API server's own 404 (the reader Service or its namespace is missing) is its own class, never a
+# missing file: a caller counts a missing file as a report not written yet.
+scenario list-missing-service
+printf '%s\n' 'Error from server (NotFound): services "agentic-engineer-lane-store-reader" not found (192.0.2.10)' >"$FAKE/ALL.err"
+run list
+expect "a missing reader Service is UNKNOWN by its own class" 2 - "(store-service-not-found)"
+absent "a missing reader Service never prints kubectl's address" "192.0.2.10"
+run report 2026-11-09/161500
+expect "a missing reader Service's report read is not a missing file" 2 - \
+  "runs/2026-11-09/report-161500.md could not be read from the agentic-engineer store (service-not-found)"
+: >"$FAKE/requests"
+run transcript 2026-11-09/161500
+expect "a missing reader Service's transcript read is not a missing file" 2 - "(service-not-found)"
+no_exact_request "a missing reader Service is not asked again for a plain transcript" \
+  "--request-timeout=300s runs/2026-11-09/transcript-161500.jsonl"
+printf '%s\n' 'Error from server (NotFound): namespaces "agentic-engineer" not found' >"$FAKE/ALL.err"
+run list
+expect "a missing namespace is UNKNOWN by the same class" 2 - "(store-service-not-found)"
+printf '%s\n' 'Error from server (NotFound): something else "x" not found' >"$FAKE/ALL.err"
+run list
+expect "a NotFound of another shape is UNKNOWN, never a missing file" 2 - "(store-failed)"
 
 scenario list-not-an-index
 printf '{"kind":"Status","status":"Failure","message":"no"}\n' >"$FAKE/_root"
@@ -473,8 +537,11 @@ if grep -qxF -- '--request-timeout=300s runs/2026-11-09/transcript.jsonl' <<<"$(
   pass "a transcript read has the longer timeout a large file needs"
 else note_fail "transcript request: $(requests)"; fi
 run report 2026-11-07
-expect "a missing run's report is UNKNOWN" 2 - "runs/2026-11-07/report.md could not be read (not-found)"
+expect "a missing run's report is UNKNOWN" 2 - "the run could not be found in the agentic-engineer store (run-folder-not-found)"
 no_stdout "a missing run's report prints nothing"
+run report 2026-11-07/090000
+expect "a missing suffixed run's report is UNKNOWN" 2 - "runs/2026-11-07/report-090000.md could not be read from the agentic-engineer store (not-found)"
+no_stdout "a missing suffixed run's report prints nothing"
 printf '{"type":"user","message":"cut' >"$FAKE/runs_2026-11-08_transcript.jsonl.partial"
 run transcript 2026-11-08
 expect "a transcript read that fails part way is UNKNOWN" 2 - "(failed)"
@@ -517,6 +584,187 @@ expect "dated listing refuses an invalid run time in the store" 2 - "run-folder-
 no_stdout "dated listing prints no run from a malformed index"
 live
 expect "liveness refuses an invalid run time in the store" 2 "UNKNOWN reason=run-folder-index-unparseable"
+
+# ── the stores (monorepo#5335) ────────────────────────────────────────────────
+# Every provider's runs land in their role's store. The first store keeps the claude-api runs up to
+# 2026-12-03 and the lane's memory, so the sandbox is refused there by design.
+scenario stores
+run list --store bogus; expect "an unknown store is a usage error" 2 - "--store needs one of"
+run list --store; expect "--store without a value is a usage error" 2 - "--store needs one of"
+run list --store first --store agent-improver; expect "two stores are a usage error" 2 - "--store needs one of"
+run liveness --store agent-improver --agents-md "$FAKE/AGENTS.md"
+expect "liveness refuses --store, since it reads both role stores" 2 - "liveness reads both role stores"
+asserts=$((asserts + 1))
+if [ -z "$(requests)" ]; then pass "a --store usage error reads no store"; else note_fail "a --store usage error read: $(requests)"; fi
+role_store "$FAKE/improver"
+mkdir -p "$FAKE/first"
+index memory/ runs/ >"$FAKE/first/_root"
+index 2026-11-01/ >"$FAKE/first/runs_"
+index report.md transcript.jsonl >"$FAKE/first/runs_2026-11-01_"
+printf 'first store report\n' >"$FAKE/first/runs_2026-11-01_report.md"
+run list
+expect "list with no --store lists the agentic-engineer store" 0 "$(printf '2026-11-08\n2026-11-09')"
+no_store_requests "the default store is the engineer's alone" "improver:"
+no_store_requests "the default store never reads the first store" "first:"
+run list --store agent-improver
+expect "--store agent-improver lists that store's dates" 0 "2026-11-09"
+asserts=$((asserts + 1))
+if [ "$out" = 2026-11-09 ]; then pass "a role store whose root lists runs/ alone lists its dates"; else note_fail "agent-improver list: $out"; fi
+store_requests "--store agent-improver reads the agent-improver reader" "improver:runs/"
+run list 2026-11-09 --store agent-improver
+expect "a role store lists a date's suffixed runs" 0 "2026-11-09/161500"
+run transcript 2026-11-09/161500 --store agent-improver
+expect "--store reaches a role store's transcript" 0 '"type":"session_meta"'
+asserts=$((asserts + 1))
+if [ "$out" = '{"timestamp":"2026-11-09T16:15:01Z","type":"session_meta","payload":{}}' ]; then
+  pass "a gzipped transcript is printed decompressed"
+else note_fail "gzipped transcript output: $out"; fi
+exact_request "a role store's transcript is read by its gzipped name" \
+  "--request-timeout=300s improver:runs/2026-11-09/transcript-161500.jsonl.gz"
+no_exact_request "a gzipped transcript is not read again by its plain name" \
+  "--request-timeout=300s improver:runs/2026-11-09/transcript-161500.jsonl"
+run report 2026-11-01 --store first
+expect "--store first reads the first store, bare names included" 0 "first store report"
+store_requests "--store first reads the lane-store-reader Service" "first:runs/2026-11-01/report.md"
+
+scenario role-store-refused
+role_store "$FAKE/improver"
+printf '%s\n' "$REFUSED" >"$FAKE/improver/ALL.err"
+run list --store agent-improver
+expect "a refused role store is UNKNOWN, never an empty list" 2 - "the agent-improver store could not be listed (store-refused)"
+no_stdout "a refused role store prints no list"
+absent "a refused role store never prints kubectl's address" "192.0.2.10"
+absent "a refused role store is not reported as empty" "holds no run yet"
+run report 2026-11-09/161500 --store agent-improver
+expect "a refused role store's report is UNKNOWN" 2 - "(refused)"
+no_stdout "a refused role store prints no report"
+run subagents 2026-11-09/161500 --store agent-improver
+expect "a refused role store's subagents are UNKNOWN, never none" 2 - "(run-folder-refused)"
+mkdir -p "$FAKE/first"
+printf '%s\n' "$REFUSED" >"$FAKE/first/ALL.err"
+run list --store first
+expect "the first store refusing the sandbox is UNKNOWN" 2 - "the first store could not be listed (store-refused)"
+absent "the first store's refusal never prints kubectl's address" "192.0.2.10"
+
+# A bare date selects the date's first run, also where every run has a suffixed name, as in a
+# role store: never a read of a bare name that store does not have.
+scenario bare-date
+index report-161500.md transcript-161500.jsonl transcript-161500/ report-090000.md \
+  transcript-090000.jsonl >"$FAKE/runs_2026-11-09_"
+printf 'morning report\n' >"$FAKE/runs_2026-11-09_report-090000.md"
+printf 'morning transcript\n' >"$FAKE/runs_2026-11-09_transcript-090000.jsonl"
+index agent-c789.jsonl >"$FAKE/runs_2026-11-09_transcript-161500_"
+run report 2026-11-09
+expect "a bare date on a day of suffixed runs selects its first run's report" 0 "morning report"
+run transcript 2026-11-09
+expect "a bare date on a day of suffixed runs selects its first run's transcript" 0 "morning transcript"
+no_store_requests "a bare date never reads a bare name the day does not list" "runs/2026-11-09/report.md"
+run subagents 2026-11-09
+expect "a bare date's first run, which has no subagent folder, lists none" 0 -
+no_stdout "a first run without a subagent folder prints no subagent"
+run subagents 2026-11-09/161500
+expect "a suffixed selector still reaches a later run's subagents" 0 "agent-c789.jsonl"
+index >"$FAKE/runs_2026-11-08_"
+run report 2026-11-08
+expect "a bare date on a day that lists no run is UNKNOWN" 2 - "(run-not-listed)"
+no_stdout "a day without runs prints no report"
+
+# A role store saves transcripts gzipped (`.jsonl.gz`, its subagents' too). They are printed
+# decompressed and only whole; a run's plain `.jsonl` is read only when it has no gzipped one.
+scenario gzip
+index report-161500.md transcript-161500.jsonl.gz transcript-161500/ report-090000.md \
+  transcript-090000.jsonl >"$FAKE/runs_2026-11-09_"
+printf '# kagent run 2026-11-09 16:15:00Z\n\n- Harness: claude-code\n- Outcome: failed: the run lost its role'"'"'s memory\n' \
+  >"$FAKE/runs_2026-11-09_report-161500.md"
+printf '{"type":"user","message":"evening"}\n' | gzip -c >"$FAKE/runs_2026-11-09_transcript-161500.jsonl.gz"
+index agent-d1e2.jsonl.gz >"$FAKE/runs_2026-11-09_transcript-161500_"
+printf '{"type":"user","message":"subagent"}\n' | gzip -c >"$FAKE/runs_2026-11-09_transcript-161500_agent-d1e2.jsonl.gz"
+printf 'morning plain transcript\n' >"$FAKE/runs_2026-11-09_transcript-090000.jsonl"
+run list 2026-11-09
+expect "a gzipped transcript is evidence of its run" 0 "$(printf '2026-11-09/090000\n2026-11-09/161500')"
+# A run that has uploaded only its gzipped transcript so far, with no report and no subagent
+# folder, is listed too. Exact: `expect` matches any one line of a many-line fragment.
+index report-161500.md transcript-161500.jsonl.gz transcript-161500/ report-090000.md \
+  transcript-090000.jsonl transcript-200000.jsonl.gz >"$FAKE/runs_2026-11-09_"
+run list 2026-11-09
+asserts=$((asserts + 1))
+if [ "$out" = "$(printf '2026-11-09/090000\n2026-11-09/161500\n2026-11-09/200000')" ]; then
+  pass "a run listed only by its gzipped transcript is listed"
+else note_fail "a run listed only by its gzipped transcript is listed: $out"; fi
+index report-161500.md transcript-161500.jsonl.gz transcript-161500/ report-090000.md \
+  transcript-090000.jsonl >"$FAKE/runs_2026-11-09_"
+run transcript 2026-11-09/161500
+expect "a gzipped transcript is read" 0 '{"type":"user","message":"evening"}'
+asserts=$((asserts + 1))
+if [ "$out" = '{"type":"user","message":"evening"}' ]; then pass "a gzipped transcript prints decompressed and nothing else"
+else note_fail "gzipped transcript output: $out"; fi
+run subagents 2026-11-09/161500
+expect "a gzipped subagent transcript is listed by its stored name" 0 "agent-d1e2.jsonl.gz"
+run transcript 2026-11-09/161500 --subagent agent-d1e2.jsonl.gz
+expect "a gzipped subagent transcript prints decompressed" 0 '{"type":"user","message":"subagent"}'
+index agent-d1e2.jsonl agent-d1e2.jsonl.gz >"$FAKE/runs_2026-11-09_transcript-161500_"
+run subagents 2026-11-09/161500
+expect "a subagent listed both plain and gzipped is UNKNOWN, never counted twice" 2 - \
+  "(subagent-folder-index-unparseable)"
+no_stdout "a subagent listed under two names prints no list"
+index agent-d1e2.jsonl.gz >"$FAKE/runs_2026-11-09_transcript-161500_"
+run transcript 2026-11-09/090000
+expect "a run with only a plain transcript is still read" 0 "morning plain transcript"
+exact_request "the gzipped name is asked for first" "--request-timeout=300s runs/2026-11-09/transcript-090000.jsonl.gz"
+exact_request "the plain name is asked for when the gzipped one is not there" \
+  "--request-timeout=300s runs/2026-11-09/transcript-090000.jsonl"
+live
+expect "liveness finds a gzipped transcript, whatever the report's outcome line says" 0 \
+  "PRODUCING newest=2026-11-09/161500 age_days=1 transcript=present"
+printf 'not gzip at all\n' >"$FAKE/runs_2026-11-09_transcript-161500.jsonl.gz"
+run transcript 2026-11-09/161500
+expect "a gzipped transcript that does not decompress is UNKNOWN" 2 - \
+  "runs/2026-11-09/transcript-161500.jsonl.gz could not be read from the agentic-engineer store (gzip-unreadable)"
+no_stdout "a gzipped transcript that does not decompress prints nothing"
+seq 1 2000 | gzip -c >"$tmp/whole.gz"
+head -c 200 "$tmp/whole.gz" >"$FAKE/runs_2026-11-09_transcript-161500.jsonl.gz"
+run transcript 2026-11-09/161500
+expect "a cut-off gzipped transcript is UNKNOWN" 2 - "(gzip-unreadable)"
+no_stdout "a cut-off gzipped transcript prints none of it"
+printf '%s\n' "$REFUSED" >"$FAKE/runs_2026-11-09_transcript-161500.jsonl.gz.err"
+run transcript 2026-11-09/161500
+expect "a refused gzipped transcript is UNKNOWN, with no plain-name retry" 2 - \
+  "runs/2026-11-09/transcript-161500.jsonl.gz could not be read from the agentic-engineer store (refused)"
+no_exact_request "a refused gzipped transcript is not retried by its plain name" \
+  "--request-timeout=300s runs/2026-11-09/transcript-161500.jsonl"
+
+# ── liveness across the role stores (monorepo#5335) ───────────────────────────
+scenario live-improver
+cadence_md '18 runs/day' '4 runs/day' >"$FAKE/AGENTS.md"
+role_store "$FAKE/improver"
+live
+expect "the engineer store decides and the improver's state follows" 0 \
+  "KAGENT-LANE=PRODUCING newest=2026-11-09 age_days=1 transcript=present improver=PRODUCING improver_newest=2026-11-09/161500 improver_age_days=1 improver_transcript=present"
+store_requests "liveness reads the agent-improver store" "improver:runs/"
+no_store_requests "liveness never reads the first store" "first:"
+printf '%s\n' "$REFUSED" >"$FAKE/improver/ALL.err"
+live
+expect "a refused improver store is reported and leaves the engineer verdict" 0 \
+  "KAGENT-LANE=PRODUCING newest=2026-11-09 age_days=1 transcript=present improver=UNKNOWN improver_reason=store-refused"
+absent "a refused improver store never prints kubectl's address" "192.0.2.10"
+rm "$FAKE/improver/ALL.err"
+index 2026-11-05/ >"$FAKE/improver/runs_"
+live
+expect "an overdue improver store is reported as such" 0 \
+  "improver=NOT-PRODUCING improver_reason=overdue improver_newest=2026-11-05 improver_age_days=5 improver_max_age_days=2"
+index >"$FAKE/improver/runs_"
+live
+expect "an improver store with no run yet is UNKNOWN for the improver only" 0 "improver=UNKNOWN improver_reason=no-run-yet"
+printf '%s\n' "$REFUSED" >"$FAKE/ALL.err"
+live
+expect "a refused engineer store is UNKNOWN, never NOT-PRODUCING" 2 "KAGENT-LANE=UNKNOWN reason=store-refused improver="
+absent "a refused engineer store never prints kubectl's address" "192.0.2.10"
+
+scenario live-no-improver
+live
+expect "a row without an improver schedule reads no improver store" 0 \
+  "KAGENT-LANE=PRODUCING newest=2026-11-09 age_days=1 transcript=present improver=NOT-SCHEDULED"
+no_store_requests "no improver schedule, no improver read" "improver:"
 
 # ── cadence ───────────────────────────────────────────────────────────────────
 scenario cadence
@@ -671,7 +919,7 @@ lift_reads() { # <output script> — the lifted functions and a loop that reads 
   {
     printf '%s\n' 'set -Eeuo pipefail' "trap 'exit 2' ERR"
     printf 'KUBECTL=%q\nscript_dir=%q\ntmp=%q\n' "$tmp/kubectl" "$root/.claude/scripts" "$FAKE"
-    printf '%s\n' 'PROXY="/api/v1/namespaces/agentic-engineer/services/lane-store-reader/proxy"' \
+    printf '%s\n' 'PROXY="/api/v1/namespaces/agentic-engineer/services/agentic-engineer-lane-store-reader/proxy"' \
       'context=""' 'contexted=0' 'read_class=""'
     for fn in classify resolve_context store_get; do
       awk -v fn="$fn" '$0 == fn "() {" { on = 1 } on { print } on && $0 == "}" { exit }' "$reader"

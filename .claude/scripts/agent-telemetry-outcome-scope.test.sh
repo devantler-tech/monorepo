@@ -13,6 +13,10 @@ set -euo pipefail
 unset $(git rev-parse --local-env-vars)
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SOURCE_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+# The miner reads the kagent lane's role stores through kubectl (monorepo#5335). This suite tests
+# repository admission, so it never reaches a cluster: that read is switched off, and
+# agent-telemetry.test.sh tests it against a fake KUBECTL.
+export AGENT_TELEMETRY_KAGENT_STORES=off
 FIX=$(mktemp -d)
 scope_test_finished=0
 cleanup() {
