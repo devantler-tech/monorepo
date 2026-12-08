@@ -682,6 +682,17 @@ printf '{"type":"user","message":"subagent"}\n' | gzip -c >"$FAKE/runs_2026-11-0
 printf 'morning plain transcript\n' >"$FAKE/runs_2026-11-09_transcript-090000.jsonl"
 run list 2026-11-09
 expect "a gzipped transcript is evidence of its run" 0 "$(printf '2026-11-09/090000\n2026-11-09/161500')"
+# A run that has uploaded only its gzipped transcript so far, with no report and no subagent
+# folder, is listed too. Exact: `expect` matches any one line of a many-line fragment.
+index report-161500.md transcript-161500.jsonl.gz transcript-161500/ report-090000.md \
+  transcript-090000.jsonl transcript-200000.jsonl.gz >"$FAKE/runs_2026-11-09_"
+run list 2026-11-09
+asserts=$((asserts + 1))
+if [ "$out" = "$(printf '2026-11-09/090000\n2026-11-09/161500\n2026-11-09/200000')" ]; then
+  pass "a run listed only by its gzipped transcript is listed"
+else note_fail "a run listed only by its gzipped transcript is listed: $out"; fi
+index report-161500.md transcript-161500.jsonl.gz transcript-161500/ report-090000.md \
+  transcript-090000.jsonl >"$FAKE/runs_2026-11-09_"
 run transcript 2026-11-09/161500
 expect "a gzipped transcript is read" 0 '{"type":"user","message":"evening"}'
 asserts=$((asserts + 1))

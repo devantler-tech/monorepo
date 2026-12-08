@@ -138,6 +138,16 @@ esac
 # A safety worker reuses the kagent transcripts its report controller already fetched (see
 # kagent_collect). Only that controller may name them, never the caller's environment.
 [ "$SAFETY_WORKER" = 1 ] || unset AGENT_TELEMETRY_KAGENT_FETCHED
+# The controller names its kagent fetch and its safety workers' folders under one canonical
+# TMPDIR. A worker refuses a hand-off folder named through `..` (see kagent_take_handoff), so a
+# TMPDIR such as /x/team/../team must not reach those names. A TMPDIR that cannot be resolved is
+# left as it is; a fetch named through `..` is then still refused, and the lane reads UNKNOWN.
+if [ "$SAFETY_WORKER" = 0 ] && [ -n "${TMPDIR:-}" ]; then
+  if tmpdir_canonical=$(CDPATH='' cd -- "$TMPDIR" 2>/dev/null && pwd -P) && [ -n "$tmpdir_canonical" ]; then
+    TMPDIR=$tmpdir_canonical
+    export TMPDIR
+  fi
+fi
 case "$SAFETY_TIMEOUT_SECONDS" in ''|*[!0-9]*) echo "--safety-timeout-seconds must be between 1 and 600" >&2; exit 2 ;; esac
 if ! [ "$SAFETY_TIMEOUT_SECONDS" -ge 1 ] 2>/dev/null || ! [ "$SAFETY_TIMEOUT_SECONDS" -le 600 ] 2>/dev/null; then
   echo "--safety-timeout-seconds must be between 1 and 600" >&2; exit 2
@@ -156,6 +166,9 @@ if [ "$MAX_FILES" -eq 0 ] 2>/dev/null; then
   echo "--max-files must be at least 1 (a zero cap scans nothing and would report an empty corpus as 'no sessions')" >&2
   exit 2
 fi
+# Decimal from here on. Shell arithmetic reads a leading 0 as octal, so `08` would be an
+# error there and `010` would be 8, while `head -n` and the tests above read 10.
+MAX_FILES=$((10#$MAX_FILES))
 case "$CREDENTIAL_SCAN_BATCH_FILES" in
   ''|*[!0-9]*) echo "CREDENTIAL_SCAN_BATCH_FILES must be a positive integer" >&2; exit 2 ;;
   *[1-9]*) ;;
@@ -373,8 +386,9 @@ cat_builtin() {
 # which stopped receiving runs on 2026-12-03, is not read.
 #
 # Window: a run is filed under the UTC date it started and can run past midnight, so every run filed
-# on or after the day BEFORE the window's first UTC date is read. That is a superset of the window,
-# as the host's mtime selection is.
+# on or after the day BEFORE the window's first UTC date is read. That one-day lookback is a limit,
+# not a superset: the lane has no per-run time limit, so a run filed two or more days before the
+# window's first date that still wrote records inside the window is missed.
 # Cap: --max-files bounds the lane's files as one set, main and subagent transcripts together,
 # across both stores, taken newest run first. The first run that does not fit ends the set: it and
 # every older run are counted as left out, and none of them is read in part.
@@ -502,16 +516,18 @@ kagent_fetch_runs() {
     if [[ "$agent" =~ ^agentic-engineer/(agentic-engineer|agent-improver)-(claude-api|claude-subscription|openai-api|openai-subscription)$ ]]; then
       provider=${BASH_REMATCH[2]}
     fi
+    if [ "$transcript" != none ] && ! [[ "$transcript" =~ ^transcript(-[0-9]{6})?\.jsonl(\.gz)?$ ]]; then
+      KAGENT_REASON="$store store, report-without-a-known-transcript-line"; return 1
+    fi
+    # Every report names how many subagent transcripts the run saved, and its folder must hold
+    # exactly those: a subagent that did not upload would otherwise go unnoticed. A run whose main
+    # transcript could not be saved (`Transcript: none`) can still have saved its subagents'.
+    if ! [[ "$subcount" =~ ^(0|[1-9][0-9]{0,5})$ ]]; then
+      KAGENT_REASON="$store store, report-without-a-subagent-count"; return 1
+    fi
     need=0
-    if [ "$transcript" != none ]; then
-      if ! [[ "$transcript" =~ ^transcript(-[0-9]{6})?\.jsonl(\.gz)?$ ]]; then
-        KAGENT_REASON="$store store, report-without-a-known-transcript-line"; return 1
-      fi
-      # The report names how many subagent transcripts the run saved, and its folder must hold
-      # exactly those: a subagent that did not upload would otherwise go unnoticed.
-      if ! [[ "$subcount" =~ ^(0|[1-9][0-9]{0,5})$ ]]; then
-        KAGENT_REASON="$store store, report-without-a-subagent-count"; return 1
-      fi
+    : >"$KAGENT_TMP/subagents" || { KAGENT_REASON=scratch-unwritable; return 1; }
+    if [ "$transcript" != none ] || [ "$subcount" -gt 0 ]; then
       if ! kagent_read "$KAGENT_TMP/subagents" subagents "$sel" --store "$store"; then
         KAGENT_REASON="$store store, subagents-$KAGENT_REASON"; return 1
       fi
@@ -526,8 +542,9 @@ kagent_fetch_runs() {
       if [ "$listed" -ne "$subcount" ]; then
         KAGENT_REASON="$store store, subagent-count-mismatch"; return 1
       fi
-      need=$((1 + listed))
+      need=$listed
     fi
+    [ "$transcript" = none ] || need=$((need + 1))
     # The first run that does not fit the cap ends the set (see the header above).
     if [ $((KAGENT_FILES + need)) -gt "$MAX_FILES" ]; then KAGENT_CAPPED=1; continue; fi
     case "$store" in
@@ -536,13 +553,16 @@ kagent_fetch_runs() {
     esac
     if [ "$kind" = C ]; then KAGENT_CC=$((KAGENT_CC + 1)); else KAGENT_CX=$((KAGENT_CX + 1)); fi
     KAGENT_PROVIDERS="${KAGENT_PROVIDERS}${provider}"$'\n'
-    if [ "$transcript" = none ]; then KAGENT_NO_TRANSCRIPT=$((KAGENT_NO_TRANSCRIPT + 1)); continue; fi
     base="kagent-${store}-${sel//\//-}"
-    if [ "$kind" = C ]; then dest="$KAGENT_TMP/claude/$base.jsonl"; else dest="$KAGENT_TMP/codex/$base.jsonl"; fi
-    if ! kagent_read "$dest" transcript "$sel" --store "$store"; then
-      KAGENT_REASON="$store store, transcript-$KAGENT_REASON"; return 1
+    if [ "$transcript" = none ]; then
+      KAGENT_NO_TRANSCRIPT=$((KAGENT_NO_TRANSCRIPT + 1))
+    else
+      if [ "$kind" = C ]; then dest="$KAGENT_TMP/claude/$base.jsonl"; else dest="$KAGENT_TMP/codex/$base.jsonl"; fi
+      if ! kagent_read "$dest" transcript "$sel" --store "$store"; then
+        KAGENT_REASON="$store store, transcript-$KAGENT_REASON"; return 1
+      fi
+      printf '%s %s\n' "$kind" "$dest" >>"$KAGENT_TMP/files" || { KAGENT_REASON=scratch-unwritable; return 1; }
     fi
-    printf '%s %s\n' "$kind" "$dest" >>"$KAGENT_TMP/files" || { KAGENT_REASON=scratch-unwritable; return 1; }
     while IFS= read -r sub; do
       [ -n "$sub" ] || continue
       # The reader prints a gzipped transcript decompressed, so the copy is named plain `.jsonl`.
@@ -919,6 +939,15 @@ CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
 # doubled slash that no recorded folder has, and each Codex worktree transcript
 # would be left out with no count and no unknown line (monorepo#4151).
 while [ "${#CODEX_HOME}" -gt 1 ] && [ "${CODEX_HOME%/}" != "$CODEX_HOME" ]; do CODEX_HOME="${CODEX_HOME%/}"; done
+# The checkout this script runs from, which holds the definition it reads. CDPATH is cleared: with
+# it set, `cd` to a relative folder can print the folder it found, and the captured path would
+# then carry two lines. A checkout that cannot be resolved is UNKNOWN, never a guessed path.
+# The path stays as reached (not resolved through symlinks): the install registry lookup matches
+# that spelling and the resolved one (see the outcomes section).
+if ! SCRIPT_CHECKOUT=$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd) || [ -z "$SCRIPT_CHECKOUT" ]; then
+  echo "agent-telemetry: UNKNOWN: the checkout this script runs from could not be resolved" >&2
+  exit 2
+fi
 # The monorepo the drift and outcomes sections read: MONOREPO_DIR when given, else the host's
 # checkout. Where that does not exist, as in the kagent lane's sandbox (monorepo#5335), it is the
 # checkout this script runs from, so those sections read a real AGENTS.md instead of exiting UNKNOWN.
@@ -927,7 +956,7 @@ if [ -n "${MONOREPO_DIR:-}" ]; then
 elif [ -d "$HOME/git-personal/monorepo" ]; then
   MONOREPO="$HOME/git-personal/monorepo"
 else
-  MONOREPO="$(cd "$SCRIPT_DIR/../.." && pwd)"
+  MONOREPO=$SCRIPT_CHECKOUT
 fi
 if [ -z "${AGENT_TELEMETRY_RUNTIME:-}" ]; then
   if [ -n "${CODEX_THREAD_ID:-}" ]; then
@@ -942,7 +971,7 @@ case "$AGENT_TELEMETRY_RUNTIME" in
   claude|codex|unknown) ;;
   *) echo "AGENT_TELEMETRY_RUNTIME must be claude or codex when set" >&2; exit 2 ;;
 esac
-DEFINITION_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+DEFINITION_ROOT=$SCRIPT_CHECKOUT
 if [ "${AGENT_CI_CLASSIFIER+x}" = x ]; then
   AGENT_CI_CLASSIFIER_EXPLICIT=1
 else
@@ -4823,7 +4852,10 @@ DH_UNKNOWN_IDS
     # divergence is stated and bounded — but a fix that quietly made the two
     # populations differ MORE without saying so would be the same silent
     # mis-basing in a new place.
-    if [ $((DH_OTHERROLE + DH_NOREC + DH_OUTWIN + DH_UNDATED)) -gt 0 ] \
+    #
+    # The kagent lane's Claude transcripts join the numerator files but are not this host's
+    # dispatches, so any of them is a divergence too, under both caps as well.
+    if [ $((DH_OTHERROLE + DH_NOREC + DH_OUTWIN + DH_UNDATED)) -gt 0 ] || [ "$SF_KAGENT" -gt 0 ] \
        || [ "$SF_HOST_COUNT" -ge "$MAX_FILES" ] || [ "$KAGENT_CAPPED" -gt 0 ] || [ "$DH_ROOTS" -ge "$MAX_FILES" ]; then
       # An observed kagent lane adds up to its own cap of files to the host's (see kagent_collect).
       dh_file_cap=$MAX_FILES
