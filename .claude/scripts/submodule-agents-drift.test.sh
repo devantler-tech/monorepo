@@ -50,19 +50,34 @@ note_fail() { echo "FAIL: $1" >&2; fails=$(( fails + 1 )); }
 # git_q runs git with fixture-stable identity and settings, so the host's config cannot change a result.
 git_q() { git -c init.defaultBranch=main -c user.name=t -c user.email=t@e -c commit.gpgsign=false "$@"; }
 
-# mkproduct <owner> <name> <agents-content|-> — build a product repo with one commit and a bare remote
-# under $TMP/remotes/<owner>/<name>.git. Content "-" means the commit has no AGENTS.md. Prints the SHA.
+# mkproduct <owner> <name> <agents-content|-> [<path>::<content>]... — build a product repo with one
+# commit and a bare remote under $TMP/remotes/<owner>/<name>.git. Content "-" means the commit has no
+# AGENTS.md. A commit with AGENTS.md also gets the CLAUDE.md shim `@AGENTS.md`. Each extra argument
+# writes <path>; content "-" removes it and "->target" makes it a symbolic link. Prints the SHA.
 mkproduct() {
   local owner=$1 name=$2 content=$3
+  shift 3
   local work="$TMP/work/$owner/$name"
   local bare="$TMP/remotes/$owner/$name.git"
+  local spec file body
   mkdir -p "$work" "$(dirname "$bare")"
   git_q init -q "$work"
   if [ "$content" = "-" ]; then
     printf 'readme\n' >"$work/README.md"
   else
     printf '%s\n' "$content" >"$work/AGENTS.md"
+    printf '@AGENTS.md\n' >"$work/CLAUDE.md"
   fi
+  for spec in "$@"; do
+    file=${spec%%::*}
+    body=${spec#*::}
+    rm -f "$work/$file"
+    case "$body" in
+      -) ;;
+      '->'*) ln -s "${body#->}" "$work/$file" ;;
+      *) mkdir -p "$(dirname "$work/$file")" && printf '%s\n' "$body" >"$work/$file" ;;
+    esac
+  done
   git_q -C "$work" add -A
   git_q -C "$work" commit -q -m "init $name"
   git_q clone -q --bare "$work" "$bare"
@@ -304,6 +319,48 @@ redirect_guards=$(grep -c -- '-c http.followRedirects=false' "$SCRIPT" || true)
 asserts=$(( asserts + 1 ))
 [ "$redirect_guards" -ge 2 ] ||
   note_fail "redirect guard: expected http.followRedirects=false on the fetch and the blob read, found $redirect_guards"
+
+# --- 12. Every tool must be able to load the instructions whole (#5356). ----------------------
+# filler <bytes> prints text that mkproduct writes as a file of exactly <bytes> bytes.
+filler() { head -c "$(( $1 - 1 ))" /dev/zero | tr '\0' 'x'; }
+
+# check_load <label> <name> <want-rc> <want-line> <agents-content> [<path>::<content>]...
+check_load() {
+  local label=$1 name=$2 want_rc=$3 want=$4 content=$5
+  shift 5
+  local sha super
+  sha=$(mkproduct devantler-tech "$name" "$content" "$@")
+  super=$(mksuper "$name" "apps/$name=$TMP/remotes/devantler-tech/$name.git=$sha")
+  run_check "$super"
+  expect_rc "$label" "$want_rc"
+  expect_line "$label" "$want"
+}
+
+check_load "no CLAUDE.md" l-noshim 1 '^DRIFT apps/l-noshim [0-9a-f]{8} no-claude-shim$' "$CURRENT" 'CLAUDE.md::-'
+check_load "CLAUDE.md that never imports AGENTS.md" l-noimport 1 '^DRIFT apps/l-noimport .*no-claude-shim' \
+  "$CURRENT" 'CLAUDE.md::Read AGENTS.md first.'
+check_load "CLAUDE.md importing AGENTS.md among other lines" l-richshim 0 '^CLEAN apps/l-richshim' \
+  "$CURRENT" $'CLAUDE.md::# Claude\n\n@AGENTS.md\n\nUse the Monitor tool to wait.'
+check_load "CLAUDE.md symlinked to AGENTS.md" l-symlink 0 '^CLEAN apps/l-symlink' "$CURRENT" 'CLAUDE.md::->AGENTS.md'
+check_load "CLAUDE.md symlinked elsewhere" l-badlink 1 '^DRIFT apps/l-badlink .*no-claude-shim' \
+  "$CURRENT" 'CLAUDE.md::->README.md' 'README.md::readme'
+
+check_load "root AGENTS.md at exactly 32 KiB" l-at-limit 0 '^CLEAN apps/l-at-limit' "$(filler 32768)"
+check_load "root AGENTS.md one byte over 32 KiB" l-over 1 '^DRIFT apps/l-over [0-9a-f]{8} over-codex-limit$' "$(filler 32769)"
+
+# Codex adds every AGENTS.md from the root down, so each nested file is judged with its ancestors.
+check_load "nested chain within 32 KiB" l-chain-ok 0 '^CLEAN apps/l-chain-ok' \
+  "$(filler 20000)" "server/AGENTS.md::$(filler 12768)"
+check_load "nested chain over 32 KiB" l-chain-over 1 '^DRIFT apps/l-chain-over [0-9a-f]{8} over-codex-limit:server/AGENTS.md$' \
+  "$(filler 20000)" "server/AGENTS.md::$(filler 12769)"
+check_load "deep chain over only at its deepest file" l-deep 1 '^DRIFT apps/l-deep [0-9a-f]{8} over-codex-limit:a/b/AGENTS.md$' \
+  "$(filler 16000)" "a/AGENTS.md::$(filler 10000)" "a/b/AGENTS.md::$(filler 8000)"
+check_load "a sibling's file is not in another file's chain" l-siblings 0 '^CLEAN apps/l-siblings' \
+  "$(filler 16000)" "a/AGENTS.md::$(filler 16000)" "b/AGENTS.md::$(filler 16000)"
+
+# A retired phrase and a load problem are both reported on the one line.
+check_load "phrase drift and a missing shim together" l-both 1 '^DRIFT apps/l-both [0-9a-f]{8} never-merge-external no-claude-shim$' \
+  'Drive trusted PRs to merge; never merge external PRs.' 'CLAUDE.md::-'
 
 if [ "$fails" -gt 0 ]; then
   echo "submodule-agents-drift.test.sh: $fails of $asserts assertions FAILED" >&2

@@ -9,8 +9,14 @@
 # a human who was not coming, and the drift stayed invisible for weeks.
 #
 # This reads each devantler-tech submodule's AGENTS.md at its pinned revision and reports any
-# superseded claim. Only one blob is fetched per submodule: an anonymous, shallow, blobless fetch of
-# the pinned commit, so no token and no full clone are needed.
+# superseded claim. Only the instruction files are fetched: an anonymous, shallow, blobless fetch of
+# the pinned commit, then its AGENTS.md and CLAUDE.md blobs, so no token and no full clone are needed.
+#
+# The same read also checks that every tool can load the file (#5356). Codex reads AGENTS.md files
+# from the repository root down to its working directory and silently drops everything past 32 KiB,
+# so platform's 79 KB file reached the Codex lane cut off halfway. Claude Code reads AGENTS.md only
+# where no CLAUDE.md exists in the directory or above it, and this repository's root has one, so a
+# submodule without its own CLAUDE.md shim is invisible to every Claude session working here.
 #
 # WHAT COUNTS AS DRIFT
 #   go-signal             the retired human promotion gate ("... is the go-signal")
@@ -19,6 +25,9 @@
 #   old-role              the maintenance role introduced as the Daily AI Assistant/Engineer
 #   old-prefix            output told to start with the Daily AI prefix, unless "legacy" appears in
 #                         the same statement (the legacy prefixes legitimately stay recognised)
+#   no-claude-shim        no root CLAUDE.md with an `@AGENTS.md` line
+#   over-codex-limit      the root AGENTS.md is larger than Codex's 32 KiB default
+#   over-codex-limit:<p>  the AGENTS.md files from the root down to nested file <p> add up to more
 # Text is compared lowercased, with line breaks and Markdown emphasis flattened, so reflowing a
 # paragraph or emphasising part of a phrase cannot hide a claim. "AUTOMATION-OWNED (NO-ACTION)" is
 # deliberately not a pattern: the root contract still uses it for dependency-bot issues, and tenant
@@ -231,6 +240,74 @@ check_body() {
   printf '%s' "${labels# }"
 }
 
+# Codex's default `project_doc_max_bytes`: the most AGENTS.md text it reads, root to working directory.
+codex_max_bytes=32768
+
+# remote_git runs git in a scratch repository whose reads may fetch lazily from its remote: anonymous,
+# refusing redirects, abandoning a stalled transfer, and with lazy fetching allowed for this command.
+remote_git() {
+  local repo=$1
+  shift
+  GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false env -u GIT_NO_LAZY_FETCH \
+    git -C "$repo" -c credential.helper= \
+    -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 -c http.followRedirects=false \
+    -c protocol.file.allow=always "$@"
+}
+
+# check_loadable prints the labels for instructions some tool cannot load whole at $2 in repository
+# $1: no-claude-shim, over-codex-limit, and over-codex-limit:<path> for a nested AGENTS.md whose
+# chain from the root is too large. It returns 1, printing the reason instead, when a read fails.
+check_loadable() {
+  local repo=$1 pin=$2 labels="" size listing mode shim path dir chain extra
+  local -a nested=() present=()
+  # Byte sizes come from the blobs; the text read into $body has lost its trailing newlines.
+  size=$(remote_git "$repo" cat-file -s "$pin:AGENTS.md" 2>/dev/null) || { printf 'cannot size AGENTS.md'; return 1; }
+  [ "$size" -le "$codex_max_bytes" ] || labels="$labels over-codex-limit"
+
+  listing=$(git -C "$repo" ls-tree "$pin" -- CLAUDE.md 2>/dev/null) || { printf 'cannot list CLAUDE.md'; return 1; }
+  if [ -z "$listing" ]; then
+    labels="$labels no-claude-shim"
+  else
+    mode=${listing%% *}
+    shim=$(remote_git "$repo" show "$pin:CLAUDE.md" 2>/dev/null) || { printf 'cannot read CLAUDE.md'; return 1; }
+    # A symbolic link to AGENTS.md also loads it; anything else must import it on a line of its own.
+    if [ "$mode" = 120000 ]; then
+      [ "$shim" = AGENTS.md ] || labels="$labels no-claude-shim"
+    elif ! grep -qx '@AGENTS.md' <<<"$shim"; then
+      labels="$labels no-claude-shim"
+    fi
+  fi
+
+  # Nested AGENTS.md files: NUL-separated, so no path is quoted or split and then missed.
+  git -C "$repo" ls-tree -r -z --name-only "$pin" >"$scratch/tree" 2>/dev/null || { printf 'cannot list the pinned tree'; return 1; }
+  while IFS= read -r -d '' path; do
+    case "$path" in
+      */AGENTS.md) nested+=("$path") ;;
+    esac
+  done <"$scratch/tree"
+  present=("${nested[@]+"${nested[@]}"}")
+  for path in "${nested[@]+"${nested[@]}"}"; do
+    chain=$size
+    dir=${path%/AGENTS.md}
+    while :; do
+      for extra in "${present[@]}"; do
+        if [ "$extra" = "$dir/AGENTS.md" ]; then
+          extra=$(remote_git "$repo" cat-file -s "$pin:$dir/AGENTS.md" 2>/dev/null) ||
+            { printf 'cannot size %s/AGENTS.md' "$dir"; return 1; }
+          chain=$((chain + extra))
+          break
+        fi
+      done
+      case "$dir" in
+        */*) dir=${dir%/*} ;;
+        *) break ;;
+      esac
+    done
+    [ "$chain" -le "$codex_max_bytes" ] || labels="$labels over-codex-limit:$path"
+  done
+  printf '%s' "${labels# }"
+}
+
 : >"$scratch/pinned"
 index=0
 while IFS=$'\t' read -r sub pin; do
@@ -314,6 +391,14 @@ while IFS=$'\t' read -r sub pin; do
   fi
 
   labels=$(check_body "$body")
+  if ! load_labels=$(check_loadable "$repo" "$pin"); then
+    echo "UNKNOWN $sub $short $load_labels"
+    bump 2
+    continue
+  fi
+  labels=$(printf '%s %s' "$labels" "$load_labels" | tr -s ' ')
+  labels=${labels# }
+  labels=${labels% }
   if [ -n "$labels" ]; then
     echo "DRIFT $sub $short $labels"
     bump 1
