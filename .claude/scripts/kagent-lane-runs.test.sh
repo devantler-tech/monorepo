@@ -42,11 +42,10 @@ pass() { echo "ok   $1"; }
 # The stub answers `kubectl --context prod-ctx --request-timeout=<t> get --raw <reader proxy>/<path>`
 # from <base>/<path with / as _> (the root is `_root`), prints <base>/<key>.err and fails when that
 # exists, prints <base>/<key>.partial and then fails when that exists, and fails as NotFound
-# otherwise. <base> is $FAKE for the agentic-engineer store, the reader's default, $FAKE/improver
-# for the agent-improver store and $FAKE/first for the first store. Every request is logged, a
-# request to a store other than the default prefixed `improver:` or `first:`. Anything outside the
-# three readers' proxy paths is refused with 64, so a read anywhere else fails the case that made
-# it. Every kubeconfig read is logged to $FAKE/config.calls, and every --context the stub is given,
+# otherwise. <base> is $FAKE for the agentic-engineer store, the reader's default, and $FAKE/improver
+# for the agent-improver store. Every request is logged, one to the agent-improver store prefixed
+# `improver:`. Anything outside the two readers' proxy paths, the retired first store's reader
+# included, is refused with 64, so a read anywhere else fails the case that made it. Every kubeconfig read is logged to $FAKE/config.calls, and every --context the stub is given,
 # before it is checked, to $FAKE/contexts.
 cat >"$tmp/kubectl" <<'EOF'
 #!/usr/bin/env bash
@@ -66,8 +65,6 @@ case "$6" in
     path=${6#"$services/agentic-engineer-lane-store-reader/proxy/"}; base=$FAKE; tag="" ;;
   "$services/agent-improver-lane-store-reader/proxy/"*)
     path=${6#"$services/agent-improver-lane-store-reader/proxy/"}; base=$FAKE/improver; tag="improver:" ;;
-  "$services/lane-store-reader/proxy/"*)
-    path=${6#"$services/lane-store-reader/proxy/"}; base=$FAKE/first; tag="first:" ;;
   *) echo "stub: outside the reader proxies" >&2; exit 64 ;;
 esac
 printf '%s %s%s\n' "$3" "$tag" "$path" >>"$FAKE/requests"
@@ -586,26 +583,21 @@ live
 expect "liveness refuses an invalid run time in the store" 2 "UNKNOWN reason=run-folder-index-unparseable"
 
 # ── the stores (monorepo#5335) ────────────────────────────────────────────────
-# Every provider's runs land in their role's store. The first store keeps the claude-api runs up to
-# 2026-12-03 and the lane's memory, so the sandbox is refused there by design.
+# Every provider's runs land in their role's store, and the two role stores are the only stores:
+# the lane's first store is retired.
 scenario stores
 run list --store bogus; expect "an unknown store is a usage error" 2 - "--store needs one of"
+run list --store first; expect "the retired first store is a usage error" 2 - "--store needs one of"
 run list --store; expect "--store without a value is a usage error" 2 - "--store needs one of"
-run list --store first --store agent-improver; expect "two stores are a usage error" 2 - "--store needs one of"
+run list --store agentic-engineer --store agent-improver; expect "two stores are a usage error" 2 - "--store needs one of"
 run liveness --store agent-improver --agents-md "$FAKE/AGENTS.md"
 expect "liveness refuses --store, since it reads both role stores" 2 - "liveness reads both role stores"
 asserts=$((asserts + 1))
 if [ -z "$(requests)" ]; then pass "a --store usage error reads no store"; else note_fail "a --store usage error read: $(requests)"; fi
 role_store "$FAKE/improver"
-mkdir -p "$FAKE/first"
-index memory/ runs/ >"$FAKE/first/_root"
-index 2026-11-01/ >"$FAKE/first/runs_"
-index report.md transcript.jsonl >"$FAKE/first/runs_2026-11-01_"
-printf 'first store report\n' >"$FAKE/first/runs_2026-11-01_report.md"
 run list
 expect "list with no --store lists the agentic-engineer store" 0 "$(printf '2026-11-08\n2026-11-09')"
 no_store_requests "the default store is the engineer's alone" "improver:"
-no_store_requests "the default store never reads the first store" "first:"
 run list --store agent-improver
 expect "--store agent-improver lists that store's dates" 0 "2026-11-09"
 asserts=$((asserts + 1))
@@ -623,9 +615,6 @@ exact_request "a role store's transcript is read by its gzipped name" \
   "--request-timeout=300s improver:runs/2026-11-09/transcript-161500.jsonl.gz"
 no_exact_request "a gzipped transcript is not read again by its plain name" \
   "--request-timeout=300s improver:runs/2026-11-09/transcript-161500.jsonl"
-run report 2026-11-01 --store first
-expect "--store first reads the first store, bare names included" 0 "first store report"
-store_requests "--store first reads the lane-store-reader Service" "first:runs/2026-11-01/report.md"
 
 scenario role-store-refused
 role_store "$FAKE/improver"
@@ -640,11 +629,6 @@ expect "a refused role store's report is UNKNOWN" 2 - "(refused)"
 no_stdout "a refused role store prints no report"
 run subagents 2026-11-09/161500 --store agent-improver
 expect "a refused role store's subagents are UNKNOWN, never none" 2 - "(run-folder-refused)"
-mkdir -p "$FAKE/first"
-printf '%s\n' "$REFUSED" >"$FAKE/first/ALL.err"
-run list --store first
-expect "the first store refusing the sandbox is UNKNOWN" 2 - "the first store could not be listed (store-refused)"
-absent "the first store's refusal never prints kubectl's address" "192.0.2.10"
 
 # A bare date selects the date's first run, also where every run has a suffixed name, as in a
 # role store: never a read of a bare name that store does not have.
@@ -741,7 +725,6 @@ live
 expect "the engineer store decides and the improver's state follows" 0 \
   "KAGENT-LANE=PRODUCING newest=2026-11-09 age_days=1 transcript=present improver=PRODUCING improver_newest=2026-11-09/161500 improver_age_days=1 improver_transcript=present"
 store_requests "liveness reads the agent-improver store" "improver:runs/"
-no_store_requests "liveness never reads the first store" "first:"
 printf '%s\n' "$REFUSED" >"$FAKE/improver/ALL.err"
 live
 expect "a refused improver store is reported and leaves the engineer verdict" 0 \

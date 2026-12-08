@@ -13,22 +13,20 @@
 # THE STORES (--store)
 #   agentic-engineer  every Agentic Engineer run, whatever its provider. The default.
 #   agent-improver    every Agent Improver run.
-#   first             the lane's first store (devantler-tech/platform#6014): the claude-api runs up
-#                     to 2026-12-03, saved with no Harness line. It also holds the lane's memory, so
-#                     only the maintainer may read it, and the sandbox is refused there by design.
 #   A run's files are `report-<HHMMSS>.md` (plain Markdown), `transcript-<HHMMSS>.jsonl.gz` and the
 #   subagent folder `transcript-<HHMMSS>/` of `agent-<hex>.jsonl.gz` files, in the folder of the UTC
 #   date it started on, HHMMSS being its UTC start time (when it took its role's memory). The report
-#   is written last, so a run listed without one is still uploading or failed to. The first store
-#   saved transcripts plain (`.jsonl`) and also names a date's first run `report.md`,
-#   `transcript.jsonl` and `transcript/`. A store drops a date folder after 14 days.
+#   is written last, so a run listed without one is still uploading or failed to. A plain `.jsonl`
+#   transcript and a date's first run named with no time (`report.md`, `transcript.jsonl`,
+#   `transcript/`), as the lane's retired first store wrote them, are still read. A store drops a
+#   date folder after 14 days.
 #
 # HOW IT READS
 #   Only through the Kubernetes API server's service proxy, with the scoped context
 #   prod-kube-context.sh resolves (never the break-glass admin context):
 #     kubectl get --raw /api/v1/namespaces/agentic-engineer/services/<reader>/proxy/<path>
-#   where <reader> is `agentic-engineer-lane-store-reader`, `agent-improver-lane-store-reader` or
-#   `lane-store-reader` (the first store). Each is `rclone serve http --read-only`, so nothing read
+#   where <reader> is `agentic-engineer-lane-store-reader` or `agent-improver-lane-store-reader`.
+#   Each is `rclone serve http --read-only`, so nothing read
 #   through it can change a store, and the only grant needed is `get` on that Service's proxy. A
 #   folder answers with rclone's HTML index; this script reads only the entry links of that index.
 #
@@ -66,7 +64,7 @@
 #               order. To see the whole lane, list each role store.
 #   report      The selected run's report. A bare date selects the first run of that UTC day.
 #   transcript  The selected run's session record: a Claude Code session or a Codex rollout, as the
-#               report's `Harness:` line says (the first store's runs are Claude Code). --subagent
+#               report's `Harness:` line says. --subagent
 #               reads a listed subagent. A gzipped file is printed decompressed (`gzip -dc`), and
 #               only once all of it decompressed; a run's plain `.jsonl` is read only when it has no
 #               `.jsonl.gz`.
@@ -139,7 +137,6 @@ use_store() {
   case "$1" in
     agentic-engineer) PROXY="/api/v1/namespaces/agentic-engineer/services/agentic-engineer-lane-store-reader/proxy" ;;
     agent-improver) PROXY="/api/v1/namespaces/agentic-engineer/services/agent-improver-lane-store-reader/proxy" ;;
-    first) PROXY="/api/v1/namespaces/agentic-engineer/services/lane-store-reader/proxy" ;;
     *) return 1 ;;
   esac
 }
@@ -187,7 +184,7 @@ while [ $# -gt 0 ]; do
       # Liveness reads both role stores itself; a store named for it would read as a narrower check.
       case "$MODE" in liveness|cadence) usage_die "--store is for list, report, transcript and subagents; liveness reads both role stores" ;; esac
       if [ -n "$store" ] || [ $# -lt 2 ] || ! use_store "$2"; then
-        usage_die "--store needs one of agentic-engineer, agent-improver or first"
+        usage_die "--store needs one of agentic-engineer or agent-improver"
       fi
       store="$2"
       shift 2 ;;
@@ -206,7 +203,7 @@ while [ $# -gt 0 ]; do
 done
 
 [ -n "$store" ] || store=agentic-engineer
-use_store "$store" || usage_die "--store needs one of agentic-engineer, agent-improver or first"
+use_store "$store" || usage_die "--store needs one of agentic-engineer or agent-improver"
 
 case "$max_age_days" in ''|*[!0-9]*) usage_die "--max-age-days must be a positive integer" ;; esac
 # A zero window would call every run overdue, including one that finished minutes ago.
@@ -533,8 +530,8 @@ read_day() { # <date> — sets run_files and run_ids from the complete day index
   fi
 }
 
-# resolve_bare — a selector that is a bare date selects that date's first run: the bare-named run
-# the first store keeps, or else the earliest suffixed one, which is how the role stores name every
+# resolve_bare — a selector that is a bare date selects that date's first run: a bare-named run
+# where the day has one, or else the earliest suffixed one, which is how the role stores name every
 # run. Sets RUN_TIME and RUN_SELECTOR, and run_files and run_ids from the day index. Returns 1 with
 # store_reason set when the day cannot be read or lists no run.
 resolve_bare() {
@@ -618,8 +615,8 @@ case "$MODE" in
     elif [ -n "$subagent" ]; then
       file="transcript$suffix/$subagent"; wait_for=300s
     else
-      # The role stores save a transcript gzipped; the first store saved it plain. The plain name
-      # is read only when the gzipped one is not there.
+      # The role stores save a transcript gzipped. The plain name is read only when the gzipped
+      # one is not there.
       file="transcript$suffix.jsonl.gz"; wait_for=300s
     fi
     got=0
@@ -737,8 +734,7 @@ today_epoch=$(date_epoch "$today") || verdict 2 "UNKNOWN reason=no-usable-clock"
 case "$today_epoch" in ''|*[!0-9]*) verdict 2 "UNKNOWN reason=no-usable-clock" ;; esac
 
 # The engineer's store decides. Since monorepo#5335 every provider's runs land in their role's
-# store; the first store stopped receiving runs on 2026-12-03, so judging it would call a healthy
-# lane overdue.
+# store.
 judge agentic-engineer
 lane_rc=$j_rc
 lane_text=$j_text
