@@ -87,7 +87,7 @@ out-of-stack wishes are filed. Needs matching no row are filed on the **default 
 | UniFi Crossplane provider | Developing the Crossplane provider library itself (new resource support, codegen, provider bugs) | `devantler-tech/provider-upjet-unifi` |
 | Umami Crossplane provider | Developing the Umami Crossplane provider itself (new resource support, Umami API changes, provider bugs) | `devantler-tech/provider-umami` |
 | Healthchecks Crossplane provider | Developing the Healthchecks Crossplane provider itself (new resources, API changes, provider bugs) | `devantler-tech/provider-healthchecks` |
-| Anthropic Crossplane provider | Developing the Anthropic Crossplane provider itself (API changes, provider bugs) | `devantler-tech/provider-anthropic` |
+| Anthropic Crossplane provider | Developing the Anthropic Crossplane provider itself (API changes, bugs) | `devantler-tech/provider-anthropic` |
 | Cluster guardrail policies | Shared rules that check or adjust what may run on the suite's clusters, so every platform inherits the same guardrails | `devantler-tech/kyverno-policies` |
 | Supplier invoices | Sending THIS suite's supplier invoices to Numina (not bookkeeping in general) | `devantler-tech/bookkeeper` |
 | Mac install packages | Making the suite's tools installable on a Mac via Homebrew | `devantler-tech/homebrew-tap` |
@@ -286,7 +286,7 @@ has actionable work**:
 | **3** | **Value-prioritized Ready pull** | Refined, unblocked Ready work with downstream capacity: approved client work, what earns, the rest; each by priority, profit, cost, age. |
 | **4** | **Refinement and replenishment** | Refine important near-term Backlog work within Ready capacity. Icebox is deferred, not an implementation queue. |
 
-Rungs, stage order, board fields, WIP ceilings, anti-starvation:
+Rungs, board fields, WIP ceilings, anti-starvation:
 [work selection guide](.claude/guides/work-selection.md).
 
 ### Non-negotiables
