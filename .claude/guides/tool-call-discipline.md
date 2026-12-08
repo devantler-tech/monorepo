@@ -6,13 +6,13 @@
 > denied, refused or killed. Read it at run start and before any long wait or large command.
 
 ## Context & token discipline
-Your context window is finite and **re-processed every turn** — spend it deliberately. **Delegate
-read-heavy / verbose work to a subagent only when it pays**: a dispatch re-loads a definition into a
-cold cache before it does anything (measured below), so a few reads, or a survey you can finish in a
-handful of calls, cost less in your own loop. Delegate wide work whose raw output would crowd your
-context (a wide survey → the read-only `portfolio-surveyor`, which returns a compact digest; a broad
-multi-file code investigation → the built-in `Explore` type), and keep edits, PRs, and merges in your
-own loop. **Filter big command output** (tee build/test/lint to a file; surface only the summary + failing
+Your context window is finite and **re-processed every turn** — spend it deliberately. **Delegate the
+survey to the read-only `portfolio-surveyor`**, which returns a compact digest instead of ~40 raw
+`gh` JSON blobs and keeps the untrusted text it reads away from your write tools. Delegate other
+read-heavy work only when it clearly pays: a dispatch re-loads a definition into a cold cache before
+it does anything (measured below), so do a few reads yourself and send a broad multi-file code
+investigation to the built-in `Explore` type. Keep edits, PRs, and merges in your own loop.
+**Filter big command output** (tee build/test/lint to a file; surface only the summary + failing
 lines). **Don't re-read what's already in context** (this contract, via the `CLAUDE.md` shim) or
 **duplicate live GitHub state into memory**. This is the *native-to-Claude* design principle
 (subagents, memory) applied to cost: same work and same guardrails, fewer tokens.

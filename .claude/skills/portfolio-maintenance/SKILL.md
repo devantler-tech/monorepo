@@ -175,21 +175,15 @@ card.
    *Maintainer channels*. (c) Run `shared-checkout-freshness.sh`; on `BEHIND` run the `--ff-only`
    command it prints; a `FROZEN` verdict is a finding to report, never an edit to discard.
 
-## 1. Survey (inline by default; delegate to the read-only surveyor only when it pays)
+## 1. Survey (delegate to a read-only subagent — keep the JSON out of your context)
 > **Guides:** [work-selection](../../guides/work-selection.md) (rung details the digest is read
 > against).
-
-**Default: run the survey inline**, in the leaned form the inline note later in this section
-gives — org-wide `gh search` first, deepen only the candidates — and keep only a digest-shaped
-result in your notes. A dispatch re-loads the surveyor's whole definition into a cold cache before
-a single query runs (*Context & token discipline* in the tool-call-discipline guide records what
-that costs), so dispatch only when the payoff clearly exceeds it: a wide survey with many candidates
-to deepen, whose raw output would crowd the context the rest of this run needs. When you dispatch:
 
 **Spawn the local `portfolio-surveyor` subagent** — `subagent_type: portfolio-surveyor`,
 unqualified — read-only, to run the whole portfolio survey and return **one compact digest**, so the
 ~40 calls of raw `gh` JSON accumulate in *its* throwaway context, not yours; you receive only the
-digest. The unqualified name resolves to
+digest. Its read-only guard also keeps the untrusted PR and issue text it reads away from a context
+that holds write tools. The unqualified name resolves to
 [`.claude/agents/portfolio-surveyor.md`](../../agents/portfolio-surveyor.md), and that file is the
 definition this run loop loads (monorepo#3180). The plugin's
 `agentic-engineering:portfolio-surveyor` is the **parity target**, not what runs: a rule that exists
@@ -547,8 +541,11 @@ configs, secret exposure, cluster credential scope, OS-account privileges. Recor
 repo-local `memory/`/`MEMORY.md` or a public issue/PR/report (see contract *Sensitive information
 stays private*) — and track it with a `last_host_audit` cursor like the other cadence gates.
 
-*(Inline survey — the default above, and the only form where you cannot spawn a subagent: run it leaned —
-org-wide `gh search` first, deepen only the candidates — never the old per-repo `gh pr/issue list` loop.)*
+*(Fallback: if you cannot spawn a subagent in this environment, run the same leaned survey inline —
+org-wide `gh search` first, deepen only the candidates — never the old per-repo `gh pr/issue list` loop.
+Apply two of the surveyor's rules yourself: its shared-claim scan, with the same lease checks, before
+you select a PR-less issue; and its bounded recovery for mandatory queries, which keeps every
+successful batch, splits a failed one and marks only a failed single candidate `QUERY-UNKNOWN`.)*
 
 Products → cards: [ksail](../products/ksail/SKILL.md) · [khoist](../products/khoist/SKILL.md) · [platform](../products/platform/SKILL.md) · [aws](../products/aws/SKILL.md) · [fleet-gitops](../products/fleet-gitops/SKILL.md) ·
 [cloudflare](../products/cloudflare/SKILL.md) · [bookkeeper](../products/bookkeeper/SKILL.md) · [monorepo](../products/monorepo/SKILL.md) · [business-site](../products/business-site/SKILL.md) · [templates](../products/templates/SKILL.md) ·
