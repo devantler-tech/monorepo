@@ -154,6 +154,14 @@ time to stop calls. Prove successful scheduled runs for both roles, tie their us
 grant, and stop the lane on a credit or spend-limit error. Keep recurring schedules paused until
 the billing and production run evidence is complete. [OpenAI credit rules](https://developers.openai.com/api/docs/guides/chatgpt-api-credits)
 
+**The maintainer confirmed the four billing checks on 2026-12-08**
+([monorepo#5351](https://github.com/devantler-tech/monorepo/issues/5351#issuecomment-7525159761)):
+the project's spend limit is enforced, the grant is active and covers the runs, the purchased
+credit balance is zero, and Auto Recharge is off. This record is the billing evidence, so the
+OpenAI API Engineer and Improver do their normal scheduled work. Their scheduled runs supply the
+production evidence: tie each role's usage to the grant, and stop the lane on a credit or
+spend-limit error.
+
 **No-Fable is a protected limit:** the entire Fable model family is prohibited in recurring parent
 runs, children, advisors, fallback, retries and experiments, even if a provider describes it as
 included. No automatic alias or default may resolve to it. The policy rejects visible model IDs
