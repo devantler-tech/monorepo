@@ -135,7 +135,7 @@ the kagent UI. Its row in the AGENTS.md cadence table sums, for each role, the s
 | `claude-api` | every three hours at `:05` (`agentic-engineer-claude-api`) | 00:00 and 12:00 (`agent-improver-claude-api`) | the workspace's credit; **paused** until it is back |
 | `claude-subscription` | every three hours at `:50` (`agentic-engineer-claude-subscription`) | 06:00 and 18:00 (`agent-improver-claude-subscription`) | the plan's limits, at a low pace |
 | `openai-api` | every three hours at `:20` from 02:20 (`agentic-engineer-openai-api`) | 09:00 and 21:00 (`agent-improver-openai-api`) | the API project's hard limit, at a low pace |
-| `openai-subscription` | every three hours at `:35` from 01:35 (`agentic-engineer-openai-subscription`) | 03:05 and 15:05 (`agent-improver-openai-subscription`) | the plan's limits; **paused** until they have reset |
+| `openai-subscription` | every three hours at `:35` from 01:35 (`agentic-engineer-openai-subscription`) | 03:05 and 15:05 (`agent-improver-openai-subscription`) | the plan's limits, at a low pace; while they are spent, each run is refused and ends at once |
 
 Times are Europe/Copenhagen. A run has no time limit and goes until the agent ends it. No kagent run reads
 `get_usage`, so *Weekly pacing* does not apply, and neither do the two-entry rules below. A paused
@@ -158,8 +158,9 @@ schedules' times keep the providers apart:
   OpenAI project's hard limit.
 - The `openai-subscription` Engineer runs halfway between the Claude subscription's and the OpenAI API's,
   and its Improver halfway between its Engineer's runs, because both its Agents hold the ChatGPT plan's
-  one sign-in for a whole run. It shares the plan's limits with the maintainer's own Codex use, and waits,
-  paused, until they have reset.
+  one sign-in for a whole run. It shares the plan's limits with the maintainer's own Codex use. It is not
+  paused while they are spent: the plan refuses each run, which ends at once, and the lane works again as
+  soon as they reset (maintainer decision 2026-12-08).
 - The `claude-api` Engineer runs a quarter of the cycle before the Claude subscription's, and its Improver
   halfway between the subscription's. Both wait, paused, for the Anthropic workspace's credit, used up
   until its next billing cycle, at the times devantler-tech/platform#7354 gave them. Those times start
