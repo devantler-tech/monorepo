@@ -108,6 +108,21 @@ constitution="$(mktemp)"
 
 grep -Fq 'CodeRabbit > Codex > Cursor Bugbot' "${constitution}" ||
   fail "constitution does not preserve the provider order"
+# Maintainer direction 2026-12-08, withdrawing his answer on monorepo#5347: CodeRabbit is used only
+# where it is free (a public repository, a PR a user account opened), and no lane asks him to pay for
+# seats or a plan. The lane order above stays; the walk starts at Codex where CodeRabbit is not free.
+assert_prose "${constitution}" 'Use CodeRabbit only where it is free** (maintainer direction 2026-12-08' \
+  "the contract does not limit CodeRabbit to where it is free"
+assert_prose "${constitution}" '**CodeRabbit where it is not free** — a private repository, or a PR a bot or GitHub App opened' \
+  "the local review round does not count CodeRabbit as not delivering where it is not free"
+assert_prose "${constitution}" 'On a private repository CodeRabbit Free posts a PR summary only, never a review' \
+  "the contract does not exclude private repositories from CodeRabbit requests"
+assert_prose "${constitution}" 'CodeRabbit skips every PR whose author has `is_bot: true`' \
+  "the contract does not exclude bot-authored PRs from CodeRabbit requests"
+assert_prose "${constitution}" 'post no CodeRabbit request and start the walk at Codex' \
+  "the contract does not say where the walk starts when CodeRabbit is not free"
+assert_prose "${constitution}" 'Never ask the maintainer to assign a CodeRabbit seat, upgrade the plan or turn on usage-based reviews' \
+  "the contract does not forbid asking for CodeRabbit spend"
 grep -Fq 'STOP on the first successful current-head review' "${constitution}" ||
   fail "constitution does not stop the loop after one provider succeeds"
 grep -Fq 'never request a second provider after the first success' "${constitution}" ||
