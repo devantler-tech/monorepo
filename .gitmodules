@@ -52,6 +52,10 @@
 	path = infrastructure/fleet-gitops
 	url = git@github.com:devantler-tech/fleet-gitops.git
 	branch = main
+[submodule "infrastructure/healthchecks"]
+	path = infrastructure/healthchecks
+	url = git@github.com:devantler-tech/healthchecks.git
+	branch = main
 [submodule "libraries/provider-upjet-unifi"]
 	path = libraries/provider-upjet-unifi
 	url = git@github.com:devantler-tech/provider-upjet-unifi.git
