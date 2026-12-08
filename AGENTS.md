@@ -1,6 +1,6 @@
 # AGENTS.md — devantler-tech monorepo
 
-The **always-on core**: every session loads it; keep only universal guidance here. Topic rules live
+The **always-on core**: every session loads it. Topic rules live
 in the [agent guides](#agent-guides) or beside the code — **read the guide an entry names before doing
 that kind of work.** Each product submodule
 has its own `AGENTS.md`, whose `## Maintenance` section wins for that repository.
@@ -44,6 +44,7 @@ Populate a submodule with `.claude/scripts/submodule-init.sh <path>` — never a
 | Wedding app | `devantler-tech/wedding-app` | `applications/wedding-app` | `AGENTS.md` |
 | AS Coaching | `devantler-tech/ascoachingogvaner` | `applications/ascoachingogvaner` | `AGENTS.md` |
 | UniFi network | `devantler-tech/unifi` | `infrastructure/unifi` | `AGENTS.md` |
+| Healthchecks | `devantler-tech/healthchecks` | `infrastructure/healthchecks` | `AGENTS.md` |
 | FleetDM devices | `devantler-tech/fleet-gitops` | `infrastructure/fleet-gitops` | `AGENTS.md` |
 | Cloudflare bootstrap | `devantler-tech/cloudflare` | `infrastructure/cloudflare` | `AGENTS.md` |
 | Bookkeeper | `devantler-tech/bookkeeper` | `applications/bookkeeper` | `AGENTS.md` |
@@ -51,9 +52,8 @@ Populate a submodule with `.claude/scripts/submodule-init.sh <path>` — never a
 
 `AGENTS.md` means `<Path>/AGENTS.md`, else its `main` copy on GitHub.
 Read repository visibility (`.private`) and `.archived` live from the GitHub API, never from this
-table: archived repositories are outside every census. **World
-at Ruin** and the **🌊 Project Board** are first-class products in the normal rotation; their product
-cards carry the settled decisions. Details:
+table: archived repositories are outside every census. Details, including World at Ruin and the
+🌊 Project Board as first-class products:
 [work selection guide](.claude/guides/work-selection.md#portfolio-scope--visibility-and-archived-repositories).
 
 ## Stack map
@@ -78,6 +78,7 @@ out-of-stack wishes are filed. Needs matching no row are filed on the **default 
 | Application template | The starter template new applications are created from: a Go, .NET, SvelteKit or own stack, optionally a platform tenant | `devantler-tech/application-template` |
 | Platform template | The starter template new platform repositories are created from | `devantler-tech/platform-template` |
 | UniFi home network | Changing THIS suite's deployed UniFi network — SSIDs, VLANs, firewall rules, device and VPN config | `devantler-tech/unifi` |
+| Healthchecks | THIS suite's dead-man checks and their alerts (not monitoring in general) | `devantler-tech/healthchecks` |
 | Managed devices (FleetDM) | Changing how THIS suite's enrolled Macs and other devices are configured and checked — the policies, queries and enrolment settings its FleetDM GitOps repo defines (not device management in general) | `devantler-tech/fleet-gitops` |
 | Cloudflare account resources | Changing THIS suite's Cloudflare resources needed before its platform starts — DNS, certificate issuance and backup storage buckets (not their in-cluster use, nor Cloudflare setups in general) | `devantler-tech/cloudflare` |
 | UniFi Crossplane provider | Developing the Crossplane provider library itself (new resource support, codegen, provider bugs) | `devantler-tech/provider-upjet-unifi` |
@@ -211,9 +212,8 @@ Three channels reach the maintainer: **(1) a draft PR** for his steering; **(2) 
 with one-click options in interactive sessions; **(3) a public-safe `maintainer-ask` issue in this
 repository, delivered by the daily bot digest or urgent workflow** — last resort, only after trying
 to resolve a genuine blocker. Read replies on asks and open or closed digests every run; record the
-answer on the original work and act. Never repeat answered asks. Quiet days send nothing and retain
-their changelog for the next ask. Slack is retired; confidential asks require the interactive tool
-or a separately approved private channel. Reports,
+answer on the original work and act. Never repeat answered asks. Slack is retired; confidential
+asks require the interactive tool or a separately approved private channel. Reports,
 `@devantler` mentions and push notifications are not channels.
 
 - **AI-disclosure line:** every `devantler-tech` artifact this deployment authors begins with
@@ -357,9 +357,8 @@ Guides govern their topics; summaries must agree, and rule changes update both i
 
 ## Maintenance
 
-Validate a change with `.claude/scripts/run-affected-tests.sh`: it runs only the self-tests CI would
-run for it. Never loop over every `.claude/scripts/*.test.sh` in one call. See
-[running the tests](.claude/scripts/AGENTS.md#running-the-tests).
+Validate a change with `.claude/scripts/run-affected-tests.sh`, never a loop over every
+`.claude/scripts/*.test.sh` in one call. See [running the tests](.claude/scripts/AGENTS.md#running-the-tests).
 
 ## Review guidelines
 

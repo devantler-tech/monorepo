@@ -1510,7 +1510,7 @@ intentional tombstone, never drift.) The list:
 `ksail`, `khoist`, `platform`, `monorepo`, `.github`,
 `application-template`, `platform-template`, `homebrew-tap`,
 `agent-plugins`, `provider-upjet-unifi`, `provider-umami`, `provider-healthchecks`, `kyverno-policies`, `fleet-gitops`, `aws`,
-`cloudflare`, `world-at-ruin`, `wedding-app`, `ascoachingogvaner`, `unifi`, `business-site`,
+`cloudflare`, `world-at-ruin`, `wedding-app`, `ascoachingogvaner`, `unifi`, `healthchecks`, `business-site`,
 `setup-agent-skills-action`, `update-agent-skills-action`, `guard-installed-skill-edits-action`,
 `bookkeeper`.
 Archived repos (read `.archived` live) are
