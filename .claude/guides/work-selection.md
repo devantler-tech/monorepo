@@ -80,9 +80,7 @@ merged**, or **a draft PR delivering the highest rung of *The work-selection lad
 actionable work** (`Fixes #delivery`; add `Part of #experiment` when later measurement keeps the
 experiment issue open), or else a PR, a newly-filed well-formed issue
 capturing real work, a triage/strategy pass, a review-thread resolution that unblocks a PR, or a
-actionable PR merge. **Focus-run carve-out:** a focus run of the kagent lane follows the order
-[the cadence guide](cadence.md#the-kagent-lane-in-cluster) gives it, and finding nothing is
-a complete result there. **Spike carve-out (#2267):** when the selected actionable issue is a
+actionable PR merge. **Spike carve-out (#2267):** when the selected actionable issue is a
 `type:"Spike"`, its definition-of-done is a **recorded decision + follow-up issues, not a PR** — that
 pair **is** the floor-satisfying artifact; do **not** open a delivery PR just to clear the floor
 (see *Issue hierarchy → Spike*). A portfolio this size
