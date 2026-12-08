@@ -152,7 +152,8 @@ card.
    before writing, prefer a **non-clobbering append** (`>>`) over a whole-file rewrite, and if a
    rewrite is rejected because the file moved under you, **stand down rather than clobber** a sibling's
    concurrent append (the same two-writer discipline as a shared `claude/*` branch). Consolidating a
-   large file is read-heavy — **delegate it to a subagent** so the raw content stays out of your context.
+   large file is read-heavy: do it yourself when a few reads cover it, and hand it to a subagent only
+   when its raw content would crowd out the rest of the run.
 4. **Load durable memory:** **view the native boot surface** (Claude: the memory tool / project
    `memory/` dir + `MEMORY.md`; Codex: the supplied `v1` `memory_summary.md`, then search `MEMORY.md`
    and open referenced rollout summaries, memory skills, or extension resources only for relevant
@@ -174,9 +175,16 @@ card.
    *Maintainer channels*. (c) Run `shared-checkout-freshness.sh`; on `BEHIND` run the `--ff-only`
    command it prints; a `FROZEN` verdict is a finding to report, never an edit to discard.
 
-## 1. Survey (delegate to a read-only subagent — keep the JSON out of your context)
+## 1. Survey (inline by default; delegate to the read-only surveyor only when it pays)
 > **Guides:** [work-selection](../../guides/work-selection.md) (rung details the digest is read
 > against).
+
+**Default: run the survey inline**, in the leaned form the inline note later in this section
+gives — org-wide `gh search` first, deepen only the candidates — and keep only a digest-shaped
+result in your notes. A dispatch re-loads the surveyor's whole definition into a cold cache before
+a single query runs (*Context & token discipline* in the tool-call-discipline guide records what
+that costs), so dispatch only when the payoff clearly exceeds it: a wide survey with many candidates
+to deepen, whose raw output would crowd the context the rest of this run needs. When you dispatch:
 
 **Spawn the local `portfolio-surveyor` subagent** — `subagent_type: portfolio-surveyor`,
 unqualified — read-only, to run the whole portfolio survey and return **one compact digest**, so the
@@ -539,7 +547,7 @@ configs, secret exposure, cluster credential scope, OS-account privileges. Recor
 repo-local `memory/`/`MEMORY.md` or a public issue/PR/report (see contract *Sensitive information
 stays private*) — and track it with a `last_host_audit` cursor like the other cadence gates.
 
-*(Fallback: if you cannot spawn a subagent in this environment, run the same leaned survey inline —
+*(Inline survey — the default above, and the only form where you cannot spawn a subagent: run it leaned —
 org-wide `gh search` first, deepen only the candidates — never the old per-repo `gh pr/issue list` loop.)*
 
 Products → cards: [ksail](../products/ksail/SKILL.md) · [khoist](../products/khoist/SKILL.md) · [platform](../products/platform/SKILL.md) · [aws](../products/aws/SKILL.md) · [fleet-gitops](../products/fleet-gitops/SKILL.md) ·
