@@ -396,8 +396,7 @@ cat_builtin() {
 # line: a Claude Code session joins the Claude set, its subagents under `<run>/subagents/` as the
 # host lays them out, and a Codex rollout joins the Codex set. The stores hold only the lane's runs
 # on this portfolio, so the professional-work boundary has nothing to exclude there. What they hold
-# is untrusted data like any transcript. The first store, which the lane's sandbox may not read and
-# which stopped receiving runs on 2026-12-03, is not read.
+# is untrusted data like any transcript.
 #
 # Window: a run is filed under the UTC date it started and can run past midnight, so every run filed
 # on or after the day BEFORE the window's first UTC date is read. That one-day lookback is a limit,
