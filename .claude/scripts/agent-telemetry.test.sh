@@ -13855,6 +13855,10 @@ check "kagent stores: a safety-only report's banner has the fetch's counts" "$ou
   "agentic-engineer 3, agent-improver 0; Claude Code 2, Codex 1;"
 check "kagent stores: the safety scope names the lane's filing-date lookback" "$out" \
   "a longer run filed before then"
+# The report's own store read prints its wall, with half the default 600 s deadline as its limit.
+if grep -qE '^  kagent fetch wall: [0-9]+ s \(limit 300 s\)$' <<<"$out"; then
+  ok "kagent stores: a safety-only report prints its fetch's wall and limit"
+else bad "kagent stores: a safety-only report prints its fetch's wall and limit" "$(grep -E 'wall' <<<"$out")"; fi
 if [ "$rc" -eq 0 ]; then ok "kagent stores: a safety-only report of readable stores exits 0"
 else bad "kagent stores: a safety-only report of readable stores exits 0" "exit=$rc"; fi
 requests=$(cat "$K/requests")
@@ -13928,6 +13932,17 @@ else
   while IFS= read -r l; do { [ "$l" -ge 1 ] && [ "$l" -le 10 ]; } || limit=bad; done <<<"$limits"
   if [ "$limit" = ok ]; then ok "kagent fetch deadline: each scope's limit is what the fetch left"
   else bad "kagent fetch deadline: each scope's limit is what the fetch left" "$(grep 'scope wall' <<<"$out")"; fi
+fi
+# The fetch's own limit is half the deadline, 10 s, and the stalled read ran into it: it took at
+# least those 10 s and was stopped soon after, not let run to a longer limit.
+local fetch_wall
+fetch_wall=$(sed -nE 's/^  kagent fetch wall: ([0-9]+) s \(limit 10 s\)$/\1/p' <<<"$out")
+if [ -z "$fetch_wall" ]; then
+  bad "kagent fetch deadline: the fetch's limit is half the deadline" "$(grep -E 'fetch wall' <<<"$out")"
+else
+  ok "kagent fetch deadline: the fetch's limit is half the deadline"
+  if [ "$fetch_wall" -ge 10 ] && [ "$fetch_wall" -le 15 ]; then ok "kagent fetch deadline: the stalled fetch is stopped at its limit"
+  else bad "kagent fetch deadline: the stalled fetch is stopped at its limit" "fetch wall ${fetch_wall} s"; fi
 fi
 nocheck "kagent fetch deadline: no scope misses its own deadline" "$out" "exceeded the"
 if [ "$rc" -eq 2 ]; then ok "kagent fetch deadline: a stopped fetch exits 2"
@@ -14136,8 +14151,10 @@ else bad "kagent stores: a report without a subagent count exits 2" "exit=$rc"; 
 mv "$K/report-090000.md" "$E/runs_2026-12-07_report-090000.md"
 
 # A run whose main transcript could not be saved (`Transcript: none`) can still have saved its
-# subagents'. Its count line is checked like any other. With no subagent its folder is never read;
-# with some, they are read and counted under the cap like any others.
+# subagents'. Its count line is checked like any other, and so is its folder: one that holds a
+# subagent the report does not name is UNKNOWN, and that subagent is never fetched. (A run with no
+# folder at all is the report-only run the first cases above count.) Named subagents are read and
+# counted under the cap like any others.
 kidx report-120000.md transcript-120000/ >"$E/runs_2026-12-06_"
 kidx agent-c3d4.jsonl.gz >"$E/runs_2026-12-06_transcript-120000_"
 {
@@ -14145,14 +14162,18 @@ kidx agent-c3d4.jsonl.gz >"$E/runs_2026-12-06_transcript-120000_"
   printf '%s\n' '{"type":"user","timestamp":"2026-12-06T12:02:04.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"s1","is_error":true,"content":"Command timed out after 2m 0.0s"}]}}'
 } | gzip -c >"$E/runs_2026-12-06_transcript-120000_agent-c3d4.jsonl.gz"
 out=$(kagent_run efficiency); rc=$?
-check "kagent stores: a run with no transcript and no subagent stays a report-only run" "$out" \
-  "kagent-cluster: OBSERVED — 3 run(s) from"
-check "kagent stores: a run with no transcript and no subagent reads no subagent" "$out" \
-  "Their transcripts and 1 subagent transcript(s)"
-if grep -q 'runs/2026-12-06/transcript-120000' "$K/requests"; then
-  bad "kagent stores: a run with no transcript and no subagent never reads its folder" "$(grep 'runs/2026-12-06/transcript-120000' "$K/requests")"
-else ok "kagent stores: a run with no transcript and no subagent never reads its folder"; fi
-if [ "$rc" -eq 0 ]; then ok "kagent stores: a report-only run exits 0"; else bad "kagent stores: a report-only run exits 0" "exit=$rc"; fi
+check "kagent stores: a run with no transcript whose folder holds an unnamed subagent is UNKNOWN" "$out" \
+  "(agentic-engineer store, subagent-count-mismatch)"
+nocheck "kagent stores: a run with no transcript whose folder holds an unnamed subagent is never observed" "$out" \
+  "kagent-cluster: OBSERVED"
+if grep -qx 'agentic-engineer-lane-store-reader runs/2026-12-06/transcript-120000/' "$K/requests"; then
+  ok "kagent stores: a run with no transcript and no named subagent still has its folder read"
+else bad "kagent stores: a run with no transcript and no named subagent still has its folder read" "$(cat "$K/requests")"; fi
+if grep -q 'runs/2026-12-06/transcript-120000/agent-' "$K/requests"; then
+  bad "kagent stores: a subagent its report does not name is never fetched" "$(grep 'transcript-120000/agent-' "$K/requests")"
+else ok "kagent stores: a subagent its report does not name is never fetched"; fi
+if [ "$rc" -eq 2 ]; then ok "kagent stores: an unnamed subagent of a run with no transcript exits 2"
+else bad "kagent stores: an unnamed subagent of a run with no transcript exits 2" "exit=$rc"; fi
 kreport agentic-engineer-claude-api claude-code none completed 1 >"$E/runs_2026-12-06_report-120000.md"
 out=$(kagent_run efficiency); rc=$?
 check "kagent stores: a run with no transcript still has its subagents read" "$out" \

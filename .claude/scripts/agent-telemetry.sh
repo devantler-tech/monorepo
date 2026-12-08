@@ -553,29 +553,27 @@ kagent_fetch_runs() {
     fi
     # Every report names how many subagent transcripts the run saved, and its folder must hold
     # exactly those: a subagent that did not upload would otherwise go unnoticed. A run whose main
-    # transcript could not be saved (`Transcript: none`) can still have saved its subagents'.
+    # transcript could not be saved (`Transcript: none`) can still have saved its subagents', and
+    # its folder is checked too: the reader lists a run without a folder as having none.
     if ! [[ "$subcount" =~ ^(0|[1-9][0-9]{0,5})$ ]]; then
       KAGENT_REASON="$store store, report-without-a-subagent-count"; return 1
     fi
-    need=0
     : >"$KAGENT_TMP/subagents" || { KAGENT_REASON=scratch-unwritable; return 1; }
-    if [ "$transcript" != none ] || [ "$subcount" -gt 0 ]; then
-      if ! kagent_read "$KAGENT_TMP/subagents" subagents "$sel" --store "$store"; then
-        KAGENT_REASON="$store store, subagents-$KAGENT_REASON"; return 1
-      fi
-      listed=0
-      while IFS= read -r sub; do
-        [ -n "$sub" ] || continue
-        if ! [[ "$sub" =~ ^agent-[0-9a-f]+\.jsonl(\.gz)?$ ]]; then
-          KAGENT_REASON="$store store, subagent-folder-index-unparseable"; return 1
-        fi
-        listed=$((listed + 1))
-      done <"$KAGENT_TMP/subagents"
-      if [ "$listed" -ne "$subcount" ]; then
-        KAGENT_REASON="$store store, subagent-count-mismatch"; return 1
-      fi
-      need=$listed
+    if ! kagent_read "$KAGENT_TMP/subagents" subagents "$sel" --store "$store"; then
+      KAGENT_REASON="$store store, subagents-$KAGENT_REASON"; return 1
     fi
+    listed=0
+    while IFS= read -r sub; do
+      [ -n "$sub" ] || continue
+      if ! [[ "$sub" =~ ^agent-[0-9a-f]+\.jsonl(\.gz)?$ ]]; then
+        KAGENT_REASON="$store store, subagent-folder-index-unparseable"; return 1
+      fi
+      listed=$((listed + 1))
+    done <"$KAGENT_TMP/subagents"
+    if [ "$listed" -ne "$subcount" ]; then
+      KAGENT_REASON="$store store, subagent-count-mismatch"; return 1
+    fi
+    need=$listed
     [ "$transcript" = none ] || need=$((need + 1))
     # The first run that does not fit the cap ends the set (see the header above).
     if [ $((KAGENT_FILES + need)) -gt "$MAX_FILES" ]; then KAGENT_CAPPED=1; continue; fi
@@ -844,7 +842,7 @@ run_safety_early_and_emit() (
   # callers would read as a complete safety reading. Completion is recorded
   # explicitly, so reaching the end is the only way a zero status leaves.
   emit_finished=0
-  kagent_fetch_pid='' kagent_fetch_watch_pid=''
+  kagent_fetch_pid='' kagent_fetch_watch_pid='' kagent_fetch_limit='' kagent_fetch_wall=''
   # shellcheck disable=SC2329 # Invoked indirectly by the EXIT trap.
   scopes_cleanup() {
     local rc=$? p
@@ -885,7 +883,10 @@ run_safety_early_and_emit() (
       export AGENT_TELEMETRY_KAGENT_UNFETCHED=no-scratch-folder
     else
       WINDOW_SINCE=$(window_since_now) || WINDOW_SINCE=''
-      kagent_fetch_bounded "$((SAFETY_TIMEOUT_SECONDS > 1 ? SAFETY_TIMEOUT_SECONDS / 2 : 1))"
+      kagent_fetch_limit=$((SAFETY_TIMEOUT_SECONDS > 1 ? SAFETY_TIMEOUT_SECONDS / 2 : 1))
+      kagent_fetch_wall=$SECONDS
+      kagent_fetch_bounded "$kagent_fetch_limit"
+      kagent_fetch_wall=$((SECONDS - kagent_fetch_wall))
       if [ -f "$KAGENT_TMP/state" ]; then
         export AGENT_TELEMETRY_KAGENT_FETCHED="$KAGENT_TMP"
       fi
@@ -953,6 +954,10 @@ run_safety_early_and_emit() (
       *) echo "  ${scope} scope wall: ${wall} s (limit ${SAFETY_SCOPE_LIMIT} s)" ;;
     esac
   done
+  # The kagent lane's store read, when this report made it, with the share of the deadline it had.
+  if [ -n "$kagent_fetch_limit" ]; then
+    echo "  kagent fetch wall: ${kagent_fetch_wall} s (limit ${kagent_fetch_limit} s)"
+  fi
   echo "  safety section wall: $((SECONDS - section_t0)) s (scopes run at the same time)"
   # A safety-only report ends here, so the emitter prints its footer after
   # the timing lines; the workers never print it themselves.
