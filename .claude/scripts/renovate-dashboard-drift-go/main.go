@@ -72,6 +72,8 @@ import (
 var declaredConfigRoots = []string{
 	".",
 	"platform",
+	"infrastructure/anthropic",
+	"infrastructure/healthchecks",
 	"libraries/kyverno-policies",
 	"libraries/provider-upjet-unifi",
 	"libraries/provider-umami",
@@ -139,6 +141,10 @@ var knownPresets = map[string]presetEffect{
 	":automergePatch":                presetNeutral,
 	"config:semverAllMonthly":        presetNeutral,
 	"security:only-security-updates": presetNeutral,
+	// The organization preset in devantler-tech/.github (renovate-config.json)
+	// sets "dependencyDashboard": false itself, over its own config:recommended.
+	// The application template's tenants extend it.
+	"github>devantler-tech/.github:renovate-config": presetDisables,
 }
 
 // renovateConfig is the fragment of a Renovate config this check needs.

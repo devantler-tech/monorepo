@@ -577,6 +577,8 @@ jobs:
               # repositories it could not inspect rather than implying it
               # covered them.
               - 'platform'
+              - 'infrastructure/anthropic'
+              - 'infrastructure/healthchecks'
               - 'libraries/kyverno-policies'
               - 'libraries/provider-upjet-unifi'
               - 'libraries/provider-umami'
@@ -1778,6 +1780,8 @@ jobs:
           # (github/personal/profile is devantler/devantler). An explicit mapping
           # is the only form that is both trusted and exact.
           for entry in platform:devantler-tech/platform \
+                       infrastructure/anthropic:devantler-tech/anthropic \
+                       infrastructure/healthchecks:devantler-tech/healthchecks \
                        libraries/kyverno-policies:devantler-tech/kyverno-policies \
                        libraries/provider-upjet-unifi:devantler-tech/provider-upjet-unifi \
                        libraries/provider-umami:devantler-tech/provider-umami \
