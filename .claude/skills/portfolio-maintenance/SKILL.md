@@ -544,9 +544,11 @@ stays private*) — and track it with a `last_host_audit` cursor like the other 
 
 *(Fallback: if you cannot spawn a subagent in this environment, run the same leaned survey inline —
 org-wide `gh search` first, deepen only the candidates — never the old per-repo `gh pr/issue list` loop.
-Apply two of the surveyor's rules yourself: its shared-claim scan, with the same lease checks, before
-you select a PR-less issue; and its bounded recovery for mandatory queries, which keeps every
-successful batch, splits a failed one and marks only a failed single candidate `QUERY-UNKNOWN`.)*
+Apply two of the local surveyor's rules yourself, as
+[`portfolio-surveyor.md`](../../agents/portfolio-surveyor.md) defines them: step 2b's shared-claim
+scan, with its lease checks, before you select a PR-less issue; and step 3's bounded deepening:
+at most eight candidates per digest, with the ordered remainder reported as `NOT-DEEPENED` rows
+and a resumable cursor.)*
 
 Products → cards: [ksail](../products/ksail/SKILL.md) · [khoist](../products/khoist/SKILL.md) · [platform](../products/platform/SKILL.md) · [aws](../products/aws/SKILL.md) · [fleet-gitops](../products/fleet-gitops/SKILL.md) ·
 [cloudflare](../products/cloudflare/SKILL.md) · [bookkeeper](../products/bookkeeper/SKILL.md) · [monorepo](../products/monorepo/SKILL.md) · [business-site](../products/business-site/SKILL.md) · [templates](../products/templates/SKILL.md) ·
