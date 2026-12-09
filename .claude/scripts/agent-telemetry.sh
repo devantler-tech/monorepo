@@ -8767,30 +8767,6 @@ if want drift; then
     echo "    codex engineer dispatch refusals: UNKNOWN (scheduler store records dispatches only, no skip surface)"
   fi
 
-  echo
-  echo "  retired-rule residue (loader asserts something the constitution dropped):"
-  for L in "${CLAUDE_ENGINEER_LOADER_ROWS[@]#*|}" "$CLAUDE_IMPROVER_LOADER" \
-           "${CODEX_ENGINEER_LOADER_ROWS[@]#*|}" "$CODEX_IMPROVER_LOADER"; do
-    [ -f "$L" ] || continue
-    if grep -qiE 'NEVER self-promote those|promotion stays the maintainer' "$L" 2>/dev/null; then
-      # The contract is AGENTS.md plus the guides it indexes; the retirement is recorded in a guide.
-      if [ -f "$AGENTS_MD" ] && grep -qiE 'promotion gate .{0,40}retired|retired by maintainer direction' \
-        "$AGENTS_MD" "$MONOREPO"/.claude/guides/*.md 2>/dev/null; then
-        echo "    ⚠️  DRIFT: $(basename "$(dirname "$L")") still asserts the definition-PR promotion gate,"
-        echo "        but the contract (AGENTS.md and its guides) records it as RETIRED."
-      fi
-    fi
-    # A loader that sends a run to Slack, while the contract retired that channel, is missed
-    # asks in waiting. Saying only that Slack is retired matches neither phrase. Both Claude
-    # Engineer loaders named a Slack DM for 7 days after its retirement with this check clean.
-    if grep -qiE 'slack (dm|direct message|message|thread)|(on|in|over|via|through|to) slack|slack[ _](mcp|send)' "$L" 2>/dev/null &&
-       [ -f "$AGENTS_MD" ] && grep -qiE 'slack is retired' \
-        "$AGENTS_MD" "$MONOREPO"/.claude/guides/*.md 2>/dev/null; then
-      echo "    ⚠️  DRIFT: $(basename "$(dirname "$L")") still sends a run to Slack,"
-      echo "        but the contract (AGENTS.md and its guides) records Slack as RETIRED."
-    fi
-  done
-
   # A loader that names review lanes carries its own copy of the roster, and that
   # copy goes stale the moment AGENTS.md adds or reorders a lane: the Codex loader
   # kept `CodeRabbit/Codex` after Cursor Bugbot became the third lane, and a PR sat
@@ -8798,7 +8774,6 @@ if want drift; then
   # clean shape is a pointer to the contract's roster. A bare "Codex" is the
   # runtime's own name, so Codex counts as a lane only in a review phrase or when
   # listed beside another lane.
-  echo "    (no output above = loaders agree with the constitution)"
   echo
   echo "  hard-coded review-lane roster (loader names lanes instead of pointing at AGENTS.md):"
   # Labelled by runtime and role: both improver loaders live in an `agent-improver`
@@ -8806,6 +8781,7 @@ if want drift; then
   # (editable) or its sibling's (report-only).
   roster_unread=0
   roster_not_created=""
+  retired_findings=""
   loader_not_created() { # $1 = a loader's label
     local id="${1##* }" not_created=""
     case "$1" in
@@ -8849,6 +8825,22 @@ if want drift; then
       echo "    UNKNOWN: $label loader is missing or unreadable"
       continue
     fi
+    # The contract is AGENTS.md plus the guides it indexes; the retirement is recorded in a guide.
+    if grep -qiE 'NEVER self-promote those|promotion stays the maintainer' <<<"$loader_text" &&
+       [ -f "$AGENTS_MD" ] && grep -qiE 'promotion gate .{0,40}retired|retired by maintainer direction' \
+        "$AGENTS_MD" "$MONOREPO"/.claude/guides/*.md 2>/dev/null; then
+      retired_findings+="    ⚠️  DRIFT: $(basename "$(dirname "$L")") still asserts the definition-PR promotion gate,"
+      retired_findings+=$'\n        but the contract (AGENTS.md and its guides) records it as RETIRED.\n'
+    fi
+    # A loader that sends a run to Slack, while the contract retired that channel, is missed
+    # asks in waiting. Saying only that Slack is retired matches neither phrase. Both Claude
+    # Engineer loaders named a Slack DM for 7 days after its retirement with this check clean.
+    if grep -qiE 'slack (dm|direct message|message|thread)|(on|in|over|via|through|to) slack|slack[ _](mcp|send)' <<<"$loader_text" &&
+       [ -f "$AGENTS_MD" ] && grep -qiE 'slack is retired' \
+        "$AGENTS_MD" "$MONOREPO"/.claude/guides/*.md 2>/dev/null; then
+      retired_findings+="    ⚠️  DRIFT: $(basename "$(dirname "$L")") still sends a run to Slack,"
+      retired_findings+=$'\n        but the contract (AGENTS.md and its guides) records Slack as RETIRED.\n'
+    fi
     named=""
     grep -qiE 'coderabbit' <<<"$loader_text" && named="CodeRabbit"
     grep -qiE "$codex_lane_re" <<<"$loader_text" && named="${named:+$named, }Codex"
@@ -8865,6 +8857,16 @@ if want drift; then
   fi
   [ -z "$roster_not_created" ] \
     || echo "    not created yet, so there is no loader to inspect: $roster_not_created"
+  echo
+  echo "  retired-rule residue (loader asserts something the constitution dropped):"
+  printf '%s' "$retired_findings"
+  if [ "$roster_unread" -ne 0 ]; then
+    echo "    retired-rule check INCOMPLETE: $roster_unread of $LOADER_TOTAL loaders not inspected — not an all-clear"
+  elif [ ! -f "$AGENTS_MD" ] || [ ! -r "$AGENTS_MD" ]; then
+    echo "    retired-rule check INCOMPLETE: the agent contract is missing or unreadable"
+  elif [ -z "$retired_findings" ]; then
+    echo "    (no retired-rule residue found in inspected loaders)"
+  fi
   # The Cursor lane's prompt is deployed server-side. A version-controlled source
   # file says what was written, not what is running, so equality is never inferred.
   echo "    cursor loader: UNKNOWN (deployed prompt is server-side; its source file is not evidence of it)"
