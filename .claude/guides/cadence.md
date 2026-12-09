@@ -135,7 +135,7 @@ as runs a day, then ` + ` and the runs a week of the schedules that run on one w
 |---|---|---|---|
 | `claude-api` | once a day at 00:05 (`agentic-engineer-claude-api`) | Mondays at 12:00 (`agent-improver-claude-api`) | the workspace's credit; while it is used up, each run is refused and ends at once |
 | `claude-subscription` | every three hours at `:50` (`agentic-engineer-claude-subscription`) | 06:00 and 18:00 (`agent-improver-claude-subscription`) | the plan's limits, at a low pace |
-| `openai-api` | every three hours at `:20` from 02:20 (`agentic-engineer-openai-api`) | 09:00 and 21:00 (`agent-improver-openai-api`) | the API project's hard limit, at a low pace |
+| `openai-api` | every hour at `:20` (`agentic-engineer-openai-api`) | 01:00, 07:00, 13:00 and 19:00 (`agent-improver-openai-api`) | the API grant or enforced spend limit, whichever stops requests first |
 | `openai-subscription` | every three hours at `:35` from 01:35 (`agentic-engineer-openai-subscription`) | 03:05 and 15:05 (`agent-improver-openai-subscription`) | the plan's limits, at a low pace; while they are spent, each run is refused and ends at once |
 
 Times are Europe/Copenhagen. A run has no time limit and goes until the agent ends it. No kagent run reads
@@ -150,15 +150,13 @@ paced (*Weekly pacing*). So the lane stays at this pace until its harness reads 
 from Claude Code's own rate-limit events and skips a run that is ahead of the week, as *Weekly
 pacing* does on the host. Then it moves to the Claude row's pace.
 
-**The OpenAI schedules run at the same low pace** until their runs show what they cost (maintainer
-decision 2026-12-06 for the OpenAI API; the OpenAI subscription's schedules, devantler-tech/platform#7356,
-follow it). Every provider of a role shares its memory, and a run waits while another holds it, so the
-schedules' times keep the providers apart:
+**The OpenAI API runs faster to use the remaining December grant; the subscription cadence is unchanged.**
+Every provider of a role shares its memory, and a run waits while another holds it, so the schedules
+stagger the providers' start times:
 
-- The `openai-api` Engineer runs halfway between the Claude subscription's. Its spend is capped by the
-  OpenAI project's hard limit.
-- The `openai-subscription` Engineer runs halfway between the Claude subscription's and the OpenAI API's,
-  and its Improver halfway between its Engineer's runs, because both its Agents hold the ChatGPT plan's
+- Recheck `openai-api` usage after two full days and adjust to the remaining grant and its expiry.
+  Recalculate the pace for a full credit cycle rather than carrying the December catch-up pace forward.
+- The `openai-subscription` Improver runs halfway between its Engineer's runs, because both its Agents hold the ChatGPT plan's
   one sign-in for a whole run. It shares the plan's limits with the maintainer's own Codex use. It is not
   paused while they are spent: the plan refuses each run, which ends at once, and the lane works again as
   soon as they reset (maintainer decision 2026-12-08).
