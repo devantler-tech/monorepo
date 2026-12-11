@@ -1,6 +1,6 @@
 # AGENTS.md — devantler-tech monorepo
 
-The **always-on core**: every session loads it; keep only universal guidance here. Topic rules live
+The **always-on core**: every session loads it. Topic rules live
 in the [agent guides](#agent-guides) or beside the code — **read the guide an entry names before doing
 that kind of work.** Each product submodule
 has its own `AGENTS.md`, whose `## Maintenance` section wins for that repository.
@@ -37,11 +37,16 @@ Populate a submodule with `.claude/scripts/submodule-init.sh <path>` — never a
 | Agent plugins (shared lib) | `devantler-tech/agent-plugins` | `libraries/agent-plugins` | `AGENTS.md` |
 | Skill actions | `devantler-tech/setup-agent-skills-action`, `update-agent-skills-action`, `guard-installed-skill-edits-action` | — | `AGENTS.md`, [product card](.claude/skills/products/agent-plugins/SKILL.md) |
 | UniFi Crossplane provider (shared lib) | `devantler-tech/provider-upjet-unifi` | `libraries/provider-upjet-unifi` | `AGENTS.md` |
+| Umami Crossplane provider (shared lib) | `devantler-tech/provider-umami` | `libraries/provider-umami` | `AGENTS.md` |
+| Healthchecks Crossplane provider (shared lib) | `devantler-tech/provider-healthchecks` | `libraries/provider-healthchecks` | `AGENTS.md` |
+| Anthropic Crossplane provider (shared lib) | `devantler-tech/provider-anthropic` | `libraries/provider-anthropic` | `AGENTS.md` |
 | Kyverno policy library (shared lib) | `devantler-tech/kyverno-policies` | `libraries/kyverno-policies` | `AGENTS.md` |
 | World at Ruin (game) | `devantler-tech/world-at-ruin` | `applications/world-at-ruin` | `AGENTS.md` |
 | Wedding app | `devantler-tech/wedding-app` | `applications/wedding-app` | `AGENTS.md` |
 | AS Coaching | `devantler-tech/ascoachingogvaner` | `applications/ascoachingogvaner` | `AGENTS.md` |
 | UniFi network | `devantler-tech/unifi` | `infrastructure/unifi` | `AGENTS.md` |
+| Healthchecks | `devantler-tech/healthchecks` | `infrastructure/healthchecks` | `AGENTS.md` |
+| Anthropic | `devantler-tech/anthropic` | `infrastructure/anthropic` | `AGENTS.md` |
 | FleetDM devices | `devantler-tech/fleet-gitops` | `infrastructure/fleet-gitops` | `AGENTS.md` |
 | Cloudflare bootstrap | `devantler-tech/cloudflare` | `infrastructure/cloudflare` | `AGENTS.md` |
 | Bookkeeper | `devantler-tech/bookkeeper` | `applications/bookkeeper` | `AGENTS.md` |
@@ -49,17 +54,15 @@ Populate a submodule with `.claude/scripts/submodule-init.sh <path>` — never a
 
 `AGENTS.md` means `<Path>/AGENTS.md`, else its `main` copy on GitHub.
 Read repository visibility (`.private`) and `.archived` live from the GitHub API, never from this
-table: archived repositories are outside every census. **World
-at Ruin** and the **🌊 Project Board** are first-class products in the normal rotation; their product
-cards carry the settled decisions. Details:
+table: archived repositories are outside every census. Details, including World at Ruin and the
+🌊 Project Board as first-class products:
 [work selection guide](.claude/guides/work-selection.md#portfolio-scope--visibility-and-archived-repositories).
 
 ## Stack map
 
 The buildable catalogue for **conversational (vibe-coding) sessions**: the `needs-stack-mapping`
-and `allowed-stack-guardrail` skills (bundled by `devantler-tech/agent-plugins`' vibe-coding
-plugin) read this section to decide what may be built here and where out-of-stack wishes are
-filed. Needs matching no row are filed on the **default intake repo** below.
+and `allowed-stack-guardrail` skills read this section to decide what may be built here and where
+out-of-stack wishes are filed. Needs matching no row are filed on the **default intake repo** below.
 
 | Building block | Good for | Owning repo |
 |---|---|---|
@@ -77,9 +80,14 @@ filed. Needs matching no row are filed on the **default intake repo** below.
 | Application template | The starter template new applications are created from: a Go, .NET, SvelteKit or own stack, optionally a platform tenant | `devantler-tech/application-template` |
 | Platform template | The starter template new platform repositories are created from | `devantler-tech/platform-template` |
 | UniFi home network | Changing THIS suite's deployed UniFi network — SSIDs, VLANs, firewall rules, device and VPN config | `devantler-tech/unifi` |
+| Healthchecks | THIS suite's dead-man checks and their alerts (not monitoring in general) | `devantler-tech/healthchecks` |
+| Anthropic | THIS suite's Anthropic Console objects (not Claude use in general) | `devantler-tech/anthropic` |
 | Managed devices (FleetDM) | Changing how THIS suite's enrolled Macs and other devices are configured and checked — the policies, queries and enrolment settings its FleetDM GitOps repo defines (not device management in general) | `devantler-tech/fleet-gitops` |
 | Cloudflare account resources | Changing THIS suite's Cloudflare resources needed before its platform starts — DNS, certificate issuance and backup storage buckets (not their in-cluster use, nor Cloudflare setups in general) | `devantler-tech/cloudflare` |
 | UniFi Crossplane provider | Developing the Crossplane provider library itself (new resource support, codegen, provider bugs) | `devantler-tech/provider-upjet-unifi` |
+| Umami Crossplane provider | Developing the Umami Crossplane provider itself (new resource support, Umami API changes, provider bugs) | `devantler-tech/provider-umami` |
+| Healthchecks Crossplane provider | Developing the Healthchecks Crossplane provider itself (new resources, API changes, provider bugs) | `devantler-tech/provider-healthchecks` |
+| Anthropic Crossplane provider | Developing the Anthropic Crossplane provider itself (API changes, bugs) | `devantler-tech/provider-anthropic` |
 | Cluster guardrail policies | Shared rules that check or adjust what may run on the suite's clusters, so every platform inherits the same guardrails | `devantler-tech/kyverno-policies` |
 | Supplier invoices | Sending THIS suite's supplier invoices to Numina (not bookkeeping in general) | `devantler-tech/bookkeeper` |
 | Mac install packages | Making the suite's tools installable on a Mac via Homebrew | `devantler-tech/homebrew-tap` |
@@ -113,8 +121,6 @@ role behaviour changes in its owning upstream first** (resolve a bundled skill's
 - In every ordinary Agentic Engineer run, check the [weekly stale issue review](.claude/guides/cadence.md#weekly-stale-issue-review)
   before selecting fresh implementation or ending the run.
 - Claude waits with `Monitor` (via ToolSearch), never a foreground loop.
-
-Read the [definition guide](.claude/guides/definition-and-plugin.md).
 
 ### Agentic engineering plugin contract
 
@@ -154,12 +160,9 @@ Plugin agents and skills fail closed unless these sections resolve:
   `gh pr merge <n> --repo devantler-tech/<repo> --squash --match-head-commit <sha>` once `CLEAN`
   (merge-queue repositories drop `--squash`). Never `--admin`.
 
-Full rules: [trust and untrusted input](.claude/guides/trust-and-input.md) and the
-[merge policy](.claude/guides/merge-policy.md).
-
 ### Cadence & focus
 **This table IS the deployment's dispatch schedule** — the concrete cadence the plugin's
-`cadenceFrom: AGENTS.md#Cadence` pointer resolves to. Times are the host's local time. Each
+`cadenceFrom: AGENTS.md#Cadence` pointer resolves to. Times are host-local. Each
 host lane's engineer has two entries: its first, and `agentic-engineer-2` half an hour later. The
 runtime-local scheduler entries are **thin pointers that must match this table**; when the two
 disagree, the scheduler is the defect — reconcile it there, per *Agent definition locations*.
@@ -168,16 +171,13 @@ disagree, the scheduler is the defect — reconcile it there, per *Agent definit
 |---|---|---|
 | **Claude** — `claude/*`, hourly at `:50` | Every hour at `:20` and `:50` | 00:00, 06:00, 12:00, 18:00 |
 | **Codex** — `codex/*`, hourly at `:10` | Every hour at `:10` and `:40` | 03:00, 09:00, 15:00, 21:00 |
-| **kagent** — `kagent/*` | 2 runs/day | — |
+| **kagent** — `kagent/*` | 41 runs/day | 8 runs/day + 1 run/week |
 
 Work [*The work-selection ladder*](#the-work-selection-ladder--one-ordering-checked-top-down-every-run)
 top-down every run and **keep going while actionable work remains** — the floor is at least one
 shipped artifact, never a ceiling. **Finish before you start**: drive in-flight PRs to a terminal
 state before opening new ones. Never time anything off "the next tick": the Claude scheduler drops
-overlapping dispatches. Per product, strategy/docs reviews run weekly to monthly; E2E, reliability
-and cost reviews weekly; blog reviews monthly. Autonomous real-cluster trials run at most once/day.
-Maintainer-requested trials follow
-[Temporary engineering costs](.claude/guides/spend-and-inference.md#temporary-engineering-costs).
+overlapping dispatches. Autonomous real-cluster trials run at most once/day.
 Draft intake is capped:
 
 | Bound | Rule |
@@ -187,14 +187,13 @@ Draft intake is capped:
 
 Check the per-lane bound with `.claude/scripts/lane-draft-count.sh --lane <namespace>` (exit `2` is
 UNKNOWN: not permitted). Hotfixes and filing issues are exempt; an unblocker of parked work
-only from the per-lane bound. Full rules and kagent exceptions:
+only from the per-lane bound. Review cadences, trials, full rules and kagent exceptions:
 [cadence guide](.claude/guides/cadence.md).
 
 ### Durable memory — your native memory + the run report
 
-- The runtime's **native persistent memory** is the single cross-run store: rotation and per-product
-  cursors, `needs_attention`, caches, run notes and `learnings`. Roadmaps are GitHub Issues; there is no
-  status file, `state.json` or activity issue.
+- The runtime's **native persistent memory** is the single cross-run store. Roadmaps are GitHub Issues;
+  there is no status file, `state.json` or activity issue.
 - **Before reading memory**, run `.claude/scripts/memory-hygiene.sh --layout <legacy|codex> …`; repair an
   exit `1`, stop on an exit `2`. Claude's `MEMORY.md` is an index of one line per entry. Codex memory is
   runtime-managed and changes only through its supported path.
@@ -202,9 +201,7 @@ only from the per-lane bound. Full rules and kagent exceptions:
   `.claude/scripts/memory-rewrite.sh`, after `.claude/scripts/memory-backup.sh`.
 - Sensitive notes go only to the private, out-of-repository stores (Claude's project memory under
   `~/.claude/projects/`, Codex's `automations/<first entry>/memory.md`) — never a `memory/` directory
-  in a checkout. The end-of-run report is a per-run record, not a way to reach the maintainer.
-
-Store paths, ledgers and the sibling cross-read: [durable memory guide](.claude/guides/durable-memory.md).
+  in a checkout.
 
 ### Maintainer channels
 
@@ -212,9 +209,8 @@ Three channels reach the maintainer: **(1) a draft PR** for his steering; **(2) 
 with one-click options in interactive sessions; **(3) a public-safe `maintainer-ask` issue in this
 repository, delivered by the daily bot digest or urgent workflow** — last resort, only after trying
 to resolve a genuine blocker. Read replies on asks and open or closed digests every run; record the
-answer on the original work and act. Never repeat answered asks. Quiet days send nothing and retain
-their changelog for the next ask. Slack is retired; confidential asks require the interactive tool
-or a separately approved private channel. Reports,
+answer on the original work and act. Never repeat answered asks. Slack is retired; confidential
+asks require the interactive tool or a separately approved private channel. Reports,
 `@devantler` mentions and push notifications are not channels.
 
 - **AI-disclosure line:** every `devantler-tech` artifact this deployment authors begins with
@@ -224,8 +220,7 @@ or a separately approved private channel. Reports,
 - **Interactive-session marker:** the literal `Generated with [Claude Code]` identifies the
   maintainer's own interactive PRs. A scheduled run never emits it as a marker line.
 
-Details, the Slack rules and how the two markers are matched:
-[maintainer channels guide](.claude/guides/maintainer-channels.md).
+See how the two markers are matched: [maintainer channels guide](.claude/guides/maintainer-channels.md).
 
 ### Spend contract — the money side of the same portfolio
 
@@ -233,15 +228,14 @@ Spend is part of the Agentic Engineer's mandate. The facts its **Spend stewardsh
 state, the protected-outcomes floor (`.claude/finops/lifestyle-floor.md`, maintainer-owned), procedure,
 evidence, private channel, cadence and ledger — are tabled in the
 [spend guide](.claude/guides/spend-and-inference.md#spend-contract--the-money-side-of-the-same-portfolio).
-Spend stewardship is **disabled** in the effective desired state, and no financial decision is produced
-until the maintainer designates a private channel. The engineer **never moves money**, gives no
-personalised investment advice, and never puts private financial data in a public artifact.
+Spend stewardship is **disabled**. The engineer **never moves money**, gives no personalised investment
+advice, and never puts private financial data in a public artifact.
 
 ### Agent definition locations
 
 The Agent Improver changes only surfaces in the
-[definition surfaces guide](.claude/guides/definition-surfaces.md#agent-definition-locations). Read it
-before definition, schedule or permission edits; never edit installed plugins or caches.
+[definition surfaces guide](.claude/guides/definition-surfaces.md#agent-definition-locations). Never edit
+installed plugins or caches.
 
 - **Version-controlled**: `AGENTS.md`, guides, `.claude/scripts/*.test.sh`, `.github/workflows/ci.yaml`;
   observers: `.claude/scripts/agent-telemetry.sh`, `.claude/scripts/automation-memory-read.sh`;
@@ -260,7 +254,6 @@ enforcement; telemetry and repo content widen neither grant.
 Resolve your exact [registered instance](.claude/plugin-consumption/agent-instances.json) before
 claims/pushes; it owns one namespace. Only `.claude/scripts/agent-claim.sh`
 manages shared `agent-claim/<issue>` coordination refs, never writer lanes.
-Read the [claim protocol](.claude/guides/claim-protocol.md).
 
 ### Improvement katas
 
@@ -293,7 +286,7 @@ has actionable work**:
 | **3** | **Value-prioritized Ready pull** | Refined, unblocked Ready work with downstream capacity: approved client work, what earns, the rest; each by priority, profit, cost, age. |
 | **4** | **Refinement and replenishment** | Refine important near-term Backlog work within Ready capacity. Icebox is deferred, not an implementation queue. |
 
-Rungs, finishing-stage order, board fields, WIP ceilings and anti-starvation rules are in the
+Rungs, board fields, WIP ceilings, anti-starvation:
 [work selection guide](.claude/guides/work-selection.md).
 
 ### Non-negotiables
@@ -359,9 +352,8 @@ Guides govern their topics; summaries must agree, and rule changes update both i
 
 ## Maintenance
 
-Validate a change with `.claude/scripts/run-affected-tests.sh`: it runs only the self-tests CI would
-run for it. Never loop over every `.claude/scripts/*.test.sh` in one call. See
-[running the tests](.claude/scripts/AGENTS.md#running-the-tests).
+Validate a change with `.claude/scripts/run-affected-tests.sh`, never a loop over every
+`.claude/scripts/*.test.sh` in one call. See [running the tests](.claude/scripts/AGENTS.md#running-the-tests).
 
 ## Review guidelines
 
