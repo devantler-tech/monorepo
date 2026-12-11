@@ -196,6 +196,7 @@ jobs:
               - '.claude/scripts/agent-telemetry.sh'
               - '.claude/scripts/agent-telemetry.test.sh'
               - '.claude/scripts/agent-telemetry-outcome-scope.test.sh'
+              - '.claude/scripts/test-partitions.sh'
               # The drift section reads the kagent lane's cadence row through this reader.
               - '.claude/scripts/kagent-lane-runs.sh'
               # The miner and that reader resolve the store test's fake kubeconfig through this.
@@ -1055,8 +1056,8 @@ jobs:
       # never touches the real agent corpus. Both OSes because the daily runs
       # happen on macOS while CI defaults to Linux, and the miner's date/find
       # flags differ between the two.
-      - name: Self-test the agent telemetry miner
-        run: bash .claude/scripts/agent-telemetry.test.sh
+      - name: Self-test the agent telemetry miner in parallel
+        run: bash .claude/scripts/test-partitions.sh --suite .claude/scripts/agent-telemetry.test.sh --jobs 4
       - name: Verify outcome repository authorization
         run: bash .claude/scripts/agent-telemetry-outcome-scope.test.sh
 

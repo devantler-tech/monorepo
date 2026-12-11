@@ -283,7 +283,13 @@ selected="$(jq -r --argjson hits "${hits_json}" '
   # A step runs the script through a shell ("bash"), runs it as a command of its own
   # ("direct"), or only names it, as a lint step does ("mention"). Only the first two say how
   # CI runs it (#3629).
-  | (if ($run | test("(^|[ \t\n;&|])(bash|sh)[ \t]+" + $escaped)) then "bash"
+  # The literal partition runner covers the complete suite. Run that suite directly here so
+  # local execution keeps the same per-suite deadline and logging as any other Bash test.
+  | (if (($wd == ".") and
+         ($script | test("^\\.claude/scripts/[A-Za-z0-9._-]+\\.test\\.sh$")) and
+         ($run | test("^[ \t]*bash[ \t]+\\.claude/scripts/test-partitions\\.sh[ \t]+--suite[ \t]+"
+                      + $escaped + "[ \t]+--jobs[ \t]+[1-4][ \t]*$"))) then "bash"
+     elif ($run | test("(^|[ \t\n;&|])(bash|sh)[ \t]+" + $escaped)) then "bash"
      elif ($run | test("(^|[\n;&|(])[ \t]*" + $escaped + "([ \t\n;&|)]|$)")) then "direct"
      else "mention" end) as $how
   | [$wd, $script, $how] ]
