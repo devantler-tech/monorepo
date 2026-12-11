@@ -3157,6 +3157,8 @@ mkdir "$codex_improver"
 OUT=$(run --section drift)
 check   "a directory at a loader path is reported UNKNOWN"   "$OUT" "UNKNOWN: codex improver loader is missing or unreadable"
 nocheck "a directory at a loader path never yields the all-clear" "$OUT" "no loader hard-codes the review-lane roster"
+check   "a directory makes the retired-rule check incomplete" "$OUT" "retired-rule check INCOMPLETE: 1 of 4 loaders not inspected"
+nocheck "a directory cannot yield a retired-rule all-clear" "$OUT" "no retired-rule residue found in inspected loaders"
 rmdir "$codex_improver"
 mv "$FIX/codex-improver-dir.bak" "$codex_improver"
 restore_roster_loaders
@@ -3168,6 +3170,9 @@ OUT=$(run --section drift)
 check   "a missing loader is reported UNKNOWN"          "$OUT" "UNKNOWN: codex improver loader is missing or unreadable"
 check   "a missing loader makes the roster check incomplete" "$OUT" "roster check INCOMPLETE: 1 of 4 loaders not inspected"
 nocheck "a missing loader never yields the roster all-clear" "$OUT" "no loader hard-codes the review-lane roster"
+check   "a missing loader makes the retired-rule check incomplete" "$OUT" "retired-rule check INCOMPLETE: 1 of 4 loaders not inspected"
+nocheck "a missing loader cannot yield a retired-rule all-clear" "$OUT" "loaders agree with the constitution"
+nocheck "partial coverage cannot yield a retired-rule all-clear" "$OUT" "no retired-rule residue found in inspected loaders"
 mv "$FIX/codex-improver-missing.bak" "$codex_improver"
 restore_roster_loaders
 
@@ -3179,6 +3184,7 @@ printf 'prompt = "%s the Codex improver surveys inline"\n' "$POINTER" >> "$codex
 printf '%s\n' "$POINTER" >> "$claude_improver"
 OUT=$(run --section drift)
 nocheck "thin-pointer loaders (all four) are not roster drift" "$OUT" "hard-codes review lanes"
+check "all inspected loaders permit a clean retired-rule verdict" "$OUT" "no retired-rule residue found in inspected loaders"
 # The Cursor prompt is deployed server-side, so this script never reads a Cursor loader;
 # it states that the lane is unmeasured instead of leaving it out of the report.
 check "cursor lane is reported UNKNOWN, never omitted" "$OUT" "cursor loader: UNKNOWN"
