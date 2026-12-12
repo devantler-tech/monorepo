@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -688,24 +687,23 @@ func TestRepositoryContracts(t *testing.T) {
 		t.Fatal("portfolio maintenance does not say that --phase is Codex-only")
 	}
 
-	workflow := read(filepath.Join("..", "..", "..", ".github", "workflows", "ci.yaml"))
-	start := strings.Index(workflow, "            memory-hygiene:")
-	if start < 0 {
-		t.Fatal("cannot locate memory-hygiene path filter")
+	// The runner always selects a Go module for changes to its own files and
+	// reads the additional inputs from its sibling shell test.
+	inputs := map[string]bool{}
+	for _, line := range strings.Split(read(filepath.Join("..", "memory-hygiene.test.sh")), "\n") {
+		if declaration, ok := strings.CutPrefix(line, "# test-inputs: "); ok {
+			for _, input := range strings.Fields(declaration) {
+				inputs[input] = true
+			}
+		}
 	}
-	// The filter ends at the next filter key, whichever it is.
-	next := regexp.MustCompile(`(?m)^            [a-z0-9-]+:$`).FindStringIndex(workflow[start+1:])
-	if next == nil {
-		t.Fatal("cannot locate the end of the memory-hygiene path filter")
-	}
-	filter := workflow[start : start+1+next[0]]
 	for _, required := range []string{
-		"- 'AGENTS.md'",
-		"- '.claude/guides/**'",
-		"- '.claude/scripts/memory-hygiene-go/**'",
+		"AGENTS.md",
+		".claude/guides/**",
+		".claude/skills/portfolio-maintenance/SKILL.md",
 	} {
-		if !strings.Contains(filter, required) {
-			t.Fatalf("memory-hygiene path filter is missing %q:\n%s", required, filter)
+		if !inputs[required] {
+			t.Errorf("memory-hygiene.test.sh must declare %q as a test input", required)
 		}
 	}
 }

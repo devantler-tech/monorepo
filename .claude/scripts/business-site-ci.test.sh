@@ -44,9 +44,9 @@ mv "$tmp/retirement/AGENTS.md" "$tmp/retirement/docs/AGENTS.md"
 rmdir "$tmp/retirement/docs/adr"
 if legacy_retired "$tmp/retirement"; then echo 'FAIL: missing ADR directory was accepted' >&2; exit 1; fi
 legacy_retired "$root" || { echo 'FAIL: frozen website remains or architecture records are missing' >&2; exit 1; }
-mkdir -p "$tmp/.github/workflows" "$tmp/applications/business-site" "$tmp/.claude"
+mkdir -p "$tmp/.github/workflows" "$tmp/applications/business-site" "$tmp/.claude/scripts"
 cp "$root/.github/workflows/ci.yaml" "$tmp/.github/workflows/ci.yaml"
-ln -s "$root/.claude/scripts" "$tmp/.claude/scripts"
+cp "$root/.claude/scripts/business-site-ci.test.sh" "$tmp/.claude/scripts/"
 git -C "$tmp" init -q
 git -C "$tmp" add .github/workflows/ci.yaml .claude/scripts
 git -C "$tmp" -c user.name=Fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit -qm baseline

@@ -147,7 +147,7 @@ EOF
 mkdir -p missing stubborn conf graceful wdcheck
 git add -A && git commit -q -m base
 
-run() { "${runner}" --root "${repo}" --base main "$@"; }
+run() { "${runner}" --root "${repo}" --base main --ci-file .github/workflows/ci.yaml "$@"; }
 
 # --- selection -----------------------------------------------------------------------------
 git switch -q -c work
@@ -535,7 +535,7 @@ printf 'module x\n\ngo 1.22\n' > .claude/scripts/x-go/go.mod
 printf 'module z\n\ngo 1.22\n\n// test-inputs: other/two.txt\n' > .claude/scripts/z-go/go.mod
 : > docs/a.md; : > other/one.txt; : > other/two.txt; : > other/three.txt
 git add -A && git commit -q -m base
-conv_list() { "${runner}" --root "${conv}" --base main --convention --list 2>/dev/null | grep -v ': changed=' | tr '\n' ' '; }
+conv_list() { "${runner}" --root "${conv}" --base main --list 2>/dev/null | grep -v ': changed=' | tr '\n' ' '; }
 conv_is() { local got; got="$(conv_list)"; if [ "${got}" = "$1" ]; then ok "$2"; else bad "$2 (got: ${got})"; fi; }
 echo x >> .claude/scripts/x.sh
 conv_is ".claude/scripts/x.test.sh go:.claude/scripts/x-go " "convention: a sibling script selects its test and module"
@@ -561,6 +561,10 @@ if [ "$("${runner}" --root "${conv}" --base main --convention --all --list 2>/de
 else
   bad "convention --all miscounted"
 fi
+rm .claude/scripts/x.test.sh .claude/scripts/z-go/go.mod
+echo x >> docs/a.md
+conv_is "" "convention accepts unstaged removals of a shell test and a Go module"
+git checkout -q -- .
 
 # The matrix must cover each selected suite exactly once, including Go modules. A suite
 # with a dedicated worker must also stay off the shared workers when it is selected.
