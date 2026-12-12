@@ -112,6 +112,7 @@ cat >"$tmp/startup.jq" <<'JQ'
 .jobs as $jobs |
 $jobs["workflow-startup"] as $reader |
 $jobs["affected-tests"] as $tests |
+$jobs["affected-plan"] as $plan |
 $jobs.status as $status |
 ($status.steps[0].uses) as $aggregate |
 ($status.steps[0].with["job-results"]) as $results |
@@ -136,14 +137,23 @@ $reader.steps[0].with == {
 $status.permissions == {} and
 $status.if == "always()" and
 ($status.needs | map(select(. == "workflow-startup")) | length) == 1 and
+($status.needs | map(select(. == "affected-plan")) | length) == 1 and
 ($status.needs | map(select(. == "affected-tests")) | length) == 1 and
-($tests.strategy.matrix.os | sort) == ["macos-latest", "ubuntu-latest"] and
+$plan.permissions == {contents:"read"} and
+$plan.outputs.matrix == "${{ steps.affected.outputs.matrix }}" and
+($plan | has("if") or has("continue-on-error") | not) and
+([$plan.steps[] | select(.id == "affected")] | length) == 1 and
+all($plan.steps[]; (has("if") or has("continue-on-error") | not)) and
+$tests.needs == "affected-plan" and
+$tests.strategy.matrix == {include:"${{ fromJSON(needs.affected-plan.outputs.matrix) }}"} and
 ($tests | has("if") or has("continue-on-error") | not) and
 ($tests.steps | all(has("continue-on-error") | not)) and
+($tests.steps[-1] | has("if") | not) and
 ($tests.steps | any((.run // "") | test("(?m)^bash [.]claude/scripts/run-affected-tests[.]sh --base "))) and
 ($status.steps | length == 1) and
 ($status.steps[0].with | has("check-workflow-startup") | not) and
 ($results | contains("${{ needs.workflow-startup.result }}")) and
+($results | contains("${{ needs.affected-plan.result }}")) and
 ($results | contains("${{ needs.affected-tests.result }}")) and
 ($results | contains("${{ needs.affected-tests.result == 'success' && 'success' || 'failure' }}")) and
 ($results | contains("${{ needs.workflow-startup.result == 'success' && 'success' || 'failure' }}"))
@@ -163,7 +173,10 @@ for mutation in \
   '.jobs["affected-tests"]."continue-on-error" = true' \
   '.jobs["affected-tests"].steps[-1]."continue-on-error" = true' \
   '.jobs["affected-tests"].steps[-1].run = "true"' \
-  '.jobs["affected-tests"].strategy.matrix.os = ["ubuntu-latest"]' \
+  '.jobs["affected-tests"].steps[-1].if = "false"' \
+  '.jobs["affected-tests"].strategy.matrix = {os:["ubuntu-latest"]}' \
+  'del(.jobs["affected-plan"].outputs.matrix)' \
+  '(.jobs["affected-plan"].steps[] | select(.id == "affected"))."continue-on-error" = true' \
   '.jobs.status.permissions.actions = "read"' \
   '.jobs.status.needs |= map(select(. != "affected-tests"))' \
   '.jobs.status.needs |= map(select(. != "workflow-startup"))' \
@@ -175,5 +188,47 @@ for mutation in \
   [[ "$mutation_status" == 1 ]] ||
     fail "required CI must reject unsafe mutation without a checker error: $mutation (exit $mutation_status)"
 done
+
+# Exercise the exact workflow step and selector on a synthetic diff. An empty
+# plan has one lightweight receipt, while each populated shard must run on both OSes.
+jq -er '.jobs["affected-plan"].steps[] | select(.id == "affected") | .run' \
+  "$tmp/startup.json" >"$tmp/plan.sh"
+fixture="$tmp/plan"
+mkdir -p "$fixture/.claude/scripts" "$fixture/.github/workflows"
+touch "$fixture/.github/workflows/ci.yaml"
+cp "$root/.claude/scripts/run-affected-tests.sh" "$fixture/.claude/scripts/"
+touch "$fixture/.claude/scripts/"{agent-telemetry,worktree-cleanup,sample}.test.sh
+git -C "$fixture" init -q -b main
+git -C "$fixture" add -- .github/workflows/ci.yaml .claude/scripts/run-affected-tests.sh \
+  .claude/scripts/agent-telemetry.test.sh .claude/scripts/worktree-cleanup.test.sh \
+  .claude/scripts/sample.test.sh
+git -C "$fixture" -c user.email=ci@example.invalid -c user.name="CI fixture" \
+  -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -qm base
+base=$(git -C "$fixture" rev-parse HEAD)
+
+plan() {
+  : >"$tmp/matrix"
+  (
+    cd "$fixture"
+    BASE_SHA="$1" GITHUB_OUTPUT="$tmp/matrix" AFFECTED_SHARDS=5 \
+      TELEMETRY_SUITE=.claude/scripts/agent-telemetry.test.sh \
+      CLEANUP_SUITE=.claude/scripts/worktree-cleanup.test.sh bash "$tmp/plan.sh"
+  ) >"$tmp/plan.log" 2>&1
+}
+plan "$base" || fail "empty test selection failed"
+sed -n 's/^matrix=//p' "$tmp/matrix" | jq -e '.[0] == {os:"ubuntu-latest",shard:0} and length == 1' \
+  >/dev/null || fail "an empty selection must produce one lightweight receipt"
+printf 'exit 0\n' >"$fixture/.claude/scripts/agent-telemetry.test.sh"
+printf 'exit 0\n' >"$fixture/.claude/scripts/sample.sh"
+plan "$base" || fail "populated test selection failed"
+sed -n 's/^matrix=//p' "$tmp/matrix" | jq -e '
+  sort_by(.os,.shard) == [
+    {os:"macos-latest",shard:1}, {os:"macos-latest",shard:3},
+    {os:"ubuntu-latest",shard:1}, {os:"ubuntu-latest",shard:3}
+  ]
+' >/dev/null || fail "the matrix must run only populated shards on both OSes"
+if plan non-existent-base; then fail "test planning accepted an unavailable base"; fi
+[[ ! -s "$tmp/matrix" ]] || fail "test planning published a matrix after a failed selection"
+
 completed=1
 echo "ci-aggregate-contract: OK"

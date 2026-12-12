@@ -11,7 +11,49 @@ concurrency:
 
 permissions: {}
 
+env:
+  AFFECTED_SHARDS: "5"
+  TELEMETRY_SUITE: .claude/scripts/agent-telemetry.test.sh
+  CLEANUP_SUITE: .claude/scripts/worktree-cleanup.test.sh
+
 jobs:
+  affected-plan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.affected.outputs.matrix }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Plan affected test workers
+        id: affected
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: |
+          set -euo pipefail
+          selected_shards=
+          for ((shard = 1; shard <= AFFECTED_SHARDS; shard++)); do
+            selected=$(bash .claude/scripts/run-affected-tests.sh --base "${BASE_SHA}" --list-json \
+              --shard "${shard}/${AFFECTED_SHARDS}" \
+              --isolate "${TELEMETRY_SUITE}" --isolate "${CLEANUP_SUITE}")
+            count=$(jq -er 'if type == "array" then length else error("invalid test selection") end' <<<"$selected")
+            if [ "$count" -gt 0 ]; then
+              selected_shards+="$shard"$'\n'
+            fi
+          done
+          matrix=$(jq -Rsc '
+            split("\n") | map(select(length > 0) | tonumber) as $shards |
+            if ($shards | length) == 0 then [{os:"ubuntu-latest",shard:0}]
+            else ["ubuntu-latest","macos-latest"] |
+              [ .[] as $os | $shards[] as $shard | {os:$os,shard:$shard} ]
+            end
+          ' <<<"$selected_shards")
+          printf 'matrix=%s\n' "$matrix" >>"$GITHUB_OUTPUT"
+
   changes:
     runs-on: ubuntu-latest
     permissions:
@@ -1193,6 +1235,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs:
+      - affected-plan
       - affected-tests
       - changes
       - test-ci-aggregate-contract
@@ -1209,31 +1252,34 @@ jobs:
           job-results: success
 
   affected-tests:
-    name: Affected tests by convention (${{ matrix.os }}, ${{ matrix.shard }}/5)
+    name: Affected tests by convention (${{ matrix.os }}, ${{ matrix.shard }})
+    needs: affected-plan
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        shard: [1, 2, 3, 4, 5]
+        include: ${{ fromJSON(needs.affected-plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     permissions:
       contents: read
     steps:
       - name: Checkout
+        if: matrix.shard != 0
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Set up Go
+        if: matrix.shard != 0
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: .claude/scripts/memory-hygiene-go/go.mod
           cache: false
       - name: Install the GNU deadline utility and yq
-        if: runner.os == 'macOS'
+        if: matrix.shard != 0 && runner.os == 'macOS'
         run: brew install coreutils yq
       - name: Initialise the submodules the tests read
+        if: matrix.shard != 0
         env:
           GIT_CONFIG_COUNT: "1"
           GIT_CONFIG_KEY_0: url.https://github.com/.insteadOf
@@ -1245,11 +1291,13 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           SHARD: ${{ matrix.shard }}
-          TELEMETRY_SUITE: .claude/scripts/agent-telemetry.test.sh
-          CLEANUP_SUITE: .claude/scripts/worktree-cleanup.test.sh
         run: |
+          if [ "${SHARD}" -eq 0 ]; then
+            echo 'No affected test suites on either OS'
+            exit 0
+          fi
           bash .claude/scripts/run-affected-tests.sh --base "${BASE_SHA}" --convention \
-            --shard "${SHARD}/5" \
+            --shard "${SHARD}/${AFFECTED_SHARDS}" \
             --isolate "${TELEMETRY_SUITE}" \
             --isolate "${CLEANUP_SUITE}"
 
@@ -1258,6 +1306,7 @@ jobs:
     runs-on: ubuntu-latest
     if: always()
     needs:
+      - affected-plan
       - affected-tests
       - workflow-startup
       - changes
@@ -1288,6 +1337,7 @@ jobs:
         uses: devantler-tech/.github/actions/aggregate-job-checks@c397bbc3bee9ec3fc5c87570ec957664f2a39df9 # v26.10.3
         with:
           job-results: >-
+            ${{ needs.affected-plan.result }}
             ${{ needs.affected-tests.result }}
             ${{ needs.affected-tests.result == 'success' && 'success' || 'failure' }}
             ${{ needs.workflow-startup.result }}
