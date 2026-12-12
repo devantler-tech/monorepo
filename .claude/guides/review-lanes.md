@@ -390,6 +390,18 @@ result at the current head — self-promotion is forbidden before that. Request 
   CodeRabbit seat, upgrade the plan or turn on usage-based reviews, and never turn on a paid CodeRabbit
   feature yourself.
 
+  🔴 **Codex answers only a request a user account posts** (monorepo#5384). It reviews a PR a bot or
+  GitHub App opened, but only when a user account such as `devantler` posts the request. From 5 to 12
+  December 2026, none of 19 disclosed `@codex review` requests posted by `botantler-1[bot]` or
+  `botantler-2[bot]` drew a reaction, comment or review, while all 17 `devantler` requests in the
+  same sample of pull requests drew a Codex reply. So a run acting as a GitHub App, the kagent lane,
+  posts no Codex request. For it, Codex counts as not delivering for the *Local review round*: give
+  the requesting identity as its evidence, so it needs no request and no `codex:no-gate` record. Its
+  own local round does not satisfy the gate either (`local-review-verdict.sh` accepts a `devantler`
+  round only), so its PR waits for a host lane. An App's Codex request marker or `codex:no-gate`
+  record is never a live request or a completed Codex step at that head: a host lane requests Codex
+  there as the walk prescribes, and that request is how an App's PR reaches Codex.
+
   Every request is repository-visible and current-head-bound. **Put the request marker in the SAME
   disclosed comment as the trigger** — `<!-- review-request-head: <full headRefOid> provider=<cr|codex> -->` —
   so the visible record of a live request is exactly as timely as the request itself. For Cursor, put
@@ -677,6 +689,8 @@ result at the current head — self-promotion is forbidden before that. Request 
   - no artifact after a generous window, or the app erroring/uninstalled on the repo;
   - **CodeRabbit where it is not free** — a private repository, or a PR a bot or GitHub App opened
     (see *Use CodeRabbit only where it is free*). No seat is bought to change that.
+  - **Codex for a request only a GitHub App can post** — the kagent lane's own runs (see *Codex
+    answers only a request a user account posts*).
 
   **A provider's quota state is never what blocks a finished PR.** That is the whole point of the
   widening: an external service's billing plan and rolling quota are *its* constraints, not a

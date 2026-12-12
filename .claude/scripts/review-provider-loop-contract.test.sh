@@ -124,6 +124,17 @@ assert_prose "${constitution}" 'post no CodeRabbit request and start the walk at
   "the contract does not say where the walk starts when CodeRabbit is not free"
 assert_prose "${constitution}" 'Never ask the maintainer to assign a CodeRabbit seat, upgrade the plan or turn on usage-based reviews' \
   "the contract does not forbid asking for CodeRabbit spend"
+# Codex answers a request only when a user account posts it (monorepo#5384): 0 of 19 App-posted
+# requests drew any reply from 5 to 12 December 2026. An App lane posts none, and its dead marker
+# must not stand for Codex at the head, or a host lane skips the one request Codex answers.
+assert_prose "${constitution}" 'Codex answers only a request a user account posts** (monorepo#5384)' \
+  "the contract does not say which identities Codex answers"
+assert_prose "${constitution}" 'So a run acting as a GitHub App, the kagent lane, posts no Codex request' \
+  "the contract still lets an App lane post a Codex request nobody answers"
+assert_prose "${constitution}" 'An App'"'"'s Codex request marker or `codex:no-gate` record is never a live request or a completed Codex step at that head' \
+  "the contract lets an unanswered App request stand for Codex at the head"
+assert_prose "${constitution}" '**Codex for a request only a GitHub App can post**' \
+  "the local review round does not count Codex as not delivering for an App's request"
 grep -Fq 'STOP on the first successful current-head review' "${constitution}" ||
   fail "constitution does not stop the loop after one provider succeeds"
 grep -Fq 'never request a second provider after the first success' "${constitution}" ||
