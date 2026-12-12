@@ -568,9 +568,7 @@ fi
   fail "legacy daily-maintainer agent is no longer a thin provider compatibility alias"
 for deployment_skill in \
   portfolio-maintenance \
-  product-engineering \
-  self-improvement \
-  finops; do
+  self-improvement; do
   DEPLOYMENT_SKILL="${deployment_skill}" yq --front-matter=extract -e \
     '[ (.skills // [])[] | select(. == strenv(DEPLOYMENT_SKILL)) ] | length == 1' \
     "${engineer_agent}" >/dev/null ||

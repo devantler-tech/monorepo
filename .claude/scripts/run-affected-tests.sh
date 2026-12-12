@@ -430,6 +430,8 @@ while IFS=$'\t' read -r run_wd rel s how test_timeout; do
   # TERM first, then KILL after a short grace, so a script that ignores TERM cannot outlive
   # its deadline.
   # The marker records that the deadline fired, so a script that exits 0 on TERM is still a TIMEOUT.
+  # On macOS cancellation during a fork can leave the watchdog's sleep running after the shell
+  # exits. Detach the watchdog's I/O so that child cannot hold a caller's output pipe open (#5052).
   (
     timer_failed=0
     if sleep "${test_timeout}"; then
@@ -445,7 +447,7 @@ while IFS=$'\t' read -r run_wd rel s how test_timeout; do
     sleep "${kill_grace_s}"
     kill -KILL -- "-${pid}" 2>/dev/null
     [ "$timer_failed" -eq 0 ] || exit 2
-  ) &
+  ) </dev/null >/dev/null 2>&1 &
   watchdog=$!
   wait "${pid}"
   rc=$?

@@ -364,13 +364,31 @@ providers are unavailable, and drives it to a green
 result at the current head — self-promotion is forbidden before that. Request discipline:
 - **LANE PRIORITY: CodeRabbit > Codex > Cursor Bugbot** (maintainer direction 2026-07-21, superseding
   the 2026-07-20 order `Codex > Cursor > CodeRabbit`). Start at the top and walk down; only a lane that
-  is *demonstrably* unavailable is skipped. The triggers, each posted with the disclosure line above it:
+  is *demonstrably* unavailable, or CodeRabbit where it is not free (below), is skipped. The triggers,
+  each posted with the disclosure line above it:
 
   | Priority | Lane | Renewal | Trigger comment |
   |---|---|---|---|
-  | 1 | CodeRabbit | **free on OSS repos**, but **one included review at a time**, refilled on a stated timer | `@coderabbitai review` — or `@coderabbitai full review` to escape the incremental wedge |
+  | 1 | CodeRabbit | **free only on a public repository, for a PR a user account opened** (below), and **one included review at a time**, refilled on a stated timer | `@coderabbitai review` — or `@coderabbitai full review` to escape the incremental wedge |
   | 2 | Codex | **weekly** limit | `@codex review` (optional focus suffix: `@codex review for <topic>`) |
   | 3 | Cursor Bugbot | **monthly** limit | **`@cursor review`, in a comment containing NOTHING else** — see the carve-out below |
+
+  🔴 **Use CodeRabbit only where it is free** (maintainer direction 2026-12-08, which withdraws his
+  answer on monorepo#5347: no CodeRabbit seats, plan upgrades or other CodeRabbit spend). Request it
+  only when both of these hold:
+  - **The repository is public.** Read `.private` live from the GitHub API. On a private repository
+    CodeRabbit Free posts a PR summary only, never a review, and that summary is never a green.
+  - **A user account opened the PR**, such as `devantler`, which the host lanes also use. Read the
+    author with `gh pr view --json author`: CodeRabbit skips every PR whose author has
+    `is_bot: true` — `botantler-1[bot]`, `botantler-2[bot]`, `dependabot[bot]`, `renovate[bot]` and
+    any other bot or GitHub App — as *"authored by a bot without an assigned CodeRabbit review
+    seat"*, whoever posts the request.
+
+  Anywhere else, post no CodeRabbit request and start the walk at Codex. There CodeRabbit counts as
+  not delivering for the *Local review round*: give the repository's visibility or the PR's author as
+  its evidence, so it needs no request and no `cr:no-gate` record. Never ask the maintainer to assign a
+  CodeRabbit seat, upgrade the plan or turn on usage-based reviews, and never turn on a paid CodeRabbit
+  feature yourself.
 
   Every request is repository-visible and current-head-bound. **Put the request marker in the SAME
   disclosed comment as the trigger** — `<!-- review-request-head: <full headRefOid> provider=<cr|codex> -->` —
@@ -656,7 +674,9 @@ result at the current head — self-promotion is forbidden before that. Request 
   - the lane **completes but structurally emits no recognizable substantive artifact that satisfies
     the gate** — an ordinary finding-free CodeRabbit review object or auto-generated summary does
     satisfy it without `APPROVED`; an acknowledgement/service shell alone does not;
-  - no artifact after a generous window, or the app erroring/uninstalled on the repo.
+  - no artifact after a generous window, or the app erroring/uninstalled on the repo;
+  - **CodeRabbit where it is not free** — a private repository, or a PR a bot or GitHub App opened
+    (see *Use CodeRabbit only where it is free*). No seat is bought to change that.
 
   **A provider's quota state is never what blocks a finished PR.** That is the whole point of the
   widening: an external service's billing plan and rolling quota are *its* constraints, not a

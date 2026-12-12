@@ -140,3 +140,27 @@ The maintainer decided on 2026-11-07:
   ([platform#6923](https://github.com/devantler-tech/platform/pull/6923)). What will be left is
   measured on the 20th of each month, and the pace raised for the rest of that month when more than
   $10 would go unused (cadence guide, *The kagent lane*).
+- **2026-12-06: the lane runs the Agent Improver too, and on the Claude subscription.** Decision 1
+  kept the Agent Improver on the host lanes. ADR 0015 moves both roles of every provider into the
+  cluster, so the `kagent-cluster` instance now holds the Agent Improver role as well, with one Agent
+  and one schedule for each role and provider (cadence guide, *The kagent lane*). This record still
+  governs the `claude-api` schedule. The Claude subscription's schedules start at a low pace, because
+  no kagent run can read the weekly allowance it shares with the maintainer's own sessions yet
+  (maintainer decision 2026-12-06).
+- **2026-12-08: the credit ran out, and the schedules wait paused.** December's credit ran out on 4
+  December, far sooner than the 2026-12-01 estimate of two runs a day: from then on every run stopped
+  at the provider with a credit or spend limit error, so the workspace limit has now been seen to hold.
+  Both `claude-api` schedules, the Engineer's and the
+  Improver's, wait paused for the next billing cycle at times that start ten runs a day
+  ([platform#7354](https://github.com/devantler-tech/platform/pull/7354)), so the change that resumes
+  them first sets their pace by the credit rule (cadence guide, *The kagent lane*). The two can
+  overlap, so the lane no longer runs one at a time. Every run is now a whole run of its role, with no
+  focus runs. The run's memory is its role's store, which every provider shares and the harness
+  restores and saves (durable memory guide), so the harness, not the run, now keeps the lease rules of
+  the 2026-11-29 amendment. The one model and the workspace limit as the only spend cap are unchanged.
+- **2026-12-08: the schedules resume at one Engineer run a day and one Improver run a week.** The
+  credit rule asks for fewer runs than December's two a day, so the Engineer runs once a day and the
+  Improver once a week, about 35 runs a month (maintainer decision 2026-12-08). The schedules are no
+  longer paused: until the next billing cycle brings the credit back, the provider refuses each run,
+  which ends at once at no cost, so the lane starts again with no further change. The 20th-of-the-month
+  measurement still raises the pace when more than $10 would go unused.

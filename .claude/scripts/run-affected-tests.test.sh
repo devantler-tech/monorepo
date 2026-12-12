@@ -232,6 +232,9 @@ cat > "${timer_bin}/sleep" <<'EOF'
 set -uo pipefail
 printf '%s %s\n' "$PPID" "$$" > "$AFFECTED_TIMER_STATE/ids"
 [ "${AFFECTED_TIMER_FAIL:-0}" != 1 ] || exit 2
+if [ "${AFFECTED_TIMER_ORPHAN:-0}" = 1 ]; then
+  exec /bin/sleep 120
+fi
 trap 'exit 143' TERM
 limit=0
 while [ "$limit" -lt 500 ]; do /bin/sleep 0.01; limit=$((limit + 1)); done
@@ -245,7 +248,11 @@ kill() {
      [ -s "$AFFECTED_TIMER_STATE/ids" ]; then
     IFS=' ' read -r leader sleeper < "$AFFECTED_TIMER_STATE/ids"
     if [ "$3" = "-$leader" ]; then
-      builtin kill -TERM "$sleeper"
+      if [ "${AFFECTED_TIMER_ORPHAN:-0}" = 1 ]; then
+        builtin kill -TERM "$leader"
+      else
+        builtin kill -TERM "$sleeper"
+      fi
       return
     fi
   fi
@@ -269,6 +276,35 @@ if [ "$rc" -eq 0 ] && grep -q '^PASS .*scripts/alpha.test.sh' <<<"$out" &&
    ! grep -q '^TIMEOUT' <<<"$out"; then
   ok "cancelling a completed test's sleep cannot invent a timeout"
 else bad "cancelled watchdog: $out (rc=$rc)"; fi
+
+# Cancellation on macOS can reach the watchdog shell during a fork and leave its sleep behind.
+# Keep that child alive and require the caller's command substitution to finish anyway.
+rm -f "${timer_state}/ids"
+(
+  out="$(PATH="${timer_bin}:$PATH" BASH_ENV="${tmp}/cancel-order.bash" \
+    AFFECTED_TIMER_ORPHAN=1 AFFECTED_TIMER_STATE="$timer_state" "${runner}" --root "$repo" \
+    --base main --ci-file .github/workflows/gated-only.yaml --timeout 30)"
+  rc=$?
+  printf '%s\n' "$out"
+  : > "${timer_state}/captured"
+  exit "$rc"
+) > "${timer_state}/output" 2>&1 &
+capture_pid=$!
+for (( attempt=0; attempt<250; attempt++ )); do
+  [ ! -e "${timer_state}/captured" ] || break
+  /bin/sleep 0.02
+done
+captured_before_cleanup=0
+if [ -e "${timer_state}/captured" ]; then captured_before_cleanup=1; fi
+sleeper_still_running=0
+if IFS=' ' read -r _ sleeper < "${timer_state}/ids" && kill -TERM "$sleeper" 2>/dev/null; then
+  sleeper_still_running=1
+fi
+wait "$capture_pid"; rc=$?
+if [ "$captured_before_cleanup" -eq 1 ] && [ "$sleeper_still_running" -eq 1 ] && [ "$rc" -eq 0 ] \
+   && grep -q '^PASS .*scripts/alpha.test.sh' "${timer_state}/output"; then
+  ok "a cancelled watchdog's sleeping child cannot hold the caller's output open"
+else bad "command substitution waited for the cancelled watchdog: $(cat "${timer_state}/output")"; fi
 
 # A broken timer is different from intentional cancellation: stop the actual process group and
 # report UNKNOWN instead of silently running a test without its deadline or calling it timed out.

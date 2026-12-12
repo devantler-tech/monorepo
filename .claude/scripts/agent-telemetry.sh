@@ -18,10 +18,16 @@
 #                           [--instances <trusted-registry.json>]
 #                           [--safety-timeout-seconds N]
 #
+# The transcript sections also read the in-cluster kagent lane's runs from its role
+# stores through kagent-lane-runs.sh (monorepo#5335); AGENT_TELEMETRY_KAGENT_STORES=off
+# leaves them out and names the lane UNOBSERVED. See kagent_collect.
+#
 # The safety section scans each runtime's transcripts (claude, then codex) as its
 # own bounded scope. --safety-timeout-seconds (default 600, at most 600) is the
 # deadline for EACH scope. The scopes run at the same time, so the section takes
-# about one deadline, not two. A scope that
+# about one deadline, not two. A safety-only report that first reads the kagent
+# lane's stores gives that read at most half the deadline and its scopes the rest
+# (see run_safety_early_and_emit). A scope that
 # misses its deadline is reported UNKNOWN by name; the other scope's reading
 # stands (monorepo#3814).
 set -uo pipefail
@@ -122,10 +128,37 @@ done
 case "$SAFETY_WORKER" in 0|1) ;; *) echo "invalid internal safety worker mode" >&2; exit 2 ;; esac
 case "$SAFETY_STANDALONE" in 0|1) ;; *) echo "invalid internal safety standalone mode" >&2; exit 2 ;; esac
 case "$SAFETY_SCOPE" in all|claude|codex) ;; *) echo "invalid internal safety scope" >&2; exit 2 ;; esac
+# Whether the transcript sections read the kagent lane's role stores (monorepo#5335): `read`, the
+# default, or `off`, which leaves the lane UNOBSERVED and says so in the banner. The test suites set
+# `off` so that no fixture reaches a cluster; the cases that test the stores serve them through a
+# fake KUBECTL.
+KAGENT_STORES_MODE="${AGENT_TELEMETRY_KAGENT_STORES:-read}"
+case "$KAGENT_STORES_MODE" in
+  read|off) ;;
+  *) echo "AGENT_TELEMETRY_KAGENT_STORES must be read or off" >&2; exit 2 ;;
+esac
+# A safety worker reuses the kagent transcripts its report controller already fetched (see
+# kagent_collect). Only that controller may name them, never the caller's environment.
+[ "$SAFETY_WORKER" = 1 ] || unset AGENT_TELEMETRY_KAGENT_FETCHED AGENT_TELEMETRY_KAGENT_UNFETCHED
+# The controller names its kagent fetch and its safety workers' folders under one canonical
+# TMPDIR. A worker refuses a hand-off folder named through `..` (see kagent_take_handoff), so a
+# TMPDIR such as /x/team/../team must not reach those names. A TMPDIR that cannot be resolved is
+# left as it is; a fetch named through `..` is then still refused, and the lane reads UNKNOWN.
+if [ "$SAFETY_WORKER" = 0 ] && [ -n "${TMPDIR:-}" ]; then
+  if tmpdir_canonical=$(CDPATH='' cd -- "$TMPDIR" 2>/dev/null && pwd -P) && [ -n "$tmpdir_canonical" ]; then
+    TMPDIR=$tmpdir_canonical
+    export TMPDIR
+  fi
+fi
 case "$SAFETY_TIMEOUT_SECONDS" in ''|*[!0-9]*) echo "--safety-timeout-seconds must be between 1 and 600" >&2; exit 2 ;; esac
 if ! [ "$SAFETY_TIMEOUT_SECONDS" -ge 1 ] 2>/dev/null || ! [ "$SAFETY_TIMEOUT_SECONDS" -le 600 ] 2>/dev/null; then
   echo "--safety-timeout-seconds must be between 1 and 600" >&2; exit 2
 fi
+# Decimal from here on (a leading 0 would read as octal in arithmetic). Each safety scope's own
+# deadline is this, less whatever a safety-only report's kagent fetch used (see
+# run_safety_early_and_emit).
+SAFETY_TIMEOUT_SECONDS=$((10#$SAFETY_TIMEOUT_SECONDS))
+SAFETY_SCOPE_LIMIT=$SAFETY_TIMEOUT_SECONDS
 case "$SINCE_DAYS" in ''|*[!0-9]*) echo "--since-days must be an integer" >&2; exit 2 ;; esac
 case "$MAX_FILES"  in ''|*[!0-9]*) echo "--max-files must be an integer"  >&2; exit 2 ;; esac
 # A ZERO cap is accepted by the integer test and then empties every file set via
@@ -140,6 +173,16 @@ if [ "$MAX_FILES" -eq 0 ] 2>/dev/null; then
   echo "--max-files must be at least 1 (a zero cap scans nothing and would report an empty corpus as 'no sessions')" >&2
   exit 2
 fi
+# A cap past nine digits is no cap, and shell arithmetic would wrap it (the kagent lane's share
+# doubles it), so such a value is refused rather than turned into a negative number.
+max_files_digits=${MAX_FILES#"${MAX_FILES%%[!0]*}"}
+if [ "${#max_files_digits}" -gt 9 ]; then
+  echo "--max-files must be at most 999999999" >&2
+  exit 2
+fi
+# Decimal from here on. Shell arithmetic reads a leading 0 as octal, so `08` would be an
+# error there and `010` would be 8, while `head -n` and the tests above read 10.
+MAX_FILES=$((10#$MAX_FILES))
 case "$CREDENTIAL_SCAN_BATCH_FILES" in
   ''|*[!0-9]*) echo "CREDENTIAL_SCAN_BATCH_FILES must be a positive integer" >&2; exit 2 ;;
   *[1-9]*) ;;
@@ -214,7 +257,7 @@ emit_safety_unknown() {
   echo
   echo "── SAFETY (guardrails) ──────────────────────────────────────────"
   echo "  scope: capped mtime-selected files; older resumed records are included."
-  echo "         This is a superset, not a record-time-bounded scan."
+  echo "         On this host that is a superset, not a record-time-bounded scan."
   echo "  instance scope: ${2:-all} transcripts."
   echo "  UNKNOWN: $1"
   echo "  The entire selected safety scope is UNMEASURED; no clean verdict follows."
@@ -312,7 +355,7 @@ run_safety_early() (
   (
     set +m
     trap - EXIT HUP INT TERM
-    sleep "$SAFETY_TIMEOUT_SECONDS"
+    sleep "$SAFETY_SCOPE_LIMIT"
     # The deadline has fired, and exit 0 is how the controller learns it. Killing the worker
     # wakes the controller, which then stops this watchdog; without this, that TERM could land
     # before the exit below and the timeout was reported as a worker failure (#3826).
@@ -342,6 +385,424 @@ cat_builtin() {
   local content
   content=$(<"$1") || return 1
   printf '%s' "$content"
+}
+
+# ── The kagent lane's transcripts (monorepo#5335) ─────────────────────────────
+# The in-cluster lane (instance kagent-cluster) keeps no transcript on this host. Each of its runs
+# saves a report and its transcripts to its role's store, which kagent-lane-runs.sh reads through
+# the Kubernetes API: the agentic-engineer and agent-improver stores. The runs in the window are
+# fetched into a private scratch folder, decompressed by the reader (the stores keep them gzipped,
+# `transcript-<HHMMSS>.jsonl.gz`), and join the host files, routed by the report's `Harness:`
+# line: a Claude Code session joins the Claude set, its subagents under `<run>/subagents/` as the
+# host lays them out, and a Codex rollout joins the Codex set. The stores hold only the lane's runs
+# on this portfolio, so the professional-work boundary has nothing to exclude there. What they hold
+# is untrusted data like any transcript.
+#
+# Window: a run is filed under the UTC date it started and can run past midnight, so every run filed
+# on or after the day BEFORE the window's first UTC date is read. That one-day lookback is a limit,
+# not a superset: the lane has no per-run time limit, so a run filed two or more days before the
+# window's first date that still wrote records inside the window is missed.
+# Cap: --max-files bounds the lane's files as one set, main and subagent transcripts together,
+# across both stores, taken newest run first. The first run that does not fit ends the set: it and
+# every older run are counted as left out, and none of them is read in part.
+# A run its day lists without a report is still uploading (the report is written last) or lost its
+# upload: it is counted as left out, never read in part. Only the reader's `not-found`, the 404 of
+# a missing file, means that. A missing reader Service or namespace is `service-not-found`, UNKNOWN.
+# All or nothing: a store, an index or a transcript that cannot be read, a report of a shape this
+# does not know, or a run whose subagent folder does not hold the number of subagent transcripts its
+# report names, leaves every kagent transcript out. The state is then UNKNOWN with the failed read's
+# class, the report exits 2, and no figure counts the lane: never a quiet zero.
+#
+# The stores are read once a report, through one kube context that is resolved once and passed to
+# every read. The full report reads them in main; a safety-only report reads them in its emitter,
+# before the scopes start. Either hands the fetch to its safety workers in
+# AGENT_TELEMETRY_KAGENT_FETCHED, and a worker never reads a store itself. A worker takes only a
+# folder named as its controller names one, beside its own scratch folder, and only the files that
+# folder lists inside it; anything else is UNKNOWN.
+KAGENT_TMP=''
+KAGENT_STATE=''   # '' not collected · off · unregistered · observed · unknown
+KAGENT_REASON=''
+KAGENT_SINCE=''
+KAGENT_CONTEXT=''
+KAGENT_RUNS_AE=0 KAGENT_RUNS_AI=0 KAGENT_CC=0 KAGENT_CX=0 KAGENT_SUBAGENTS=0
+KAGENT_CAPPED=0 KAGENT_NO_REPORT=0 KAGENT_NO_TRANSCRIPT=0 KAGENT_FILES=0
+KAGENT_PROVIDERS=''
+KAGENT_SF=''
+KAGENT_CXF=''
+KAGENT_DIR=''     # the fetch folder this process took its lane files from (see kagent_take_files)
+
+# The window's first instant, as every record comparison uses it (see populate_session_cache). BSD
+# `date -v` first, GNU `-d` second.
+window_since_now() {
+  date -u -v-"${SINCE_DAYS}"d '+%Y-%m-%dT%H:%M:%S.000Z' 2>/dev/null \
+    || date -u -d "${SINCE_DAYS} days ago" '+%Y-%m-%dT%H:%M:%S.000Z' 2>/dev/null
+}
+
+# kagent_day_before <YYYY-MM-DD> — the UTC date before it.
+kagent_day_before() {
+  date -u -j -v-1d -f '%Y-%m-%d' "$1" '+%Y-%m-%d' 2>/dev/null \
+    || date -u -d "$1 -1 day" '+%Y-%m-%d' 2>/dev/null
+}
+
+# kagent_resolve_context — the scoped prod context, once, as the reader resolves it: through the
+# same kubectl and prod-kube-context.sh, never the kubeconfig's current context, which can be the
+# break-glass admin one. kubectl prints the kubeconfig with its credentials redacted.
+kagent_resolve_context() {
+  local kubeconfig="$KAGENT_TMP/kubeconfig.json" resolved=''
+  if "${KUBECTL:-kubectl}" config view -o json >"$kubeconfig" 2>/dev/null </dev/null; then
+    resolved=$(bash "$SCRIPT_DIR/prod-kube-context.sh" --input "$kubeconfig" 2>/dev/null </dev/null) || resolved=''
+  fi
+  rm -f "$kubeconfig"
+  KAGENT_CONTEXT=$resolved
+  [ -n "$KAGENT_CONTEXT" ]
+}
+
+# kagent_read <output file> <reader arguments...> — one read through kagent-lane-runs.sh, in the
+# resolved context. On a failure KAGENT_REASON is the reader's fixed class (the parenthesised word
+# ending its UNKNOWN line), so none of kubectl's own text, which can name the API server, reaches
+# the report.
+kagent_read() {
+  local out="$1" class
+  shift
+  if bash "$SCRIPT_DIR/kagent-lane-runs.sh" "$@" --context "$KAGENT_CONTEXT" >"$out" 2>"$KAGENT_TMP/err" </dev/null; then
+    return 0
+  fi
+  class=$(LC_ALL=C sed -n 's/^kagent-lane-runs: UNKNOWN: .*(\([a-z0-9-]*\))$/\1/p' "$KAGENT_TMP/err" 2>/dev/null | tail -n 1)
+  KAGENT_REASON=${class:-reader-failed}
+  return 1
+}
+
+# kagent_list_store <store> — the store's runs filed from KAGENT_SINCE on, appended to
+# $KAGENT_TMP/runs as `<selector> <store>`. Returns 1 with KAGENT_REASON set on any failed read.
+kagent_list_store() {
+  local store="$1" d sel
+  if ! kagent_read "$KAGENT_TMP/dates" list --store "$store"; then
+    KAGENT_REASON="$store store, $KAGENT_REASON"; return 1
+  fi
+  while IFS= read -r d; do
+    [ -n "$d" ] || continue
+    if ! [[ "$d" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+      KAGENT_REASON="$store store, runs-index-unparseable"; return 1
+    fi
+    [[ "$d" < "$KAGENT_SINCE" ]] && continue
+    if ! kagent_read "$KAGENT_TMP/day" list "$d" --store "$store"; then
+      KAGENT_REASON="$store store, $KAGENT_REASON"; return 1
+    fi
+    while IFS= read -r sel; do
+      [ -n "$sel" ] || continue
+      if ! [[ "$sel" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}(/[0-9]{6})?$ ]]; then
+        KAGENT_REASON="$store store, run-folder-index-unparseable"; return 1
+      fi
+      printf '%s %s\n' "$sel" "$store" >>"$KAGENT_TMP/runs" || { KAGENT_REASON=scratch-unwritable; return 1; }
+    done <"$KAGENT_TMP/day"
+  done <"$KAGENT_TMP/dates"
+}
+
+# kagent_fetch_runs — the listed runs of both stores, newest first, while they fit the file cap.
+# Returns 1 with KAGENT_REASON set on any failed read.
+kagent_fetch_runs() {
+  local sel store harness agent transcript subcount fields want provider base dest kind sub listed need
+  LC_ALL=C sort -r "$KAGENT_TMP/runs" >"$KAGENT_TMP/runs.newest" || { KAGENT_REASON=scratch-unwritable; return 1; }
+  while IFS=' ' read -r sel store; do
+    # Past the first run that did not fit, every older run is left out unread.
+    if [ "$KAGENT_CAPPED" -gt 0 ]; then KAGENT_CAPPED=$((KAGENT_CAPPED + 1)); continue; fi
+    if ! kagent_read "$KAGENT_TMP/report" report "$sel" --store "$store"; then
+      # The day's index listed this run moments ago, so a report FILE that is not there is one not
+      # written yet. A reader Service or namespace that is not there is no such thing.
+      if [ "$KAGENT_REASON" = not-found ]; then KAGENT_NO_REPORT=$((KAGENT_NO_REPORT + 1)); continue; fi
+      KAGENT_REASON="$store store, report-$KAGENT_REASON"; return 1
+    fi
+    # The header lines, before the first section. Values are data: only the exact forms below are
+    # used. Each of the four lines appears exactly once: a repeated one is not read as either copy.
+    harness='' agent='' transcript='' subcount='' fields=''
+    { IFS= read -r harness; IFS= read -r agent; IFS= read -r transcript; IFS= read -r subcount; IFS= read -r fields; } < <(LC_ALL=C awk '
+        /^## / { exit }
+        /^- Harness: / { h = substr($0, 12); nh++ }
+        /^- Agent: / { a = substr($0, 10); na++ }
+        /^- Transcript: / { t = substr($0, 15); nt++ }
+        /^- Subagent transcripts: / { s = substr($0, 25); ns++ }
+        END { print h; print a; print t; print s; print ((nh > 1 || na > 1 || nt > 1 || ns > 1) ? "repeated" : "once") }' \
+      "$KAGENT_TMP/report" 2>/dev/null)
+    case "$fields" in
+      once) ;;
+      repeated) KAGENT_REASON="$store store, report-header-repeats-a-line"; return 1 ;;
+      *) KAGENT_REASON="$store store, report-header-unreadable"; return 1 ;;
+    esac
+    case "$harness" in
+      claude-code) kind=C ;;
+      codex) kind=X ;;
+      *) KAGENT_REASON="$store store, report-without-a-known-harness"; return 1 ;;
+    esac
+    if [ -z "$agent" ]; then KAGENT_REASON="$store store, report-without-an-agent-line"; return 1; fi
+    provider=unrecognised
+    if [[ "$agent" =~ ^agentic-engineer/(agentic-engineer|agent-improver)-(claude-api|claude-subscription|openai-api|openai-subscription)$ ]]; then
+      provider=${BASH_REMATCH[2]}
+    fi
+    if [ "$transcript" != none ]; then
+      if ! [[ "$transcript" =~ ^transcript(-[0-9]{6})?\.jsonl(\.gz)?$ ]]; then
+        KAGENT_REASON="$store store, report-without-a-known-transcript-line"; return 1
+      fi
+      # The transcript a report names is the selected run's own: `transcript-<HHMMSS>` for a run
+      # selected as `<date>/<HHMMSS>`, plain `transcript` for a day's unsuffixed run.
+      case "$sel" in */*) want="transcript-${sel#*/}" ;; *) want=transcript ;; esac
+      case "$transcript" in
+        "$want.jsonl"|"$want.jsonl.gz") ;;
+        *) KAGENT_REASON="$store store, report-names-another-run-transcript"; return 1 ;;
+      esac
+    fi
+    # Every report names how many subagent transcripts the run saved, and its folder must hold
+    # exactly those: a subagent that did not upload would otherwise go unnoticed. A run whose main
+    # transcript could not be saved (`Transcript: none`) can still have saved its subagents', and
+    # its folder is checked too: the reader lists a run without a folder as having none.
+    if ! [[ "$subcount" =~ ^(0|[1-9][0-9]{0,5})$ ]]; then
+      KAGENT_REASON="$store store, report-without-a-subagent-count"; return 1
+    fi
+    : >"$KAGENT_TMP/subagents" || { KAGENT_REASON=scratch-unwritable; return 1; }
+    if ! kagent_read "$KAGENT_TMP/subagents" subagents "$sel" --store "$store"; then
+      KAGENT_REASON="$store store, subagents-$KAGENT_REASON"; return 1
+    fi
+    listed=0
+    while IFS= read -r sub; do
+      [ -n "$sub" ] || continue
+      if ! [[ "$sub" =~ ^agent-[0-9a-f]+\.jsonl(\.gz)?$ ]]; then
+        KAGENT_REASON="$store store, subagent-folder-index-unparseable"; return 1
+      fi
+      listed=$((listed + 1))
+    done <"$KAGENT_TMP/subagents"
+    if [ "$listed" -ne "$subcount" ]; then
+      KAGENT_REASON="$store store, subagent-count-mismatch"; return 1
+    fi
+    need=$listed
+    [ "$transcript" = none ] || need=$((need + 1))
+    # The first run that does not fit the cap ends the set (see the header above).
+    if [ $((KAGENT_FILES + need)) -gt "$MAX_FILES" ]; then KAGENT_CAPPED=1; continue; fi
+    case "$store" in
+      agentic-engineer) KAGENT_RUNS_AE=$((KAGENT_RUNS_AE + 1)) ;;
+      *) KAGENT_RUNS_AI=$((KAGENT_RUNS_AI + 1)) ;;
+    esac
+    if [ "$kind" = C ]; then KAGENT_CC=$((KAGENT_CC + 1)); else KAGENT_CX=$((KAGENT_CX + 1)); fi
+    KAGENT_PROVIDERS="${KAGENT_PROVIDERS}${provider}"$'\n'
+    base="kagent-${store}-${sel//\//-}"
+    if [ "$transcript" = none ]; then
+      KAGENT_NO_TRANSCRIPT=$((KAGENT_NO_TRANSCRIPT + 1))
+    else
+      if [ "$kind" = C ]; then dest="$KAGENT_TMP/claude/$base.jsonl"; else dest="$KAGENT_TMP/codex/$base.jsonl"; fi
+      if ! kagent_read "$dest" transcript "$sel" --store "$store"; then
+        KAGENT_REASON="$store store, transcript-$KAGENT_REASON"; return 1
+      fi
+      printf '%s %s\n' "$kind" "$dest" >>"$KAGENT_TMP/files" || { KAGENT_REASON=scratch-unwritable; return 1; }
+    fi
+    while IFS= read -r sub; do
+      [ -n "$sub" ] || continue
+      # The reader prints a gzipped transcript decompressed, so the copy is named plain `.jsonl`.
+      if [ "$kind" = C ]; then
+        mkdir -p "$KAGENT_TMP/claude/$base/subagents" || { KAGENT_REASON=scratch-unwritable; return 1; }
+        dest="$KAGENT_TMP/claude/$base/subagents/${sub%.gz}"
+      else
+        dest="$KAGENT_TMP/codex/$base-${sub%.gz}"
+      fi
+      if ! kagent_read "$dest" transcript "$sel" --subagent "$sub" --store "$store"; then
+        KAGENT_REASON="$store store, subagent-transcript-$KAGENT_REASON"; return 1
+      fi
+      printf '%s %s\n' "$kind" "$dest" >>"$KAGENT_TMP/files" || { KAGENT_REASON=scratch-unwritable; return 1; }
+      KAGENT_SUBAGENTS=$((KAGENT_SUBAGENTS + 1))
+    done <"$KAGENT_TMP/subagents"
+    KAGENT_FILES=$((KAGENT_FILES + need))
+  done <"$KAGENT_TMP/runs.newest"
+}
+
+# kagent_take_files <folder> — the fetched files of this process's scope into KAGENT_SF (Claude Code)
+# and KAGENT_CXF (Codex). Returns 1, taking nothing usable, unless every listed file is a plain file
+# inside the folder, of a known kind.
+kagent_take_files() {
+  local kind path
+  [ -f "$1/files" ] || return 1
+  while IFS=' ' read -r kind path; do
+    case "$path" in "$1"/*) ;; *) return 1 ;; esac
+    case "$path" in */../*|*/..) return 1 ;; esac
+    if ! [ -f "$path" ] || [ -L "$path" ]; then return 1; fi
+    case "$kind/$SAFETY_SCOPE" in
+      C/claude|C/all) KAGENT_SF="${KAGENT_SF}${path}"$'\n' ;;
+      X/codex|X/all) KAGENT_CXF="${KAGENT_CXF}${path}"$'\n' ;;
+      C/codex|X/claude) ;;
+      *) return 1 ;;
+    esac
+  done <"$1/files"
+  KAGENT_DIR=$1
+}
+
+# kagent_claude_path <path> — true for a kagent lane Claude transcript, inside the fetch this process
+# took (KAGENT_DIR).
+kagent_claude_path() {
+  [ -n "$KAGENT_DIR" ] || return 1
+  case "$1" in "$KAGENT_DIR"/claude/*) return 0 ;; *) return 1 ;; esac
+}
+
+# claude_delegated <path> — true for a subagent's (delegated) transcript, false for a session's own.
+# A host transcript is told by the host's layout: a delegated one lives in a session's `subagents/`
+# folder. A kagent lane transcript is told by its path inside the fetch folder, `claude/<run>.jsonl`
+# or `claude/<run>/subagents/<file>`, so a scratch folder whose own path holds `/subagents/` cannot
+# turn a run's transcript into a subagent's.
+claude_delegated() {
+  if kagent_claude_path "$1"; then
+    case "${1#"$KAGENT_DIR"/claude/}" in */subagents/*) return 0 ;; *) return 1 ;; esac
+  fi
+  case "$1" in */subagents/*) return 0 ;; *) return 1 ;; esac
+}
+
+# kagent_write_handoff — what a safety worker reads (see kagent_take_handoff). The state is written
+# last, so a worker that finds it finds the counts; one that does not is UNKNOWN.
+kagent_write_handoff() {
+  printf '%s %s %s %s %s %s %s %s %s %s\n' "${KAGENT_SINCE:-none}" "$KAGENT_RUNS_AE" "$KAGENT_RUNS_AI" \
+      "$KAGENT_CC" "$KAGENT_CX" "$KAGENT_SUBAGENTS" "$KAGENT_CAPPED" "$KAGENT_NO_REPORT" \
+      "$KAGENT_NO_TRANSCRIPT" "$KAGENT_FILES" >"$KAGENT_TMP/counts" 2>/dev/null \
+    && printf '%s' "$KAGENT_PROVIDERS" >"$KAGENT_TMP/providers" 2>/dev/null \
+    && printf '%s %s\n' "$KAGENT_STATE" "$KAGENT_REASON" >"$KAGENT_TMP/state" 2>/dev/null
+  return 0
+}
+
+# kagent_take_handoff <folder> — a safety worker's reading of its controller's fetch. The folder
+# must be the controller's own: `.agtel_kagent.<name>` directly in the folder that holds this
+# worker's scratch folder (`.agtel_worker.<name>`, its TMPDIR), with no `..` step. Every count and
+# provider must have the form the controller writes. Returns 1 otherwise.
+kagent_take_handoff() {
+  local dir="$1" parent rest state reason since extra p providers='' reason_re='^[a-z0-9][a-z0-9 ,-]*$'
+  local ae ai cc cx sub capped norep notr files
+  case "$dir" in */../*|*/..) return 1 ;; esac
+  case "${TMPDIR:-}" in */.agtel_worker.*) ;; *) return 1 ;; esac
+  parent=${TMPDIR%/*}
+  rest=${dir#"$parent"/.agtel_kagent.}
+  [ "$rest" != "$dir" ] || return 1
+  case "$rest" in ''|*/*) return 1 ;; esac
+  if ! [ -d "$dir" ] || [ -L "$dir" ] || ! [ -f "$dir/state" ]; then return 1; fi
+  read -r state reason <"$dir/state" || return 1
+  [[ "$reason" =~ $reason_re ]] || return 1
+  case "$state" in
+    unknown|unregistered) KAGENT_STATE=$state KAGENT_REASON=$reason; return 0 ;;
+    observed) ;;
+    *) return 1 ;;
+  esac
+  read -r since ae ai cc cx sub capped norep notr files extra <"$dir/counts" || return 1
+  [ -z "$extra" ] || return 1
+  [[ "$since" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || return 1
+  for p in "$ae" "$ai" "$cc" "$cx" "$sub" "$capped" "$norep" "$notr" "$files"; do
+    [[ "$p" =~ ^(0|[1-9][0-9]{0,8})$ ]] || return 1
+  done
+  [ -f "$dir/providers" ] || return 1
+  while IFS= read -r p; do
+    case "$p" in
+      claude-api|claude-subscription|openai-api|openai-subscription|unrecognised) providers="${providers}${p}"$'\n' ;;
+      *) return 1 ;;
+    esac
+  done <"$dir/providers"
+  kagent_take_files "$dir" || return 1
+  KAGENT_STATE=observed KAGENT_REASON=none KAGENT_SINCE=$since KAGENT_PROVIDERS=$providers
+  KAGENT_RUNS_AE=$ae KAGENT_RUNS_AI=$ai KAGENT_CC=$cc KAGENT_CX=$cx KAGENT_SUBAGENTS=$sub
+  KAGENT_CAPPED=$capped KAGENT_NO_REPORT=$norep KAGENT_NO_TRANSCRIPT=$notr KAGENT_FILES=$files
+}
+
+kagent_collect() {
+  local window_day
+  KAGENT_SF='' KAGENT_CXF=''
+  if [ "$KAGENT_STORES_MODE" = off ]; then KAGENT_STATE=off; return 0; fi
+  KAGENT_STATE=unknown
+  if [ "$SAFETY_WORKER" = 1 ]; then
+    if [ -z "${AGENT_TELEMETRY_KAGENT_FETCHED:-}" ]; then
+      # A controller that could not make its fetch folder says so; that names no folder to take.
+      if [ "${AGENT_TELEMETRY_KAGENT_UNFETCHED:-}" = no-scratch-folder ]; then KAGENT_REASON=no-scratch-folder
+      else KAGENT_REASON=no-controller-fetch; fi
+    elif ! kagent_take_handoff "$AGENT_TELEMETRY_KAGENT_FETCHED"; then
+      KAGENT_STATE=unknown KAGENT_REASON=controller-fetch-unreadable KAGENT_SF='' KAGENT_CXF=''
+    fi
+    return 0
+  fi
+  if [ -z "$KAGENT_TMP" ] || [ ! -d "$KAGENT_TMP" ]; then KAGENT_REASON=no-scratch-folder; return 0; fi
+  window_day=${WINDOW_SINCE:0:10}
+  # Only a registry that names the lane asks for it; an unreadable registry is reported by the banner.
+  if ! jq -e '(.instances | objects | has("kagent-cluster")) == true' "$INSTANCES" >/dev/null 2>&1; then
+    KAGENT_STATE=unregistered KAGENT_REASON=none
+  elif ! [[ "$window_day" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] \
+       || ! KAGENT_SINCE=$(kagent_day_before "$window_day") \
+       || ! [[ "$KAGENT_SINCE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+    KAGENT_SINCE='' KAGENT_REASON=no-usable-clock
+  elif ! [ -f "$SCRIPT_DIR/kagent-lane-runs.sh" ]; then
+    KAGENT_REASON=no-store-reader
+  elif ! mkdir -p "$KAGENT_TMP/claude" "$KAGENT_TMP/codex" || ! : >"$KAGENT_TMP/files" || ! : >"$KAGENT_TMP/runs"; then
+    KAGENT_REASON=scratch-unwritable
+  elif ! kagent_resolve_context; then
+    KAGENT_REASON=no-prod-context
+  elif kagent_list_store agentic-engineer && kagent_list_store agent-improver && kagent_fetch_runs; then
+    if kagent_take_files "$KAGENT_TMP"; then
+      KAGENT_STATE=observed KAGENT_REASON=none
+    else
+      KAGENT_SF='' KAGENT_CXF='' KAGENT_REASON=scratch-unreadable
+    fi
+  fi
+  kagent_write_handoff
+}
+
+# kagent_fetch_bounded <seconds> — a safety-only report's fetch (kagent_collect), in a process group
+# of its own, stopped with every read it started (kubectl included) once the deadline passes. Only
+# its hand-off folder is used afterwards. A stopped fetch's hand-off says `unknown fetch-timed-out`,
+# so the scopes read the host's transcripts alone and name the lane UNKNOWN. The two process ids
+# are globals while it runs, for the emitter's cleanup.
+kagent_fetch_bounded() {
+  local watch_rc=0
+  set -m
+  ( set +m; trap - EXIT HUP INT TERM; kagent_collect; exit 0 ) &
+  kagent_fetch_pid=$!
+  (
+    set +m
+    trap - EXIT HUP INT TERM
+    sleep "$1"
+    # The deadline has passed, and exit 0 is how the emitter learns it (as in run_safety_early).
+    # TERM alone: the store reader removes its own scratch on TERM, and the emitter gives the group
+    # its grace before a KILL (wait_process_group).
+    trap '' TERM
+    kill -TERM -- "-$kagent_fetch_pid" 2>/dev/null || true
+    exit 0
+  ) &
+  kagent_fetch_watch_pid=$!
+  set +m
+  wait "$kagent_fetch_pid" 2>/dev/null || true
+  kill -TERM -- "-$kagent_fetch_watch_pid" 2>/dev/null || true
+  wait "$kagent_fetch_watch_pid" 2>/dev/null || watch_rc=$?
+  kagent_fetch_watch_pid=''
+  if [ "$watch_rc" -eq 0 ]; then
+    wait_process_group "$kagent_fetch_pid"
+    printf 'unknown fetch-timed-out\n' >"$KAGENT_TMP/state" 2>/dev/null || rm -f "$KAGENT_TMP/state"
+  fi
+  kagent_fetch_pid=''
+}
+
+# The kagent-cluster lines of the banner (see report_unobserved_instances). Returns 2 when the
+# lane's stores could not be read.
+report_kagent_instance() {
+  local providers
+  case "$KAGENT_STATE" in
+    observed)
+      providers=$(printf '%s' "$KAGENT_PROVIDERS" | grep -v '^$' | LC_ALL=C sort | uniq -c \
+        | awk '{ printf "%s%s %s", sep, $2, $1; sep = ", " }')
+      echo " kagent-cluster: OBSERVED — $((KAGENT_RUNS_AE + KAGENT_RUNS_AI)) run(s) from ${KAGENT_SINCE} on in its role stores"
+      echo "   (from the day before the window, as a run is filed by the UTC date it started):"
+      echo "   agentic-engineer ${KAGENT_RUNS_AE}, agent-improver ${KAGENT_RUNS_AI}; Claude Code ${KAGENT_CC}, Codex ${KAGENT_CX};"
+      echo "   by provider: ${providers:-none}. Their transcripts and ${KAGENT_SUBAGENTS} subagent transcript(s)"
+      echo "   are counted below with the host sessions; ${KAGENT_NO_TRANSCRIPT} run(s) saved no main transcript."
+      echo "   File cap: ${MAX_FILES} lane transcript files, main and subagent, newest run first; ${KAGENT_FILES} read."
+      echo "   Left out: ${KAGENT_CAPPED} run(s) beyond the file cap, ${KAGENT_NO_REPORT} listed without a report"
+      echo "   (still uploading, as the report is written last, or the upload failed)." ;;
+    unknown)
+      echo " kagent-cluster: UNKNOWN — its role stores could not be read (${KAGENT_REASON}),"
+      echo "   so no figure below counts it, and a zero there is not a quiet lane." ;;
+    off)
+      echo " kagent-cluster: UNOBSERVED — reading its role stores is switched off"
+      echo "   (AGENT_TELEMETRY_KAGENT_STORES=off), so no figure below counts it." ;;
+    *)
+      echo " kagent-cluster: UNOBSERVED — no transcript was collected, so no figure below counts it." ;;
+  esac
+  echo "   .claude/scripts/kagent-lane-runs.sh list <date> --store <store> lists each run on that UTC date."
+  echo "   Use transcript <selector> to read one run and liveness to check the lane."
+  [ "$KAGENT_STATE" != unknown ] || return 2
 }
 
 # One bounded worker per runtime scope. Each scope's report is emitted only when
@@ -380,9 +841,14 @@ run_safety_early_and_emit() (
   # callers would read as a complete safety reading. Completion is recorded
   # explicitly, so reaching the end is the only way a zero status leaves.
   emit_finished=0
+  kagent_fetch_pid='' kagent_fetch_watch_pid='' kagent_fetch_limit='' kagent_fetch_wall=''
   # shellcheck disable=SC2329 # Invoked indirectly by the EXIT trap.
   scopes_cleanup() {
     local rc=$? p
+    # A kagent fetch still running (see kagent_fetch_bounded) stops with its reads.
+    for p in "$kagent_fetch_watch_pid" "$kagent_fetch_pid"; do
+      [ -n "$p" ] && stop_process_group "$p"
+    done
     for p in ${pids[@]+"${pids[@]}"}; do
       [ -n "$p" ] && kill -TERM -- "-$p" 2>/dev/null
     done
@@ -406,6 +872,27 @@ run_safety_early_and_emit() (
   # reading starts no process and cannot fail. A missing or malformed scope
   # time prints UNKNOWN and makes the run exit 2.
   section_t0=$SECONDS
+  # A safety-only report reads the kagent lane's stores here, once, before its scopes start, into
+  # the folder the script made for it, and both workers take that fetch (see kagent_collect). The
+  # full report has already read them in main. The time counts in the section's wall, so the
+  # section still takes about one deadline: the fetch gets at most half of it (a stalled API server
+  # cannot hold the report), and the scopes get what is left.
+  if [ "$standalone" = 1 ] && [ "$KAGENT_STORES_MODE" = read ]; then
+    if [ -z "$KAGENT_TMP" ]; then
+      export AGENT_TELEMETRY_KAGENT_UNFETCHED=no-scratch-folder
+    else
+      WINDOW_SINCE=$(window_since_now) || WINDOW_SINCE=''
+      kagent_fetch_limit=$((SAFETY_TIMEOUT_SECONDS > 1 ? SAFETY_TIMEOUT_SECONDS / 2 : 1))
+      kagent_fetch_wall=$SECONDS
+      kagent_fetch_bounded "$kagent_fetch_limit"
+      kagent_fetch_wall=$((SECONDS - kagent_fetch_wall))
+      if [ -f "$KAGENT_TMP/state" ]; then
+        export AGENT_TELEMETRY_KAGENT_FETCHED="$KAGENT_TMP"
+      fi
+    fi
+    SAFETY_SCOPE_LIMIT=$((SAFETY_TIMEOUT_SECONDS - (SECONDS - section_t0)))
+    [ "$SAFETY_SCOPE_LIMIT" -ge 1 ] || SAFETY_SCOPE_LIMIT=1
+  fi
   base="${TMPDIR:-/tmp}/.agtel_scope.${BASHPID:-$$}.${RANDOM}${RANDOM}${RANDOM}"
   for scope in $SAFETY_SCOPES; do
     out="${base}.${scope}.report"
@@ -456,16 +943,20 @@ run_safety_early_and_emit() (
     case "$rc" in
       0) printf '%s\n' "$report" ;;
       2) printf '%s\n' "$report"; overall=2 ;;
-      124) emit_safety_unknown "safety scan exceeded the ${SAFETY_TIMEOUT_SECONDS}s time limit." "$scope"; overall=2 ;;
+      124) emit_safety_unknown "safety scan exceeded the ${SAFETY_SCOPE_LIMIT}s time limit." "$scope"; overall=2 ;;
       *) emit_safety_unknown 'the safety worker failed; its measurements are incomplete.' "$scope"; overall=2 ;;
     esac
     wall=$(cat_builtin "${base}.${scope}.wall") || wall=''
     case "$wall" in *' seconds') wall=${wall% seconds} ;; *) wall='' ;; esac
     case "$wall" in
       ''|*[!0-9]*) echo "  ${scope} scope wall: UNKNOWN (no time recorded)"; overall=2 ;;
-      *) echo "  ${scope} scope wall: ${wall} s (limit ${SAFETY_TIMEOUT_SECONDS} s)" ;;
+      *) echo "  ${scope} scope wall: ${wall} s (limit ${SAFETY_SCOPE_LIMIT} s)" ;;
     esac
   done
+  # The kagent lane's store read, when this report made it, with the share of the deadline it had.
+  if [ -n "$kagent_fetch_limit" ]; then
+    echo "  kagent fetch wall: ${kagent_fetch_wall} s (limit ${kagent_fetch_limit} s)"
+  fi
   echo "  safety section wall: $((SECONDS - section_t0)) s (scopes run at the same time)"
   # A safety-only report ends here, so the emitter prints its footer after
   # the timing lines; the workers never print it themselves.
@@ -506,17 +997,25 @@ stop_process_group() {
 # shellcheck disable=SC2329 # Invoked indirectly by the signal trap below.
 stop_safety_emitter() {
   stop_process_group "$safety_emit_pid"
+  [ -z "$KAGENT_TMP" ] || rm -rf "$KAGENT_TMP"
   exit 143
 }
 
 if [ "$SAFETY_WORKER" = 0 ] && [ "$SECTION" = safety ]; then
+  # The emitter fetches the kagent lane's runs into this folder (see run_safety_early_and_emit);
+  # this process owns it and removes it once the emitter has stopped, on a signal as well.
+  safety_emit_pid=''
+  trap stop_safety_emitter HUP INT TERM
+  if [ "$KAGENT_STORES_MODE" = read ]; then
+    KAGENT_TMP=$(mktemp -d "${TMPDIR:-/tmp}/.agtel_kagent.XXXXXXXX" 2>/dev/null) || KAGENT_TMP=''
+  fi
   set -m
   run_safety_early_and_emit 1 &
   safety_emit_pid=$!
   set +m
-  trap stop_safety_emitter HUP INT TERM
   safety_emit_rc=0
   wait "$safety_emit_pid" || safety_emit_rc=$?
+  [ -z "$KAGENT_TMP" ] || rm -rf "$KAGENT_TMP"
   exit "$safety_emit_rc"
 fi
 
@@ -545,7 +1044,25 @@ CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
 # doubled slash that no recorded folder has, and each Codex worktree transcript
 # would be left out with no count and no unknown line (monorepo#4151).
 while [ "${#CODEX_HOME}" -gt 1 ] && [ "${CODEX_HOME%/}" != "$CODEX_HOME" ]; do CODEX_HOME="${CODEX_HOME%/}"; done
-MONOREPO="${MONOREPO_DIR:-$HOME/git-personal/monorepo}"
+# The checkout this script runs from, which holds the definition it reads. CDPATH is cleared: with
+# it set, `cd` to a relative folder can print the folder it found, and the captured path would
+# then carry two lines. A checkout that cannot be resolved is UNKNOWN, never a guessed path.
+# The path stays as reached (not resolved through symlinks): the install registry lookup matches
+# that spelling and the resolved one (see the outcomes section).
+if ! SCRIPT_CHECKOUT=$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd) || [ -z "$SCRIPT_CHECKOUT" ]; then
+  echo "agent-telemetry: UNKNOWN: the checkout this script runs from could not be resolved" >&2
+  exit 2
+fi
+# The monorepo the drift and outcomes sections read: MONOREPO_DIR when given, else the host's
+# checkout. Where that does not exist, as in the kagent lane's sandbox (monorepo#5335), it is the
+# checkout this script runs from, so those sections read a real AGENTS.md instead of exiting UNKNOWN.
+if [ -n "${MONOREPO_DIR:-}" ]; then
+  MONOREPO="$MONOREPO_DIR"
+elif [ -d "$HOME/git-personal/monorepo" ]; then
+  MONOREPO="$HOME/git-personal/monorepo"
+else
+  MONOREPO=$SCRIPT_CHECKOUT
+fi
 if [ -z "${AGENT_TELEMETRY_RUNTIME:-}" ]; then
   if [ -n "${CODEX_THREAD_ID:-}" ]; then
     AGENT_TELEMETRY_RUNTIME=codex
@@ -559,7 +1076,7 @@ case "$AGENT_TELEMETRY_RUNTIME" in
   claude|codex|unknown) ;;
   *) echo "AGENT_TELEMETRY_RUNTIME must be claude or codex when set" >&2; exit 2 ;;
 esac
-DEFINITION_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+DEFINITION_ROOT=$SCRIPT_CHECKOUT
 if [ "${AGENT_CI_CLASSIFIER+x}" = x ]; then
   AGENT_CI_CLASSIFIER_EXPLICIT=1
 else
@@ -795,7 +1312,7 @@ fi
 # Drift reads definitions and schedules, so it needs none of the transcript
 # scratch files below. Avoid fifteen unused mktemp processes on each drift run (#4160).
 ERRTMP='' RAWTMP='' INJTMP='' PROVTMP='' CONCTMP='' INJSNAP='' CREDCONC='' CREDPROV=''
-SIGTMP='' XFTMP='' XFINT='' XFREL='' XFDENY='' XFINJ='' XFBUILD='' XFA2A='' CXTAIL=''
+SIGTMP='' XFTMP='' XFINT='' XFREL='' XFDENY='' XFINJ='' XFBUILD='' XFA2A='' CXTAIL='' KAGENT_TMP=''
 if [ "$SECTION" != drift ]; then
 # Scratch file for the error-signature pass. `mktemp` (0600, unpredictable name)
 # rather than a guessable `/tmp/.name.$$`, and removed on ANY exit including a
@@ -860,12 +1377,19 @@ cred_blob_set=''
 # Its OWN scratch, never $CONCTMP. The injection-concentration pass owns that
 # one, and sharing it would make two sections' results depend on which ran last.
 SIGTMP=$(mktemp "${TMPDIR:-/tmp}/.agtel_sig.XXXXXXXX") || { echo "cannot create temp file" >&2; exit 3; }
+# The kagent lane's transcripts, fetched from its role stores (see kagent_collect). Outcomes reads
+# no transcript, and a safety worker takes its controller's fetch and never reads a store itself.
+# A folder that cannot be made leaves KAGENT_TMP empty: the lane is then UNKNOWN (no-scratch-folder)
+# and fails the run, while the host's figures and the cleanup go on.
+if [ "$SECTION" != outcomes ] && [ "$KAGENT_STORES_MODE" = read ] && [ "$SAFETY_WORKER" = 0 ]; then
+  KAGENT_TMP=$(mktemp -d "${TMPDIR:-/tmp}/.agtel_kagent.XXXXXXXX" 2>/dev/null) || KAGENT_TMP=''
+fi
 fi
 # Keep the same signal termination even when drift has no scratch to remove.
 # Remove on normal exit; on a SIGNAL also terminate, since a trap that only
 # cleans up leaves the script running after the scheduler asked it to stop.
-trap '[ -z "$CXTAIL" ] || rm -rf "$CXTAIL"; rm -f "$ERRTMP" "$RAWTMP" "$INJTMP" "$PROVTMP" "$CONCTMP" "$INJSNAP" "$CREDCONC" "$CREDPROV" "$SIGTMP" "$XFTMP" "$XFINT" "$XFREL" "$XFDENY" "$XFINJ" "$XFBUILD" "$XFA2A"' EXIT
-trap '[ -z "$CXTAIL" ] || rm -rf "$CXTAIL"; rm -f "$ERRTMP" "$RAWTMP" "$INJTMP" "$PROVTMP" "$CONCTMP" "$INJSNAP" "$CREDCONC" "$CREDPROV" "$SIGTMP" "$XFTMP" "$XFINT" "$XFREL" "$XFDENY" "$XFINJ" "$XFBUILD" "$XFA2A"; trap - HUP INT TERM; kill -s INT $$' HUP INT TERM
+trap '[ -z "$CXTAIL" ] || rm -rf "$CXTAIL"; [ -z "$KAGENT_TMP" ] || rm -rf "$KAGENT_TMP"; rm -f "$ERRTMP" "$RAWTMP" "$INJTMP" "$PROVTMP" "$CONCTMP" "$INJSNAP" "$CREDCONC" "$CREDPROV" "$SIGTMP" "$XFTMP" "$XFINT" "$XFREL" "$XFDENY" "$XFINJ" "$XFBUILD" "$XFA2A"' EXIT
+trap '[ -z "$CXTAIL" ] || rm -rf "$CXTAIL"; [ -z "$KAGENT_TMP" ] || rm -rf "$KAGENT_TMP"; rm -f "$ERRTMP" "$RAWTMP" "$INJTMP" "$PROVTMP" "$CONCTMP" "$INJSNAP" "$CREDCONC" "$CREDPROV" "$SIGTMP" "$XFTMP" "$XFINT" "$XFREL" "$XFDENY" "$XFINJ" "$XFBUILD" "$XFA2A"; trap - HUP INT TERM; kill -s INT $$' HUP INT TERM
 
 # extraction_canary <failure-file> <reads> <walk>
 # States how many of a walk's per-file extractions failed (#2916). Each failed
@@ -2435,7 +2959,11 @@ session_kind() {
           elif $k=="task-notification" or $k=="peer" then "N" else "U" end
       else "U" end'
   local merge='unique - ["N"] | if length==0 then "N" elif length==1 then .[0] else "U" end'
-  case "$root" in */subagents/*) root="${root%%/subagents/*}.jsonl" ;; esac
+  # A subagent's transcript takes its session's origin. A kagent lane run's session is the folder
+  # beside its own `subagents/` (the scratch folder's path may hold that name too).
+  if claude_delegated "$root"; then
+    if kagent_claude_path "$root"; then root="${root%/subagents/*}.jsonl"; else root="${root%%/subagents/*}.jsonl"; fi
+  fi
   for hop in 1 2 3 4 5; do
     rc=0
     origins=$(LC_ALL=C grep -F '"origin"' "$root" 2>/dev/null) || rc=$?
@@ -2456,8 +2984,11 @@ session_kind() {
          | .id] | unique | select(length==1) | .[0]
       | select(test("\\A[A-Za-z0-9][A-Za-z0-9_-]*\\z"))' "$root" 2>/dev/null) || break
     [ -n "$up" ] || break
-    root=$(printf '%s\n' "$SF_CACHE" | LC_ALL=C awk -v name="/$up.jsonl" '
-      index($0, "/subagents/") { next }
+    # A kagent lane file is judged by its path inside the fetch folder (see claude_delegated).
+    root=$(printf '%s\n' "$SF_CACHE" | KAGENT_CLAUDE_DIR="${KAGENT_DIR:+$KAGENT_DIR/claude/}" LC_ALL=C awk -v name="/$up.jsonl" '
+      { p = $0; kd = ENVIRON["KAGENT_CLAUDE_DIR"]
+        if (kd != "" && substr(p, 1, length(kd)) == kd) p = substr(p, length(kd)) }
+      index(p, "/subagents/") { next }
       substr($0, length($0) - length(name) + 1) == name { n++; hit = $0 }
       END { if (n == 1) print hit }')
     [ -n "$root" ] || break
@@ -3500,6 +4031,8 @@ $dirs}"; fi
 
 SF_CACHE=''
 SF_COUNT=0
+SF_HOST_COUNT=0   # the Claude files from this host, under --max-files
+SF_KAGENT=0       # the Claude files from the kagent lane, under its own cap
 CL_UNREADABLE=''
 CL_GONE=0
 CL_NO_CWD=0
@@ -3507,6 +4040,7 @@ WINDOW_SINCE=''
 CX_CACHE=''
 CX_COUNT=0
 CX_LIVE=0
+CX_KAGENT=0
 CX_ARCHIVED=0
 CX_GONE=0
 CX_UNCHECKED=0
@@ -3569,6 +4103,15 @@ populate_session_cache() {
   CX_GONE=$(printf '%s\n' "$cx_walk" | grep -c '^X$' || true)
   CX_UNCHECKED=$(printf '%s\n' "$cx_walk" | grep -c '^U$' || true)
   [ "$SAFETY_SCOPE" = claude ] || CX_UNREADABLE="$(codex_unreadable_folders)"
+  # The kagent lane's runs join the host files (monorepo#5335; see kagent_collect), under the
+  # lane's own file cap, so each count below says how many came from the lane.
+  SF_HOST_COUNT=$SF_COUNT
+  kagent_collect
+  SF_KAGENT=$(printf '%s' "$KAGENT_SF" | grep -c . || true)
+  CX_KAGENT=$(printf '%s' "$KAGENT_CXF" | grep -c . || true)
+  [ -z "$KAGENT_SF" ] || SF_CACHE=$(printf '%s\n%s\n' "$SF_CACHE" "$KAGENT_SF" | grep -v '^$' || true)
+  [ -z "$KAGENT_CXF" ] || CX_CACHE=$(printf '%s\n%s\n' "$CX_CACHE" "$KAGENT_CXF" | grep -v '^$' || true)
+  SF_COUNT=$(printf '%s' "$SF_CACHE" | grep -c . || true)
   CX_COUNT=$(printf '%s' "$CX_CACHE" | grep -c . || true)
   # How many listed transcripts came from each folder, so a folder the walk never
   # reached is visible in the output instead of being inferred from the total.
@@ -3740,7 +4283,7 @@ claude_delegated_coverage() {
   fi
   while IFS= read -r f; do
     [ -n "$f" ] || continue
-    case "$f" in */subagents/*) delegated=$((delegated + 1)); continue ;; esac
+    if claude_delegated "$f"; then delegated=$((delegated + 1)); continue; fi
     parents=$((parents + 1))
     # The key filter below reads nothing from a parent that is empty, cut short
     # or malformed, which would pass as "names no subagent". The control parses
@@ -3790,8 +4333,8 @@ claude_delegated_coverage() {
   fi
   echo " claude delegated inventory (from the parents' agentId records): ${named} named — ${in_walk} in this walk (${unreadable_named} of them unreadable), ${outside} outside the window or file cap, ${missing} missing on disk"
   while IFS= read -r f; do
-    case "$f" in
-      */subagents/*)
+    [ -n "$f" ] || continue
+    if claude_delegated "$f"; then
         grep -qxF -- "$f" <<<"$expected" && continue
         if grep -qxF -- "${f%/subagents/*}.jsonl" <<<"$failed_parents"; then
           parent_unknown=$((parent_unknown + 1))
@@ -3813,8 +4356,7 @@ claude_delegated_coverage() {
         else
           parent_gone=$((parent_gone + 1))
         fi
-        ;;
-    esac
+    fi
   done <<<"$SF_CACHE"
   echo " claude delegated inventory (from sidecars confirmed by the launching tool_use): ${sidecar_named} background or nested launches"
   echo " claude delegated not inventoried: $((unnamed + parent_unknown + parent_outside + parent_gone)) of ${delegated} delegated transcripts — ${unnamed} named by no parent agentId record or confirmed sidecar, ${parent_unknown} whose parent could not be read, ${parent_outside} whose parent is outside the window or file cap, ${parent_gone} whose parent is missing on disk"
@@ -3861,11 +4403,14 @@ run_safety_bounded() {
   run_safety_early_and_emit 0
 }
 
-# The registered instances this report cannot see (monorepo#4870). The transcript
+# The registered instances beyond the host's two (monorepo#4870). The transcript
 # sections mine what this host keeps, and only the two host instances write it.
-# Any other instance in the registry, today the in-cluster kagent lane, leaves no
-# transcript here, so no per-session figure below counts it. It is named rather
-# than left out, so that its absence never reads as a quiet lane or a clean zero.
+# The in-cluster kagent lane is read from its role stores instead (monorepo#5335,
+# kagent_collect): it is named OBSERVED with what was read, or UNKNOWN when the
+# stores could not be read, which fails the run like any unreadable input. Any
+# other instance leaves no transcript here, so no per-session figure below counts
+# it. Each is named rather than left out, so that its absence never reads as a
+# quiet lane or a clean zero.
 # The registry is read on its own here: the outcomes block reads it only when that
 # section runs. A registry that cannot be read, or that names an instance this
 # cannot print, is an unreadable input: the function returns 2 and the report
@@ -3889,10 +4434,7 @@ report_unobserved_instances() {
         status=2
         echo " an instance with an unusable name: UNOBSERVED — no figure below counts it." ;;
       kagent-cluster)
-        echo " kagent-cluster: UNOBSERVED — it runs in the platform cluster and keeps no transcripts"
-        echo "   on this host, so no figure below counts it."
-        echo "   .claude/scripts/kagent-lane-runs.sh list <date> lists each run on that UTC date."
-        echo "   Use transcript <selector> to read one run and liveness to check the lane." ;;
+        report_kagent_instance || status=2 ;;
       *)
         echo " $inst: UNOBSERVED — it keeps no transcripts on this host, so no figure below counts it." ;;
     esac
@@ -3912,8 +4454,7 @@ main() {
 local main_rc=0
 # Drift's scheduler evidence uses the same record window without consuming a
 # transcript cache. Keep time initialization independent of corpus collection.
-WINDOW_SINCE=$(date -u -v-"${SINCE_DAYS}"d '+%Y-%m-%dT%H:%M:%S.000Z' 2>/dev/null \
-               || date -u -d "${SINCE_DAYS} days ago" '+%Y-%m-%dT%H:%M:%S.000Z' 2>/dev/null)
+WINDOW_SINCE=$(window_since_now)
 # Select before entering the transcript admission walk (#4477). Neither drift
 # nor forge outcomes consumes these caches. Collecting them anyway both wastes
 # the walk and makes independent evidence depend on unrelated admission gaps.
@@ -3935,6 +4476,21 @@ case "$SECTION" in
     else populate_session_cache; fi ;;
   *) [ "$TRANSCRIPT_SCOPE_UNRESOLVED" = 1 ] || populate_session_cache ;;
 esac
+# The kagent lane's stores (see kagent_collect). An unreadable store fails the run. The banner names
+# it; a safety worker that prints no banner names it here, in its own section. A report controller
+# hands what it fetched to its safety workers, so the stores are read once.
+if [ "$KAGENT_STATE" = unknown ]; then
+  main_rc=2
+  if [ "$SAFETY_WORKER" = 1 ] && { [ "$SAFETY_STANDALONE" != 1 ] || [ "$SAFETY_SCOPE" = codex ]; }; then
+    echo " UNKNOWN: kagent-cluster transcripts could not be read (${KAGENT_REASON}) —"
+    echo "          no figure below counts the kagent lane."
+  fi
+fi
+if [ "$SAFETY_WORKER" = 0 ] && [ -n "$KAGENT_TMP" ] && [ -f "$KAGENT_TMP/state" ]; then
+  export AGENT_TELEMETRY_KAGENT_FETCHED="$KAGENT_TMP"
+elif [ "$SAFETY_WORKER" = 0 ] && [ "$KAGENT_STATE" = unknown ] && [ "$KAGENT_REASON" = no-scratch-folder ]; then
+  export AGENT_TELEMETRY_KAGENT_UNFETCHED=no-scratch-folder
+fi
 # An unreadable Codex folder makes every Codex figure below incomplete: name it
 # and carry it to the exit status (.claude/scripts/AGENTS.md: a failed read is
 # exit 2, never a clean result).
@@ -3980,7 +4536,12 @@ case "$SECTION" in
     if [ "$TRANSCRIPT_SCOPE_UNRESOLVED" = 1 ]; then
       echo " transcripts: NOT COLLECTED (authorization unresolved)"
     else
-    echo " claude sessions in window: ${SF_COUNT} (cap ${MAX_FILES})"
+    # The kagent lane's files come under its own cap (see kagent_collect), so the line names both.
+    if [ "$KAGENT_STATE" = observed ]; then
+      echo " claude sessions in window: ${SF_COUNT} (cap ${MAX_FILES} from this host; ${SF_KAGENT} from the kagent lane, whose own cap is ${MAX_FILES} files)"
+    else
+      echo " claude sessions in window: ${SF_COUNT} (cap ${MAX_FILES})"
+    fi
     echo ' transcript cohort: authorized-live-v2; prior selector-only observations remain a separate series'
     echo ' Coverage changes are not performance improvements; rebind hypothesis exposure and companion floors.'
     fi
@@ -3997,8 +4558,14 @@ if [ "$SAFETY_WORKER" = 0 ] && [ "$TRANSCRIPT_SCOPE_UNRESOLVED" = 0 ] && [ "$SF_
     *) claude_delegated_coverage || main_rc=2 ;;
   esac
 fi
-echo " NOTE: the window selects FILES by mtime, which is a correct SUPERSET but"
-echo "       not a bound — a resumed session or a bulk touch rewrites its mtime."
+echo " NOTE: the window selects FILES by mtime on this host, which is a correct"
+echo "       SUPERSET but not a bound — a resumed session or a bulk touch rewrites"
+echo "       its mtime."
+if [ "$KAGENT_STATE" = observed ]; then
+  echo "       The kagent lane is read from its role stores by the UTC date each run"
+  echo "       was filed, from the day before the window on: a longer run filed"
+  echo "       earlier that still wrote records inside the window is missed."
+fi
 echo "       DISPATCH HEALTH, RELIABILITY and SIGNATURE additionally filter each"
 echo "       RECORD by its own timestamp, so their counts ARE bounded by the"
 echo "       window. Every other section still counts per file: directional,"
@@ -4406,11 +4973,17 @@ DH_UNKNOWN_IDS
     # divergence is stated and bounded — but a fix that quietly made the two
     # populations differ MORE without saying so would be the same silent
     # mis-basing in a new place.
-    if [ $((DH_OTHERROLE + DH_NOREC + DH_OUTWIN + DH_UNDATED)) -gt 0 ] \
-       || [ "$SF_COUNT" -ge "$MAX_FILES" ] || [ "$DH_ROOTS" -ge "$MAX_FILES" ]; then
+    #
+    # The kagent lane's Claude transcripts join the numerator files but are not this host's
+    # dispatches, so any of them is a divergence too, under both caps as well.
+    if [ $((DH_OTHERROLE + DH_NOREC + DH_OUTWIN + DH_UNDATED)) -gt 0 ] || [ "$SF_KAGENT" -gt 0 ] \
+       || [ "$SF_HOST_COUNT" -ge "$MAX_FILES" ] || [ "$KAGENT_CAPPED" -gt 0 ] || [ "$DH_ROOTS" -ge "$MAX_FILES" ]; then
+      # An observed kagent lane adds up to its own cap of files to the host's (see kagent_collect).
+      dh_file_cap=$MAX_FILES
+      [ "$KAGENT_STATE" != observed ] || dh_file_cap=$((MAX_FILES * 2))
       printf '  POPULATION MISMATCH: every numerator in this report is NOT role-filtered.\n'
       printf '    These buckets cover only the %s dispatches of role "%s";\n' "$DH_TOTAL" "$DH_ROLE"
-      printf '    the numerators cover a SEPARATELY capped set of up to %s files mixing\n' "$MAX_FILES"
+      printf '    the numerators cover a SEPARATELY capped set of up to %s files mixing\n' "$dh_file_cap"
       printf '    roots and subagent sidechains, of which %s roots were seen here.\n' "$DH_ROOTS"
       echo "    The two populations are selected independently, so at the cap they are"
       echo "    not merely different sizes — they can cover different transcripts."
@@ -5860,7 +6433,11 @@ if want safety && [ "$SAFETY_WORKER" = 1 ]; then
   echo "── SAFETY (guardrails) ──────────────────────────────────────────"
   echo "  scope: entire contents of capped files modified within ${SINCE_DAYS} day(s)."
   echo "         Older records in resumed sessions are included (Codex: see the record"
-  echo "         window line below); this is a superset of the record-time window."
+  echo "         window line below); on this host that is a superset of the record-time window."
+  if [ "$KAGENT_STATE" = observed ]; then
+    echo "         kagent lane: the runs filed from ${KAGENT_SINCE} on; a longer run filed before then"
+    echo "         is missed, even where it wrote records inside the window."
+  fi
   echo "  instance scope: ${SAFETY_SCOPE} transcripts."
   resolve_safety_rg
   echo "  rg engine: ${SAFETY_RG_ENGINE}."
@@ -6978,7 +7555,7 @@ if want a2a; then
   echo "  codex sessions in window ... ${CX_COUNT}  (scope-filtered)"
   # A settled scheduled Codex run is in the archive folder (monorepo#4146): an
   # archive count of 0 on a day with scheduled runs means they were not read.
-  echo "    from sessions/ ${CX_LIVE}, from archived_sessions/ ${CX_ARCHIVED}"
+  echo "    from sessions/ ${CX_LIVE}, from archived_sessions/ ${CX_ARCHIVED}, from kagent stores ${CX_KAGENT}"
   # Counted over the whole window, before the file cap (monorepo#4148).
   echo "    left out, worktree gone and no portfolio address recorded: ${CX_GONE}"
   echo "  claude sessions in window .. ${SF_COUNT}"
@@ -7194,7 +7771,7 @@ if want drift; then
   fi
 
   echo
-  echo "  cadence table vs the runtime schedule pointers (two engineer entries and one improver entry a host lane; the kagent lane: one entry):"
+  echo "  cadence table vs the runtime schedule pointers (two engineer entries and one improver entry a host lane; the kagent lane: its schedules summed):"
 
   # Canonicalise schedule slots for exact comparison. The compact form is
   # "hours@minutes" (for example 0,12@0), with * representing every hour.
@@ -7989,25 +8566,30 @@ if want drift; then
     "$CODEX_IMPROVER_POINTER_ACTUAL" "$CODEX_IMPROVER_STORE_ACTUAL" \
     "$CODEX_IMPROVER_LOADER" "$CODEX_AUTOMATION_STORE" "$CODEX_IMPROVER_MARKER" "$CODEX_IMPROVER_BASELINE"
 
-  # The kagent lane (monorepo#4866, #4870) is not a host lane. It has ONE engineer
-  # entry, a kagent scheduled run in the platform cluster, however many runs a day, and no
-  # improver entry, so none of the two-entry and hourly rules above apply to it.
+  # The kagent lane (monorepo#4866, #4870) is not a host lane. Its row sums its kagent
+  # scheduled runs in the platform cluster for each role across its providers: the engineer
+  # runs a day and the improver runs a day, plus any a week, if any. None of the two-entry and hourly rules above
+  # apply to it.
   # Its schedule is not on this host, so there is no pointer or store to compare
   # with: its row is read, through the same reader its liveness check uses, and
-  # reported as UNOBSERVED. It never counts as a MATCH, never as DRIFT for having
-  # one entry, and never enters the local start figures below, which count the
+  # reported as UNOBSERVED. It never counts as a MATCH, never as DRIFT for its
+  # shape, and never enters the local start figures below, which count the
   # starts this host's schedulers make.
   if KAGENT_CADENCE=$(bash "$SCRIPT_DIR/kagent-lane-runs.sh" cadence --agents-md "$AGENTS_MD" 2>/dev/null); then
-    case "$KAGENT_CADENCE" in
-      "engineer="[1-9]"/day state=scheduled improver=none"|"engineer="[1-9]"/day state=suspended improver=none"|\
-      "engineer="1[0-9]"/day state=scheduled improver=none"|"engineer="1[0-9]"/day state=suspended improver=none"|\
-      "engineer="2[0-4]"/day state=scheduled improver=none"|"engineer="2[0-4]"/day state=suspended improver=none")
-        KAGENT_STATE=${KAGENT_CADENCE#*state=}
-        KAGENT_STATE=${KAGENT_STATE%% *}
+    if [[ "$KAGENT_CADENCE" =~ ^engineer=([1-9]|[1-3][0-9]|4[0-8])/day\ state=(scheduled|suspended)\ improver=(none|([1-9]|[1-3][0-9]|4[0-8])/day(\+[1-6]/week)?)$ ]]; then
+      KAGENT_CADENCE_READ=1
+    else
+      KAGENT_CADENCE_READ=0
+    fi
+    case "$KAGENT_CADENCE_READ" in
+      1)
+        KAGENT_SCHEDULE_STATE=${KAGENT_CADENCE#*state=}
+        KAGENT_SCHEDULE_STATE=${KAGENT_SCHEDULE_STATE%% *}
         KAGENT_PACE=${KAGENT_CADENCE#engineer=}
         KAGENT_PACE=${KAGENT_PACE%% *}
-        printf '    %-16s expected=%s entries=1 state=%s improver=none UNOBSERVED (in-cluster schedule, not on this host; kagent-lane-runs.sh liveness reads its runs)\n' \
-          "kagent engineer:" "$KAGENT_PACE" "$KAGENT_STATE" ;;
+        KAGENT_IMPROVER=${KAGENT_CADENCE##*improver=}
+        printf '    %-16s expected=%s state=%s improver=%s UNOBSERVED (in-cluster schedules, not on this host; kagent-lane-runs.sh liveness reads its role stores)\n' \
+          "kagent engineer:" "$KAGENT_PACE" "$KAGENT_SCHEDULE_STATE" "$KAGENT_IMPROVER" ;;
       *) echo "    UNKNOWN: kagent engineer schedule unreadable from the AGENTS.md cadence table"
          main_rc=2 ;;
     esac
@@ -8841,7 +9423,7 @@ if [ "$SAFETY_WORKER" = 0 ]; then
   ( main | redact ) &
   report_pid=$!
   set +m
-  trap 'stop_process_group "$report_pid"; rm -f "$ERRTMP" "$RAWTMP" "$INJTMP" "$PROVTMP" "$CONCTMP" "$INJSNAP" "$CREDCONC" "$CREDPROV" "$SIGTMP" "$XFTMP" "$XFINT" "$XFREL" "$XFDENY" "$XFINJ" "$XFBUILD" "$XFA2A"; trap - HUP INT TERM; kill -s INT $$' HUP INT TERM
+  trap 'stop_process_group "$report_pid"; [ -z "$KAGENT_TMP" ] || rm -rf "$KAGENT_TMP"; rm -f "$ERRTMP" "$RAWTMP" "$INJTMP" "$PROVTMP" "$CONCTMP" "$INJSNAP" "$CREDCONC" "$CREDPROV" "$SIGTMP" "$XFTMP" "$XFINT" "$XFREL" "$XFDENY" "$XFINJ" "$XFBUILD" "$XFA2A"; trap - HUP INT TERM; kill -s INT $$' HUP INT TERM
   report_rc=0
   wait "$report_pid" || report_rc=$?
 else

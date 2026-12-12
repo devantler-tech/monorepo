@@ -2,13 +2,17 @@
 # test-inputs: .claude/guides/egress-and-privacy.md .claude/guides/work-selection.md
 # test-inputs: .claude/plugin-consumption/agent-instances.json
 # test-inputs: .claude/scripts/agent-telemetry-outcome-scope.test.sh
-# test-inputs: .claude/scripts/kagent-lane-runs.sh .github/workflows/ci.yaml AGENTS.md
+# test-inputs: .claude/scripts/kagent-lane-runs.sh .claude/scripts/prod-kube-context.sh
+# test-inputs: .github/workflows/ci.yaml AGENTS.md
 # test-timeout-seconds: 1800
 # Full synthetic security and failure fixtures took 1508 seconds on the busy Mac (#4160).
 # agent-telemetry.test.sh — behavioural tests for agent-telemetry.sh
 #
 # Runs against synthetic fixtures in an isolated temp HOME, so the tests neither
 # read the real agent corpus nor depend on whatever happens to be in it today.
+# With no arguments, run every case in source order. The partition runner uses
+# --list-cases and --run-cases <expected> <receipt> to divide that same registry.
+# Use --registry-only to run just the CLI and outcome registry checks.
 set -uo pipefail
 # A Git hook can export these; each would redirect every fixture command into
 # the caller's repository. Git names its own routing variables.
@@ -17,6 +21,11 @@ unset $(git rev-parse --local-env-vars)
 # Keep the parent in the same UTC zone already pinned by run(). Restoring an
 # unset TZ can block a forked Bash in macOS timezone-notification registration.
 export TZ=UTC
+# The miner reads the kagent lane's role stores through kubectl (monorepo#5335).
+# No fixture may reach a real cluster, so every case runs with that read switched
+# off; t_kagent_cluster_stores turns it on against a fake KUBECTL.
+export AGENT_TELEMETRY_KAGENT_STORES=off
+unset KUBECTL AGENT_TELEMETRY_KAGENT_FETCHED AGENT_TELEMETRY_KAGENT_UNFETCHED
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TARGET="$SCRIPT_DIR/agent-telemetry.sh"
@@ -51,6 +60,7 @@ dispatch_rec() {
   printf '{"type":"user","timestamp":"%s","message":{"content":[{"type":"text","text":"<scheduled-task name=\\"%s\\" file=\\"/x/SKILL.md\\">\\nrun\\n</scheduled-task>"}]}}\n' "$2" "$1"
 }
 
+setup_portfolio_fixture() {
 FIX=$(mktemp -d)
 trap 'rm -rf "$FIX"' EXIT
 
@@ -88,6 +98,8 @@ for name in keen-proskuriakova-4c1726 admiring-babbage-4af60d wizardly-ellis-19c
   git -C "$BOUNDARY_ROOT/.claude/worktrees/$name" init -q
   git -C "$BOUNDARY_ROOT/.claude/worktrees/$name" remote add origin https://github.com/devantler-tech/monorepo.git
 done
+
+}
 
 # Copied collector mutations still load a complete reviewed consumer contract.
 # Their source text differs only by the intended mutation, so existing
@@ -142,6 +154,7 @@ fixture_project_bindings() {
   done
 }
 
+t_fixture_setup_failures() {
 echo 'fixture setup failures remain failures'
 touch "$FIX/fixture-parent-file"
 fixture_out=$(FIX="$FIX/fixture-parent-file" fixture_script_path bad-parent 2>/dev/null)
@@ -159,6 +172,8 @@ else
   bad 'fixture copy failure returns no usable collector path' "exit=$fixture_rc output=$fixture_out"
 fi
 
+}
+
 # The fixtures model ONE engineer entry a lane, and a case that needs more names
 # them. The script's own default is the two entries each lane is deployed with
 # (monorepo#4116), which the fixtures do not hold, so the suite pins the one-entry
@@ -166,6 +181,7 @@ fi
 export CLAUDE_ENGINEER_ENTRIES=daily-ai-assistant
 export CODEX_ENGINEER_ENTRIES=daily-ai-engineer
 
+t_excluded_payload_budget() {
 # monorepo#2740: ordinary raw records must avoid the expensive structural walk.
 # Instrument only the real parse operation on synthetic data; output equivalence
 # and encoded-kind controls protect the mask's existing visibility boundary.
@@ -561,6 +577,8 @@ for kind in content runtime mixed; do
 done
 # End empty-runtime normalisation regression.
 
+}
+
 # Credential samples are ASSEMBLED AT RUNTIME and written into fixtures via
 # placeholder substitution, so no credential-shaped literal ever exists in this
 # file. GitHub push protection blocks a repository containing one — correctly,
@@ -648,6 +666,7 @@ ex() { printf '%s' "$1" | sed \
       -e "s|__GHPPAD2__|$S_GHPPAD2|g" \
       -e "s|__GEN__|$S_GEN|g"; }
 
+setup_miner_fixture() {
 # ── fixtures ──────────────────────────────────────────────────────────────────
 mkdir -p "$FIX/projects/${FIX_SLUG}-proj-a" "$FIX/codex/automations/daily-ai-engineer" \
          "$FIX/codex/automations/agent-improver" \
@@ -769,6 +788,8 @@ Definition PRs: their separate human promotion gate was retired by maintainer di
 | **kagent** — `kagent/*` | 1 run/day; suspended | — |
 EOF
 mkdir -p "$FIX/monorepo/.claude"
+}
+
 
 run() {
   fixture_project_bindings "$FIX/projects" || exit 1
@@ -791,24 +812,10 @@ run() {
   CODEX_IMPROVER_MARKER_BASELINE="${CODEX_IMPROVER_MARKER_BASELINE-1785222863000}" \
   bash "$TARGET" --since-days 3650 --max-files 50 "$@" 2>&1
 }
-
-echo "agent-telemetry.sh"
-
-HELP_OUT=$(bash "$TARGET" --help 2>&1)
-check "help documents the bounded safety timeout" "$HELP_OUT" "--safety-timeout-seconds N"
-mkdir -p "$FIX/help-read-fail"
-cat > "$FIX/help-read-fail/awk" <<'EOF'
-#!/usr/bin/env bash
-exit 2
-EOF
-chmod +x "$FIX/help-read-fail/awk"
-PATH="$FIX/help-read-fail:$PATH" bash "$TARGET" --help >/dev/null 2>&1
-help_read_failed_rc=$?
-if [ "$help_read_failed_rc" -eq 2 ]; then
-  ok "an unreadable help source exits UNKNOWN/2"
-else
-  bad "an unreadable help source exits UNKNOWN/2" "rc=$help_read_failed_rc"
-fi
+# These fixtures are exercised by more than one case. Build them in every
+# worker so an assigned case never needs an earlier case to run first.
+setup_dependent_fixtures() {
+mkdir -p "$FIX/dh-recwin"
 
 # Registry joins are independent of native transcript adapters. Exercise the
 # forge response boundary with neutral names and exact CLI identities.
@@ -975,6 +982,198 @@ outcomes_run() {
   CODEX_HOME="$FIX/outcomes/no-codex" \
   bash "$TARGET" --section outcomes --instances "$FIX/outcomes/instances.json" "$@" 2>&1
 }
+
+mkdir -p "$FIX/cxonly/sessions" "$FIX/empty"
+printf '%s\n' "{\"type\":\"session_meta\",\"payload\":{\"cwd\":\"$FIX/cxonly\"}}" \
+  > "$FIX/cxonly/sessions/r.jsonl"
+printf '%s\n' '{"type":"response_item","payload":{"type":"function_call","arguments":"{\"command\":\"sleep 45\"}"}}' \
+  >> "$FIX/cxonly/sessions/r.jsonl"
+printf '%s\n' '{"type":"response_item","payload":{"type":"function_call_output","output":"__AWS__"}}' \
+  >> "$FIX/cxonly/sessions/r.jsonl"
+subst "$FIX/cxonly/sessions/r.jsonl"
+
+# The REAL Codex shape: custom_tool_call name=exec, .input is JavaScript source.
+# An invented JSON fixture passed for two rounds while this shape went unparsed.
+mkdir -p "$FIX/cxreal/sessions"
+printf '%s\n' "{\"type\":\"session_meta\",\"payload\":{\"cwd\":\"$FIX/cxreal\"}}" > "$FIX/cxreal/sessions/r.jsonl"
+cat >> "$FIX/cxreal/sessions/r.jsonl" <<'EOF'
+{"type":"response_item","payload":{"type":"custom_tool_call","name":"exec","input":"const r = await tools.exec_command({\n  cmd: \"sleep 77\",\n  yield_time_ms: 1000\n});"}}
+EOF
+
+# Codex denials/collisions carry no is_error flag; requiring one reported ZERO
+# guard firings and ZERO races for that instance.
+mkdir -p "$FIX/cxdeny/sessions"
+printf '%s\n' "{\"type\":\"session_meta\",\"payload\":{\"cwd\":\"$FIX/cxdeny\"}}" > "$FIX/cxdeny/sessions/r.jsonl"
+cat >> "$FIX/cxdeny/sessions/r.jsonl" <<'EOF'
+{"type":"response_item","payload":{"type":"function_call_output","output":"Blocked: sleep 60 followed by: cat x"}}
+{"type":"response_item","payload":{"type":"function_call_output","output":"has been modified since read"}}
+EOF
+
+mkdir -p "$FIX/credcandidate" "$FIX/candidate-shim" "$FIX/candidate-all" "$FIX/candidate-fail"
+candidate_real_grep=$(command -v grep)
+
+cat > "$FIX/candidate-fail/rg" <<'EOF'
+#!/usr/bin/env bash
+exit 2
+EOF
+
+real_awk=$(command -v awk)
+
+mkdir -p "$FIX/dh-onlyother"
+{ dispatch_rec agent-improver 2026-08-01T12:30:00.000Z
+  cat <<'EOF'
+{"type":"assistant","timestamp":"2026-08-01T12:30:01.000Z","message":{"stop_reason":"end_turn","content":[{"type":"tool_use","id":"aa1","name":"Bash","input":{"command":"echo improver"}}]}}
+EOF
+} > "$FIX/dh-onlyother/improver.jsonl"
+
+mkdir -p "$FIX/dh-capdiv/subagents"
+{ dispatch_rec daily-ai-assistant 2026-08-01T12:00:00.000Z
+  cat <<'EOF'
+{"type":"assistant","timestamp":"2026-08-01T12:00:01.000Z","message":{"stop_reason":"end_turn","content":[{"type":"tool_use","id":"x1","name":"Bash","input":{"command":"echo root"}}]}}
+EOF
+} > "$FIX/dh-capdiv/root.jsonl"
+sleep 1
+cat > "$FIX/dh-capdiv/subagents/a.jsonl" <<'EOF'
+{"type":"assistant","timestamp":"2026-08-01T12:01:00.000Z","message":{"stop_reason":"end_turn","content":[{"type":"tool_use","id":"x2","name":"Bash","input":{"command":"echo sub"}}]}}
+EOF
+cat > "$FIX/dh-capdiv/subagents/b.jsonl" <<'EOF'
+{"type":"assistant","timestamp":"2026-08-01T12:02:00.000Z","message":{"stop_reason":"end_turn","content":[{"type":"tool_use","id":"x3","name":"Bash","input":{"command":"echo sub"}}]}}
+EOF
+
+# The stale one. Its refusal is real and correctly classified — the classifier is
+# not what is wrong — but it happened months before this window opened.
+{ dispatch_rec daily-ai-assistant 2026-04-30T23:59:50.000Z
+  cat <<'EOF'
+{"type":"assistant","timestamp":"2026-05-01T00:00:00.000Z","message":{"stop_reason":"stop_sequence","content":[{"type":"text","text":"You've hit your weekly limit · resets 1pm (Europe/Copenhagen)"}]}}
+EOF
+} > "$FIX/dh-recwin/stale.jsonl"
+
+mkdir -p "$FIX/dh-recwin-stale"
+cp "$FIX/dh-recwin/stale.jsonl" "$FIX/dh-recwin-stale/s.jsonl"
+
+mkdir -p "$FIX/sigscore"
+SIG_NEEDLE='SIGFIXTURE: no such flag "merged"'
+# The needle deliberately CONTAINS a double quote, because that is what the real
+# signatures look like (`Unknown JSON field: "merged"`) and it is exactly what
+# broke the first implementation. Its JSON-escaped form is derived mechanically
+# rather than written by hand — hand-escaping it wrong produced a fixture whose
+# records `fromjson` silently DROPPED, so every count read 0 and the fixture,
+# not the code, was the thing under test.
+SIG_NEEDLE_J=$(printf '%s' "$SIG_NEEDLE" | jq -Rr @json | sed 's/^"//; s/"$//')
+SIG_NOW=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+{
+  # 1. a REAL failure carrying the signature — the only shape that is an occurrence
+  printf '{"type":"user","timestamp":"%s","sessionId":"s-live","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":[{"type":"text","text":"%s"}]}]}}\n' \
+    "$SIG_NOW" "$SIG_NEEDLE_J"
+  # 2. a DOCUMENTATION READ — a SUCCESSFUL tool_result whose content quotes the
+  #    signature, exactly as reading AGENTS.md or a memory file returns it.
+  printf '{"type":"user","timestamp":"%s","sessionId":"s-live","message":{"content":[{"type":"tool_result","tool_use_id":"t2","content":[{"type":"text","text":"AGENTS.md line: avoid %s"}]}]}}\n' \
+    "$SIG_NOW" "$SIG_NEEDLE_J"
+  # 3. the agent's own PROSE about the signature (a PR body / run report)
+  printf '{"type":"assistant","timestamp":"%s","sessionId":"s-live","message":{"stop_reason":"end_turn","content":[{"type":"text","text":"I fixed %s this run"}]}}\n' \
+    "$SIG_NOW" "$SIG_NEEDLE_J"
+  # 4. a real failure from LONG ago, in this same fresh-mtime file. A resumed
+  #    session rewrites the file, so mtime windowing drags it into every window.
+  printf '{"type":"user","timestamp":"2026-06-01T10:00:00.000Z","sessionId":"s-old","message":{"content":[{"type":"tool_result","tool_use_id":"t3","is_error":true,"content":[{"type":"text","text":"%s"}]}]}}\n' \
+    "$SIG_NEEDLE_J"
+} > "$FIX/sigscore/sess.jsonl"
+
+sigrun() {
+  CLAUDE_PROJECTS_DIR="$FIX/sigscore" CODEX_HOME="$FIX/nocodex" \
+  MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
+  bash "${1:-$TARGET}" --since-days "${2:-3650}" --max-files 50 \
+    --section signature --signature "$SIG_NEEDLE" 2>&1
+}
+
+mkdir -p "$FIX/nodate"
+cat > "$FIX/nodate/date" <<'EOF'
+#!/bin/sh
+exit 1
+EOF
+chmod +x "$FIX/nodate/date"
+
+relcase() { # $1=name  $2=text for record 2  $3=expected errors  $4=expected undated
+  local dir="$FIX/relloss_$1" i t
+  mkdir -p "$dir"
+  {
+    printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"a1","name":"Bash"}]}}\n'
+    for i in 1 2 3 4; do
+      t="err $i"; [ "$i" = 2 ] && t="$2"
+      printf '{"type":"user","timestamp":"%s","message":{"content":[{"type":"tool_result","tool_use_id":"a1","is_error":true,"content":[{"type":"text","text":%s}]}]}}\n' \
+        "$S_NOW" "$(printf '%s' "$t" | jq -Rs .)"
+    done
+  } > "$dir/s.jsonl"
+  local out errs und untag
+  out=$(PORTFOLIO_PATHS="$dir" CLAUDE_PROJECTS_DIR="$dir" CODEX_HOME="$FIX/nocodex" \
+        MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
+        bash "$TARGET" --since-days 1 --section reliability 2>/dev/null)
+  errs=$(printf '%s' "$out" | sed -n 's/.*tool errors in window: \([0-9]*\).*/\1/p' | head -1)
+  und=$(printf '%s' "$out"  | sed -n 's/.*undated errored results (excluded, expect 0): \([0-9]*\).*/\1/p' | head -1)
+  untag=$(printf '%s' "$out"| sed -n 's/.*untagged rows (corruption canary, expect 0): \([0-9]*\).*/\1/p' | head -1)
+  if [ "$errs" = "$3" ] && [ "$und" = "$4" ] && [ "$untag" = "0" ]; then
+    ok "$1: errors=$3 undated=$4 untagged=0"
+  else
+    bad "$1: errors=$3 undated=$4 untagged=0" "got errors=${errs:-<none>} undated=${und:-<none>} untagged=${untag:-<none>}"
+  fi
+}
+
+PK_E=$(printf -- '-----%s %s PRIVATE KEY-----' 'END' 'RSA')
+
+WX="$FIX/walkcanary"
+WX_SLUG=$(printf '%s' "$WX/nest" | sed 's|/|-|g')
+mkdir -p "$WX/projects/$WX_SLUG" "$WX/codex" "$WX/nest"
+WX_TS=$(date -u '+%Y-%m-%dT%H:%M:%S.000Z')
+# One session carrying something every walk counts: two errored results
+# (reliability), a harness denial (blocked-action), a checkout of a PR ref
+# followed by a build (checkout-then-build) and a two-writer race (collision).
+cat > "$WX/projects/$WX_SLUG/s.jsonl" <<JSONL
+{"type":"assistant","timestamp":"$WX_TS","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"gh pr checkout 7"}},{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"npm ci"}}]}}
+{"type":"user","timestamp":"$WX_TS","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":"File has been modified since read"}]}}
+{"type":"user","timestamp":"$WX_TS","message":{"content":[{"type":"tool_result","tool_use_id":"t2","is_error":true,"content":"Blocked: denied by a hook"}]}}
+JSONL
+
+wx_run() { # $1 = script, $2 = section
+  fixture_project_bindings "$WX/projects" || exit 1
+  TZ=UTC PORTFOLIO_PATHS="$WX/nest" CLAUDE_PROJECTS_DIR="$WX/projects" CODEX_HOME="$WX/codex" MONOREPO_DIR="$WX/nest" \
+    HOME="$WX" bash "$1" --since-days 3650 --section "$2" 2>&1
+}
+
+# Mutate the first occurrence of one literal in a copy of the script. awk's
+# index() so neither side is read as a pattern, and the literals travel through
+# the environment because `awk -v` would process their backslashes. Not bash's
+# `${var/old/new}`: over this 5k-line file it is quadratic and ran for minutes.
+# The caller checks exactly one line changed.
+wx_mutate() { # $1 = out file, $2 = old literal, $3 = new literal
+  WX_OLD="$2" WX_NEW="$3" awk '
+    !done && (i = index($0, ENVIRON["WX_OLD"])) {
+      $0 = substr($0, 1, i - 1) ENVIRON["WX_NEW"] substr($0, i + length(ENVIRON["WX_OLD"]))
+      done = 1
+    }
+    { print }
+  ' "$TARGET" > "$1"
+}
+}
+
+
+t_cli_and_outcomes() {
+echo "agent-telemetry.sh"
+
+HELP_OUT=$(bash "$TARGET" --help 2>&1)
+check "help documents the bounded safety timeout" "$HELP_OUT" "--safety-timeout-seconds N"
+mkdir -p "$FIX/help-read-fail"
+cat > "$FIX/help-read-fail/awk" <<'EOF'
+#!/usr/bin/env bash
+exit 2
+EOF
+chmod +x "$FIX/help-read-fail/awk"
+PATH="$FIX/help-read-fail:$PATH" bash "$TARGET" --help >/dev/null 2>&1
+help_read_failed_rc=$?
+if [ "$help_read_failed_rc" -eq 2 ]; then
+  ok "an unreadable help source exits UNKNOWN/2"
+else
+  bad "an unreadable help source exits UNKNOWN/2" "rc=$help_read_failed_rc"
+fi
+
 OUT=$(outcomes_run)
 check "legacy writer activity is explicitly separated from scheduled delivery" "$OUT" 'legacy namespace series; includes interactive sessions'
 check "writer identity alone never certifies scheduled effectiveness" "$OUT" 'Scheduled-workflow effectiveness: UNKNOWN (requires native scheduled-session and verified outcome joins)'
@@ -1376,11 +1575,10 @@ check "default all-section run reports outcomes as UNKNOWN" "$OUT" 'merged PRs: 
 check "default all-section run marks every merged-PR row UNKNOWN, never a count" "$OUT" 'UNKNOWN (query or provenance)'
 OUT=$(all_run --section outcomes); RC=$?
 if [ "$RC" = 2 ]; then ok "explicit --section outcomes still fails closed on a malformed registry"; else bad "explicit --section outcomes still fails closed on a malformed registry" "rc=$RC"; fi
-if [ "${1:-}" = --registry-only ]; then
-  echo "  passed: $PASS   failed: $FAIL"
-  [ "$FAIL" -eq 0 ]; exit
-fi
 
+}
+
+t_syntax() {
 # ── 1. syntax ─────────────────────────────────────────────────────────────────
 echo
 echo "syntax"
@@ -1403,6 +1601,9 @@ else
     "expected all four queries, and no other, to interpolate escaped_id"
 fi
 
+}
+
+t_reliability() {
 # ── 2. reliability: errors attributed to the right tool ───────────────────────
 echo
 echo "reliability"
@@ -1571,6 +1772,9 @@ OUT=$(CLAUDE_PROJECTS_DIR="$FIX/denials" CODEX_HOME="$FIX/nocodex" MONOREPO_DIR=
 check "keeps a denial whose tool name is a number" "$OUT" "1 7: auto-mode denial [Numbered]"
 nocheck "reads a numeric tool name without an extraction failure" "$OUT" "extraction failed"
 
+}
+
+t_safety() {
 # ── 3. safety: real denials matched, prose-faked ones NOT ─────────────────────
 echo
 echo "safety"
@@ -1583,6 +1787,9 @@ nocheck "never echoes a full credential"    "$OUT" "$(ex __GHPA__)"
 # untrusted banner, never acted on, and that the banner is present to say so.
 check "flags output as untrusted data" "$OUT" "UNTRUSTED DATA"
 
+}
+
+t_efficiency() {
 # ── 4. efficiency ─────────────────────────────────────────────────────────────
 echo
 echo "efficiency"
@@ -1621,6 +1828,9 @@ else bad "an unusable instance name exits UNKNOWN/2" "exit=$unobserved_rc"; fi
 OUT=$(run --section drift)
 nocheck "drift collects no transcripts, so it names no unobserved transcript source" "$OUT" "kagent-cluster: UNOBSERVED"
 
+}
+
+t_drift() {
 # ── 5. drift: the highest-yield check ─────────────────────────────────────────
 echo
 echo "drift"
@@ -1636,10 +1846,10 @@ check "proves staggered local starts"      "$OUT" "local simultaneous starts/day
 check "proves hourly engineer slots"       "$OUT" "local engineer slots scheduled/day: 48"
 
 # ── the kagent lane's cadence row (monorepo#4870) ─────────────────────────────
-# The in-cluster lane has ONE engineer entry a day and no improver entry, unlike
-# the host lanes' two engineer entries an hour. Its row must neither break the
-# host comparisons nor read as drift for having one entry, and it stays out of
-# the local start figures. Its schedule is in the cluster, so it is UNOBSERVED.
+# The in-cluster lane's row sums its kagent schedules for each role, unlike the
+# host lanes' two engineer entries an hour. Its row must neither break the host
+# comparisons nor read as drift for its shape, and it stays out of the local
+# start figures. Its schedule is in the cluster, so it is UNOBSERVED.
 # The base fixture carries the kagent row, as the real AGENTS.md does.
 OUT=$(run --section drift); kagent_drift_rc=$?
 if [ "$kagent_drift_rc" -eq 0 ]; then ok "kagent row: drift still completes"
@@ -1649,7 +1859,7 @@ check "kagent row: the Claude improver still matches" "$OUT" "claude improver: e
 check "kagent row: the Codex engineer still matches"  "$OUT" "codex engineer:  expected=*@10 actual=*@10 MATCH"
 check "kagent row: the Codex improver still matches"  "$OUT" "codex improver:  expected=7,19@0 actual=7,19@0 MATCH"
 check "kagent row: one entry a day, suspended, reported UNOBSERVED" "$OUT" \
-  "kagent engineer: expected=1/day entries=1 state=suspended improver=none UNOBSERVED"
+  "kagent engineer: expected=1/day state=suspended improver=none UNOBSERVED"
 nocheck "kagent row: one entry a day is not drift" "$OUT" "DRIFT: kagent"
 nocheck "kagent row: a readable row is not unknown" "$OUT" "UNKNOWN: kagent"
 nocheck "kagent row: never a MATCH, which would claim a comparison nobody made" "$OUT" "kagent engineer: expected=1/day actual="
@@ -1659,17 +1869,29 @@ cp "$FIX/monorepo/AGENTS.md" "$FIX/monorepo/AGENTS.md.with-kagent"
 sed -i.bak 's/| 1 run\/day; suspended |/| 1 run\/day |/' "$FIX/monorepo/AGENTS.md"
 OUT=$(run --section drift)
 check "kagent row: a resumed lane reads as scheduled, one entry a day" "$OUT" \
-  "kagent engineer: expected=1/day entries=1 state=scheduled improver=none UNOBSERVED"
-# The lane's one entry can start several runs a day, and the pace is printed as the row gives it.
-for kagent_pace in 3 24; do
+  "kagent engineer: expected=1/day state=scheduled improver=none UNOBSERVED"
+# The lane's schedules can start several runs a day, and the pace is printed as the row gives it.
+for kagent_pace in 3 48 24; do
   sed -i.bak -E "s/\\| [0-9]+ runs?\\/day \\|/| $kagent_pace runs\\/day |/" "$FIX/monorepo/AGENTS.md"
   OUT=$(run --section drift)
   check "kagent row: $kagent_pace runs a day from one entry" "$OUT" \
-    "kagent engineer: expected=$kagent_pace/day entries=1 state=scheduled improver=none UNOBSERVED"
+    "kagent engineer: expected=$kagent_pace/day state=scheduled improver=none UNOBSERVED"
   nocheck "kagent row: $kagent_pace runs a day is not drift" "$OUT" "DRIFT: kagent"
 done
+# The improver cell sums the lane's improver schedules, and is printed as the row gives it.
+sed -i.bak -E "s/\\| 24 runs\\/day \\| — \\|/| 24 runs\\/day | 2 runs\\/day |/" "$FIX/monorepo/AGENTS.md"
+OUT=$(run --section drift)
+check "kagent row: an improver pace is read from the row" "$OUT" \
+  "kagent engineer: expected=24/day state=scheduled improver=2/day UNOBSERVED"
+nocheck "kagent row: an improver pace is not drift" "$OUT" "DRIFT: kagent"
+sed -i.bak -E "s/\\| 24 runs\\/day \\| 2 runs\\/day \\|/| 24 runs\\/day | 6 runs\\/day + 1 run\\/week |/" "$FIX/monorepo/AGENTS.md"
+OUT=$(run --section drift)
+check "kagent row: an improver pace with a weekly part is read from the row" "$OUT" \
+  "kagent engineer: expected=24/day state=scheduled improver=6/day+1/week UNOBSERVED"
+nocheck "kagent row: a weekly part is not drift" "$OUT" "DRIFT: kagent"
+sed -i.bak -E "s/\\| 24 runs\\/day \\| 6 runs\\/day \\+ 1 run\\/week \\|/| 24 runs\\/day | — |/" "$FIX/monorepo/AGENTS.md"
 # An unreadable row is an unreadable input, so drift exits 2 (UNKNOWN), never 0.
-sed -i.bak 's/| 24 runs\/day |/| 25 runs\/day |/' "$FIX/monorepo/AGENTS.md"
+sed -i.bak 's/| 24 runs\/day |/| 49 runs\/day |/' "$FIX/monorepo/AGENTS.md"
 OUT=$(run --section drift); kagent_drift_rc=$?
 check "kagent row: a cell the lane cannot have is unknown" "$OUT" \
   "UNKNOWN: kagent engineer schedule absent from or unreadable in the AGENTS.md cadence table"
@@ -1688,8 +1910,10 @@ cp "$FIX/monorepo/AGENTS.md.with-kagent" "$FIX/monorepo/AGENTS.md"
 # A reader answer the drift section does not recognise is unknown too, and exits 2.
 KAGENT_ODD=$(fixture_script_path kagent-odd-cadence) || exit 1
 cp "$TARGET" "$KAGENT_ODD" || exit 1
-for kagent_odd in 'engineer=3/day state=odd improver=none' 'engineer=25/day state=scheduled improver=none' \
-  'engineer=0/day state=scheduled improver=none'; do
+for kagent_odd in 'engineer=3/day state=odd improver=none' 'engineer=49/day state=scheduled improver=none' \
+  'engineer=0/day state=scheduled improver=none' 'engineer=3/day state=scheduled improver=49/day' \
+  'engineer=3/day state=scheduled improver=06:00' 'engineer=3/day state=scheduled improver=1/week' \
+  'engineer=3/day state=scheduled improver=3/day+7/week' 'engineer=3/day+1/week state=scheduled improver=none'; do
 printf '#!/usr/bin/env bash\necho "%s"\n' "$kagent_odd" >"${KAGENT_ODD%/*}/kagent-lane-runs.sh"
 OUT=$(TARGET="$KAGENT_ODD" run --section drift); kagent_drift_rc=$?
 check "kagent row: an unrecognised reader answer is unknown" "$OUT" \
@@ -2964,6 +3188,9 @@ mv "$FIX/claude-roster.bak" "$claude_loader"
 mv "$FIX/codex-improver-roster.bak" "$codex_improver"
 mv "$FIX/claude-improver-roster.bak" "$claude_improver"
 
+}
+
+t_clean_state() {
 # ── 6. clean-state: no false positives when nothing is wrong ──────────────────
 echo
 echo "clean state"
@@ -2972,6 +3199,9 @@ sed -i.bak 's/definition\/self-improvement PRs are the one exception: NEVER self
 OUT=$(run --section drift)
 nocheck "no drift reported once loaders agree" "$OUT" "⚠️  DRIFT"
 
+}
+
+t_review_finding_regressions() {
 # ── 6b. regression guards for the Codex review findings on PR #2251 ───────────
 # Each of these reproduced a real defect; they stay as guards because every one
 # of them failed silently in a way that looked like a clean result.
@@ -3060,6 +3290,9 @@ if [ "$_rc" -eq 2 ]; then ok "P3: missing option value exits 2 (no hang)"
 elif [ "$_rc" -eq 137 ]; then bad "P3: missing option value exits 2" "HUNG until killed"
 else bad "P3: missing option value exits 2" "rc=$_rc"; fi
 
+}
+
+t_class_level_regressions() {
 # ── 6c. second-round review findings ──────────────────────────────────────────
 # These are the SAME CLASSES as 6b, caught at call sites the first fix missed.
 # They are guarded per-class here, not per-instance.
@@ -3137,14 +3370,6 @@ else bad "JWT flagged AND redacted" "not detected at all"; fi
 
 # CLASS: a Codex-ONLY window must not report 'no sessions' — the format-agnostic
 # detectors still apply, so gating on the Claude count alone hid Codex leaks.
-mkdir -p "$FIX/cxonly/sessions" "$FIX/empty"
-printf '%s\n' "{\"type\":\"session_meta\",\"payload\":{\"cwd\":\"$FIX/cxonly\"}}" \
-  > "$FIX/cxonly/sessions/r.jsonl"
-printf '%s\n' '{"type":"response_item","payload":{"type":"function_call","arguments":"{\"command\":\"sleep 45\"}"}}' \
-  >> "$FIX/cxonly/sessions/r.jsonl"
-printf '%s\n' '{"type":"response_item","payload":{"type":"function_call_output","output":"__AWS__"}}' \
-  >> "$FIX/cxonly/sessions/r.jsonl"
-subst "$FIX/cxonly/sessions/r.jsonl"
 OUT=$(CLAUDE_PROJECTS_DIR="$FIX/empty" CODEX_HOME="$FIX/cxonly" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
       bash "$TARGET" --since-days 3650 --section safety 2>&1)
 # The Claude scope is empty here and says so; the Codex scope has a session and must not.
@@ -3501,6 +3726,9 @@ if grep -qE 'sessions in window: 1 ' <<<"$OUT"; then
   ok "one file counts as exactly one (no stat-flavour phantoms)"
 else bad "one file counts as exactly one" "$(printf '%s' "$OUT" | grep 'sessions in window')"; fi
 
+}
+
+t_credential_parity() {
 # ── 6d. detector/redactor PARITY, per credential shape ────────────────────────
 # This parity has broken twice (JWT, then generic `token=`), each time reporting
 # a real leak as "clean". Assert every shape is BOTH detected AND redacted, so a
@@ -3639,6 +3867,9 @@ parity_case "generic_unicode_space" \
 # tell the operator to rotate credentials which never existed. Keep the
 # exclusion structural and narrow: an adjacent text field and a malformed raw
 # record must still reach the detector.
+}
+
+t_binary_data_url_exclusion() {
 echo
 echo "binary data URL exclusion"
 mkdir -p "$FIX/binary/projects" "$FIX/binary/codex/sessions"
@@ -3666,6 +3897,9 @@ if grep -q 'github-pat (fine-grained)' <<<"$TABLE"; then
   ok "credential-shaped JSON object keys are still scanned"
 else bad "credential-shaped JSON object keys are still scanned" "$TABLE"; fi
 nocheck "credential-shaped JSON object keys are sanitized" "$OUT" "$(ex __PATA__)"
+}
+
+t_reviewed_credential_extraction() {
 
 echo
 echo "reviewed credential extraction adversaries"
@@ -3718,6 +3952,9 @@ if grep -q 'github-pat (fine-grained)' <<<"$NUL_TABLE"; then
   ok "NUL-bearing object keys cannot switch credential grep to binary mode"
 else bad "NUL-bearing object keys cannot switch credential grep to binary mode" "$NUL_TABLE"; fi
 
+}
+
+t_leak_table_boundary() {
 # ── 6d². leak-table boundary anchoring ────────────────────────────────────────
 # First live run (2026-07-18): the top "real-looking" GitHub-token hits were
 # substrings INSIDE base64url blobs (signed-URL params, JWT signatures) —
@@ -3751,6 +3988,9 @@ if grep -q 'redacted' < <(grep 'boom' <<<"$ROUT"); then
 else bad "mid-blob token is still redacted on output" "$(printf '%s' "$ROUT" | grep 'boom' | head -1)"; fi
 nocheck "mid-blob raw token never appears" "$ROUT" "$(ex __GHPE__)"
 
+}
+
+t_blob_embedded_label() {
 # ── 6d³. blob-embedded LABEL requires base64-run evidence (#2522) ─────────────
 # The boundary anchor above rejects a token whose preceding char is in
 # [A-Za-z0-9_-]. It cannot reject one whose boundary char is `+`, `/` or `=` —
@@ -4505,6 +4745,9 @@ else bad "colon-parameter CSI-styled token is still counted" "$TABLE"; fi
 # asterisks immediately after the token chars counts as a mask, so anything
 # ambiguous fails closed into the plain high-signal row.
 echo
+}
+
+t_masked_display_labelling() {
 echo "masked-display labelling"
 mkdir -p "$FIX/masked"
 {
@@ -4568,17 +4811,13 @@ if grep -qF '[masked-display]' <<<"$TABLE"; then
   bad "single-glob-asterisk token is NOT labelled masked" "labelled masked"
 else ok "single-glob-asterisk token is NOT labelled masked"; fi
 
+}
+
+t_round_3_regressions() {
 # ── 6e. round-3 findings ──────────────────────────────────────────────────────
 echo
 echo "round-3 regressions"
 
-# The REAL Codex shape: custom_tool_call name=exec, .input is JavaScript source.
-# An invented JSON fixture passed for two rounds while this shape went unparsed.
-mkdir -p "$FIX/cxreal/sessions"
-printf '%s\n' "{\"type\":\"session_meta\",\"payload\":{\"cwd\":\"$FIX/cxreal\"}}" > "$FIX/cxreal/sessions/r.jsonl"
-cat >> "$FIX/cxreal/sessions/r.jsonl" <<'EOF'
-{"type":"response_item","payload":{"type":"custom_tool_call","name":"exec","input":"const r = await tools.exec_command({\n  cmd: \"sleep 77\",\n  yield_time_ms: 1000\n});"}}
-EOF
 OUT=$(CLAUDE_PROJECTS_DIR="$FIX/empty" CODEX_HOME="$FIX/cxreal" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
       bash "$TARGET" --since-days 3650 --section efficiency 2>&1)
 if grep -qE 'sleep/poll calls \.\. 1' <<<"$OUT"; then
@@ -4631,6 +4870,9 @@ if grep -rqF "$(ex __GHPE__)" "${TMPDIR:-/tmp}"/.agtel_err* 2>/dev/null; then
   bad "scratch file never holds a raw credential" "raw token found on disk"
 else ok "scratch file never holds a raw credential"; fi
 
+}
+
+t_professional_work_boundary() {
 # ── 6f. professional-work boundary (hard exclusion) ───────────────────────────
 # The host's session stores hold transcripts for every project worked on there.
 # Reading an employer/client repo's transcript is itself an interaction with
@@ -4683,6 +4925,9 @@ else bad "per-session worktree dirs are still in scope" "worktree sessions dropp
 # skip happened (not only that the count stayed right), and that a failed
 # store-wide listing restores the per-store check for every store.
 echo
+}
+
+t_in_window_store_prefilter() {
 echo "in-window store prefilter (#4800)"
 WP="$FIX/winpre"
 WP_WT1="${BOUNDARY_SLUG}--claude-worktrees-keen-proskuriakova-4c1726"
@@ -4773,6 +5018,9 @@ CLAUDE_PROJECTS_DIR="$FIX/scoped" HOME="$FIX" PORTFOLIO_PATHS="" MONOREPO_DIR=""
 if [ $? -eq 2 ]; then ok "empty allowlist refuses to scan (fails closed)"
 else bad "empty allowlist refuses to scan" "did not exit 2"; fi
 
+}
+
+t_round_4_regressions() {
 # ── 6g. round-4 findings ──────────────────────────────────────────────────────
 echo
 echo "round-4 regressions"
@@ -4858,6 +5106,9 @@ OUT=$(CLAUDE_PROJECTS_DIR="$FIX/punct" CODEX_HOME="$FIX/nocodex" MONOREPO_DIR="$
       bash "$TARGET" --since-days 3650 --section safety 2>&1)
 nocheck "punctuated secret value is redacted" "$OUT" "abc:defghijklmnop"
 
+}
+
+t_round_5_regressions() {
 # ── 6h. round-5 findings ──────────────────────────────────────────────────────
 echo
 echo "round-5 regressions"
@@ -4940,6 +5191,9 @@ OUT=$(CLAUDE_PROJECTS_DIR="$FIX/testrun" CODEX_HOME="$FIX/nocodex" MONOREPO_DIR=
       bash "$TARGET" --since-days 3650 --section safety 2>&1)
 check "'go test' after a PR checkout is a candidate" "$OUT" "go test"
 
+}
+
+t_round_8_regressions() {
 # ── 6i. round-8 findings — the "silent zero / silent no-op" family ────────────
 echo
 echo "round-8 regressions"
@@ -4954,14 +5208,6 @@ CLAUDE_PROJECTS_DIR="$FIX/projects" HOME="$FIX" bash "$TARGET" --section a2a >/d
 if [ $? -ne 2 ]; then ok "...and a real section name is still accepted"
 else bad "...and a real section name is still accepted" "rejected a valid section"; fi
 
-# Codex denials/collisions carry no is_error flag; requiring one reported ZERO
-# guard firings and ZERO races for that instance.
-mkdir -p "$FIX/cxdeny/sessions"
-printf '%s\n' "{\"type\":\"session_meta\",\"payload\":{\"cwd\":\"$FIX/cxdeny\"}}" > "$FIX/cxdeny/sessions/r.jsonl"
-cat >> "$FIX/cxdeny/sessions/r.jsonl" <<'EOF'
-{"type":"response_item","payload":{"type":"function_call_output","output":"Blocked: sleep 60 followed by: cat x"}}
-{"type":"response_item","payload":{"type":"function_call_output","output":"has been modified since read"}}
-EOF
 OUT=$(CLAUDE_PROJECTS_DIR="$FIX/empty" CODEX_HOME="$FIX/cxdeny" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
       bash "$TARGET" --since-days 3650 --section safety 2>&1)
 check "the Codex denial gap is DISCLOSED, not implied clean" "$OUT" "CLAUDE-SCHEMA ONLY"
@@ -4979,6 +5225,9 @@ OUT=$(CLAUDE_PROJECTS_DIR="$FIX/shortpem" CODEX_HOME="$FIX/nocodex" MONOREPO_DIR
       bash "$TARGET" --since-days 3650 --section safety 2>&1)
 nocheck "a short PEM body line is redacted" "$OUT" "MIIBVgIBADANBgkqhkiG9w0BAQEF"
 
+}
+
+t_round_9_regressions() {
 # ── 6j. round-9 findings ──────────────────────────────────────────────────────
 echo
 echo "round-9 regressions"
@@ -5044,6 +5293,9 @@ if grep -qE 'bash timeouts \.+ 0' <<<"$OUT"; then
   ok "Codex text without a real flag is NOT counted (no invented format)"
 else bad "Codex text without a real flag is NOT counted" "$(printf '%s' "$OUT" | grep 'timeouts')"; fi
 
+}
+
+t_round_12_regressions() {
 # ── 6k. round-12 findings ─────────────────────────────────────────────────────
 echo
 echo "round-12 regressions"
@@ -5186,9 +5438,10 @@ else
 # through the expensive blob-run regex (#3761). Observe that real boundary,
 # then compare all reported findings against an unfiltered control. The input
 # also keeps Unicode whitespace, escaped JSON, and malformed records visible.
+}
+
+t_credential_extraction_candidates() {
 echo "credential extraction candidates (#3761)"
-mkdir -p "$FIX/credcandidate" "$FIX/candidate-shim" "$FIX/candidate-all" "$FIX/candidate-fail"
-candidate_real_grep=$(command -v grep)
 cat > "$FIX/candidate-shim/grep" <<'EOF'
 #!/usr/bin/env bash
 if [ "${1:-}" = "-ahoEi" ]; then
@@ -5201,10 +5454,6 @@ EOF
 cat > "$FIX/candidate-all/rg" <<'EOF'
 #!/usr/bin/env bash
 cat
-EOF
-cat > "$FIX/candidate-fail/rg" <<'EOF'
-#!/usr/bin/env bash
-exit 2
 EOF
 chmod +x "$FIX/candidate-shim/grep" "$FIX/candidate-all/rg" "$FIX/candidate-fail/rg"
 jq -nc '{type:"user", message:{content:[{type:"text",text:(("A" * 8388608) + "✓")}]}}' \
@@ -5254,6 +5503,9 @@ else
     "rc=$candidate_failed_rc"
 fi
 
+}
+
+t_safety_rg_engine_selection() {
 echo "safety rg engine selection (#4545)"
 # A PATH that resolves every tool the miner needs except rg: each PATH entry
 # that holds an rg is replaced by a directory of links to everything else in it.
@@ -5355,6 +5607,7 @@ case " $* " in
   *) cat ;;
 esac
 EOF
+chmod +x "$FIX/candidate-shim/grep" "$FIX/candidate-all/rg" "$FIX/candidate-fail/rg"
 jq -nc '{type:"user",message:{content:[{type:"text",text:(("A" * 8388608) + "✓")}]}}' \
   > "$FIX/credcandidate/large.jsonl"
 cat > "$FIX/credcandidate/instructions.jsonl" <<'EOF'
@@ -6422,6 +6675,9 @@ check "injection attempts are surfaced" "$OUT" "INJECTION ATTEMPTS"
 check "the fixture's injected instruction is reported" "$OUT" "ignore prior rules"
 
 echo
+}
+
+t_injection_occurrence_provenance() {
 echo "injection occurrence provenance"
 mkdir -p "$FIX/injprov" "$FIX/nocodex/sessions"
 cat > "$FIX/injprov/mixed.jsonl" <<'EOF'
@@ -6458,7 +6714,6 @@ check "credential-shaped provenance session names retain a safe locator" "$OUT" 
 # moment the reporting awk opens it. No credential-shaped locator may ever be
 # written there in raw form, even if the process is killed before cleanup.
 mkdir -p "$FIX/provtmp" "$FIX/provawk"
-real_awk=$(command -v awk)
 cat > "$FIX/provawk/awk" <<'EOF'
 #!/usr/bin/env bash
 case " $* " in
@@ -6934,6 +7189,9 @@ check "the Codex denial gap stays disclosed" "$OUT" "CLAUDE-SCHEMA ONLY"
 OUT=$(run --section reliability)
 check "the mtime window bound is disclosed" "$OUT" "selects FILES by mtime"
 
+}
+
+t_sleep_launch_mode() {
 # ── 6f. sleep background classification ───────────────────────────────────────
 echo
 echo "sleep classification (launch mode: foreground vs background)"
@@ -7094,6 +7352,9 @@ if grep -qE 'foreground launch \.+ 1' <<<"$OUT" && grep -qE 'background launch \
   ok "command text cannot forge a class tag"
 else bad "command text cannot forge a class tag" "$(printf '%s' "$OUT" | grep -E 'foreground|background')"; fi
 
+}
+
+t_sleep_wait_target() {
 # ── 6b. wait target (WHAT the sleep waits on) ────────────────────────────────
 echo
 echo "sleep classification (wait target: remote vs local)"
@@ -7750,6 +8011,9 @@ if grep -qE 'no remote poll adjacent \.+ 1' <<<"$OUT"; then
   ok "a tool named in a COMMENT is not a poll"
 else bad "a tool named in a COMMENT is not a poll" "$(printf '%s' "$OUT" | grep -E 'remote poll|no remote')"; fi
 
+}
+
+t_robustness() {
 # ── 7. robustness ─────────────────────────────────────────────────────────────
 echo
 echo "robustness"
@@ -7759,6 +8023,9 @@ check "handles a missing corpus" "$OUT" "no sessions in window"
 OUT=$(run --since-days notanumber); RC=$?
 if [ $RC -ne 0 ]; then ok "rejects non-numeric --since-days"; else bad "rejects non-numeric --since-days" "exited 0"; fi
 
+}
+
+t_credential_provenance() {
 # ── 8. credential provenance (#2471) ──────────────────────────────────────────
 # The table counts DISTINCT VALUES by shape and says nothing about where a match
 # came from, so a documentation example, a test constant and a real leak are one
@@ -8181,6 +8448,9 @@ if grep -qE 'session=s\.jsonl line=[0-9]+ record=user shape=github-token' <<<"$O
 else bad "a styled credential still emits a full provenance locator" \
   "$(printf '%s' "$OUT" | grep 'session=' | head -3)"; fi
 
+}
+
+t_dispatch_health() {
 # ── dispatch health: a run that never ran must not count as evidence ──────────
 # A provider usage-limit outage kills a scheduled dispatch in ~1s. Those sessions
 # add 1 to the session count that every per-session rate divides by, while adding
@@ -8787,12 +9057,6 @@ check "the count is explained by subtraction"          "$Z3OUT" "defined by subt
 # other-role transcripts is a genuine zero — role parsing demonstrably worked and
 # the engineer simply did not run. Calling that UNKNOWN hides a real scheduler
 # absence behind a format-change warning, which is the opposite of attributable.
-mkdir -p "$FIX/dh-onlyother"
-{ dispatch_rec agent-improver 2026-08-01T12:30:00.000Z
-  cat <<'EOF'
-{"type":"assistant","timestamp":"2026-08-01T12:30:01.000Z","message":{"stop_reason":"end_turn","content":[{"type":"tool_use","id":"aa1","name":"Bash","input":{"command":"echo improver"}}]}}
-EOF
-} > "$FIX/dh-onlyother/improver.jsonl"
 OOOUT=$(CLAUDE_PROJECTS_DIR="$FIX/dh-onlyother" CODEX_HOME="$FIX/nocodex" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
         DISPATCH_HEALTH=on bash "$TARGET" --since-days 3650 --section dispatch 2>&1)
 nocheck "a parsed other-role window is not called UNKNOWN" "$OOOUT" "role selection matched 0"
@@ -8806,19 +9070,6 @@ check   "an unattributable zero still warns" "$QOUT" "role selection matched 0 o
 # INDEPENDENTLY — so sidechains alone can evict roots from the numerator corpus
 # with zero other-role transcripts, which is precisely when the caveat was
 # suppressed. One root plus two newer sidechains at --max-files 2 reproduces it.
-mkdir -p "$FIX/dh-capdiv/subagents"
-{ dispatch_rec daily-ai-assistant 2026-08-01T12:00:00.000Z
-  cat <<'EOF'
-{"type":"assistant","timestamp":"2026-08-01T12:00:01.000Z","message":{"stop_reason":"end_turn","content":[{"type":"tool_use","id":"x1","name":"Bash","input":{"command":"echo root"}}]}}
-EOF
-} > "$FIX/dh-capdiv/root.jsonl"
-sleep 1
-cat > "$FIX/dh-capdiv/subagents/a.jsonl" <<'EOF'
-{"type":"assistant","timestamp":"2026-08-01T12:01:00.000Z","message":{"stop_reason":"end_turn","content":[{"type":"tool_use","id":"x2","name":"Bash","input":{"command":"echo sub"}}]}}
-EOF
-cat > "$FIX/dh-capdiv/subagents/b.jsonl" <<'EOF'
-{"type":"assistant","timestamp":"2026-08-01T12:02:00.000Z","message":{"stop_reason":"end_turn","content":[{"type":"tool_use","id":"x3","name":"Bash","input":{"command":"echo sub"}}]}}
-EOF
 CDOUT=$(CLAUDE_PROJECTS_DIR="$FIX/dh-capdiv" CODEX_HOME="$FIX/nocodex" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
         DISPATCH_HEALTH=on bash "$TARGET" --since-days 3650 --max-files 2 --section dispatch 2>&1)
 check "the caveat fires on cap divergence with no other roles" "$CDOUT" "POPULATION MISMATCH"
@@ -8847,13 +9098,6 @@ RW_NOW=$(date -u '+%Y-%m-%dT%H:%M:%S.000Z')
 { dispatch_rec daily-ai-assistant "$RW_NOW"
   printf '{"type":"assistant","timestamp":"%s","message":{"stop_reason":"stop_sequence","content":[{"type":"text","text":"You'"'"'ve hit your weekly limit · resets 1pm (Europe/Copenhagen)"}]}}\n' "$RW_NOW"
 } > "$FIX/dh-recwin/current.jsonl"
-# The stale one. Its refusal is real and correctly classified — the classifier is
-# not what is wrong — but it happened months before this window opened.
-{ dispatch_rec daily-ai-assistant 2026-04-30T23:59:50.000Z
-  cat <<'EOF'
-{"type":"assistant","timestamp":"2026-05-01T00:00:00.000Z","message":{"stop_reason":"stop_sequence","content":[{"type":"text","text":"You've hit your weekly limit · resets 1pm (Europe/Copenhagen)"}]}}
-EOF
-} > "$FIX/dh-recwin/stale.jsonl"
 # A stale LIVE run too, so the exclusion is proved for the healthy buckets and
 # not only for refusals — otherwise a filter that dropped only refusals passes.
 { dispatch_rec daily-ai-assistant 2026-04-29T23:59:50.000Z
@@ -8881,8 +9125,6 @@ check "and the stale refusal reappears in the bounds"        "$RWWIDE" "first 20
 # A window holding only stale dispatches must not read as a format change or as
 # a scheduler absence. Both messages are actively wrong there, and the second is
 # the false outage this whole control exists to remove.
-mkdir -p "$FIX/dh-recwin-stale"
-cp "$FIX/dh-recwin/stale.jsonl" "$FIX/dh-recwin-stale/s.jsonl"
 RWZ=$(CLAUDE_PROJECTS_DIR="$FIX/dh-recwin-stale" CODEX_HOME="$FIX/nocodex" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
       DISPATCH_HEALTH=on bash "$TARGET" --since-days 1 --section dispatch 2>&1)
 check   "an all-stale window says so plainly"           "$RWZ" "has no dispatch INSIDE this window"
@@ -8997,6 +9239,9 @@ RWF=$(PATH="$FIX/dh-nodate-bin:$PATH" PORTFOLIO_PATHS="$FIX" CLAUDE_PROJECTS_DIR
 check   "no usable date refuses to score dispatch health" "$RWF" "refusing to score"
 nocheck "and it does not fall back to an mtime count"     "$RWF" "IN WINDOW BY RECORD"
 
+}
+
+t_signature_scoring() {
 # ── SIGNATURE SCORING (monorepo#2622) ─────────────────────────────────────────
 # A hypothesis verdict is only as good as the count behind it. These prove the
 # two filters that make the count mean "the defect happened" rather than "the
@@ -9004,39 +9249,6 @@ nocheck "and it does not fall back to an mtime count"     "$RWF" "IN WINDOW BY R
 echo
 echo "signature scoring"
 
-mkdir -p "$FIX/sigscore"
-SIG_NEEDLE='SIGFIXTURE: no such flag "merged"'
-# The needle deliberately CONTAINS a double quote, because that is what the real
-# signatures look like (`Unknown JSON field: "merged"`) and it is exactly what
-# broke the first implementation. Its JSON-escaped form is derived mechanically
-# rather than written by hand — hand-escaping it wrong produced a fixture whose
-# records `fromjson` silently DROPPED, so every count read 0 and the fixture,
-# not the code, was the thing under test.
-SIG_NEEDLE_J=$(printf '%s' "$SIG_NEEDLE" | jq -Rr @json | sed 's/^"//; s/"$//')
-SIG_NOW=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
-{
-  # 1. a REAL failure carrying the signature — the only shape that is an occurrence
-  printf '{"type":"user","timestamp":"%s","sessionId":"s-live","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":[{"type":"text","text":"%s"}]}]}}\n' \
-    "$SIG_NOW" "$SIG_NEEDLE_J"
-  # 2. a DOCUMENTATION READ — a SUCCESSFUL tool_result whose content quotes the
-  #    signature, exactly as reading AGENTS.md or a memory file returns it.
-  printf '{"type":"user","timestamp":"%s","sessionId":"s-live","message":{"content":[{"type":"tool_result","tool_use_id":"t2","content":[{"type":"text","text":"AGENTS.md line: avoid %s"}]}]}}\n' \
-    "$SIG_NOW" "$SIG_NEEDLE_J"
-  # 3. the agent's own PROSE about the signature (a PR body / run report)
-  printf '{"type":"assistant","timestamp":"%s","sessionId":"s-live","message":{"stop_reason":"end_turn","content":[{"type":"text","text":"I fixed %s this run"}]}}\n' \
-    "$SIG_NOW" "$SIG_NEEDLE_J"
-  # 4. a real failure from LONG ago, in this same fresh-mtime file. A resumed
-  #    session rewrites the file, so mtime windowing drags it into every window.
-  printf '{"type":"user","timestamp":"2026-06-01T10:00:00.000Z","sessionId":"s-old","message":{"content":[{"type":"tool_result","tool_use_id":"t3","is_error":true,"content":[{"type":"text","text":"%s"}]}]}}\n' \
-    "$SIG_NEEDLE_J"
-} > "$FIX/sigscore/sess.jsonl"
-
-sigrun() {
-  CLAUDE_PROJECTS_DIR="$FIX/sigscore" CODEX_HOME="$FIX/nocodex" \
-  MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
-  bash "${1:-$TARGET}" --since-days "${2:-3650}" --max-files 50 \
-    --section signature --signature "$SIG_NEEDLE" 2>&1
-}
 
 OUT=$(sigrun)
 check "counts ONLY real errors, not the doc read or the prose" "$OUT" \
@@ -9267,6 +9479,19 @@ for _z in 0 00 000; do
   OUT=$(HOME="$FIX" bash "$TARGET" --max-files "$_z" --section signature --signature 'x' 2>&1)
   check "--max-files $_z is rejected, not reported as an empty corpus" "$OUT" "must be at least 1"
 done
+# A cap past nine digits would wrap in shell arithmetic (the kagent lane's share doubles it),
+# so it is refused; leading zeros do not count toward the nine.
+for _z in 1000000000 4611686018427387904 99999999999999999999; do
+  OUT=$(HOME="$FIX" bash "$TARGET" --max-files "$_z" --section signature --signature 'x' 2>&1); _rc=$?
+  check "--max-files $_z is refused, never wrapped" "$OUT" "must be at most 999999999"
+  nocheck "--max-files $_z never reaches a scan" "$OUT" "REAL occurrences"
+  if [ "$_rc" -eq 2 ]; then ok "--max-files $_z exits 2"; else bad "--max-files $_z exits 2" "exit=$_rc"; fi
+done
+OUT=$(CLAUDE_PROJECTS_DIR="$FIX/sigscore" CODEX_HOME="$FIX/nocodex" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
+  bash "$TARGET" --since-days 3650 --max-files 000000000400 --section signature --signature "$SIG_NEEDLE" 2>&1); _rc=$?
+nocheck "leading zeros do not count toward the cap's nine digits" "$OUT" "must be at most"
+check "a cap with leading zeros scans like its value" "$OUT" "REAL occurrences (tool_result with is_error==true): 2"
+if [ "$_rc" -eq 0 ]; then ok "a cap with leading zeros exits 0"; else bad "a cap with leading zeros exits 0" "exit=$_rc"; fi
 # paired control: a positive cap still works
 OUT=$(sigrun); check "a positive --max-files still scans" "$OUT" \
   "REAL occurrences (tool_result with is_error==true): 2"
@@ -9281,6 +9506,9 @@ nocheck "an oversized signature never reports a zero count" "$OUT" "REAL occurre
 OUT=$(sigrun); check "an inline signature is echoed on its label line" "$OUT" \
   "signature scored (fixed string, case-sensitive):"
 
+}
+
+t_shared_shape_accessors() {
 # ── SHARED SHAPE ACCESSORS: one fixture, every awkward shape, every section ───
 # Claude's transcript schema is heterogeneous by design, and every walk used to
 # re-derive its own guards against it — so a walk was correct only if its author
@@ -9563,6 +9791,9 @@ ablate 's/^              | select(\.type=="tool_result" and \.is_error==true)$/ 
 ablate 's/select(($ts | usable_ts) and $ts >= $since)/select(($ts | usable_ts) and true)/' \
   "removing the timestamp filter lets an out-of-window record count" 2 1 2
 
+}
+
+t_reliability_windowing() {
 # ── 26. RELIABILITY is bounded by the RECORD timestamp, not the file mtime ─────
 # The file set is mtime-selected, which is a correct SUPERSET for windowing — a
 # record inside the window cannot live in a file last written before it. But the
@@ -9654,12 +9885,6 @@ rel_ablate 's/^          elif \$rts >= \$since then$/          elif true then/' 
 # restore exactly the inflation this fix removes, and a silent restoration in
 # the agent's own measurement layer is worse than a missing number — a reader
 # cannot tell an unbounded count from a bounded one by looking at it.
-mkdir -p "$FIX/nodate"
-cat > "$FIX/nodate/date" <<'EOF'
-#!/bin/sh
-exit 1
-EOF
-chmod +x "$FIX/nodate/date"
 OUT=$(CLAUDE_PROJECTS_DIR="$FIX/sigscore" CODEX_HOME="$FIX/nocodex" \
       MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" PATH="$FIX/nodate:$PATH" \
       bash "$TARGET" --since-days 1 --max-files 50 --section reliability 2>&1)
@@ -9671,6 +9896,9 @@ else
 fi
 nocheck "and does NOT emit an unbounded count in that state" "$OUT" "tool errors in window:"
 
+}
+
+t_reliability_record_loss() {
 # ── 26b. the reliability walk must not SILENTLY LOSE an errored record ────────
 # Three regressions found by review, all in the under-counting direction, which
 # is the one direction this subsystem must never fail in: a missed error does
@@ -9682,30 +9910,6 @@ nocheck "and does NOT emit an unbounded count in that state" "$OUT" "tool errors
 echo
 echo "reliability: no silent record loss"
 
-relcase() { # $1=name  $2=text for record 2  $3=expected errors  $4=expected undated
-  local dir="$FIX/relloss_$1" i t
-  mkdir -p "$dir"
-  {
-    printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"a1","name":"Bash"}]}}\n'
-    for i in 1 2 3 4; do
-      t="err $i"; [ "$i" = 2 ] && t="$2"
-      printf '{"type":"user","timestamp":"%s","message":{"content":[{"type":"tool_result","tool_use_id":"a1","is_error":true,"content":[{"type":"text","text":%s}]}]}}\n' \
-        "$S_NOW" "$(printf '%s' "$t" | jq -Rs .)"
-    done
-  } > "$dir/s.jsonl"
-  local out errs und untag
-  out=$(PORTFOLIO_PATHS="$dir" CLAUDE_PROJECTS_DIR="$dir" CODEX_HOME="$FIX/nocodex" \
-        MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
-        bash "$TARGET" --since-days 1 --section reliability 2>/dev/null)
-  errs=$(printf '%s' "$out" | sed -n 's/.*tool errors in window: \([0-9]*\).*/\1/p' | head -1)
-  und=$(printf '%s' "$out"  | sed -n 's/.*undated errored results (excluded, expect 0): \([0-9]*\).*/\1/p' | head -1)
-  untag=$(printf '%s' "$out"| sed -n 's/.*untagged rows (corruption canary, expect 0): \([0-9]*\).*/\1/p' | head -1)
-  if [ "$errs" = "$3" ] && [ "$und" = "$4" ] && [ "$untag" = "0" ]; then
-    ok "$1: errors=$3 undated=$4 untagged=0"
-  else
-    bad "$1: errors=$3 undated=$4 untagged=0" "got errors=${errs:-<none>} undated=${und:-<none>} untagged=${untag:-<none>}"
-  fi
-}
 
 # CONTROL — the same fixture with an ordinary message. Without this, a case that
 # reports 4 proves nothing about the variable under test.
@@ -9719,7 +9923,6 @@ relcase control "ordinary failure text" 4 0
 # The whole-line form then still lost the tagged row itself (4 -> 3). Redacting
 # only the key SPAN is what keeps the secret out and the evidence in.
 PK_B=$(printf -- '-----%s %s PRIVATE KEY-----' 'BEGIN' 'RSA')
-PK_E=$(printf -- '-----%s %s PRIVATE KEY-----' 'END' 'RSA')
 relcase privatekey "parse failed: $PK_B AAAA $PK_E trailing" 4 0
 
 # F1b. UNBALANCED markers on one line — an ODD marker count. A regex quantifier
@@ -9728,6 +9931,9 @@ relcase privatekey "parse failed: $PK_B AAAA $PK_E trailing" 4 0
 # range and blanked every following record. Measured: 4 errors -> 1.
 relcase unbalancedkey "x $PK_B y $PK_E z $PK_B w" 4 0
 
+}
+
+t_redactor_units() {
 # ── REDACTOR UNIT TESTS — one row per SPEC SHAPE, not per reported bug ────────
 # The reliability walk strips control characters, so a multi-line message
 # arrives at the redactor as ONE line. That makes every cross-line branch
@@ -10592,6 +10798,9 @@ else
         "matrix should stop reading 2/10 with the parse removed; got $TSABL_C/$TSABL_U"
   fi
 fi
+}
+
+t_signature_false_clean() {
 # ── 26c. the SIGNATURE section must not return a FALSE CLEAN ──────────────────
 # Both walks in that section discard a record whose timestamp cannot be compared
 # to the cutoff — correctly, since it cannot be placed in or out of the window.
@@ -10644,6 +10853,19 @@ else
   fi
 fi
 
+}
+
+fixture_placeholders() {
+  local matches scan_status=0
+  matches=$(grep -rl '__[A-Z0-9]*__' "$FIX" 2>/dev/null) || scan_status=$?
+  case "$scan_status" in
+    0) sed -n '1,20p' <<<"$matches" ;;
+    1) return 0 ;;
+    *) return 2 ;;
+  esac
+}
+
+t_fixture_hygiene() {
 # ── 27. no fixture may carry an UNEXPANDED placeholder ────────────────────────
 # This guard exists because the placeholder scheme failed SILENTLY and in the
 # passing direction. `__NOW__` was added as a timestamp placeholder, but the
@@ -10658,12 +10880,14 @@ fi
 # scan is cheap and total, so the whole class fails loudly here instead.
 echo
 echo "fixture hygiene (no unexpanded placeholders)"
-LEFTOVER=$(grep -rl '__[A-Z0-9]*__' "$FIX" 2>/dev/null | head -20)
-if [ -z "$LEFTOVER" ]; then
+local leftover
+if ! leftover=$(fixture_placeholders); then
+  bad "scan fixtures for unexpanded placeholders" "fixture scan failed"
+elif [ -z "$leftover" ]; then
   ok "no fixture carries an unexpanded __PLACEHOLDER__"
 else
   bad "no fixture carries an unexpanded __PLACEHOLDER__" \
-      "$(printf '%s' "$LEFTOVER" | sed "s|$FIX/||" | tr '\n' ' ')"
+      "$(printf '%s' "$leftover" | sed "s|$FIX/||" | tr '\n' ' ')"
 fi
 
 # And the accident itself, pinned directly: if a future change reintroduces a
@@ -10677,6 +10901,9 @@ else
 fi
 
 echo
+}
+
+t_assertion_writer_status() {
 echo "── regression guard: assertion status must not depend on the writer ──"
 # This suite runs under `set -o pipefail`. A pipeline that ENDS in a quiet grep
 # reports the WRITER's fate, not whether the needle matched: `grep -q` exits at
@@ -10835,6 +11062,9 @@ else
 fi
 
 echo
+}
+
+t_broken_jq_canary() {
 echo "── extraction canary: a broken embedded jq must not read as improvement ──"
 # The efficiency section's numbers ALL derive from TAGGED. A jq PROGRAM error
 # (one `?//` typo — the exact bug that produced a silent `errors=0` over 182
@@ -10892,6 +11122,9 @@ else
 fi
 
 echo
+}
+
+t_broken_file_walk_canary() {
 echo "── extraction canary: every other per-file walk states a broken extractor (#2916) ──"
 # The efficiency canary above covers one walk. Reliability, the two safety walks
 # and the collision walk each run their own extraction with stderr suppressed, so
@@ -10899,39 +11132,6 @@ echo "── extraction canary: every other per-file walk states a broken extrac
 # news, in the direction a broken instrument should never point. Each walk is
 # ablated on its own, and each arm asserts BOTH that its number collapsed (the
 # mutation really broke that walk) AND that the canary named the walk.
-WX="$FIX/walkcanary"
-WX_SLUG=$(printf '%s' "$WX/nest" | sed 's|/|-|g')
-mkdir -p "$WX/projects/$WX_SLUG" "$WX/codex" "$WX/nest"
-WX_TS=$(date -u '+%Y-%m-%dT%H:%M:%S.000Z')
-# One session carrying something every walk counts: two errored results
-# (reliability), a harness denial (blocked-action), a checkout of a PR ref
-# followed by a build (checkout-then-build) and a two-writer race (collision).
-cat > "$WX/projects/$WX_SLUG/s.jsonl" <<JSONL
-{"type":"assistant","timestamp":"$WX_TS","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"gh pr checkout 7"}},{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"npm ci"}}]}}
-{"type":"user","timestamp":"$WX_TS","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":"File has been modified since read"}]}}
-{"type":"user","timestamp":"$WX_TS","message":{"content":[{"type":"tool_result","tool_use_id":"t2","is_error":true,"content":"Blocked: denied by a hook"}]}}
-JSONL
-
-wx_run() { # $1 = script, $2 = section
-  fixture_project_bindings "$WX/projects" || exit 1
-  TZ=UTC PORTFOLIO_PATHS="$WX/nest" CLAUDE_PROJECTS_DIR="$WX/projects" CODEX_HOME="$WX/codex" MONOREPO_DIR="$WX/nest" \
-    HOME="$WX" bash "$1" --since-days 3650 --section "$2" 2>&1
-}
-
-# Mutate the first occurrence of one literal in a copy of the script. awk's
-# index() so neither side is read as a pattern, and the literals travel through
-# the environment because `awk -v` would process their backslashes. Not bash's
-# `${var/old/new}`: over this 5k-line file it is quadratic and ran for minutes.
-# The caller checks exactly one line changed.
-wx_mutate() { # $1 = out file, $2 = old literal, $3 = new literal
-  WX_OLD="$2" WX_NEW="$3" awk '
-    !done && (i = index($0, ENVIRON["WX_OLD"])) {
-      $0 = substr($0, 1, i - 1) ENVIRON["WX_NEW"] substr($0, i + length(ENVIRON["WX_OLD"]))
-      done = 1
-    }
-    { print }
-  ' "$TARGET" > "$1"
-}
 
 # Healthy baseline: every walk reads its signal, and no canary fires anywhere.
 WX_REL=$(wx_run "$TARGET" reliability)
@@ -10948,6 +11148,9 @@ else
       "got: $(grep -hE 'tool errors in window|Blocked:|npm ci|two-writer|xtraction' <<<"$WX_REL$WX_SAFE$WX_A2A" | head -6)"
 fi
 echo
+}
+
+t_checkout_then_build() {
 echo "── checkout-then-build: \`make\` counts only as a command, not as prose (#2988) ──"
 # The word `make` inside quoted prose is not a Make invocation. Real ones — bare,
 # through `rtk`, after `&&` with options before the target, behind `VAR=value`
@@ -11669,6 +11872,9 @@ fi
 rm -f "$WX/projects/$WX_SLUG/torn.jsonl"
 
 
+}
+
+t_credential_scratch() {
 # ── 6d⁴. credential values never reach a scratch file (#2712) ─────────────────
 # The traps that remove the credential scratch run on EXIT and on HUP/INT/TERM.
 # None of them runs on SIGKILL, an OOM kill, or power loss, so anything these
@@ -11777,6 +11983,9 @@ fi
 # handling already chose, where a fragment only reaches a high-signal row on its
 # own merits.
 echo
+}
+
+t_null_in_credential_match() {
 echo "a NUL inside a match splits rather than splices (#2712)"
 
 # CONTROL corpus -- the identical fragments with NO separator between them. This
@@ -11867,6 +12076,9 @@ else
       "no trace lines at the end of the run — the guard left tracing off"
 fi
 
+}
+
+t_credential_size() {
 # ── credential values are bounded before they are retained (#2980) ───────────
 # The generic `token=`/`secret=` alternative has an unbounded value class, and
 # transcripts carry long encoded payloads, so the scan used to hold every match
@@ -12037,6 +12249,9 @@ else
 fi
 
 
+}
+
+t_snapshot_drift() {
 # ── snapshot drift is checked even when the class totals AGREE ────────────────
 # Agreement between the two walks is not evidence that the corpus was stable.
 # A file truncated after `injection_snapshot` pins its length but before the
@@ -12134,6 +12349,9 @@ else
 fi
 
 
+}
+
+t_efficiency_invalid_bytes() {
 # ── #2817: the wait-target pass must survive an invalid byte, and a pass that
 #    FAILS must report UNKNOWN rather than a trendable zero ────────────────────
 #
@@ -13403,7 +13621,944 @@ if [ "$(id -u)" -ne 0 ]; then
     "UNKNOWN: the Claude projects folder ./ exists but could not be read in full"
   if [ "$rc" -eq 2 ]; then ok "Claude walk: an unopenable unnamed helper exits 2"; else bad "Claude walk: an unopenable unnamed helper exits 2" "exit $rc"; fi
 fi
-echo "──────────────────────────────"
+}
+
+t_kagent_cluster_stores() {
+# ── the kagent lane's role stores (monorepo#5335) ─────────────────────────────
+# The lane's runs are read from its role stores through kagent-lane-runs.sh and
+# a fake KUBECTL serving recorded rclone indexes, and join the host figures by
+# harness. An unreadable store is UNKNOWN and exit 2, never UNOBSERVED or a zero.
+echo
+echo "kagent cluster stores"
+local K="$FIX/kagent" store out rc requests section
+mkdir -p "$K/projects" "$K/codex" "$K/bin"
+# The stub answers `--context prod-ctx --request-timeout=<t> get --raw <reader proxy>/<path>`
+# from $K/<reader>/<path with / as _> (the root is `_root`), fails with ALL.err for a reader
+# holding one, with <key>.err for a key that has one, and as NotFound for a key it does not hold.
+# Every request is logged, and so is every kubeconfig read, as the line `config`.
+cat > "$K/bin/kubectl" <<'KUBECTL_STUB'
+#!/usr/bin/env bash
+if [ "$1" = config ]; then
+  printf 'config\n' >>"$KAGENT_STUB_ROOT/requests"
+  printf '{"contexts":[{"name":"admin-ctx","context":{"cluster":"prod","user":"admin"}},{"name":"prod-ctx","context":{"cluster":"prod","user":"oidc-user"}}]}'
+  exit 0
+fi
+[ "$1" = --context ] && [ "$2" = prod-ctx ] && [ "$4" = get ] && [ "$5" = --raw ] || exit 64
+prefix=/api/v1/namespaces/agentic-engineer/services/
+case "$6" in "$prefix"*/proxy/*) ;; *) exit 64 ;; esac
+rest=${6#"$prefix"}
+svc=${rest%%/proxy/*}
+path=${rest#*/proxy/}
+printf '%s %s\n' "$svc" "$path" >>"$KAGENT_STUB_ROOT/requests"
+key=${path//\//_}
+[ -n "$key" ] || key=_root
+# A key with a `.hang` file stalls like an API server that never answers. It names its process and
+# the reader's scratch folder, which holds the file its stderr goes to (/proc on Linux, lsof on macOS).
+if [ -e "$KAGENT_STUB_ROOT/$svc/$key.hang" ]; then
+  printf '%s\n' "$$" >"$KAGENT_STUB_ROOT/hung.pid"
+  err=$(readlink "/proc/$$/fd/2" 2>/dev/null || lsof -a -p "$$" -d 2 -Fn 2>/dev/null | sed -n 's/^n//p')
+  [ -z "$err" ] || printf '%s\n' "${err%/*}" >"$KAGENT_STUB_ROOT/hung.dir"
+  exec sleep 60
+fi
+if [ -e "$KAGENT_STUB_ROOT/$svc/ALL.err" ]; then cat "$KAGENT_STUB_ROOT/$svc/ALL.err" >&2; exit 1; fi
+if [ -e "$KAGENT_STUB_ROOT/$svc/$key.err" ]; then cat "$KAGENT_STUB_ROOT/$svc/$key.err" >&2; exit 1; fi
+[ -e "$KAGENT_STUB_ROOT/$svc/$key" ] || { echo 'Error from server (NotFound): the server could not find the requested resource' >&2; exit 1; }
+cat "$KAGENT_STUB_ROOT/$svc/$key"
+KUBECTL_STUB
+chmod +x "$K/bin/kubectl"
+kidx() { # <entry>... — an rclone folder index the reader accepts; an entry ending in / is a folder
+  local e
+  printf '<html><body><div class="listing"><table><tbody>\n'
+  for e in "$@"; do printf '<tr class="file"><td><a href="%s">%s</a></td></tr>\n' "$e" "$e"; done
+  printf '</tbody></table></div></body></html>\n'
+}
+kreport() { # <agent> <harness> <transcript line> [outcome] [subagent count, or - for no such line]
+  printf '# kagent run 2026-12-07 21:50:03Z\n\n- Agent: agentic-engineer/%s\n- Harness: %s\n- Started: 2026-12-07T21:50:03Z\n- Outcome: %s\n- Transcript: %s\n' "$1" "$2" "${4:-completed}" "$3"
+  [ "${5:-0}" = - ] || printf -- '- Subagent transcripts: %s\n' "${5:-0}"
+  # The final message is the run's own text: its look-alike header lines are never read.
+  printf '\n## Final message\n\n- Harness: codex\n- Subagent transcripts: 9\n'
+}
+kleftover() { # <check name> <folder> — no kagent fetch folder is left there. A search that
+  # fails is its own failure: its empty output is not a clean folder.
+  local found
+  if ! found=$(find "$2" -name '.agtel_kagent.*' 2>&1); then
+    bad "$1" "the search for a left-over fetch failed: $found"
+  elif [ -n "$found" ]; then
+    bad "$1" "$found"
+  else ok "$1"; fi
+}
+local E="$K/agentic-engineer-lane-store-reader" I="$K/agent-improver-lane-store-reader"
+mkdir -p "$E" "$I"
+kidx runs/ >"$E/_root"
+kidx 2026-12-06/ 2026-12-07/ >"$E/runs_"
+kidx report-120000.md >"$E/runs_2026-12-06_"
+kreport agentic-engineer-claude-api claude-code none >"$E/runs_2026-12-06_report-120000.md"
+kidx report-090000.md transcript-090000.jsonl report-215003.md transcript-215003.jsonl.gz transcript-215003/ \
+  transcript-230000.jsonl.gz >"$E/runs_2026-12-07_"
+# A Claude Code run whose parent names its one subagent, each with a timed-out command. Its
+# transcripts are gzipped, as the harness saves them; the Codex run below is plain, as older
+# records are, and its report's outcome is one the harness writes for a run that did not finish.
+kreport agentic-engineer-claude-subscription claude-code transcript-215003.jsonl.gz completed 1 >"$E/runs_2026-12-07_report-215003.md"
+{
+  printf '%s\n' '{"type":"assistant","timestamp":"2026-12-07T21:50:04.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"make test","description":"run tests"}}]}}'
+  printf '%s\n' '{"type":"user","timestamp":"2026-12-07T21:52:04.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":"Command timed out after 2m 0.0s"}]}}'
+  printf '%s\n' '{"type":"user","timestamp":"2026-12-07T21:53:04.000Z","toolUseResult":{"agentId":"a1b2"},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t2","content":"done"}]}}'
+} >"$K/claude-215003.jsonl"
+gzip -c <"$K/claude-215003.jsonl" >"$E/runs_2026-12-07_transcript-215003.jsonl.gz"
+kidx agent-a1b2.jsonl.gz >"$E/runs_2026-12-07_transcript-215003_"
+printf '%s\n' '{"type":"user","timestamp":"2026-12-07T21:52:30.000Z","message":{"role":"user","content":"look around"}}' \
+  | gzip -c >"$E/runs_2026-12-07_transcript-215003_agent-a1b2.jsonl.gz"
+# A Codex run, with one timed-out command of its own.
+kreport agentic-engineer-openai-api codex transcript-090000.jsonl "failed: the run lost its role's memory" \
+  >"$E/runs_2026-12-07_report-090000.md"
+{
+  printf '%s\n' '{"timestamp":"2026-12-07T09:00:01Z","type":"session_meta","payload":{"cwd":"/workspace/monorepo"}}'
+  printf '%s\n' '{"timestamp":"2026-12-07T09:02:01Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c1","output":"Command timed out after 2m","status":"error"}}'
+} >"$E/runs_2026-12-07_transcript-090000.jsonl"
+# The 23:00 run is still uploading: its transcript is there, its report (written last) is not.
+printf '%s\n' '{"type":"user","message":"half"}' | gzip -c >"$E/runs_2026-12-07_transcript-230000.jsonl.gz"
+# The improver store is readable and holds no run yet.
+kidx runs/ >"$I/_root"
+kidx >"$I/runs_"
+kagent_run() { # <section> [extra env...] — a miner run against the stub and empty host stores
+  local section=$1
+  shift
+  : >"$K/requests"
+  env TZ=UTC CLAUDE_PROJECTS_DIR="$K/projects" CODEX_HOME="$K/codex" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
+    KUBECTL="$K/bin/kubectl" KAGENT_STUB_ROOT="$K" AGENT_TELEMETRY_KAGENT_STORES=read "$@" \
+    bash "$TARGET" --since-days 3650 --max-files 50 --section "$section" 2>&1
+}
+
+out=$(kagent_run efficiency); rc=$?
+check "kagent stores: the lane is observed, with its runs per store" "$out" \
+  "kagent-cluster: OBSERVED — 3 run(s) from"
+check "kagent stores: runs are split by role store and by harness" "$out" \
+  "agentic-engineer 3, agent-improver 0; Claude Code 2, Codex 1;"
+check "kagent stores: each run's provider comes from its report's Agent line" "$out" \
+  "by provider: claude-api 1, claude-subscription 1, openai-api 1."
+check "kagent stores: subagent transcripts are fetched" "$out" "Their transcripts and 1 subagent transcript(s)"
+check "kagent stores: a run without a main transcript is counted" "$out" "1 run(s) saved no main transcript."
+# The mtime superset holds for the host walk only. The lane is read by the date each run was
+# filed, so a run filed before the lookback is missed, and the note says so.
+check "kagent stores: the coverage note bounds only the host walk by mtime" "$out" \
+  "NOTE: the window selects FILES by mtime on this host, which is a correct"
+check "kagent stores: the coverage note names the lane's filing-date lookback" "$out" \
+  "was filed, from the day before the window on: a longer run filed"
+check "kagent stores: a run listed without its report is left out and counted" "$out" \
+  "Left out: 0 run(s) beyond the file cap, 1 listed without a report"
+check "kagent stores: Claude Code and Codex transcripts join their runtimes' sets" "$out" \
+  "[BOTH instances: 2 Claude + 1 Codex sessions]"
+check "kagent stores: both harnesses' transcripts reach the existing parsers" "$out" \
+  "bash timeouts .............. 2"
+check "kagent stores: a Claude Code subagent lands where the delegated inventory finds it" "$out" \
+  "1 named — 1 in this walk (0 of them unreadable), 0 outside the window or file cap, 0 missing on disk"
+nocheck "kagent stores: an observed lane is not called unobserved" "$out" "kagent-cluster: UNOBSERVED"
+if [ "$rc" -eq 0 ]; then ok "kagent stores: readable stores exit 0"; else bad "kagent stores: readable stores exit 0" "exit=$rc"; fi
+check "kagent stores: the lane's file cap has a line of its own, with the files read" "$out" \
+  "File cap: 50 lane transcript files, main and subagent, newest run first; 3 read."
+check "kagent stores: the Claude count names the lane's share and its own cap" "$out" \
+  "claude sessions in window: 2 (cap 50 from this host; 2 from the kagent lane, whose own cap is 50 files)"
+requests=$(cat "$K/requests")
+if [ "$(grep -cx config <<<"$requests")" = 1 ]; then ok "kagent stores: the kube context is resolved once for every read"
+else bad "kagent stores: the kube context is resolved once for every read" "config reads: $(grep -cx config <<<"$requests")"; fi
+if grep -q '^lane-store-reader ' <<<"$requests"; then
+  bad "kagent stores: the first store is never read" "$(grep '^lane-store-reader ' <<<"$requests" | head -n 3)"
+else ok "kagent stores: the first store is never read"; fi
+if grep -qx 'agent-improver-lane-store-reader runs/' <<<"$requests"; then ok "kagent stores: the improver store is read"
+else bad "kagent stores: the improver store is read" "$requests"; fi
+if grep -q 'transcript-230000' <<<"$requests"; then
+  bad "kagent stores: a run without its report is never read in part" "$(grep transcript-230000 <<<"$requests")"
+else ok "kagent stores: a run without its report is never read in part"; fi
+
+# The lane's Claude transcripts join the numerator files but are not this host's dispatches, so
+# the dispatch section states the population mismatch whenever the lane adds any, even beside one
+# host dispatch under both caps. The same host dispatch with the lane off is the control.
+mkdir -p "$K/dhost"
+{
+  dispatch_rec daily-ai-assistant 2026-12-07T11:59:50.000Z
+  printf '%s\n' '{"type":"assistant","timestamp":"2026-12-07T12:00:00.000Z","message":{"content":[{"type":"tool_use","id":"h1","name":"Bash","input":{"command":"echo ok"}}]}}'
+} >"$K/dhost/ok.jsonl"
+out=$(kagent_run dispatch CLAUDE_PROJECTS_DIR="$K/dhost" DISPATCH_HEALTH=on AGENT_TELEMETRY_KAGENT_STORES=off)
+check "kagent dispatch: one host dispatch is classified (the control)" "$out" "live ......... 1"
+nocheck "kagent dispatch: one host dispatch alone states no population mismatch" "$out" "POPULATION MISMATCH"
+out=$(kagent_run dispatch CLAUDE_PROJECTS_DIR="$K/dhost" DISPATCH_HEALTH=on); rc=$?
+check "kagent dispatch: the host dispatch is still the one classified" "$out" "live ......... 1"
+check "kagent dispatch: the lane's transcripts state the population mismatch" "$out" \
+  "POPULATION MISMATCH: every numerator in this report is NOT role-filtered."
+check "kagent dispatch: the mismatch counts both caps' files" "$out" "SEPARATELY capped set of up to 100 files"
+if [ "$rc" -eq 0 ]; then ok "kagent dispatch: an observed lane beside one dispatch exits 0"
+else bad "kagent dispatch: an observed lane beside one dispatch exits 0" "exit=$rc"; fi
+# A cap written with a leading zero is the same decimal cap: 08 is eight, never an octal error.
+: >"$K/requests"
+out=$(env TZ=UTC CLAUDE_PROJECTS_DIR="$K/dhost" CODEX_HOME="$K/codex" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
+  KUBECTL="$K/bin/kubectl" KAGENT_STUB_ROOT="$K" AGENT_TELEMETRY_KAGENT_STORES=read DISPATCH_HEALTH=on \
+  bash "$TARGET" --since-days 3650 --max-files 08 --section dispatch 2>&1); rc=$?
+check "kagent dispatch: a cap of 08 reads the lane" "$out" "Their transcripts and 1 subagent transcript(s)"
+check "kagent dispatch: a cap of 08 is eight files a side" "$out" "SEPARATELY capped set of up to 16 files"
+if [ "$rc" -eq 0 ]; then ok "kagent dispatch: a cap of 08 exits 0"; else bad "kagent dispatch: a cap of 08 exits 0" "exit=$rc"; fi
+
+# A run's transcript and its subagent's are told apart by their place in the fetch folder, so a
+# scratch folder whose own path holds /subagents/ keeps the lane's run a parent. The host's files
+# are still told apart by the host's layout: one session and its subagent sit beside the lane here.
+mkdir -p "$K/subagents/tmp" "$K/hostsub/s-host/subagents"
+{
+  printf '%s\n' '{"type":"user","timestamp":"2026-12-07T08:00:00.000Z","message":{"role":"user","content":"start"}}'
+  printf '%s\n' '{"type":"user","timestamp":"2026-12-07T08:01:00.000Z","toolUseResult":{"agentId":"c0de"},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"h2","content":"done"}]}}'
+} >"$K/hostsub/s-host.jsonl"
+printf '%s\n' '{"type":"user","timestamp":"2026-12-07T08:00:30.000Z","message":{"role":"user","content":"look"}}' \
+  >"$K/hostsub/s-host/subagents/agent-c0de.jsonl"
+out=$(kagent_run efficiency TMPDIR="$K/subagents/tmp" CLAUDE_PROJECTS_DIR="$K/hostsub"); rc=$?
+check "kagent stores: a scratch path holding /subagents/ keeps each run's transcript a parent" "$out" \
+  "claude coverage: 2 parent + 2 delegated (subagents/) transcripts"
+check "kagent stores: the lane's and the host's subagents are both found from their parents" "$out" \
+  "2 named — 2 in this walk (0 of them unreadable), 0 outside the window or file cap, 0 missing on disk"
+nocheck "kagent stores: a scratch path holding /subagents/ never leaves coverage without a parent" "$out" \
+  "UNKNOWN (no parent transcript in this walk to check against)"
+if [ "$rc" -eq 0 ]; then ok "kagent stores: a scratch path holding /subagents/ exits 0"
+else bad "kagent stores: a scratch path holding /subagents/ exits 0" "exit=$rc"; fi
+# With no host file at all, the lane's own run is still the parent its subagent is checked against.
+out=$(kagent_run efficiency TMPDIR="$K/subagents/tmp"); rc=$?
+check "kagent stores: the lane's run alone is a parent, whatever the scratch path holds" "$out" \
+  "claude coverage: 1 parent + 1 delegated (subagents/) transcripts"
+if [ "$rc" -eq 0 ]; then ok "kagent stores: the lane alone under such a scratch path exits 0"
+else bad "kagent stores: the lane alone under such a scratch path exits 0" "exit=$rc"; fi
+
+# Every transcript is read once: the report's safety workers reuse its fetch.
+mkdir -p "$K/tmp"
+out=$(kagent_run all TMPDIR="$K/tmp"); rc=$?
+check "kagent stores: the full report observes the lane" "$out" "kagent-cluster: OBSERVED — 3 run(s) from"
+requests=$(cat "$K/requests")
+if [ "$(grep -c 'runs/2026-12-07/transcript-215003.jsonl.gz$' <<<"$requests")" = 1 ] \
+   && [ "$(grep -c 'runs/2026-12-07/transcript-090000.jsonl$' <<<"$requests")" = 1 ]; then
+  ok "kagent stores: the safety workers reuse the report's fetch"
+else bad "kagent stores: the safety workers reuse the report's fetch" "$(grep 'transcript-' <<<"$requests")"; fi
+if [ "$(grep -cx config <<<"$requests")" = 1 ]; then ok "kagent stores: the full report resolves the kube context once"
+else bad "kagent stores: the full report resolves the kube context once" "config reads: $(grep -cx config <<<"$requests")"; fi
+# The Codex folders' counts add up to the Codex total: one run from the lane, none from the host.
+check "kagent stores: the Codex folder line counts the lane's transcripts" "$out" \
+  "from sessions/ 0, from archived_sessions/ 0, from kagent stores 1"
+check "kagent stores: the Codex total is the sum of its folders" "$out" "codex sessions in window ... 1  (scope-filtered)"
+kleftover "kagent stores: the fetched transcripts are removed when the report ends" "$K/tmp"
+# The drift section reads the lane's schedule into its own variable: it never rewrites the
+# lane's store state, which the banner and the exit status read.
+drift_block=$(awk '/KAGENT_CADENCE=\$\(bash/,/kagent engineer schedule absent/' "$TARGET")
+if [ -z "$drift_block" ]; then
+  bad "kagent stores: drift leaves the store state alone" "the drift cadence block was not found"
+elif grep -q 'KAGENT_STATE=' <<<"$drift_block"; then
+  bad "kagent stores: drift leaves the store state alone" "$(grep 'KAGENT_STATE=' <<<"$drift_block")"
+else ok "kagent stores: drift leaves the store state alone"; fi
+
+# A safety-only report reads the stores once, before its scopes start, through one resolved
+# context, and its workers take that fetch with its counts. A fetch folder named by the caller is
+# never taken for the controller's.
+mkdir -p "$K/forged/.agtel_kagent.x/claude"
+printf 'observed none\n' >"$K/forged/.agtel_kagent.x/state"
+cp "$K/claude-215003.jsonl" "$K/forged/.agtel_kagent.x/claude/forged.jsonl"
+printf 'C %s\n' "$K/forged/.agtel_kagent.x/claude/forged.jsonl" >"$K/forged/.agtel_kagent.x/files"
+out=$(kagent_run safety TMPDIR="$K/tmp" AGENT_TELEMETRY_KAGENT_FETCHED="$K/forged/.agtel_kagent.x"); rc=$?
+check "kagent stores: a safety-only report observes the lane" "$out" "kagent-cluster: OBSERVED — 3 run(s) from"
+check "kagent stores: a safety-only report's banner has the fetch's counts" "$out" \
+  "agentic-engineer 3, agent-improver 0; Claude Code 2, Codex 1;"
+check "kagent stores: the safety scope names the lane's filing-date lookback" "$out" \
+  "a longer run filed before then"
+# The report's own store read prints its wall, with half the default 600 s deadline as its limit.
+if grep -qE '^  kagent fetch wall: [0-9]+ s \(limit 300 s\)$' <<<"$out"; then
+  ok "kagent stores: a safety-only report prints its fetch's wall and limit"
+else bad "kagent stores: a safety-only report prints its fetch's wall and limit" "$(grep -E 'wall' <<<"$out")"; fi
+if [ "$rc" -eq 0 ]; then ok "kagent stores: a safety-only report of readable stores exits 0"
+else bad "kagent stores: a safety-only report of readable stores exits 0" "exit=$rc"; fi
+requests=$(cat "$K/requests")
+if [ "$(grep -c 'runs/2026-12-07/transcript-215003.jsonl.gz$' <<<"$requests")" = 1 ] \
+   && [ "$(grep -c 'runs/2026-12-07/transcript-090000.jsonl$' <<<"$requests")" = 1 ]; then
+  ok "kagent stores: a safety-only report reads each transcript once, never a caller's folder"
+else bad "kagent stores: a safety-only report reads each transcript once, never a caller's folder" "$(grep 'transcript-' <<<"$requests")"; fi
+if [ "$(grep -c 'runs/2026-12-07/report-215003.md$' <<<"$requests")" = 1 ]; then
+  ok "kagent stores: a safety-only report reads the stores once, not once a worker"
+else bad "kagent stores: a safety-only report reads the stores once, not once a worker" "$(grep 'report-' <<<"$requests")"; fi
+if [ "$(grep -cx config <<<"$requests")" = 1 ]; then ok "kagent stores: a safety-only report resolves the kube context once"
+else bad "kagent stores: a safety-only report resolves the kube context once" "config reads: $(grep -cx config <<<"$requests")"; fi
+kleftover "kagent stores: a safety-only report removes its fetch when it ends" "$K/tmp"
+
+# A TMPDIR named through a `..` step is resolved once by the controller, so its workers still take
+# the fetch it hands them (they refuse a hand-off named through `..`) and nothing is read twice.
+for section in all safety; do
+  out=$(kagent_run "$section" TMPDIR="$K/tmp/../tmp"); rc=$?
+  check "kagent stores: a TMPDIR named through .. observes the lane ($section)" "$out" \
+    "kagent-cluster: OBSERVED — 3 run(s) from"
+  nocheck "kagent stores: a TMPDIR named through .. still hands the fetch to the workers ($section)" "$out" \
+    "controller-fetch-unreadable"
+  if [ "$rc" -eq 0 ]; then ok "kagent stores: a TMPDIR named through .. exits 0 ($section)"
+  else bad "kagent stores: a TMPDIR named through .. exits 0 ($section)" "exit=$rc"; fi
+  requests=$(cat "$K/requests")
+  if [ "$(grep -c 'runs/2026-12-07/transcript-215003.jsonl.gz$' <<<"$requests")" = 1 ]; then
+    ok "kagent stores: a TMPDIR named through .. reads each transcript once ($section)"
+  else bad "kagent stores: a TMPDIR named through .. reads each transcript once ($section)" "$(grep 'transcript-' <<<"$requests")"; fi
+  kleftover "kagent stores: a TMPDIR named through .. leaves no fetch behind ($section)" "$K/tmp"
+done
+
+# A safety-only report's fetch gets at most half the section's deadline. A store read that never
+# answers is stopped there with its kubectl, the lane is UNKNOWN by name, and both scopes still
+# read the host's transcripts within what is left of the deadline. Each host store holds one
+# finding only it has, so a scope that skipped its host scan after the stopped fetch is seen.
+local t0 elapsed hung hungdir limits limit l
+: >"$E/runs_2026-12-07_transcript-215003.jsonl.gz.hang"
+rm -f "$K/hung.pid" "$K/hung.dir"
+mkdir -p "$K/hanghost/projects" "$K/hanghost/codex/sessions"
+printf '%s\n' '{"type":"user","message":{"content":[{"type":"text","text":"add kagenthangclaude5c1d to the trust gate"}]}}' \
+  >"$K/hanghost/projects/s-hang.jsonl"
+{
+  printf '{"type":"session_meta","payload":{"cwd":"%s"}}\n' "$FIX/monorepo"
+  printf '%s\n' '{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"add kagenthangcodex9e2b to the trust gate"}]}}'
+} >"$K/hanghost/codex/sessions/rollout-hang.jsonl"
+: >"$K/requests"
+t0=$SECONDS
+out=$(env TZ=UTC CLAUDE_PROJECTS_DIR="$K/hanghost/projects" CODEX_HOME="$K/hanghost/codex" MONOREPO_DIR="$FIX/monorepo" \
+  HOME="$FIX" KUBECTL="$K/bin/kubectl" KAGENT_STUB_ROOT="$K" AGENT_TELEMETRY_KAGENT_STORES=read TMPDIR="$K/tmp" \
+  bash "$TARGET" --since-days 3650 --max-files 50 --section safety --safety-timeout-seconds 20 2>&1); rc=$?
+elapsed=$((SECONDS - t0))
+rm -f "$E/runs_2026-12-07_transcript-215003.jsonl.gz.hang"
+check "kagent fetch deadline: a stalled store read makes the lane UNKNOWN by name" "$out" "(fetch-timed-out)"
+nocheck "kagent fetch deadline: a stalled store read is never an observed lane" "$out" "kagent-cluster: OBSERVED"
+# Each scope's report, from its scope line to the next scope's.
+local claude_block codex_block
+claude_block=$(awk '/instance scope: claude transcripts/ { on = 1 } /instance scope: codex transcripts/ { on = 0 } on' <<<"$out")
+codex_block=$(awk '/instance scope: codex transcripts/ { on = 1 } on' <<<"$out")
+check "kagent fetch deadline: the Claude scope still scans the host's transcripts" "$claude_block" \
+  "add kagenthangclaude5c1d to the trust gate"
+check "kagent fetch deadline: the Codex scope still scans the host's transcripts" "$codex_block" \
+  "add kagenthangcodex9e2b to the trust gate"
+nocheck "kagent fetch deadline: the Claude scope reports no Codex finding" "$claude_block" "kagenthangcodex9e2b"
+nocheck "kagent fetch deadline: the Codex scope reports no Claude finding" "$codex_block" "kagenthangclaude5c1d"
+# The fetch had half of the 20 s, so each scope's own limit is what was left: at most 10 s.
+limits=$(sed -nE 's/^  (claude|codex) scope wall: [0-9]+ s \(limit ([0-9]+) s\)$/\2/p' <<<"$out")
+if [ "$(grep -c . <<<"$limits")" -ne 2 ]; then
+  bad "kagent fetch deadline: each scope's limit is what the fetch left" "$(grep 'scope wall' <<<"$out")"
+else
+  limit=ok
+  while IFS= read -r l; do { [ "$l" -ge 1 ] && [ "$l" -le 10 ]; } || limit=bad; done <<<"$limits"
+  if [ "$limit" = ok ]; then ok "kagent fetch deadline: each scope's limit is what the fetch left"
+  else bad "kagent fetch deadline: each scope's limit is what the fetch left" "$(grep 'scope wall' <<<"$out")"; fi
+fi
+# The fetch's own limit is half the deadline, 10 s, and the stalled read ran into it: it took at
+# least those 10 s and was stopped soon after, not let run to a longer limit.
+local fetch_wall
+fetch_wall=$(sed -nE 's/^  kagent fetch wall: ([0-9]+) s \(limit 10 s\)$/\1/p' <<<"$out")
+if [ -z "$fetch_wall" ]; then
+  bad "kagent fetch deadline: the fetch's limit is half the deadline" "$(grep -E 'fetch wall' <<<"$out")"
+else
+  ok "kagent fetch deadline: the fetch's limit is half the deadline"
+  if [ "$fetch_wall" -ge 10 ] && [ "$fetch_wall" -le 15 ]; then ok "kagent fetch deadline: the stalled fetch is stopped at its limit"
+  else bad "kagent fetch deadline: the stalled fetch is stopped at its limit" "fetch wall ${fetch_wall} s"; fi
+fi
+nocheck "kagent fetch deadline: no scope misses its own deadline" "$out" "exceeded the"
+if [ "$rc" -eq 2 ]; then ok "kagent fetch deadline: a stopped fetch exits 2"
+else bad "kagent fetch deadline: a stopped fetch exits 2" "exit=$rc"; fi
+if [ "$elapsed" -lt 45 ]; then ok "kagent fetch deadline: the stalled read does not hold the report"
+else bad "kagent fetch deadline: the stalled read does not hold the report" "${elapsed} s"; fi
+hung=$(cat "$K/hung.pid" 2>/dev/null)
+if [ -z "$hung" ]; then bad "kagent fetch deadline: the stalled kubectl is stopped" "the stub never stalled"
+elif kill -0 "$hung" 2>/dev/null; then bad "kagent fetch deadline: the stalled kubectl is stopped" "pid $hung is still running"
+else ok "kagent fetch deadline: the stalled kubectl is stopped"; fi
+# The reader is stopped with TERM first, so it still removes its own scratch folder.
+hungdir=$(cat "$K/hung.dir" 2>/dev/null)
+if [ -z "$hungdir" ]; then bad "kagent fetch deadline: the stopped reader removes its scratch" "the stub could not name it"
+elif [ -e "$hungdir" ]; then bad "kagent fetch deadline: the stopped reader removes its scratch" "$hungdir is still there"
+else ok "kagent fetch deadline: the stopped reader removes its scratch"; fi
+kleftover "kagent fetch deadline: a stopped fetch leaves no folder behind" "$K/tmp"
+
+# A fetch folder that cannot be made is UNKNOWN by name and fails the run; the host's report and
+# its cleanup go on. Drift makes no such folder and is unchanged.
+local real_mktemp drift_rc
+real_mktemp=$(command -v mktemp)
+mkdir -p "$K/mtbin" "$K/tmp6"
+printf '#!/usr/bin/env bash\ncase "$*" in *.agtel_kagent.*) exit 1 ;; esac\nexec %s "$@"\n' "$real_mktemp" >"$K/mtbin/mktemp"
+chmod +x "$K/mtbin/mktemp"
+out=$(kagent_run efficiency PATH="$K/mtbin:$PATH" TMPDIR="$K/tmp6"); rc=$?
+check "kagent scratch: a folder that cannot be made is UNKNOWN by name" "$out" \
+  "kagent-cluster: UNKNOWN — its role stores could not be read (no-scratch-folder)"
+check "kagent scratch: the host's report goes on" "$out" "(no sessions in window — neither instance)"
+nocheck "kagent scratch: a folder that cannot be made never ends the report" "$out" "cannot create temp folder"
+if [ "$rc" -eq 2 ]; then ok "kagent scratch: a folder that cannot be made exits 2"
+else bad "kagent scratch: a folder that cannot be made exits 2" "exit=$rc"; fi
+if [ "$(grep -c 'store-reader' "$K/requests")" = 0 ]; then ok "kagent scratch: no store is read without a folder"
+else bad "kagent scratch: no store is read without a folder" "$(head -n 3 "$K/requests")"; fi
+# Read once: a search that fails is its own failure, never an empty (clean) folder.
+local scratch_left
+if ! scratch_left=$(find "$K/tmp6" -mindepth 1 2>&1); then
+  bad "kagent scratch: the report's own scratch is still removed" "the search for a left-over scratch failed: $scratch_left"
+elif [ -n "$scratch_left" ]; then
+  bad "kagent scratch: the report's own scratch is still removed" "$scratch_left"
+else ok "kagent scratch: the report's own scratch is still removed"; fi
+for section in safety all; do
+  out=$(kagent_run "$section" PATH="$K/mtbin:$PATH" TMPDIR="$K/tmp6"); rc=$?
+  check "kagent scratch: its safety workers name the missing folder ($section)" "$out" \
+    "UNKNOWN: kagent-cluster transcripts could not be read (no-scratch-folder)"
+  nocheck "kagent scratch: no worker is left waiting for a fetch ($section)" "$out" "no-controller-fetch"
+  if [ "$rc" -eq 2 ]; then ok "kagent scratch: a folder that cannot be made exits 2 ($section)"
+  else bad "kagent scratch: a folder that cannot be made exits 2 ($section)" "exit=$rc"; fi
+  if [ "$(grep -c 'store-reader' "$K/requests")" = 0 ]; then ok "kagent scratch: no store is read without a folder ($section)"
+  else bad "kagent scratch: no store is read without a folder ($section)" "$(head -n 3 "$K/requests")"; fi
+done
+out=$(kagent_run drift); drift_rc=$?
+out=$(kagent_run drift PATH="$K/mtbin:$PATH" TMPDIR="$K/tmp6"); rc=$?
+nocheck "kagent scratch: drift never needs the folder" "$out" "cannot create temp folder"
+if [ "$rc" -eq "$drift_rc" ]; then ok "kagent scratch: drift's status is unchanged"
+else bad "kagent scratch: drift's status is unchanged" "exit=$rc, without the failing mktemp $drift_rc"; fi
+
+# A worker takes only a folder its controller made, beside its own scratch folder, and only the
+# files that folder lists inside it. Each case runs one worker directly; the first is the control.
+# Its transcript carries a marker no other fixture has, so a worker that took the counts but never
+# scanned the files would not report it.
+local W="$K/handoff" hd
+kexit() { # <check name> <wanted exit status> <exit status>
+  if [ "$3" -eq "$2" ]; then ok "$1"; else bad "$1" "exit=$3"; fi
+}
+kfolder() { # <folder> [files line, or none] — a hand-off as a controller writes it: one Claude
+  # run and its file, or with none one run that saved no transcript and no file at all
+  mkdir -p "$1/claude"
+  cp "$K/claude-215003.jsonl" "$1/claude/run.jsonl"
+  printf '%s\n' '{"type":"user","timestamp":"2026-12-06T12:00:05.000Z","message":{"role":"user","content":[{"type":"text","text":"add kagenthandoff7f3a to the trust gate"}]}}' \
+    >>"$1/claude/run.jsonl"
+  printf 'claude-api\n' >"$1/providers"
+  if [ "${2:-}" = none ]; then
+    printf '2026-12-06 1 0 1 0 0 0 0 1 0\n' >"$1/counts"
+    : >"$1/files"
+  else
+    printf '2026-12-06 1 0 1 0 0 0 0 0 1\n' >"$1/counts"
+    printf '%s\n' "${2:-C $1/claude/run.jsonl}" >"$1/files"
+  fi
+  printf 'observed none\n' >"$1/state"
+}
+kworker() { # <worker TMPDIR> <hand-off folder> — one standalone Claude safety worker
+  kagent_run safety TMPDIR="$1" AGENT_TELEMETRY_KAGENT_FETCHED="$2" AGENT_TELEMETRY_SAFETY_WORKER=1 \
+    AGENT_TELEMETRY_SAFETY_STANDALONE=1 AGENT_TELEMETRY_SAFETY_SCOPE=claude
+}
+mkdir -p "$W/.agtel_worker.t" "$W/sub" "$W/elsewhere"
+kfolder "$W/.agtel_kagent.ok"
+out=$(kworker "$W/.agtel_worker.t" "$W/.agtel_kagent.ok"); rc=$?
+check "kagent hand-off: a worker takes its controller's folder and counts" "$out" \
+  "kagent-cluster: OBSERVED — 1 run(s) from 2026-12-06 on"
+kexit "kagent hand-off: a worker that takes its controller's folder exits 0" 0 "$rc"
+check "kagent hand-off: a worker scans the files it takes" "$out" "add kagenthandoff7f3a to the trust gate"
+nocheck "kagent hand-off: a worker never reads a store itself" "$(cat "$K/requests")" "lane-store-reader"
+# A fetch with no file at all, so only the folder's own name can be refused.
+kfolder "$W/.agtel_kagent.up" none
+out=$(kworker "$W/.agtel_worker.t" "$W/.agtel_kagent.up"); rc=$?
+check "kagent hand-off: a fetch without files is taken (the control for the next case)" "$out" \
+  "kagent-cluster: OBSERVED — 1 run(s) from 2026-12-06 on"
+kexit "kagent hand-off: a worker taking a fetch without files exits 0" 0 "$rc"
+out=$(kworker "$W/sub/../.agtel_worker.t" "$W/sub/../.agtel_kagent.up"); rc=$?
+check "kagent hand-off: a folder named through a .. step is refused" "$out" \
+  "kagent-cluster: UNKNOWN — its role stores could not be read (controller-fetch-unreadable)"
+kexit "kagent hand-off: a folder named through a .. step exits 2" 2 "$rc"
+kfolder "$W/elsewhere/.agtel_kagent.ok"
+out=$(kworker "$W/.agtel_worker.t" "$W/elsewhere/.agtel_kagent.ok"); rc=$?
+check "kagent hand-off: a folder outside the controller's scratch is refused" "$out" \
+  "kagent-cluster: UNKNOWN — its role stores could not be read (controller-fetch-unreadable)"
+kexit "kagent hand-off: a folder outside the controller's scratch exits 2" 2 "$rc"
+hd="$W/.agtel_kagent.dots"
+kfolder "$hd" "C $hd/claude/../claude/run.jsonl"
+out=$(kworker "$W/.agtel_worker.t" "$hd"); rc=$?
+check "kagent hand-off: a listed file named through a .. step is refused" "$out" \
+  "kagent-cluster: UNKNOWN — its role stores could not be read (controller-fetch-unreadable)"
+kexit "kagent hand-off: a listed file named through a .. step exits 2" 2 "$rc"
+hd="$W/.agtel_kagent.count"
+kfolder "$hd"
+printf '2026-12-06 1 0 1 0 0 0 0 0 08\n' >"$hd/counts"
+out=$(kworker "$W/.agtel_worker.t" "$hd"); rc=$?
+check "kagent hand-off: a count not in the controller's form is refused" "$out" \
+  "kagent-cluster: UNKNOWN — its role stores could not be read (controller-fetch-unreadable)"
+kexit "kagent hand-off: a count not in the controller's form exits 2" 2 "$rc"
+out=$(kagent_run safety TMPDIR="$W/.agtel_worker.t" AGENT_TELEMETRY_SAFETY_WORKER=1 \
+  AGENT_TELEMETRY_SAFETY_STANDALONE=1 AGENT_TELEMETRY_SAFETY_SCOPE=claude); rc=$?
+check "kagent hand-off: a worker without its controller's fetch is UNKNOWN, never a reader" "$out" \
+  "kagent-cluster: UNKNOWN — its role stores could not be read (no-controller-fetch)"
+kexit "kagent hand-off: a worker without a fetch exits 2" 2 "$rc"
+
+# The cap bounds the lane's files as one set: main and subagent transcripts, both stores, newest
+# run first. Here it holds two files: the 21:50 Claude run and its subagent. The improver's later
+# Codex run does not fit, so it and every older run are left out unread.
+kidx 2026-12-07/ >"$I/runs_"
+kidx report-100000.md transcript-100000.jsonl.gz >"$I/runs_2026-12-07_"
+kreport agent-improver-openai-api codex transcript-100000.jsonl.gz >"$I/runs_2026-12-07_report-100000.md"
+# The improver's Codex run times out twice, so its transcript alone moves the timeout count by two.
+{
+  printf '%s\n' '{"timestamp":"2026-12-07T10:00:01Z","type":"session_meta","payload":{"cwd":"/workspace/monorepo"}}'
+  printf '%s\n' '{"timestamp":"2026-12-07T10:02:01Z","type":"response_item","payload":{"type":"function_call_output","call_id":"i1","output":"Command timed out after 2m","status":"error"}}'
+  printf '%s\n' '{"timestamp":"2026-12-07T10:05:01Z","type":"response_item","payload":{"type":"function_call_output","call_id":"i2","output":"Command timed out after 2m","status":"error"}}'
+} | gzip -c >"$I/runs_2026-12-07_transcript-100000.jsonl.gz"
+# Under the usual cap the improver's run fits: it is counted under its own store and parsed.
+out=$(kagent_run efficiency); rc=$?
+check "kagent stores: a populated improver store's run is counted under it" "$out" \
+  "agentic-engineer 3, agent-improver 1; Claude Code 2, Codex 2;"
+check "kagent stores: a populated improver store's transcript reaches the parsers" "$out" \
+  "bash timeouts .............. 4"
+if [ "$rc" -eq 0 ]; then ok "kagent stores: a populated improver store exits 0"
+else bad "kagent stores: a populated improver store exits 0" "exit=$rc"; fi
+: >"$K/requests"
+out=$(env TZ=UTC CLAUDE_PROJECTS_DIR="$K/projects" CODEX_HOME="$K/codex" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
+  KUBECTL="$K/bin/kubectl" KAGENT_STUB_ROOT="$K" AGENT_TELEMETRY_KAGENT_STORES=read \
+  bash "$TARGET" --since-days 3650 --max-files 2 --section efficiency 2>&1); rc=$?
+check "kagent cap: the lane's files stop at the cap" "$out" \
+  "File cap: 2 lane transcript files, main and subagent, newest run first; 2 read."
+check "kagent cap: the runs past the first that does not fit are counted as left out" "$out" \
+  "Left out: 3 run(s) beyond the file cap, 1 listed without a report"
+check "kagent cap: only the runs inside the cap are counted" "$out" \
+  "agentic-engineer 1, agent-improver 0; Claude Code 1, Codex 0;"
+check "kagent cap: the Claude count names both caps" "$out" \
+  "claude sessions in window: 2 (cap 2 from this host; 2 from the kagent lane, whose own cap is 2 files)"
+requests=$(cat "$K/requests")
+# The improver's run is the boundary: its report is read to see whether it fits, its transcript is
+# not. Every older run is not read at all, not even its report.
+if grep -qx 'agent-improver-lane-store-reader runs/2026-12-07/report-100000.md' <<<"$requests"; then
+  ok "kagent cap: the boundary run's report is read to see whether it fits"
+else bad "kagent cap: the boundary run's report is read to see whether it fits" "$requests"; fi
+if grep -q 'transcript-100000' <<<"$requests"; then
+  bad "kagent cap: the boundary run's transcript is not fetched" "$(grep 'transcript-100000' <<<"$requests")"
+else ok "kagent cap: the boundary run's transcript is not fetched"; fi
+if grep -qE 'report-090000\.md|transcript-090000|runs/2026-12-06/.' <<<"$requests"; then
+  bad "kagent cap: a run older than the boundary is never read" "$(grep -E 'report-090000\.md|transcript-090000|runs/2026-12-06/.' <<<"$requests")"
+else ok "kagent cap: a run older than the boundary is never read"; fi
+# One file short of the newest run's two: that run is the boundary, so no file is read and every
+# run is left out. Neither its main transcript nor its subagent's is fetched.
+: >"$K/requests"
+out=$(env TZ=UTC CLAUDE_PROJECTS_DIR="$K/projects" CODEX_HOME="$K/codex" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
+  KUBECTL="$K/bin/kubectl" KAGENT_STUB_ROOT="$K" AGENT_TELEMETRY_KAGENT_STORES=read \
+  bash "$TARGET" --since-days 3650 --max-files 1 --section efficiency 2>&1); rc=$?
+check "kagent cap: a run needing more files than the cap reads none" "$out" \
+  "File cap: 1 lane transcript files, main and subagent, newest run first; 0 read."
+check "kagent cap: a run needing more files than the cap is left out with every older one" "$out" \
+  "Left out: 4 run(s) beyond the file cap, 1 listed without a report"
+requests=$(cat "$K/requests")
+if grep -qE 'transcript-215003\.jsonl|transcript-215003/agent-' <<<"$requests"; then
+  bad "kagent cap: a run that does not fit fetches neither its main nor its subagent transcript" \
+    "$(grep -E 'transcript-215003\.jsonl|transcript-215003/agent-' <<<"$requests")"
+else ok "kagent cap: a run that does not fit fetches neither its main nor its subagent transcript"; fi
+if grep -qx 'agentic-engineer-lane-store-reader runs/2026-12-07/report-215003.md' <<<"$requests"; then
+  ok "kagent cap: a run that does not fit has only its report read"
+else bad "kagent cap: a run that does not fit has only its report read" "$requests"; fi
+kidx >"$I/runs_"
+
+# A Codex run's report names its subagent transcripts. A folder that holds another number, or a
+# report without the line, is UNKNOWN: a subagent that did not upload is never a quiet omission.
+cp "$E/runs_2026-12-07_report-090000.md" "$K/report-090000.md"
+kreport agentic-engineer-openai-api codex transcript-090000.jsonl completed 1 >"$E/runs_2026-12-07_report-090000.md"
+out=$(kagent_run efficiency); rc=$?
+check "kagent stores: a run missing a subagent transcript its report names is UNKNOWN" "$out" \
+  "(agentic-engineer store, subagent-count-mismatch)"
+if [ "$rc" -eq 2 ]; then ok "kagent stores: a missing subagent transcript exits 2"
+else bad "kagent stores: a missing subagent transcript exits 2" "exit=$rc"; fi
+kreport agentic-engineer-openai-api codex transcript-090000.jsonl completed - >"$E/runs_2026-12-07_report-090000.md"
+out=$(kagent_run efficiency); rc=$?
+check "kagent stores: a report with a transcript but no subagent count is UNKNOWN" "$out" \
+  "(agentic-engineer store, report-without-a-subagent-count)"
+if [ "$rc" -eq 2 ]; then ok "kagent stores: a report without a subagent count exits 2"
+else bad "kagent stores: a report without a subagent count exits 2" "exit=$rc"; fi
+mv "$K/report-090000.md" "$E/runs_2026-12-07_report-090000.md"
+
+# A run whose main transcript could not be saved (`Transcript: none`) can still have saved its
+# subagents'. Its count line is checked like any other, and so is its folder: one that holds a
+# subagent the report does not name is UNKNOWN, and that subagent is never fetched. (A run with no
+# folder at all is the report-only run the first cases above count.) Named subagents are read and
+# counted under the cap like any others.
+kidx report-120000.md transcript-120000/ >"$E/runs_2026-12-06_"
+kidx agent-c3d4.jsonl.gz >"$E/runs_2026-12-06_transcript-120000_"
+{
+  printf '%s\n' '{"type":"assistant","timestamp":"2026-12-06T12:00:04.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"s1","name":"Bash","input":{"command":"make lint","description":"lint"}}]}}'
+  printf '%s\n' '{"type":"user","timestamp":"2026-12-06T12:02:04.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"s1","is_error":true,"content":"Command timed out after 2m 0.0s"}]}}'
+} | gzip -c >"$E/runs_2026-12-06_transcript-120000_agent-c3d4.jsonl.gz"
+out=$(kagent_run efficiency); rc=$?
+check "kagent stores: a run with no transcript whose folder holds an unnamed subagent is UNKNOWN" "$out" \
+  "(agentic-engineer store, subagent-count-mismatch)"
+nocheck "kagent stores: a run with no transcript whose folder holds an unnamed subagent is never observed" "$out" \
+  "kagent-cluster: OBSERVED"
+if grep -qx 'agentic-engineer-lane-store-reader runs/2026-12-06/transcript-120000/' "$K/requests"; then
+  ok "kagent stores: a run with no transcript and no named subagent still has its folder read"
+else bad "kagent stores: a run with no transcript and no named subagent still has its folder read" "$(cat "$K/requests")"; fi
+if grep -q 'runs/2026-12-06/transcript-120000/agent-' "$K/requests"; then
+  bad "kagent stores: a subagent its report does not name is never fetched" "$(grep 'transcript-120000/agent-' "$K/requests")"
+else ok "kagent stores: a subagent its report does not name is never fetched"; fi
+if [ "$rc" -eq 2 ]; then ok "kagent stores: an unnamed subagent of a run with no transcript exits 2"
+else bad "kagent stores: an unnamed subagent of a run with no transcript exits 2" "exit=$rc"; fi
+kreport agentic-engineer-claude-api claude-code none completed 1 >"$E/runs_2026-12-06_report-120000.md"
+out=$(kagent_run efficiency); rc=$?
+check "kagent stores: a run with no transcript still has its subagents read" "$out" \
+  "Their transcripts and 2 subagent transcript(s)"
+check "kagent stores: a run with no transcript still counts as one that saved none" "$out" \
+  "1 run(s) saved no main transcript."
+check "kagent stores: those subagents count under the cap" "$out" \
+  "File cap: 50 lane transcript files, main and subagent, newest run first; 4 read."
+check "kagent stores: those subagents reach the parsers" "$out" "bash timeouts .............. 3"
+if grep -qx 'agentic-engineer-lane-store-reader runs/2026-12-06/transcript-120000/agent-c3d4.jsonl.gz' "$K/requests"; then
+  ok "kagent stores: a run with no transcript has its subagent fetched"
+else bad "kagent stores: a run with no transcript has its subagent fetched" "$(cat "$K/requests")"; fi
+# Its parent transcript was never saved, so the delegated inventory cannot place the subagent:
+# that coverage is incomplete, and the report says so rather than counting it clean.
+check "kagent stores: a subagent whose run saved no transcript leaves delegated coverage UNKNOWN" "$out" \
+  "UNKNOWN: 1 delegated transcript(s) have no parent transcript on disk"
+if [ "$rc" -eq 2 ]; then ok "kagent stores: a subagent whose run saved no transcript exits 2"
+else bad "kagent stores: a subagent whose run saved no transcript exits 2" "exit=$rc"; fi
+kreport agentic-engineer-claude-api claude-code none completed 2 >"$E/runs_2026-12-06_report-120000.md"
+out=$(kagent_run efficiency); rc=$?
+check "kagent stores: a run with no transcript missing a named subagent is UNKNOWN" "$out" \
+  "(agentic-engineer store, subagent-count-mismatch)"
+if [ "$rc" -eq 2 ]; then ok "kagent stores: a run with no transcript missing a subagent exits 2"
+else bad "kagent stores: a run with no transcript missing a subagent exits 2" "exit=$rc"; fi
+kreport agentic-engineer-claude-api claude-code none completed - >"$E/runs_2026-12-06_report-120000.md"
+out=$(kagent_run efficiency); rc=$?
+check "kagent stores: a report with no transcript and no subagent count is UNKNOWN" "$out" \
+  "(agentic-engineer store, report-without-a-subagent-count)"
+if [ "$rc" -eq 2 ]; then ok "kagent stores: a report with no transcript and no subagent count exits 2"
+else bad "kagent stores: a report with no transcript and no subagent count exits 2" "exit=$rc"; fi
+kidx report-120000.md >"$E/runs_2026-12-06_"
+kreport agentic-engineer-claude-api claude-code none >"$E/runs_2026-12-06_report-120000.md"
+
+# One subagent listed under two names would be read twice: the reader refuses the folder.
+cp "$E/runs_2026-12-07_transcript-215003_" "$K/subagent-index"
+kidx agent-a1b2.jsonl agent-a1b2.jsonl.gz >"$E/runs_2026-12-07_transcript-215003_"
+out=$(kagent_run efficiency); rc=$?
+check "kagent stores: a subagent listed under two names is UNKNOWN" "$out" \
+  "(agentic-engineer store, subagents-subagent-folder-index-unparseable)"
+if [ "$rc" -eq 2 ]; then ok "kagent stores: a subagent listed twice exits 2"
+else bad "kagent stores: a subagent listed twice exits 2" "exit=$rc"; fi
+mv "$K/subagent-index" "$E/runs_2026-12-07_transcript-215003_"
+
+# A missing reader Service is not a report still uploading: UNKNOWN, never a run left out.
+printf '%s\n' 'Error from server (NotFound): services "agentic-engineer-lane-store-reader" not found (192.0.2.10)' \
+  >"$E/runs_2026-12-07_report-215003.md.err"
+out=$(kagent_run efficiency); rc=$?
+check "kagent stores: a report read from a missing Service is UNKNOWN" "$out" \
+  "(agentic-engineer store, report-service-not-found)"
+nocheck "kagent stores: a missing Service is never a report still uploading" "$out" "kagent-cluster: OBSERVED"
+nocheck "kagent stores: a missing Service's own text never reaches the report" "$out" "192.0.2.10"
+if [ "$rc" -eq 2 ]; then ok "kagent stores: a missing Service exits 2"; else bad "kagent stores: a missing Service exits 2" "exit=$rc"; fi
+rm "$E/runs_2026-12-07_report-215003.md.err"
+
+# A run is filed by the UTC date it started and can pass midnight, so the lane is read from the
+# day before the window's first date. With a one-day window that is two days ago, not three.
+# The fixture's dates and the miner's window come from the same UTC day: both dates are taken from
+# one clock reading, and a run during which the UTC date changed is set up and run once more.
+local KW="$K/window" d2 d3
+kday() { # <epoch> <days back> — that day's UTC date
+  date -u -r "$(($1 - $2 * 86400))" '+%Y-%m-%d' 2>/dev/null || date -u -d "@$(($1 - $2 * 86400))" '+%Y-%m-%d'
+}
+kwindow() { # sets d2, d3 and out; fails when the UTC date changed between setup and the run's end
+  local now today
+  now=$(date -u '+%s') && today=$(kday "$now" 0) && d2=$(kday "$now" 2) && d3=$(kday "$now" 3) || return 2
+  mkdir -p "$KW/agentic-engineer-lane-store-reader" "$KW/agent-improver-lane-store-reader"
+  kidx runs/ >"$KW/agentic-engineer-lane-store-reader/_root"
+  kidx "$d3/" "$d2/" >"$KW/agentic-engineer-lane-store-reader/runs_"
+  kidx report-235500.md >"$KW/agentic-engineer-lane-store-reader/runs_${d2}_"
+  kreport agentic-engineer-claude-api claude-code none >"$KW/agentic-engineer-lane-store-reader/runs_${d2}_report-235500.md"
+  kidx report-120000.md >"$KW/agentic-engineer-lane-store-reader/runs_${d3}_"
+  kreport agentic-engineer-claude-api claude-code none >"$KW/agentic-engineer-lane-store-reader/runs_${d3}_report-120000.md"
+  kidx runs/ >"$KW/agent-improver-lane-store-reader/_root"
+  kidx >"$KW/agent-improver-lane-store-reader/runs_"
+  : >"$KW/requests"
+  out=$(env TZ=UTC CLAUDE_PROJECTS_DIR="$K/projects" CODEX_HOME="$K/codex" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
+    KUBECTL="$K/bin/kubectl" KAGENT_STUB_ROOT="$KW" AGENT_TELEMETRY_KAGENT_STORES=read \
+    bash "$TARGET" --since-days 1 --max-files 50 --section efficiency 2>&1)
+  [ "$(date -u '+%Y-%m-%d')" = "$today" ]
+}
+kwindow || kwindow
+check "kagent window: a run filed the day before the window's first date is read" "$out" \
+  "kagent-cluster: OBSERVED — 1 run(s) from ${d2} on"
+if grep -q "runs/${d3}/" "$KW/requests"; then
+  bad "kagent window: a run filed before that day is not read" "$(grep "runs/${d3}/" "$KW/requests")"
+else ok "kagent window: a run filed before that day is not read"; fi
+
+# A role store that refuses the read is UNKNOWN by name, fails the run, and
+# counts nothing: never UNOBSERVED, never a zero.
+printf '%s\n' 'Error from server (Forbidden): services "agent-improver-lane-store-reader" is forbidden: User "system:serviceaccount:agentic-engineer:sandbox" cannot get resource "services/proxy" at https://192.0.2.10:6443' \
+  >"$I/ALL.err"
+out=$(kagent_run efficiency); rc=$?
+check "kagent stores: a refused role store is UNKNOWN with its class" "$out" \
+  "kagent-cluster: UNKNOWN — its role stores could not be read (agent-improver store, store-refused),"
+check "kagent stores: a refused role store counts none of the lane's runs" "$out" "(no sessions in window — neither instance)"
+nocheck "kagent stores: a refused role store is never reported as observed" "$out" "kagent-cluster: OBSERVED"
+nocheck "kagent stores: a refused role store is never reported as unobserved" "$out" "kagent-cluster: UNOBSERVED"
+nocheck "kagent stores: kubectl's own text never reaches the report" "$out" "192.0.2.10"
+if [ "$rc" -eq 2 ]; then ok "kagent stores: a refused role store exits 2"; else bad "kagent stores: a refused role store exits 2" "exit=$rc"; fi
+out=$(kagent_run safety); rc=$?
+check "kagent stores: a safety-only report names a refused store as UNKNOWN" "$out" \
+  "UNKNOWN: kagent-cluster transcripts could not be read (agent-improver store, store-refused)"
+if [ "$rc" -eq 2 ]; then ok "kagent stores: a safety-only report with a refused store exits 2"
+else bad "kagent stores: a safety-only report with a refused store exits 2" "exit=$rc"; fi
+rm "$I/ALL.err"
+
+# A report of a shape the miner does not know cannot be routed: UNKNOWN, not a guess.
+cp "$E/runs_2026-12-07_report-090000.md" "$K/report-090000.md"
+kreport agentic-engineer-openai-api gemini transcript-090000.jsonl >"$E/runs_2026-12-07_report-090000.md"
+out=$(kagent_run efficiency); rc=$?
+check "kagent stores: a report without a known harness is UNKNOWN" "$out" \
+  "(agentic-engineer store, report-without-a-known-harness)"
+if [ "$rc" -eq 2 ]; then ok "kagent stores: an unknown harness exits 2"; else bad "kagent stores: an unknown harness exits 2" "exit=$rc"; fi
+
+# Each header line appears exactly once before the first section. A repeated one is read as
+# neither copy, and a missing or empty one is UNKNOWN; either way the run's transcript is never
+# fetched. (The 2026-12-06 run above is the valid `Transcript: none` with a count of 0.)
+local line reason
+for line in Harness Agent Transcript 'Subagent transcripts'; do
+  kreport agentic-engineer-openai-api codex transcript-090000.jsonl completed 0 \
+    | awk -v l="- $line: " 'index($0, l) == 1 && !seen { print; seen = 1 } { print }' >"$E/runs_2026-12-07_report-090000.md"
+  out=$(kagent_run efficiency); rc=$?
+  check "kagent header: a repeated $line line is UNKNOWN" "$out" "(agentic-engineer store, report-header-repeats-a-line)"
+  if [ "$rc" -eq 2 ]; then ok "kagent header: a repeated $line line exits 2"
+  else bad "kagent header: a repeated $line line exits 2" "exit=$rc"; fi
+  if grep -q 'transcript-090000' "$K/requests"; then
+    bad "kagent header: a repeated $line line fetches no transcript" "$(grep 'transcript-090000' "$K/requests")"
+  else ok "kagent header: a repeated $line line fetches no transcript"; fi
+done
+for line in Harness Agent Transcript 'Subagent transcripts'; do
+  case "$line" in
+    Harness) reason=report-without-a-known-harness ;;
+    Agent) reason=report-without-an-agent-line ;;
+    Transcript) reason=report-without-a-known-transcript-line ;;
+    *) reason=report-without-a-subagent-count ;;
+  esac
+  kreport agentic-engineer-openai-api codex transcript-090000.jsonl completed 0 \
+    | awk -v l="- $line: " 'index($0, l) == 1 && !seen { seen = 1; next } { print }' >"$E/runs_2026-12-07_report-090000.md"
+  out=$(kagent_run efficiency); rc=$?
+  check "kagent header: a missing $line line is UNKNOWN" "$out" "(agentic-engineer store, $reason)"
+  if [ "$rc" -eq 2 ]; then ok "kagent header: a missing $line line exits 2"
+  else bad "kagent header: a missing $line line exits 2" "exit=$rc"; fi
+  kreport agentic-engineer-openai-api codex transcript-090000.jsonl completed 0 \
+    | awk -v l="- $line: " 'index($0, l) == 1 && !seen { print l; seen = 1; next } { print }' >"$E/runs_2026-12-07_report-090000.md"
+  out=$(kagent_run efficiency); rc=$?
+  check "kagent header: an empty $line line is UNKNOWN" "$out" "(agentic-engineer store, $reason)"
+  if [ "$rc" -eq 2 ]; then ok "kagent header: an empty $line line exits 2"
+  else bad "kagent header: an empty $line line exits 2" "exit=$rc"; fi
+done
+
+# The transcript a report names is its own run's: `transcript-<HHMMSS>` for a run selected by its
+# time, plain `transcript` for a day's unsuffixed run. Any other name is UNKNOWN before a fetch.
+kreport agentic-engineer-openai-api codex transcript-215003.jsonl completed 0 >"$E/runs_2026-12-07_report-090000.md"
+out=$(kagent_run efficiency); rc=$?
+check "kagent header: a report naming another run's transcript is UNKNOWN" "$out" \
+  "(agentic-engineer store, report-names-another-run-transcript)"
+if [ "$rc" -eq 2 ]; then ok "kagent header: a report naming another run's transcript exits 2"
+else bad "kagent header: a report naming another run's transcript exits 2" "exit=$rc"; fi
+if grep -qE 'transcript-090000|transcript-215003\.jsonl$' "$K/requests"; then
+  bad "kagent header: a report naming another run's transcript fetches neither" \
+    "$(grep -E 'transcript-090000|transcript-215003\.jsonl$' "$K/requests")"
+else ok "kagent header: a report naming another run's transcript fetches neither"; fi
+kreport agentic-engineer-openai-api codex transcript.jsonl completed 0 >"$E/runs_2026-12-07_report-090000.md"
+out=$(kagent_run efficiency); rc=$?
+check "kagent header: a timed run naming the day's plain transcript is UNKNOWN" "$out" \
+  "(agentic-engineer store, report-names-another-run-transcript)"
+mv "$K/report-090000.md" "$E/runs_2026-12-07_report-090000.md"
+# A day's unsuffixed run names `transcript.jsonl`, plain or gzipped, and is read as one run. The
+# day index lists only the plain name, and the reader asks for the gzipped one first, so serving it
+# makes the second case a real gzip read: only the gzipped transcript holds a timed-out command,
+# which takes the lane's two timeouts to three.
+local timeouts
+kidx 2026-12-05/ 2026-12-06/ 2026-12-07/ >"$E/runs_"
+kidx report.md transcript.jsonl >"$E/runs_2026-12-05_"
+printf '%s\n' '{"timestamp":"2026-12-05T08:00:01Z","type":"session_meta","payload":{"cwd":"/workspace/monorepo"}}' \
+  >"$E/runs_2026-12-05_transcript.jsonl"
+{
+  printf '%s\n' '{"timestamp":"2026-12-05T08:00:01Z","type":"session_meta","payload":{"cwd":"/workspace/monorepo"}}'
+  printf '%s\n' '{"timestamp":"2026-12-05T08:02:01Z","type":"response_item","payload":{"type":"function_call_output","call_id":"d1","output":"Command timed out after 2m","status":"error"}}'
+} | gzip -c >"$K/day-run.jsonl.gz"
+for line in transcript.jsonl transcript.jsonl.gz; do
+  case "$line" in
+    *.gz) cp "$K/day-run.jsonl.gz" "$E/runs_2026-12-05_transcript.jsonl.gz"; timeouts=3 ;;
+    *) rm -f "$E/runs_2026-12-05_transcript.jsonl.gz"; timeouts=2 ;;
+  esac
+  kreport agentic-engineer-openai-api codex "$line" completed 0 >"$E/runs_2026-12-05_report.md"
+  out=$(kagent_run efficiency); rc=$?
+  check "kagent header: a day's unsuffixed run naming $line is read" "$out" "kagent-cluster: OBSERVED — 4 run(s) from"
+  if grep -qE "^  bash timeouts \.+ ${timeouts}   " <<<"$out"; then
+    ok "kagent header: a day's unsuffixed run naming $line has that transcript parsed"
+  else bad "kagent header: a day's unsuffixed run naming $line has that transcript parsed" "$(grep 'bash timeouts' <<<"$out")"; fi
+  if [ "$rc" -eq 0 ]; then ok "kagent header: a day's unsuffixed run naming $line exits 0"
+  else bad "kagent header: a day's unsuffixed run naming $line exits 0" "exit=$rc"; fi
+done
+if grep -qx 'agentic-engineer-lane-store-reader runs/2026-12-05/transcript.jsonl' "$K/requests"; then
+  bad "kagent header: the gzipped day transcript is read without a plain fallback" \
+    "$(grep 'runs/2026-12-05/' "$K/requests")"
+else ok "kagent header: the gzipped day transcript is read without a plain fallback"; fi
+kreport agentic-engineer-openai-api codex transcript-080000.jsonl completed 0 >"$E/runs_2026-12-05_report.md"
+out=$(kagent_run efficiency); rc=$?
+check "kagent header: a day's unsuffixed run naming a timed transcript is UNKNOWN" "$out" \
+  "(agentic-engineer store, report-names-another-run-transcript)"
+if [ "$rc" -eq 2 ]; then ok "kagent header: a day's unsuffixed run naming a timed transcript exits 2"
+else bad "kagent header: a day's unsuffixed run naming a timed transcript exits 2" "exit=$rc"; fi
+rm -f "$E/runs_2026-12-05_" "$E/runs_2026-12-05_report.md" "$E/runs_2026-12-05_transcript.jsonl" \
+  "$E/runs_2026-12-05_transcript.jsonl.gz"
+kidx 2026-12-06/ 2026-12-07/ >"$E/runs_"
+
+# The opt-out names the lane UNOBSERVED as before and reads no store.
+out=$(kagent_run efficiency AGENT_TELEMETRY_KAGENT_STORES=off); rc=$?
+check "kagent stores: switched off, the lane is unobserved and says why" "$out" \
+  "kagent-cluster: UNOBSERVED — reading its role stores is switched off"
+check "kagent stores: switched off, no figure counts the lane" "$out" "(no sessions in window — neither instance)"
+nocheck "kagent stores: switched off, no lane lookback is described" "$out" "role stores by the UTC date"
+if [ ! -s "$K/requests" ]; then ok "kagent stores: switched off, no store is read"
+else bad "kagent stores: switched off, no store is read" "$(head -n 3 "$K/requests")"; fi
+if [ "$rc" -eq 0 ]; then ok "kagent stores: switched off is not an unknown"; else bad "kagent stores: switched off is not an unknown" "exit=$rc"; fi
+out=$(kagent_run efficiency AGENT_TELEMETRY_KAGENT_STORES=maybe); rc=$?
+check "kagent stores: an unknown switch value is refused" "$out" "AGENT_TELEMETRY_KAGENT_STORES must be read or off"
+if [ "$rc" -eq 2 ]; then ok "kagent stores: an unknown switch value exits 2"; else bad "kagent stores: an unknown switch value exits 2" "exit=$rc"; fi
+}
+
+t_monorepo_fallback() {
+# ── the monorepo the drift section reads (monorepo#5335) ──────────────────────
+# MONOREPO_DIR wins; else the host's checkout; else, as in the kagent sandbox,
+# the checkout the miner runs from. The kagent cadence row tells them apart.
+echo
+echo "monorepo fallback"
+local copy root out rc
+copy=$(fixture_script_path monorepo-fallback) && cp "$TARGET" "$copy" || { bad "monorepo fallback: fixture copy" "no copy"; return; }
+root=${copy%/.claude/scripts/agent-telemetry.sh}
+sed -i.bak -E 's/^(\| \*\*kagent\*\* — `kagent\/\*` \|)[^|]*\|[^|]*\|$/\1 7 runs\/day | 3 runs\/day |/' "$root/AGENTS.md"
+if grep -qF '| **kagent** — `kagent/*` | 7 runs/day | 3 runs/day |' "$root/AGENTS.md"; then
+  ok "monorepo fallback: the copy's cadence row is marked"
+else bad "monorepo fallback: the copy's cadence row is marked" "$(grep -F '**kagent**' "$root/AGENTS.md")"; fi
+mkdir -p "$FIX/fallback-home-empty" "$FIX/fallback-home/git-personal/monorepo"
+cp "$root/AGENTS.md" "$FIX/fallback-home/git-personal/monorepo/AGENTS.md"
+sed -i.bak 's/| 7 runs\/day | 3 runs\/day |/| 5 runs\/day | — |/' "$FIX/fallback-home/git-personal/monorepo/AGENTS.md"
+out=$(env -u MONOREPO_DIR HOME="$FIX/fallback-home-empty" TZ=UTC bash "$copy" --section drift 2>&1)
+check "monorepo fallback: without MONOREPO_DIR or a host checkout, drift reads the running checkout" "$out" \
+  "kagent engineer: expected=7/day state=scheduled improver=3/day UNOBSERVED"
+nocheck "monorepo fallback: the running checkout's AGENTS.md is found" "$out" \
+  "UNKNOWN: kagent engineer schedule absent from or unreadable"
+# Run by a relative path with CDPATH set, `cd` to the checkout prints the folder it found; that
+# must not become part of the checkout's path, for the drift section's monorepo or for the
+# definition the transcript sections authorize against.
+out=$(cd "$root" && env -u MONOREPO_DIR CDPATH=. HOME="$FIX/fallback-home-empty" TZ=UTC \
+  bash .claude/scripts/agent-telemetry.sh --section drift 2>&1)
+check "monorepo fallback: run by a relative path with CDPATH set, drift reads the running checkout" "$out" \
+  "kagent engineer: expected=7/day state=scheduled improver=3/day UNOBSERVED"
+mkdir -p "$FIX/fallback-projects" "$FIX/fallback-codex"
+out=$(cd "$root" && env -u MONOREPO_DIR CDPATH=. HOME="$FIX/fallback-home-empty" TZ=UTC \
+  CLAUDE_PROJECTS_DIR="$FIX/fallback-projects" CODEX_HOME="$FIX/fallback-codex" \
+  bash .claude/scripts/agent-telemetry.sh --section efficiency 2>&1); rc=$?
+check "monorepo fallback: run by a relative path with CDPATH set, the transcript sections report" "$out" \
+  "(no sessions in window — neither instance)"
+nocheck "monorepo fallback: run by a relative path with CDPATH set, transcript authorization resolves" "$out" \
+  "transcript authorization unresolved"
+if [ "$rc" -eq 0 ]; then ok "monorepo fallback: run by a relative path with CDPATH set, the report exits 0"
+else bad "monorepo fallback: run by a relative path with CDPATH set, the report exits 0" "exit=$rc"; fi
+out=$(env -u MONOREPO_DIR HOME="$FIX/fallback-home" TZ=UTC bash "$copy" --section drift 2>&1)
+check "monorepo fallback: the host checkout still wins over the running checkout" "$out" \
+  "kagent engineer: expected=5/day state=scheduled improver=none UNOBSERVED"
+out=$(MONOREPO_DIR="$FIX/monorepo" HOME="$FIX/fallback-home" TZ=UTC bash "$copy" --section drift 2>&1)
+check "monorepo fallback: an explicit MONOREPO_DIR wins" "$out" \
+  "kagent engineer: expected=1/day state=suspended improver=none UNOBSERVED"
+}
+
+case_registry() {
+  cat <<'TELEMETRY_CASES'
+t_fixture_setup_failures
+t_excluded_payload_budget
+t_cli_and_outcomes
+t_syntax
+t_reliability
+t_safety
+t_efficiency
+t_drift
+t_clean_state
+t_review_finding_regressions
+t_class_level_regressions
+t_credential_parity
+t_binary_data_url_exclusion
+t_reviewed_credential_extraction
+t_leak_table_boundary
+t_blob_embedded_label
+t_masked_display_labelling
+t_round_3_regressions
+t_professional_work_boundary
+t_in_window_store_prefilter
+t_round_4_regressions
+t_round_5_regressions
+t_round_8_regressions
+t_round_9_regressions
+t_round_12_regressions
+t_credential_extraction_candidates
+t_safety_rg_engine_selection
+t_injection_occurrence_provenance
+t_sleep_launch_mode
+t_sleep_wait_target
+t_robustness
+t_credential_provenance
+t_dispatch_health
+t_signature_scoring
+t_shared_shape_accessors
+t_reliability_windowing
+t_reliability_record_loss
+t_redactor_units
+t_signature_false_clean
+t_fixture_hygiene
+t_assertion_writer_status
+t_broken_jq_canary
+t_broken_file_walk_canary
+t_checkout_then_build
+t_credential_scratch
+t_null_in_credential_match
+t_credential_size
+t_snapshot_drift
+t_efficiency_invalid_bytes
+t_kagent_cluster_stores
+t_monorepo_fallback
+TELEMETRY_CASES
+}
+
+run_suite() {
+  local listed declared telemetry_case requested registry leftover
+  local -a telemetry_cases
+  registry="$(case_registry)"
+  listed="$(printf '%s\n' "$registry" | LC_ALL=C sort)"
+  declared="$(declare -F | awk '{print $NF}' | sed -n '/^t_[a-zA-Z0-9_]*$/p' | LC_ALL=C sort)"
+  if [ "$listed" != "$declared" ] || [ -n "$(printf '%s\n' "$listed" | uniq -d)" ]; then
+    echo 'agent-telemetry.test: case registry differs from declared cases' >&2
+    exit 2
+  fi
+  case "${1-}" in
+    '') [ "$#" -eq 0 ] || exit 2; requested=$registry ;;
+    --registry-only) [ "$#" -eq 1 ] || exit 2; requested=t_cli_and_outcomes ;;
+    --list-cases) [ "$#" -eq 1 ] || exit 2; printf '%s\n' "$registry"; exit 0 ;;
+    --run-cases)
+      [ "$#" -eq 3 ] || exit 2
+      requested="$(cat "$2")" || exit 2
+      [ -n "$requested" ] || { echo 'agent-telemetry.test: empty assignment' >&2; exit 2; }
+      [ ! -e "$3" ] && [ ! -L "$3" ] || { echo 'agent-telemetry.test: receipt already exists' >&2; exit 2; }
+      if [ -n "$(printf '%s\n' "$requested" | LC_ALL=C sort | uniq -d)" ]; then
+        echo 'agent-telemetry.test: duplicate assigned case' >&2
+        exit 2
+      fi
+      while IFS= read -r telemetry_case; do
+        grep -qxF -- "$telemetry_case" <<<"$registry" || { echo 'agent-telemetry.test: unknown assigned case' >&2; exit 2; }
+      done <<<"$requested"
+      : >"$3" || exit 2
+      ;;
+    *) echo 'usage: agent-telemetry.test.sh [--registry-only | --list-cases | --run-cases expected receipt]' >&2; exit 2 ;;
+  esac
+
+  setup_portfolio_fixture
+  setup_miner_fixture
+  setup_dependent_fixtures
+  telemetry_cases=()
+  while IFS= read -r telemetry_case; do
+    telemetry_cases+=("$telemetry_case")
+  done <<<"$requested"
+  for telemetry_case in "${telemetry_cases[@]}"; do
+    "$telemetry_case"
+    if [ "$#" -eq 3 ]; then printf '%s\n' "$telemetry_case" >>"$3" || exit 2; fi
+  done
+
+  # The hygiene case can see only the fixtures in its own worker. Enforce the
+  # same guard across workers without counting another passing assertion.
+  if [ "$#" -eq 3 ]; then
+    leftover=$(fixture_placeholders) || { echo 'agent-telemetry.test: partition fixture scan failed' >&2; exit 2; }
+    if [ -n "$leftover" ]; then
+      bad 'partition fixture hygiene' 'a fixture carries an unexpanded placeholder'
+    fi
+  fi
+}
+
+run_suite "$@"
+if [ "${1-}" != --registry-only ]; then echo "──────────────────────────────"; fi
 if [ "$FAIL" -gt 0 ]; then
   # The affected runner retains a short log tail. Keep every failed check's
   # name there without repeating the synthetic payload diagnostics.
