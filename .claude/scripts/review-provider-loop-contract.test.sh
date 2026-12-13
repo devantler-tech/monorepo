@@ -135,6 +135,13 @@ assert_prose "${constitution}" 'An App'"'"'s Codex request marker or `codex:no-g
   "the contract lets an unanswered App request stand for Codex at the head"
 assert_prose "${constitution}" '**Codex for a request only a GitHub App can post**' \
   "the local review round does not count Codex as not delivering for an App's request"
+# The surveyor reports the same state the guide reasons about. If it still counts an App's Codex
+# marker as pending, or its expiry as a completed Codex step, a host lane reads the digest and skips
+# the one Codex request that would be answered, while a later user request must stay visible.
+assert_prose "${surveyor}" 'a `provider=codex` request marker whose author'"'"'s REST login ends in `[bot]`, and a `codex` no-gate record whose `request=` names such a comment, count toward neither `review_pending` nor `review_progress`' \
+  "the surveyor still counts an App-posted Codex request as pending or as a completed Codex step"
+assert_prose "${surveyor}" 'a later user-account Codex request at that head is pending as usual' \
+  "the surveyor's App-request filter could also hide a user-account Codex request at the same head"
 grep -Fq 'STOP on the first successful current-head review' "${constitution}" ||
   fail "constitution does not stop the loop after one provider succeeds"
 grep -Fq 'never request a second provider after the first success' "${constitution}" ||
