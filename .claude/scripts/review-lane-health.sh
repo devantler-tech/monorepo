@@ -347,8 +347,14 @@ def body: .body // "";
 def text: body | gsub("^(\\s*<!--[\\s\\S]*?-->)*\\s*"; "");
 def invocation: body | contains("<!-- CodeRabbit review command invocation");
 # A review whose findings all sit outside the diff opens with this block instead of the marker.
-def review_body: text | startswith("**Actionable comments posted:")
-  or startswith("> [!CAUTION]\n> Some comments are outside the diff");
+# CodeRabbit has since reworded its opening twice ("## Actionable comments" from 2026-12-05,
+# "**N actionable comments inline**" and "### Outside the diff (N)" from 2026-12-13), and no review
+# matched these openings any more. Every one carries the hidden review-status marker, so a review object
+# with that marker counts whatever its opening says. The caller applies this to review objects only,
+# so the marker in a comment never counts.
+def review_body: (text | startswith("**Actionable comments posted:")
+    or startswith("> [!CAUTION]\n> Some comments are outside the diff"))
+  or (body | contains("<!-- This is an auto-generated comment by CodeRabbit for review status -->"));
 # The refusal's own retry window ("Next included review available in 51 minutes", "available in:
 # 16 minutes", "available in **1 hour and 5 minutes**", "available in 40 seconds") as the UTC time
 # it ends; - when it states none. Whole-minute waits are rounded down by the provider,

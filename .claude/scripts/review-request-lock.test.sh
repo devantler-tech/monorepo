@@ -94,6 +94,7 @@ case "${method} ${rest}" in
   "GET pulls/"*)
     f="$store/pulls/${rest#pulls/}"
     [ -f "$f" ] || { echo '{"message":"Not Found"}'; exit 1; }
+    printf '%s\n' "${rest#pulls/}" >>"$store/pull-reads"
     cat "$f"; echo ;;
   *) echo "stub: unsupported ${method} ${path}" >&2; exit 1 ;;
 esac
@@ -284,7 +285,10 @@ printf 'open:%s' "$head_b" >"$store/pulls/7"
 printf 'closed:%s' "$head_a" >"$store/pulls/8"
 printf 'closed:%s' "$head_a" >"$store/pulls/42"
 # PR 7: head_a generations 1-3 are superseded, head_b/1 is live; PR 8: 1 closed; PR 42: 2 closed.
+: >"$store/pull-reads"
 expect "dry-run lists closed-PR and superseded-head locks and keeps the live head" 0 "kept=1 would-delete=6" sweep --repo o/r
+[[ "$(sort -n "$store/pull-reads")" == $'7\n8\n42' ]] ||
+  bad "dry-run did not read each pull request exactly once across interleaved lock refs"
 has_lock 8 "$head_a" || bad "dry-run deleted a lock"
 expect "--apply deletes exactly those" 0 "kept=1 deleted=6" sweep --repo o/r --apply
 ! has_lock 8 "$head_a" || bad "--apply left a closed PR's lock"
