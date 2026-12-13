@@ -25,7 +25,7 @@
 #   old-role              the maintenance role introduced as the Daily AI Assistant/Engineer
 #   old-prefix            output told to start with the Daily AI prefix, unless "legacy" appears in
 #                         the same statement (the legacy prefixes legitimately stay recognised)
-#   no-claude-shim        no root CLAUDE.md with an `@AGENTS.md` line
+#   no-claude-shim        no root CLAUDE.md that imports `@AGENTS.md` outside code, or links to it
 #   over-codex-limit      the root AGENTS.md is larger than Codex's 32 KiB default
 #   over-codex-limit:<p>  the AGENTS.md files from the root down to nested file <p> add up to more
 # Text is compared lowercased, with line breaks and Markdown emphasis flattened, so reflowing a
@@ -258,7 +258,7 @@ remote_git() {
 # $1: no-claude-shim, over-codex-limit, and over-codex-limit:<path> for a nested AGENTS.md whose
 # chain from the root is too large. It returns 1, printing the reason instead, when a read fails.
 check_loadable() {
-  local repo=$1 pin=$2 labels="" size listing mode shim path dir chain extra
+  local repo=$1 pin=$2 labels="" size listing mode shim active path dir chain extra
   local -a nested=() present=()
   # Byte sizes come from the blobs; the text read into $body has lost its trailing newlines.
   size=$(remote_git "$repo" cat-file -s "$pin:AGENTS.md" 2>/dev/null) || { printf 'cannot size AGENTS.md'; return 1; }
@@ -270,11 +270,22 @@ check_loadable() {
   else
     mode=${listing%% *}
     shim=$(remote_git "$repo" show "$pin:CLAUDE.md" 2>/dev/null) || { printf 'cannot read CLAUDE.md'; return 1; }
-    # A symbolic link to AGENTS.md also loads it; anything else must import it on a line of its own.
+    # A symbolic link to AGENTS.md also loads it; anything else must import it. Claude Code skips
+    # imports inside code blocks and code spans, so an example of the shim is not a load.
     if [ "$mode" = 120000 ]; then
-      [ "$shim" = AGENTS.md ] || labels="$labels no-claude-shim"
-    elif ! grep -qx '@AGENTS.md' <<<"$shim"; then
-      labels="$labels no-claude-shim"
+      case "$shim" in
+        AGENTS.md | ./AGENTS.md) ;;
+        *) labels="$labels no-claude-shim" ;;
+      esac
+    else
+      active=$(awk '
+        { line = $0; sub(/^[ ]*/, "", line) }
+        fence != "" { if (index(line, fence) == 1) fence = ""; next }
+        index(line, "```") == 1 { fence = "```"; next }
+        index(line, "~~~") == 1 { fence = "~~~"; next }
+        { gsub(/`[^`]*`/, "", line); print line }
+      ' <<<"$shim") || { printf 'cannot parse CLAUDE.md'; return 1; }
+      grep -Eq '(^|[[:space:]])@(\./)?AGENTS\.md([[:space:]]|$)' <<<"$active" || labels="$labels no-claude-shim"
     fi
   fi
 

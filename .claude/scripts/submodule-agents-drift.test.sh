@@ -341,7 +341,18 @@ check_load "CLAUDE.md that never imports AGENTS.md" l-noimport 1 '^DRIFT apps/l-
   "$CURRENT" 'CLAUDE.md::Read AGENTS.md first.'
 check_load "CLAUDE.md importing AGENTS.md among other lines" l-richshim 0 '^CLEAN apps/l-richshim' \
   "$CURRENT" $'CLAUDE.md::# Claude\n\n@AGENTS.md\n\nUse the Monitor tool to wait.'
+check_load "CLAUDE.md importing AGENTS.md inside a sentence" l-inline 0 '^CLEAN apps/l-inline' \
+  "$CURRENT" 'CLAUDE.md::Follow @AGENTS.md before you start.'
+check_load "CLAUDE.md importing ./AGENTS.md" l-dotimport 0 '^CLEAN apps/l-dotimport' "$CURRENT" 'CLAUDE.md::@./AGENTS.md'
+# Claude Code does not evaluate imports inside code blocks or code spans, so an example is not a load.
+check_load "CLAUDE.md whose only import is in a fenced example" l-fenced 1 '^DRIFT apps/l-fenced .*no-claude-shim' \
+  "$CURRENT" $'CLAUDE.md::Write the shim like this:\n\n```\n@AGENTS.md\n```'
+check_load "CLAUDE.md whose only import is in a code span" l-span 1 '^DRIFT apps/l-span .*no-claude-shim' \
+  "$CURRENT" 'CLAUDE.md::Put `@AGENTS.md` in the shim.'
+check_load "CLAUDE.md importing after a closed fence" l-afterfence 0 '^CLEAN apps/l-afterfence' \
+  "$CURRENT" $'CLAUDE.md::~~~\nexample\n~~~\n@AGENTS.md'
 check_load "CLAUDE.md symlinked to AGENTS.md" l-symlink 0 '^CLEAN apps/l-symlink' "$CURRENT" 'CLAUDE.md::->AGENTS.md'
+check_load "CLAUDE.md symlinked to ./AGENTS.md" l-dotlink 0 '^CLEAN apps/l-dotlink' "$CURRENT" 'CLAUDE.md::->./AGENTS.md'
 check_load "CLAUDE.md symlinked elsewhere" l-badlink 1 '^DRIFT apps/l-badlink .*no-claude-shim' \
   "$CURRENT" 'CLAUDE.md::->README.md' 'README.md::readme'
 
