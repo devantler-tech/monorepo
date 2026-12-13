@@ -1,0 +1,37 @@
+name: Relay kagent review request
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+concurrency:
+  group: kagent-review-pilot-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  relay:
+    if: >-
+      github.repository == 'devantler-tech/monorepo' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.event.issue.pull_request &&
+      github.event.comment.user.type == 'Bot' &&
+      contains(github.event.comment.body, '<!-- review-request-head:') &&
+      vars.KAGENT_REVIEW_PILOT == 'enabled'
+    runs-on: ubuntu-latest
+    environment: kagent-review-pilot
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check the request and relay the selected review command
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KAGENT_REVIEW_WRITER: ${{ secrets.KAGENT_REVIEW_WRITER }}
+        run: bash .claude/scripts/relay-kagent-review.sh

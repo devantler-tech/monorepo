@@ -342,6 +342,7 @@ local-review-payload.test.sh|
 managed-run-streak.test.sh|
 pr-unresolved-threads.test.sh|
 review-no-gate-guard.test.sh|
+relay-kagent-review.test.sh|
 portfolio-map-drift.test.sh|
 review-request-lock.test.sh|
 agent-claim.test.sh|
