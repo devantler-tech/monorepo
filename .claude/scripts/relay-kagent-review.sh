@@ -111,14 +111,20 @@ lock_sha=$(github --paginate --slurp "repos/$repo/git/matching-refs/$refs/" |
     | max_by(.generation) | select(.object.type == "tag")
     | .object.sha | select(test("^[a-f0-9]{40}$"))') || unknown lock
 
-locked_at=$(github "repos/$repo/git/tags/$lock_sha" |
-  jq -er --arg head "$head" --arg provider "$provider" --arg number "$number" '
-    select(.object.type == "commit" and .object.sha == $head)
-    | .message | split("\n") | . as $record
-    | select(index("agent-review-lock") == 0 and index("lane=kagent") != null and
-        index("pr=" + $number) != null and index("head=" + $head) != null and
-        index("provider=" + $provider) != null and any(.[]; startswith("owner=kagent-")))
-    | $record[] | capture("^created_epoch=(?<time>[1-9][0-9]{8,10})$") | .time') || skip lock-owner
+lock_tag=$(github "repos/$repo/git/tags/$lock_sha") || unknown lock
+locked_at=$(jq -ser --arg sha "$lock_sha" --arg head "$head" --arg provider "$provider" --arg number "$number" '
+  if length != 1 then error("incomplete lock response") else .[0] end
+  | if .sha != $sha or .tag != "agent-review-lock" or .object.type != "commit" or
+      (.object.sha | type != "string" or (test("\\A[a-f0-9]{40}\\z") | not)) or (.message | type != "string")
+    then error("incomplete lock tag") else . end
+  | .object.sha as $target
+  | [.message | capture("\\Aagent-review-lock\\nowner=(?<owner>[A-Za-z0-9._-]{1,100})\\nlane=(?<lane>[a-z][a-z0-9-]*)\\ncreated_epoch=(?<time>[1-9][0-9]{8,10})\\npr=(?<pr>[1-9][0-9]*)\\nhead=(?<head>[a-f0-9]{40})\\nprovider=(?<provider>cr|codex|bugbot)\\n?\\z")]
+  | if length != 1 then error("invalid lock record") else .[0] end
+  | if $target == $head and .head == $head and .pr == $number and .provider == $provider and
+      .lane == "kagent" and (.owner | startswith("kagent-"))
+    then .time else "other-owner" end
+' <<<"$lock_tag" 2>/dev/null) || unknown lock
+[[ "$locked_at" != other-owner ]] || skip lock-owner
 posted_at=$(jq -nr --arg time "$created_at" '$time|fromdateiso8601') || unknown timestamp
 now=$(date -u +%s)
 [[ "$locked_at" =~ ^[1-9][0-9]{8,10}$ ]] || unknown lock

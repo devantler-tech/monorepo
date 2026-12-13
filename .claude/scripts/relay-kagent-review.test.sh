@@ -57,6 +57,7 @@ case "$*" in
     ;;
   'repos/devantler-tech/monorepo/git/tags/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb')
     [ "$GH_TOKEN" = fixture-reader ]
+    [ ! -f "$FIXTURE/lock-read-failure" ] || exit 78
     cat "$FIXTURE/lock.json"
     ;;
   '--method GET --paginate --slurp repos/devantler-tech/monorepo/issues/84/comments -f per_page=100')
@@ -113,14 +114,15 @@ prepare() {
       reviewThreads:{pageInfo:{hasNextPage:false},nodes:[]}
     }}}}' >"$scratch/pull.json"
   jq -nc --arg head "$FIXTURE_HEAD" --arg provider "$provider" --argjson now "$now" '
-    {object:{type:"commit",sha:$head},message:(
+    {sha:"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",tag:"agent-review-lock",
+     object:{type:"commit",sha:$head},message:(
       ["agent-review-lock","owner=kagent-test","lane=kagent","created_epoch=\($now)",
        "pr=84","head=" + $head,"provider=" + $provider] | join("\n"))}
   ' >"$scratch/lock.json"
   printf '{"id":26203420,"type":"User","login":"devantler"}\n' >"$scratch/user.json"
   : >"$scratch/calls"
   rm -f -- "$scratch/write.json" "$scratch/user-checked" "$scratch/rebind.json" \
-    "$scratch/graphql-failure" "$scratch/rebind-failure"
+    "$scratch/graphql-failure" "$scratch/rebind-failure" "$scratch/lock-read-failure"
 }
 
 reject() {
@@ -212,6 +214,20 @@ KAGENT_REVIEW_WRITER='' reject writer-unavailable
 prepare codex 'botantler-1[bot]'
 jq '.data.repository.pullRequest.headRefOid = "newer"' "$scratch/pull.json" >"$scratch/rebind.json"
 reject head-moved
+
+prepare codex 'botantler-1[bot]'
+: >"$scratch/lock-read-failure"
+expect_unknown lock
+
+prepare codex 'botantler-1[bot]'
+jq 'del(.message)' "$scratch/lock.json" >"$scratch/changed"
+mv "$scratch/changed" "$scratch/lock.json"
+expect_unknown lock
+
+prepare codex 'botantler-1[bot]'
+jq '.message += "\nowner=second-owner"' "$scratch/lock.json" >"$scratch/changed"
+mv "$scratch/changed" "$scratch/lock.json"
+expect_unknown lock
 
 prepare codex 'botantler-1[bot]'
 : >"$scratch/graphql-failure"
