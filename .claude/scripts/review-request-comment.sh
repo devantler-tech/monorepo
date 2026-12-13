@@ -23,6 +23,8 @@
 #   --focus  Codex only: a single line appended as `@codex review for <text>`.
 #   --part   Bugbot only, and required: `disclosure` prints the marker comment to post FIRST;
 #            `trigger` prints the exact bare trigger to post immediately after it.
+#   --relay-source  CodeRabbit or Codex only. Records the original App comment ID for
+#                   deduplication by the protected relay, before the final trigger.
 #   --actor  `engineer` (default) or `improver` — selects the canonical disclosure line. The
 #            full names `agentic-engineer` and `agent-improver`, which pr-body-contract.sh
 #            --role takes, select the same lines (monorepo#5130).
@@ -36,7 +38,7 @@
 set -euo pipefail
 
 usage() {
-  sed -n '14,31p' "$0" >&2
+  sed -n '14,33p' "$0" >&2
   exit 1
 }
 
@@ -53,6 +55,7 @@ focus_set=0
 part=""
 actor="engineer"
 actor_set=0
+relay_source=""
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -87,6 +90,12 @@ while [ "$#" -gt 0 ]; do
       actor_set=1
       shift 2
       ;;
+    --relay-source)
+      [ "$#" -ge 2 ] || usage
+      relay_source="$2"
+      [[ "$relay_source" =~ ^[1-9][0-9]{0,15}$ ]] || die "--relay-source must be a comment ID"
+      shift 2
+      ;;
     -h | --help)
       usage
       ;;
@@ -115,6 +124,13 @@ marker() {
   printf '<!-- review-request-head: %s provider=%s -->' "${head}" "$1"
 }
 
+request_marker() {
+  marker "$1"
+  if [ -n "$relay_source" ]; then
+    printf '\n<!-- review-relay-source: %s -->' "$relay_source"
+  fi
+}
+
 case "${provider}" in
   cr)
     [ "${focus_set}" -eq 0 ] || die "--focus applies to codex only"
@@ -124,7 +140,7 @@ case "${provider}" in
     [ "${full}" -eq 0 ] || trigger='@coderabbitai full review'
     # The trigger is the LAST line with nothing after it: trailing prose has been measured
     # to make CodeRabbit parse the request as chat.
-    printf '%s\n%s\n\n%s' "${disclosure}" "$(marker cr)" "${trigger}"
+    printf '%s\n%s\n\n%s' "${disclosure}" "$(request_marker cr)" "${trigger}"
     ;;
   codex)
     [ "${full}" -eq 0 ] || die "--full applies to cr only"
@@ -137,9 +153,10 @@ case "${provider}" in
       esac
       trigger="@codex review for ${focus}"
     fi
-    printf '%s\n%s\n\n%s' "${disclosure}" "$(marker codex)" "${trigger}"
+    printf '%s\n%s\n\n%s' "${disclosure}" "$(request_marker codex)" "${trigger}"
     ;;
   bugbot)
+    [ -z "$relay_source" ] || die "--relay-source applies to cr or codex only"
     [ "${full}" -eq 0 ] || die "--full applies to cr only"
     [ "${focus_set}" -eq 0 ] || die "--focus applies to codex only"
     case "${part}" in

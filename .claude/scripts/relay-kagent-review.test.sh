@@ -76,7 +76,12 @@ case "$*" in
   '--method POST repos/devantler-tech/monorepo/issues/84/comments --input -')
     [ "$GH_TOKEN" = github_pat_synthetic_writer ]
     cat >"$FIXTURE/write.json"
-    printf '{"id":4}\n'
+    if [ -f "$FIXTURE/incomplete-delivery" ]; then
+      printf '{"id":904}\n'
+      exit 0
+    fi
+    jq -c '. + {id:904, issue_url:"https://api.github.com/repos/devantler-tech/monorepo/issues/84",
+      user:{id:26203420,type:"User",login:"devantler"}}' "$FIXTURE/write.json"
     ;;
   *) exit 81 ;;
 esac
@@ -122,7 +127,7 @@ prepare() {
   printf '{"id":26203420,"type":"User","login":"devantler"}\n' >"$scratch/user.json"
   : >"$scratch/calls"
   rm -f -- "$scratch/write.json" "$scratch/user-checked" "$scratch/rebind.json" \
-    "$scratch/graphql-failure" "$scratch/rebind-failure" "$scratch/lock-read-failure"
+    "$scratch/graphql-failure" "$scratch/rebind-failure" "$scratch/lock-read-failure" "$scratch/incomplete-delivery"
 }
 
 reject() {
@@ -147,7 +152,7 @@ for provider in codex cr; do
   prepare "$provider" 'botantler-1[bot]'
   bash "$here/relay-kagent-review.sh"
   jq -er .body "$scratch/write.json" >"$scratch/emitted"
-  bash "$here/review-request-comment.sh" --provider "$provider" --head "$FIXTURE_HEAD" >"$scratch/expected"
+  bash "$here/review-request-comment.sh" --provider "$provider" --head "$FIXTURE_HEAD" --relay-source 900 >"$scratch/expected"
   printf '\n' >>"$scratch/expected"
   cmp -s "$scratch/emitted" "$scratch/expected"
 done
@@ -178,6 +183,12 @@ jq '.issue_url |= sub("/84$"; "/85")' "$scratch/source-comment.json" >"$scratch/
 mv "$scratch/changed" "$scratch/source-comment.json"
 reject request
 
+for response in '' '{"id":' '{"id":900}' '{"id":900,"body":null}'; do
+  prepare codex 'botantler-1[bot]'
+  printf '%s' "$response" >"$scratch/source-comment.json"
+  expect_unknown request-comment
+done
+
 prepare codex 'botantler-1[bot]'
 jq '.data.repository.pullRequest.headRefOid = "different"' "$scratch/pull.json" >"$scratch/changed"
 mv "$scratch/changed" "$scratch/pull.json"
@@ -199,12 +210,43 @@ mv "$scratch/changed" "$scratch/lock.json"
 reject lock-expired
 
 prepare codex 'botantler-1[bot]'
-jq '.[0][0].updated_at = "2020-01-01T00:00:00Z"' "$scratch/comments.json" >"$scratch/changed"
+jq '.[0][0].updated_at |= (fromdateiso8601 + 1 | todateiso8601)' "$scratch/comments.json" >"$scratch/changed"
 mv "$scratch/changed" "$scratch/comments.json"
 reject changed-or-relayed
 
 prepare codex 'botantler-1[bot]'
-jq '.[0] += [(.[0][0] | .user.id = 26203420 | .id = 901)]' "$scratch/comments.json" >"$scratch/changed"
+jq '.[0] += [{id:901}]' "$scratch/comments.json" >"$scratch/changed"
+mv "$scratch/changed" "$scratch/comments.json"
+expect_unknown comments
+
+prepare codex 'botantler-1[bot]'
+jq '.[0] += [(.[0][0] | .user = {id:26203420, login:"devantler", type:"User"} | .id = 901)]' \
+  "$scratch/comments.json" >"$scratch/changed"
+mv "$scratch/changed" "$scratch/comments.json"
+reject changed-or-relayed
+
+prepare codex 'botantler-1[bot]'
+jq '.[0] += [(.[0][0] | .user = {id:26203420, login:"devantler", type:"User"} | .id = 899
+  | .created_at |= (fromdateiso8601 - 120 | todateiso8601) | .updated_at = .created_at)]' \
+  "$scratch/comments.json" >"$scratch/changed"
+mv "$scratch/changed" "$scratch/comments.json"
+bash "$here/relay-kagent-review.sh"
+[ -s "$scratch/write.json" ]
+
+prepare codex 'botantler-1[bot]'
+relay_body=$(bash "$here/review-request-comment.sh" --provider codex --head "$FIXTURE_HEAD" --relay-source 900)
+jq --arg body "$relay_body" '.[0] += [(.[0][0] | .user = {id:26203420, login:"devantler", type:"User"} | .id = 901
+  | .body = $body | .created_at |= (fromdateiso8601 - 120 | todateiso8601) | .updated_at = .created_at)]' \
+  "$scratch/comments.json" >"$scratch/changed"
+mv "$scratch/changed" "$scratch/comments.json"
+reject changed-or-relayed
+
+prepare codex 'botantler-1[bot]'
+jq --arg head "$FIXTURE_HEAD" '.[0] += [(.[0][0] | .id = 901
+  | .user = {id:123456, login:"chatgpt-codex-connector[bot]", type:"Bot"}
+  | .body = ("<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 " +
+    ({code_review:{commit_sha:$head,status:"running"}} | tojson) + " -->"))]' \
+  "$scratch/comments.json" >"$scratch/changed"
 mv "$scratch/changed" "$scratch/comments.json"
 reject changed-or-relayed
 
@@ -229,6 +271,15 @@ jq '.message += "\nowner=second-owner"' "$scratch/lock.json" >"$scratch/changed"
 mv "$scratch/changed" "$scratch/lock.json"
 expect_unknown lock
 
+for mutation in '.message |= sub("pr=84"; "pr=85")' \
+  '.message |= sub("head=a+"; "head=" + ("d"*40))' \
+  '.object.sha = ("d"*40)'; do
+  prepare codex 'botantler-1[bot]'
+  jq "$mutation" "$scratch/lock.json" >"$scratch/changed"
+  mv "$scratch/changed" "$scratch/lock.json"
+  expect_unknown lock
+done
+
 prepare codex 'botantler-1[bot]'
 : >"$scratch/graphql-failure"
 expect_unknown 'pull request eligibility'
@@ -247,9 +298,14 @@ AGENT_INSTANCES_FILE="$scratch/missing-registry.json" expect_unknown 'review rec
 
 prepare codex 'botantler-1[bot]'
 jq -c --arg head "$FIXTURE_HEAD" '
-  [[{id:901,user:{login:"chatgpt-codex-connector[bot]"},commit_id:$head,submitted_at:.created_at}]]
+  [[{id:901,user:{login:"chatgpt-codex-connector[bot]"},commit_id:$head,submitted_at:.created_at,
+     state:"COMMENTED",body:""}]]
 ' "$scratch/source-comment.json" >"$scratch/reviews.json"
 reject review-record
+
+prepare codex 'botantler-1[bot]'
+printf '[[{"id":901}]]\n' >"$scratch/reviews.json"
+expect_unknown reviews
 
 prepare codex 'botantler-1[bot]'
 printf '{"id":26203421,"type":"User","login":"devantler"}\n' >"$scratch/user.json"
@@ -258,6 +314,14 @@ if bash "$here/relay-kagent-review.sh" >"$scratch/out" 2>&1; then
 fi
 grep -Fxq 'Review relay could not verify writer.' "$scratch/out"
 [ ! -e "$scratch/write.json" ]
+
+prepare codex 'botantler-1[bot]'
+: >"$scratch/incomplete-delivery"
+status=0
+bash "$here/relay-kagent-review.sh" >"$scratch/out" 2>&1 || status=$?
+[ "$status" -eq 2 ]
+grep -Fxq 'Review relay could not verify delivery.' "$scratch/out"
+jq -er '.body | contains("<!-- review-relay-source: 900 -->")' "$scratch/write.json" >/dev/null
 
 printf 'review relay tests passed\n'
 finished=1
