@@ -627,7 +627,12 @@ result at the current head — self-promotion is forbidden before that. Request 
   ancillary issues, **fix or refute every reported issue, then restart at CodeRabbit**. Push first
   when the resolution changes files; every earlier result is stale on that new head.
   **A refutation that changes no file restarts at the same head; never create an empty commit** merely to change its
-  SHA. For a same-head Codex retry, the old findings are superseded only after all of that SHA's
+  SHA. For the kagent relay, put `<!-- review-refutation: <full sha> provider=<cr|codex> -->`
+  immediately below the disclosure line in the resolution comment. Explain the refutation and
+  post the new review request afterwards. The relay binds both comments to the same App or
+  recognizes a disclosed resolution from the maintainer. A completed green review or a new
+  review published since the resolution still governs.
+  For a same-head Codex retry, the old findings are superseded only after all of that SHA's
   connector threads are resolved, a later authenticated re-request is posted, and its later clean
   marker names that SHA; otherwise findings continue to win. Apply the same ordering to Bugbot: all
   same-head finding threads need later authenticated disclosed resolution replies and must be
