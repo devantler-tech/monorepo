@@ -562,6 +562,16 @@ result at the current head — self-promotion is forbidden before that. Request 
   short no-reaction window or generous acknowledged window, another instance owns that in-flight
   request: do not post any trigger. A substantive success/finding/service failure, a newer head, or
   recorded expiry of the applicable window releases it.
+- **Host lanes request the in-cluster lane's oldest waiting draft first** (maintainer answer on
+  monorepo#5389, 2026-12-13). The kagent lane opens its PRs as a GitHub App, and no provider answers a
+  review request an App posts (monorepo#5384, monorepo#5359, *Use CodeRabbit only where it is free*),
+  so its drafts reach a reviewer only through a host lane. Before a host Engineer run requests a
+  review of its own PRs, it requests Codex for the oldest open `kagent/*` draft, by creation, that
+  waits only for a review: green CI at its current head, no merge conflict, no open finding, and no
+  current-head green or live request. It is one request, never a batch (below), and the walk, the lock
+  and the marker rules apply unchanged; it uses the maintainer's Codex allowance, as the host lanes'
+  own requests do. The duty ends when the kagent lane can post its own requests as the maintainer
+  (devantler-tech/platform#7566).
 - **Never request reviews across a batch of PRs in one pass, on any lane.** Every lane is budgeted:
   CodeRabbit's free OSS plan holds **one included review at a time** and refills it on a stated timer
   (about an hour), Codex is weekly-limited and Bugbot monthly-limited. A batch therefore serves only what
