@@ -572,6 +572,13 @@ result at the current head — self-promotion is forbidden before that. Request 
   and the marker rules apply unchanged; it uses the maintainer's Codex allowance, as the host lanes'
   own requests do. The duty ends when the kagent lane can post its own requests as the maintainer
   (devantler-tech/platform#7566).
+- **During the monorepo pilot** (devantler-tech/platform#7566), once the pilot is active,
+  a kagent run uses the normal review checks, obtains the head lock and posts its composed request
+  as its GitHub App. Read back the numeric ID of that exact comment. With the same App, dispatch
+  `kagent-review-pilot` to `repos/devantler-tech/monorepo/dispatches` with the PR number and comment
+  ID as JSON numbers in `client_payload.number` and `client_payload.comment_id`. GitHub checks the
+  original comment and may relay its review command. Judge the result by a substantive review at
+  the current head. Keep the host handoff available until the pilot proves delivery.
 - **Never request reviews across a batch of PRs in one pass, on any lane.** Every lane is budgeted:
   CodeRabbit's free OSS plan holds **one included review at a time** and refills it on a stated timer
   (about an hour), Codex is weekly-limited and Bugbot monthly-limited. A batch therefore serves only what

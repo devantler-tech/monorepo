@@ -19,7 +19,7 @@ trap cleanup EXIT
 
 export FIXTURE="$scratch"
 export GITHUB_REPOSITORY=devantler-tech/monorepo GITHUB_REF=refs/heads/main
-export GITHUB_REF_PROTECTED=true GITHUB_EVENT_NAME=issue_comment GITHUB_RUN_ATTEMPT=1
+export GITHUB_REF_PROTECTED=true GITHUB_EVENT_NAME=repository_dispatch GITHUB_RUN_ATTEMPT=1
 export GITHUB_EVENT_PATH="$scratch/event.json" GH_TOKEN=fixture-reader
 export KAGENT_REVIEW_WRITER=github_pat_synthetic_writer
 export FIXTURE_HEAD=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
@@ -32,6 +32,10 @@ set -euo pipefail
 shift 3
 printf '%s\n' "$*" >>"$FIXTURE/calls"
 case "$*" in
+  'repos/devantler-tech/monorepo/issues/comments/900')
+    [ "$GH_TOKEN" = fixture-reader ]
+    cat "$FIXTURE/source-comment.json"
+    ;;
   'graphql '*)
     [ "$GH_TOKEN" = fixture-reader ]
     if [ -f "$FIXTURE/user-checked" ] && [ -f "$FIXTURE/rebind.json" ]; then
@@ -85,14 +89,16 @@ prepare() {
   else
     body=$(bash "$here/review-request-comment.sh" --provider cr --head "$FIXTURE_HEAD")
   fi
-  jq -nc --arg body "$body" --arg ts "$ts" --arg requester "$requester" --argjson id "$sender_id" '
-    {login:$requester,id:$id,type:"Bot"} as $bot
-    | {action:"created",repository:{full_name:"devantler-tech/monorepo",
+  jq -nc --arg requester "$requester" --argjson id "$sender_id" '
+    {action:"kagent-review-pilot",repository:{full_name:"devantler-tech/monorepo",
         id:786274843,private:false,archived:false,default_branch:"main"},
-      issue:{number:84,state:"open",pull_request:{}},
-      sender:$bot,comment:{body:$body,id:900,user:$bot,created_at:$ts,updated_at:$ts}}
+      sender:{login:$requester,id:$id,type:"Bot"},client_payload:{number:84,comment_id:900}}
   ' >"$GITHUB_EVENT_PATH"
-  jq -c '[[.comment]]' "$GITHUB_EVENT_PATH" >"$scratch/comments.json"
+  jq -c --arg body "$body" --arg ts "$ts" '
+    {body:$body,id:.client_payload.comment_id,user:.sender,created_at:$ts,updated_at:$ts,
+      issue_url:"https://api.github.com/repos/devantler-tech/monorepo/issues/84"}
+  ' "$GITHUB_EVENT_PATH" >"$scratch/source-comment.json"
+  jq -c '[[.]]' "$scratch/source-comment.json" >"$scratch/comments.json"
   printf '[[]]\n' >"$scratch/reviews.json"
   jq -nc --arg head "$FIXTURE_HEAD" --arg provider "$provider" '
     {data:{repository:{pullRequest:{
@@ -135,8 +141,24 @@ bash "$here/relay-kagent-review.sh"
 prepare codex 'botantler-2[bot]'
 jq '.sender.id = 185060876' "$GITHUB_EVENT_PATH" >"$scratch/changed"
 mv "$scratch/changed" "$GITHUB_EVENT_PATH"
-reject request
+reject envelope
 [ ! -s "$scratch/calls" ]
+
+prepare codex 'botantler-1[bot]'
+jq '.client_payload.number = "84"' "$GITHUB_EVENT_PATH" >"$scratch/changed"
+mv "$scratch/changed" "$GITHUB_EVENT_PATH"
+reject envelope
+[ ! -s "$scratch/calls" ]
+
+prepare codex 'botantler-1[bot]'
+jq '.sender.id = 296234498 | .sender.login = "botantler-2[bot]"' "$GITHUB_EVENT_PATH" >"$scratch/changed"
+mv "$scratch/changed" "$GITHUB_EVENT_PATH"
+reject request
+
+prepare codex 'botantler-1[bot]'
+jq '.issue_url |= sub("/84$"; "/85")' "$scratch/source-comment.json" >"$scratch/changed"
+mv "$scratch/changed" "$scratch/source-comment.json"
+reject request
 
 prepare codex 'botantler-1[bot]'
 jq '.data.repository.pullRequest.headRefOid = "different"' "$scratch/pull.json" >"$scratch/changed"
