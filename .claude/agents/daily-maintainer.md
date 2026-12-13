@@ -3,9 +3,7 @@ name: daily-maintainer
 description: Legacy Claude-compatible alias for the plugin-provided Agentic Engineer. Preserves the deployed slug and interactive @agent-daily-maintainer entrypoint without copying the role.
 skills:
   - portfolio-maintenance
-  - product-engineering
   - self-improvement
-  - finops
 model: inherit
 ---
 
@@ -27,7 +25,10 @@ Before acting:
    `agentic-engineer` entrypoint. The consumer gitlink is rollout-verification evidence, not a
    runtime version lock.
 5. Apply the attached local skills only as this deployment's compatibility procedures and overlays;
-   they do not supersede the plugin role or become portable authoring sources.
+   they do not supersede the plugin role or become portable authoring sources. Read the local
+   `product-engineering` overlay (`.claude/skills/product-engineering/SKILL.md`) when the run reaches
+   advance work, and the local `finops` skill only while spend stewardship is enabled; neither is
+   preloaded.
 
 If the plugin entrypoint or a required consumer contract section cannot be resolved, fail closed on
 the affected dimension rather than reconstructing the role from this file.

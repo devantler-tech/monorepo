@@ -264,6 +264,16 @@ func TestResolvesTheRealPortfolioConfigs(t *testing.T) {
   "labels": ["automated"]
 }`,
 		},
+		{
+			name: "anthropic and healthchecks tenants (organization preset)",
+			body: `{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["github>devantler-tech/.github:renovate-config"],
+  "enabledManagers": ["kubernetes", "kustomize"],
+  "kubernetes": {"managerFilePatterns": ["/^deploy/.+\\.ya?ml$/"]},
+  "packageRules": [{"matchDatasources": ["docker"], "matchPackageNames": ["ghcr.io/devantler-tech/**"], "enabled": false}]
+}`,
+		},
 	}
 
 	for _, tc := range cases {

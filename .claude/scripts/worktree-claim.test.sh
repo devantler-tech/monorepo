@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # test-inputs: .claude/guides/** .claude/scripts/contract-text.sh
 # test-inputs: .claude/scripts/worktree-claim-lib.sh .claude/scripts/worktree-cleanup.sh
+# test-inputs: .claude/scripts/run-affected-tests.sh
 # test-inputs: .claude/skills/portfolio-maintenance/SKILL.md .github/workflows/ci.yaml AGENTS.md
 #
 # Self-test for worktree-claim.sh (monorepo#2284).
@@ -1677,14 +1678,21 @@ grep -qF 'WORKTREE_CLAIM_LOCK_REF_PREFIX' "$shared_lib" 2>/dev/null || shared_rc
 grep -qF 'worktree_claim_lock_acquire()' "$shared_lib" 2>/dev/null || shared_rc=1
 check "claim and cleanup source one mutex protocol" 0 "$shared_rc"
 
-claim_filter=$(awk '
-  /^            worktree-claim:/ { inside=1; next }
-  inside && /^            [a-zA-Z0-9_-]+:/ { exit }
-  inside { print }
-' "$workflow_contract")
-filter_rc=0
-grep -qF ".claude/scripts/worktree-cleanup.sh" <<< "$claim_filter" || filter_rc=1
-check "claim contract runs when cleanup consumer changes" 0 "$filter_rc"
+selection_repo="$tmp/claim-selection"
+claim_test_path=.claude/scripts/worktree-claim.test.sh
+cleanup_path=.claude/scripts/worktree-cleanup.sh
+mkdir -p "$selection_repo/.github/workflows" "$selection_repo/.claude/scripts"
+cp "$workflow_contract" "$selection_repo/.github/workflows/ci.yaml"
+cp "$here/worktree-claim.test.sh" "$selection_repo/$claim_test_path"
+cp "$cleanup_script" "$selection_repo/$cleanup_path"
+git -C "$selection_repo" init -q -b main
+git -C "$selection_repo" add .github/workflows/ci.yaml "$claim_test_path" "$cleanup_path"
+git -C "$selection_repo" -c user.name=test -c user.email=t@example.invalid commit --no-gpg-sign -qm baseline
+printf '\n# Cleanup consumer changed\n' >>"$selection_repo/$cleanup_path"
+selection_rc=0
+bash "$here/run-affected-tests.sh" --root "$selection_repo" --base HEAD --list-json |
+  jq -e --arg test "$claim_test_path" 'map(.path) == [$test]' >/dev/null || selection_rc=$?
+check "claim contract runs when cleanup consumer changes" 0 "$selection_rc"
 
 # ── caller contracts fail closed on every acquisition error ─────────────────────
 fail_closed_rc=0
