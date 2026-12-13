@@ -30,17 +30,19 @@ it and preserve native navigation and form behavior.
    builds, browser-transferred bytes, constrained-device behavior, accessibility
    and hosting requirements. Reuse shared components once two real consumers
    demonstrate a need.
-4. Verify the supported dependencies, licenses, and deployment target. For a
-   public route change, require current PR checks and review, publication from the
-   owning repository, live route checks and tested rollback before retiring the
-   old path.
+4. Verify the supported dependencies, licenses, and deployment target. Before
+   changing any live route, review parity and security evidence, pass current PR
+   checks and test the rollback path. After publication from the owning
+   repository, verify the live routes before retiring a superseded implementation.
 
 ## Product-specific requirements
 
 - The Business Site owns its public Svelte frontend and private Go portal. Check
   English and Danish routes and keep the portal's federated sign-in,
   invitation-only access, customer isolation, server-side payment authority and
-  work queue within the reviewed product boundary. Follow the
+  work queue within the reviewed product boundary. Verify cross-customer refusals,
+  current roles, session expiry, logout and revocation. Test native forms, server
+  errors and accessibility. Follow the
   [Business Site portal acceptance](https://github.com/devantler-tech/business-site/issues/131)
   for authenticated routes and forms.
 - The [existing-site conformance issue](https://github.com/devantler-tech/monorepo/issues/4223)
