@@ -278,11 +278,13 @@ check_loadable() {
         *) labels="$labels no-claude-shim" ;;
       esac
     else
+      # A fence closes only on a bare run of its own character at least as long as its opener.
       active=$(awk '
+        function run(s, c,   n) { n = 0; while (substr(s, n + 1, 1) == c) n++; return n }
         { line = $0; sub(/^[ ]*/, "", line) }
-        fence != "" { if (index(line, fence) == 1) fence = ""; next }
-        index(line, "```") == 1 { fence = "```"; next }
-        index(line, "~~~") == 1 { fence = "~~~"; next }
+        flen { n = run(line, fch); if (n >= flen && substr(line, n + 1) ~ /^[ \t]*$/) flen = 0; next }
+        run(line, "`") >= 3 { fch = "`"; flen = run(line, fch); next }
+        run(line, "~") >= 3 { fch = "~"; flen = run(line, fch); next }
         { gsub(/`[^`]*`/, "", line); print line }
       ' <<<"$shim") || { printf 'cannot parse CLAUDE.md'; return 1; }
       grep -Eq '(^|[[:space:]])@(\./)?AGENTS\.md([[:space:]]|$)' <<<"$active" || labels="$labels no-claude-shim"

@@ -351,6 +351,11 @@ check_load "CLAUDE.md whose only import is in a code span" l-span 1 '^DRIFT apps
   "$CURRENT" 'CLAUDE.md::Put `@AGENTS.md` in the shim.'
 check_load "CLAUDE.md importing after a closed fence" l-afterfence 0 '^CLEAN apps/l-afterfence' \
   "$CURRENT" $'CLAUDE.md::~~~\nexample\n~~~\n@AGENTS.md'
+# A fence closes only on a run of its own character at least as long as the one that opened it.
+check_load "CLAUDE.md whose import follows a shorter fence inside a long one" l-longfence 1 \
+  '^DRIFT apps/l-longfence .*no-claude-shim' "$CURRENT" $'CLAUDE.md::````\n```\n@AGENTS.md\n````'
+check_load "CLAUDE.md importing after a closed long fence" l-afterlong 0 '^CLEAN apps/l-afterlong' \
+  "$CURRENT" $'CLAUDE.md::````\n```\n````\n@AGENTS.md'
 check_load "CLAUDE.md symlinked to AGENTS.md" l-symlink 0 '^CLEAN apps/l-symlink' "$CURRENT" 'CLAUDE.md::->AGENTS.md'
 check_load "CLAUDE.md symlinked to ./AGENTS.md" l-dotlink 0 '^CLEAN apps/l-dotlink' "$CURRENT" 'CLAUDE.md::->./AGENTS.md'
 check_load "CLAUDE.md symlinked elsewhere" l-badlink 1 '^DRIFT apps/l-badlink .*no-claude-shim' \
