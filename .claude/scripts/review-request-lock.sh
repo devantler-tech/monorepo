@@ -75,11 +75,17 @@ now_epoch() {
   fi
 }
 
-# api <args...> — run `gh api`, capturing stdout+stderr in $api_out; returns gh's status.
+# api <args...> — return gh's status and put its response in $api_out.
+# Successful calls can print advisories to stderr. Keep those out of the response.
 api_out=""
 api() {
-  local rc=0
-  api_out="$(gh api "$@" 2>&1)" || rc=$?
+  local stderr_file rc=0
+  stderr_file="$(mktemp)" || die "could not capture GitHub CLI diagnostics"
+  api_out="$(gh api "$@" 2>"${stderr_file}")" || rc=$?
+  if [ "${rc}" -ne 0 ]; then
+    api_out="${api_out}"$'\n'"$(<"${stderr_file}")"
+  fi
+  rm -f -- "${stderr_file}"
   return "${rc}"
 }
 
@@ -210,11 +216,14 @@ sweep() {
     if [ "${n}" != "${last_pr}" ]; then
       api "repos/${repo}/pulls/${n}" --jq '.state + ":" + .head.sha' ||
         die "could not read PR #${n}: ${api_out}"
-      pr_state="${api_out}"
+      pr_state="${api_out%%:*}"
+      pr_head="${api_out#*:}"
+      if [ "${pr_state}" = open ] && ! [[ "${pr_head}" =~ ^[0-9a-f]{40}$ ]]; then
+        die "PR #${n} has an invalid head SHA"
+      fi
       last_pr="${n}"
     fi
-    pr_head="${pr_state#*:}"
-    case "${pr_state%%:*}" in
+    case "${pr_state}" in
       open)
         if [ "${h}" = "${pr_head}" ]; then verdict=keep; else verdict=superseded; fi
         ;;
