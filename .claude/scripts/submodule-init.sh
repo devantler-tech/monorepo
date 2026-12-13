@@ -509,10 +509,15 @@ probe_nested_checkouts() {
 # Every `submodule.<name>.path` record in .gitmodules, as git prints it (`<key>\n<path>`, NUL-separated,
 # so a path containing spaces or newlines arrives whole), then ONE trailer record, `exit <status>`, with
 # git's exit status. Every key begins `submodule.`, so the trailer cannot be mistaken for a record. Read
-# only through `load_registered_paths`, which refuses a stream that lacks the trailer.
+# only through `load_registered_paths` or `origin_is_own`, which refuse a stream that lacks the trailer.
+# An optional directory reads that repository's `.gitmodules` instead of this one.
 all_paths() {
   local rc=0
-  git config -z -f .gitmodules --get-regexp '^submodule\..*\.path$' || rc=$?
+  if [ -n "${1:-}" ] && [ "$1" != . ]; then
+    git -C "$1" config -z -f .gitmodules --get-regexp '^submodule\..*\.path$' || rc=$?
+  else
+    git config -z -f .gitmodules --get-regexp '^submodule\..*\.path$' || rc=$?
+  fi
   printf 'exit %s\0' "$rc"
 }
 
@@ -765,12 +770,32 @@ origin_is_own() {
   path=$1
   shown=$path
   [ "$super" = . ] || shown="$super/$path"
-  local rec rec_key rec_val keys=()
+  local rec rec_key rec_val keys=() rc='' n=0 stray=0
   while IFS= read -r -d '' rec; do
-    rec_key=${rec%%$'\n'*}
-    rec_val=${rec#*$'\n'}
-    [ "$rec_val" = "$path" ] && keys+=("$rec_key")
-  done < <(git -C "$super" config -z -f .gitmodules --get-regexp '^submodule\..*\.path$' 2>/dev/null)
+    case "$rec" in
+      submodule.*)
+        n=$((n + 1))
+        rec_key=${rec%%$'\n'*}
+        rec_val=${rec#*$'\n'}
+        [ "$rec_val" = "$path" ] && keys+=("$rec_key")
+        ;;
+      'exit '*) rc=${rec#exit } ;;
+      *) stray=$((stray + 1)) ;;
+    esac
+  done < <(all_paths "$super")
+  # Every caller names a path it found in `.gitmodules`, so a read that ended early, failed, or now
+  # lists nothing at all was lost; it is not an answer. Taken as one, it read as "no URL registered", a
+  # finding (exit 1) instead of UNKNOWN (#5392).
+  local why=''
+  if [ -z "$rc" ]; then
+    why="the read ended before git's exit status arrived, with $n path(s) read"
+  elif [ -n "${rc//[0-9]/}" ] || [ "$stray" -gt 0 ] || [ "$rc" -ne 0 ] || [ "$n" -eq 0 ]; then
+    why="git config exited $rc with $n path(s) and $stray unrecognised record(s) read"
+  fi
+  if [ -n "$why" ]; then
+    warn "$shown — UNKNOWN: could not read which repository .gitmodules registers for it ($why), so nothing was concluded. Do not read or edit it."
+    return 2
+  fi
   # Two sections declaring one path register two repositories for it; neither is proven.
   if [ "${#keys[@]}" -gt 1 ]; then
     warn "$shown — .gitmodules registers this path more than once, so which repository it should be is ambiguous. Do not read or edit it."
