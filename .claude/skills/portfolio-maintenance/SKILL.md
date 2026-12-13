@@ -570,7 +570,8 @@ submodule. Split its work in two, because only one half is path-less:
   skipped for want of a `<path>`. ⚠️ **But you still need the shared claim.** Board roadmap issues
   live in `devantler-tech/monorepo`, so the issue-owning repository is the monorepo even though the
   mutation itself is path-less. Acquire it explicitly and retain the ownership token:
-  `claim_sha="$(.claude/scripts/agent-claim.sh acquire <issue> --repo-dir <monorepo-root>)"`.
+  `claim_sha="$(.claude/scripts/agent-claim.sh acquire <issue> --repo-dir <monorepo-root>)"`
+  (the kagent lane: `--transport api --repo devantler-tech/monorepo`, see the claim step below).
   Immediately recheck for an open `#<issue>` PR and stand down (retiring only that SHA) if one
   appeared. **Atomically renew the retained SHA immediately before the board mutation** with
   `claim_sha="$(.claude/scripts/agent-claim.sh renew <issue> "$claim_sha" --repo-dir <monorepo-root>)"`
@@ -930,7 +931,10 @@ backlog. Use the [`product-engineering`](../product-engineering/SKILL.md) skill;
    before you build — lane-neutral tip FIRST:** acquire `agent-claim/<issue>` and retain its SHA via
    `claim_sha="$(.claude/scripts/agent-claim.sh acquire <issue> --repo-dir <product-path>)"`
    (cross-lane race; LOST/exit 1 → stand down; exit 2 with no competing tip → record a
-   capability/service gap) — **`--repo-dir` is required for a submodule's issue**: numbers are
+   capability/service gap). **The kagent lane writes `--transport api --repo <owner>/<repo>` in
+   place of `--repo-dir <path>` on every call in this procedure** (claim protocol, #5039): its
+   sandbox has no signing key, so a git-transport exit 2 there means the wrong transport, never a
+   gap. **`--repo-dir` is required for a submodule's issue**: numbers are
    repository-scoped, so a bare call from the monorepo checkout locks the same-numbered *monorepo*
    issue and leaves the one you selected unclaimed. Populate the submodule first
    (`submodule-init.sh`), and call the **root** helper with `--repo-dir` rather than `cd`-ing into

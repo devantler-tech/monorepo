@@ -2567,6 +2567,18 @@ grep -Fq 'shared tip alone is enough' "${surveyor}" ||
 # shellcheck disable=SC2016 # literal ownership-token command in the procedure contract
 grep -Fq '`.claude/scripts/agent-claim.sh retire <issue> "$claim_sha" --repo-dir <product-path>`' "${maintenance_skill}" ||
   fail "the delivery procedure does not retire the exact claim SHA with the repository-qualified helper"
+# Keep the API transport beside the delivery claim commands. The kagent lane cannot use
+# the git transport because its sandbox has no signing key (monorepo#5039).
+delivery_claim_step="$(awk '
+  /^7[.] \*\*Resolve the next issue by the ladder\*\*/ { in_step = 1 }
+  in_step && /^8[.] \*\*Capture new finds as issues\*\*/ { complete = 1; exit }
+  in_step { print }
+  END { if (!complete) exit 1 }
+' "${maintenance_skill}")" ||
+  fail "could not extract the delivery claim step from the portfolio-maintenance skill (#5039)"
+# shellcheck disable=SC2016 # literal backticks in the Markdown instruction
+grep -Fq 'The kagent lane writes `--transport api --repo <owner>/<repo>` in' <<<"${delivery_claim_step}" ||
+  fail "the delivery claim step does not name the kagent lane's API claim transport (#5039)"
 
 # Same-repo PR-body claim filter (#2250) — echoed at every site that tells a run how to decide
 # "no open PR". `-R` scopes the PR *list* to this repo, but a body can still name a foreign
