@@ -2206,6 +2206,32 @@ EXPECT_TEXT="'no-such-sub' is not a registered submodule in '$(abspath "$c100/su
 EXPECT_TEXT="'no-such-sub' is not a registered submodule in '$(abspath "$c72")/.gitmodules' — refusing to repair" \
   exit_case "init: a repository that registers no submodules and records no gitlink (finding, #5392)" 1 "$c72" no-such-sub
 
+# 101. monorepo#5392, the other modes: `--check` and `--all` list the registered paths with a later read
+# of their own (the 2nd enumeration). Taken through an unchecked process substitution, a read that
+# failed or came back empty listed nothing, and both exited 0 having examined or initialised nothing.
+# Each must exit 2 instead. The last two cases cut the stream before git's exit status arrives (the
+# shim kills the subshell that enumerates), the way a lost read looks to the reader.
+# shellcheck disable=SC2016 # the shim expands $PPID, not this shell
+c100_cut='kill -9 $PPID; exit 0'
+enum_case "--check: the counting shim alone changes nothing (control)" 0 "sub — isolated" 99 "$c100_lost" --check
+enum_case "--all: the counting shim alone changes nothing (control)" 0 "sub — isolated" 99 "$c100_lost" --all
+enum_case "--check: a list read that returns nothing, silently" 2 \
+  "cannot list the submodules to check (the read above failed) — nothing was concluded" 2 "$c100_lost" --check
+enum_case "--check: a list read that returns nothing names what it read" 2 \
+  "git config exited 0 with 0 path(s) read) — nothing was concluded" 2 "$c100_lost" --check
+enum_case "--check: a list read git fails reports git's error" 2 "fatal: injected .gitmodules read failure" 2 "$c100_fatal" --check
+enum_case "--check: a list read that matches nothing beside a recorded gitlink" 2 \
+  "git config exited 1 with 0 path(s) read, yet the index records a submodule" 2 "$c100_nomatch" --check
+enum_case "--all: a list read that returns nothing, silently" 2 \
+  "cannot list the submodules to initialise (the read above failed) — none was initialised" 2 "$c100_lost" --all
+enum_case "--all: a list read git fails names its status" 2 "git config exited 128 with 0 path(s) read" 2 "$c100_fatal" --all
+enum_case "--check: a list read cut before git's exit status" 2 \
+  "the read ended before git's exit status arrived" 2 "$c100_cut" --check
+enum_case "--all: a list read cut before git's exit status" 2 \
+  "the read ended before git's exit status arrived" 2 "$c100_cut" --all
+# A list that is empty because nothing is registered is still a clean result for both modes.
+exit_case "--all: a repository that never had a .gitmodules (#5392)" 0 "$c72" --all
+
 test_run_finished=1
 if [[ $fail -ne 0 ]]; then
   echo "submodule-init self-test: FAILURES above" >&2
