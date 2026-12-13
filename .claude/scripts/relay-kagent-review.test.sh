@@ -38,6 +38,10 @@ case "$*" in
     ;;
   'graphql '*)
     [ "$GH_TOKEN" = fixture-reader ]
+    [ ! -f "$FIXTURE/graphql-failure" ] || exit 78
+    if [ -f "$FIXTURE/user-checked" ] && [ -f "$FIXTURE/rebind-failure" ]; then
+      exit 78
+    fi
     if [ -f "$FIXTURE/user-checked" ] && [ -f "$FIXTURE/rebind.json" ]; then
       cat "$FIXTURE/rebind.json"
     else
@@ -115,13 +119,25 @@ prepare() {
   ' >"$scratch/lock.json"
   printf '{"id":26203420,"type":"User","login":"devantler"}\n' >"$scratch/user.json"
   : >"$scratch/calls"
-  rm -f -- "$scratch/write.json" "$scratch/user-checked" "$scratch/rebind.json"
+  rm -f -- "$scratch/write.json" "$scratch/user-checked" "$scratch/rebind.json" \
+    "$scratch/graphql-failure" "$scratch/rebind-failure"
 }
 
 reject() {
   local reason=$1
   bash "$here/relay-kagent-review.sh" >"$scratch/out" 2>&1
   grep -Fxq "Review relay skipped ($reason)." "$scratch/out" || { cat "$scratch/out" >&2; exit 1; }
+  [ ! -e "$scratch/write.json" ]
+}
+
+expect_unknown() {
+  local subject=$1 status=0
+  bash "$here/relay-kagent-review.sh" >"$scratch/out" 2>&1 || status=$?
+  if [ "$status" -ne 2 ] || ! grep -Fxq "Review relay could not verify $subject." "$scratch/out"; then
+    cat "$scratch/out" >&2
+    printf 'Expected UNKNOWN for %s, got exit %s\n' "$subject" "$status" >&2
+    return 1
+  fi
   [ ! -e "$scratch/write.json" ]
 }
 
@@ -196,6 +212,28 @@ KAGENT_REVIEW_WRITER='' reject writer-unavailable
 prepare codex 'botantler-1[bot]'
 jq '.data.repository.pullRequest.headRefOid = "newer"' "$scratch/pull.json" >"$scratch/rebind.json"
 reject head-moved
+
+prepare codex 'botantler-1[bot]'
+: >"$scratch/graphql-failure"
+expect_unknown 'pull request eligibility'
+
+prepare codex 'botantler-1[bot]'
+jq 'del(.data.repository.pullRequest.reviewThreads.pageInfo)' "$scratch/pull.json" >"$scratch/changed"
+mv "$scratch/changed" "$scratch/pull.json"
+expect_unknown 'pull request eligibility'
+
+prepare codex 'botantler-1[bot]'
+: >"$scratch/rebind-failure"
+expect_unknown 'pull request eligibility'
+
+prepare codex 'botantler-1[bot]'
+AGENT_INSTANCES_FILE="$scratch/missing-registry.json" expect_unknown 'review record'
+
+prepare codex 'botantler-1[bot]'
+jq -c --arg head "$FIXTURE_HEAD" '
+  [[{id:901,user:{login:"chatgpt-codex-connector[bot]"},commit_id:$head,submitted_at:.created_at}]]
+' "$scratch/source-comment.json" >"$scratch/reviews.json"
+reject review-record
 
 prepare codex 'botantler-1[bot]'
 printf '{"id":26203421,"type":"User","login":"devantler"}\n' >"$scratch/user.json"

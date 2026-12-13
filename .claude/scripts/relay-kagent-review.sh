@@ -67,21 +67,41 @@ gate_query='query($number:Int!) {
   }
 }'
 
-gate() {
-  github graphql -F "number=$number" -f "query=$gate_query" |
-    jq -e --arg head "$head" --arg provider "$provider" '
-      .data.repository.pullRequest | .state == "OPEN" and .isDraft == true and
-      .isCrossRepository == false and .baseRefName == "main" and .headRefOid == $head and
-      .mergeStateStatus == "CLEAN" and .reviewThreads.pageInfo.hasNextPage == false and
-      all(.reviewThreads.nodes[]; .isResolved == true) and
-      (if $provider == "cr" then .author.__typename == "User" and .author.login == "devantler"
-       else .author.__typename == "Bot" and
-            (.author.login == "botantler-1" or .author.login == "botantler-2") and
-            (.headRefName | startswith("kagent/"))
-       end)' >/dev/null
+require_eligible_pull_request() {
+  local rejection=$1 response
+  response=$(github graphql -F "number=$number" -f "query=$gate_query") ||
+    unknown 'pull request eligibility'
+
+  if jq -se --arg head "$head" --arg provider "$provider" '
+      if length != 1 then error("incomplete eligibility response") else .[0] end
+      | if .errors != null or (.data.repository | type) != "object" or
+          (.data.repository | has("pullRequest") | not)
+        then error("incomplete eligibility response") else .data.repository.pullRequest end
+      | if . == null then false
+        elif ([.state, .mergeStateStatus, .baseRefName, .headRefName, .headRefOid] | all(.[]; type == "string")) and
+             ([.isDraft, .isCrossRepository, .reviewThreads.pageInfo.hasNextPage] | all(.[]; type == "boolean")) and
+             (.reviewThreads.nodes | type == "array" and all(.[]; .isResolved | type == "boolean")) and
+             has("author") and (.author == null or
+               ([.author.login, .author.__typename] | all(.[]; type == "string")))
+        then .state == "OPEN" and .isDraft == true and
+          .isCrossRepository == false and .baseRefName == "main" and .headRefOid == $head and
+          .mergeStateStatus == "CLEAN" and .reviewThreads.pageInfo.hasNextPage == false and
+          all(.reviewThreads.nodes[]; .isResolved == true) and
+          (if $provider == "cr" then .author.__typename == "User" and .author.login == "devantler"
+           else .author.__typename == "Bot" and
+                (.author.login == "botantler-1" or .author.login == "botantler-2") and
+                (.headRefName | startswith("kagent/"))
+           end)
+        else error("incomplete pull request") end
+    ' <<<"$response" >/dev/null 2>&1; then
+    return
+  else
+    [[ $? == 1 ]] || unknown 'pull request eligibility'
+    skip "$rejection"
+  fi
 }
 
-gate || skip eligibility
+require_eligible_pull_request eligibility
 
 refs="agent-review-lock/$number/$head"
 lock_sha=$(github --paginate --slurp "repos/$repo/git/matching-refs/$refs/" |
@@ -121,17 +141,22 @@ printf '%s\n' "$comments" | jq -e --arg head "$head" --arg provider "$provider" 
     and (any(.[]; .user.id == $owner_id and
       (.body | split("\n") | .[1] | strings | startswith("<!-- review-request-head: " + $head + " provider="))) | not)
 ' >/dev/null || skip changed-or-relayed
-if ! printf '%s\n%s\n' "$comments" "$reviews" | jq -sc '{comments:.[0],reviews:.[1]}' |
-  bash "$here/review-no-gate-guard.sh" --input - --head "$head" --provider "$provider" >/dev/null
-then
-  skip review-record
-fi
+review_input=$(printf '%s\n%s\n' "$comments" "$reviews" | jq -sc '{comments:.[0],reviews:.[1]}') ||
+  unknown 'review record'
+review_status=0
+bash "$here/review-no-gate-guard.sh" --input - --head "$head" --provider "$provider" \
+  <<<"$review_input" >/dev/null || review_status=$?
+case "$review_status" in
+  0) ;;
+  1) skip review-record ;;
+  *) unknown 'review record' ;;
+esac
 
 [[ ${KAGENT_REVIEW_WRITER:-} =~ ^github_pat_[A-Za-z0-9_]+$ ]] || skip writer-unavailable
 GH_TOKEN="$KAGENT_REVIEW_WRITER" github user |
   jq -e --argjson id "$owner_id" '.id == $id and .type == "User" and .login == "devantler"' >/dev/null ||
   unknown writer
-gate || skip head-moved
+require_eligible_pull_request head-moved
 now=$(date -u +%s)
 (( now - locked_at < 1800 )) || skip lock-expired
 
