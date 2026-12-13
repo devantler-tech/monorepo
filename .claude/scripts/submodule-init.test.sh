@@ -2232,6 +2232,49 @@ enum_case "--all: a list read cut before git's exit status" 2 \
 # A list that is empty because nothing is registered is still a clean result for both modes.
 exit_case "--all: a repository that never had a .gitmodules (#5392)" 0 "$c72" --all
 
+# 102. monorepo#5392, the origin check: `origin_is_own` reads `.gitmodules` again for the section key of
+# the path it checks. Through an unchecked process substitution a lost read left no key, which reads as
+# "no URL registered": a finding (exit 1) where nothing was concluded. It must be UNKNOWN (exit 2). The
+# shim also counts reads made with `git -C <dir>`, the form the old check used, so these cases fail
+# against it. Every caller names a path it found in `.gitmodules`, so a read listing nothing is lost too.
+c102_n=0
+# c102_case <name> <want rc> <text> <which enumeration fails> <what git does instead> <args...>
+c102_case() {
+  local name=$1 want=$2 text=$3 nth=$4 body=$5 dir
+  shift 5
+  c102_n=$((c102_n + 1))
+  dir="$tmp/c102-$c102_n-shim"
+  mkdir -p "$dir"
+  cat >"$dir/git" <<EOF
+#!/usr/bin/env bash
+a=("\$@")
+[[ "\${a[0]:-}" == -C ]] && a=("\${a[@]:2}")
+if [[ "\${a[0]:-} \${a[1]:-} \${a[2]:-} \${a[3]:-} \${a[4]:-}" == "config -z -f .gitmodules --get-regexp" ]]; then
+  n=\$(( \$(cat "$dir/count" 2>/dev/null || echo 0) + 1 ))
+  echo "\$n" >"$dir/count"
+  if [[ \$n -eq $nth ]]; then $body; fi
+fi
+exec "$c100_git" "\$@"
+EOF
+  chmod +x "$dir/git"
+  probe_run "$dir" "$c100/super" "$@"
+  report "#5392 origin: $name exits $want" \
+    "$([[ $rc -eq $want ]] && grep -qF -- "$text" <<<"$out" && echo yes || echo no)" "rc=$rc $out"
+}
+c102_unknown="sub — UNKNOWN: could not read which repository .gitmodules registers for it"
+c102_case "--check: the counting shim alone changes nothing (control)" 0 "sub — isolated" 99 "$c100_lost" --check
+# --check: the startup check (1st), the list (2nd), the probe's registration read (3rd), then the origin
+# check (4th). Repair and --advance reach the origin check at the 3rd read.
+c102_case "--check: an origin read that returns nothing, silently" 2 \
+  "$c102_unknown (git config exited 0 with 0 path(s)" 4 "$c100_lost" --check
+c102_case "--check: an origin read git fails reports git's error" 2 "fatal: injected .gitmodules read failure" 4 "$c100_fatal" --check
+c102_case "--check: an origin read git fails names its status" 2 "$c102_unknown (git config exited 128" 4 "$c100_fatal" --check
+c102_case "--check: an origin read that matches nothing" 2 "$c102_unknown (git config exited 1 with 0 path(s)" 4 "$c100_nomatch" --check
+c102_case "--check: an origin read cut before git's exit status" 2 \
+  "$c102_unknown (the read ended before git's exit status arrived" 4 "$c100_cut" --check
+c102_case "init: repair's origin read that returns nothing" 2 "$c102_unknown" 3 "$c100_lost" sub
+c102_case "--advance: the origin read that returns nothing" 2 "$c102_unknown" 3 "$c100_lost" --advance sub
+
 test_run_finished=1
 if [[ $fail -ne 0 ]]; then
   echo "submodule-init self-test: FAILURES above" >&2
