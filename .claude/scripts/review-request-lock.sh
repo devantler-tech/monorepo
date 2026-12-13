@@ -195,10 +195,11 @@ acquire() {
 
 sweep() {
   local refs ref rest n h verdict pr_state pr_head kept=0 swept=0
-  local seen=" "
+  local last_pr=""
   api --paginate "repos/${repo}/git/matching-refs/${PREFIX}/" --jq '.[].ref' ||
     die "could not list locks: ${api_out}"
-  refs="${api_out}"
+  # Keep a PR's refs together so one live state read covers all of its generations.
+  refs="$(printf '%s\n' "${api_out}" | LC_ALL=C sort)" || die "could not sort locks"
   while IFS= read -r ref; do
     [ -n "${ref}" ] || continue
     rest="${ref#refs/"${PREFIX}"/}"
@@ -206,18 +207,12 @@ sweep() {
     rest="${rest#*/}"
     h="${rest%%/*}"
     [[ "${n}" =~ ^[0-9]+$ ]] || die "unrecognised lock ref ${ref}"
-    case "${seen}" in
-      *" ${n}="*)
-        pr_state="${seen#*" ${n}="}"
-        pr_state="${pr_state%% *}"
-        ;;
-      *)
-        api "repos/${repo}/pulls/${n}" --jq '.state + ":" + .head.sha' ||
-          die "could not read PR #${n}: ${api_out}"
-        pr_state="${api_out}"
-        seen="${seen}${n}=${pr_state} "
-        ;;
-    esac
+    if [ "${n}" != "${last_pr}" ]; then
+      api "repos/${repo}/pulls/${n}" --jq '.state + ":" + .head.sha' ||
+        die "could not read PR #${n}: ${api_out}"
+      pr_state="${api_out}"
+      last_pr="${n}"
+    fi
     pr_head="${pr_state#*:}"
     case "${pr_state%%:*}" in
       open)
