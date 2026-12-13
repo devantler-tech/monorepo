@@ -8568,7 +8568,7 @@ if want drift; then
 
   # The kagent lane (monorepo#4866, #4870) is not a host lane. Its row sums its kagent
   # scheduled runs in the platform cluster for each role across its providers: the engineer
-  # runs a day and the improver runs a day, if any. None of the two-entry and hourly rules above
+  # runs a day and the improver runs a day, plus any a week, if any. None of the two-entry and hourly rules above
   # apply to it.
   # Its schedule is not on this host, so there is no pointer or store to compare
   # with: its row is read, through the same reader its liveness check uses, and
@@ -8576,7 +8576,7 @@ if want drift; then
   # shape, and never enters the local start figures below, which count the
   # starts this host's schedulers make.
   if KAGENT_CADENCE=$(bash "$SCRIPT_DIR/kagent-lane-runs.sh" cadence --agents-md "$AGENTS_MD" 2>/dev/null); then
-    if [[ "$KAGENT_CADENCE" =~ ^engineer=([1-9]|1[0-9]|2[0-4])/day\ state=(scheduled|suspended)\ improver=(none|([1-9]|1[0-9]|2[0-4])/day)$ ]]; then
+    if [[ "$KAGENT_CADENCE" =~ ^engineer=([1-9]|[1-3][0-9]|4[0-8])/day\ state=(scheduled|suspended)\ improver=(none|([1-9]|[1-3][0-9]|4[0-8])/day(\+[1-6]/week)?)$ ]]; then
       KAGENT_CADENCE_READ=1
     else
       KAGENT_CADENCE_READ=0

@@ -1871,7 +1871,7 @@ OUT=$(run --section drift)
 check "kagent row: a resumed lane reads as scheduled, one entry a day" "$OUT" \
   "kagent engineer: expected=1/day state=scheduled improver=none UNOBSERVED"
 # The lane's schedules can start several runs a day, and the pace is printed as the row gives it.
-for kagent_pace in 3 24; do
+for kagent_pace in 3 48 24; do
   sed -i.bak -E "s/\\| [0-9]+ runs?\\/day \\|/| $kagent_pace runs\\/day |/" "$FIX/monorepo/AGENTS.md"
   OUT=$(run --section drift)
   check "kagent row: $kagent_pace runs a day from one entry" "$OUT" \
@@ -1884,9 +1884,14 @@ OUT=$(run --section drift)
 check "kagent row: an improver pace is read from the row" "$OUT" \
   "kagent engineer: expected=24/day state=scheduled improver=2/day UNOBSERVED"
 nocheck "kagent row: an improver pace is not drift" "$OUT" "DRIFT: kagent"
-sed -i.bak -E "s/\\| 24 runs\\/day \\| 2 runs\\/day \\|/| 24 runs\\/day | — |/" "$FIX/monorepo/AGENTS.md"
+sed -i.bak -E "s/\\| 24 runs\\/day \\| 2 runs\\/day \\|/| 24 runs\\/day | 6 runs\\/day + 1 run\\/week |/" "$FIX/monorepo/AGENTS.md"
+OUT=$(run --section drift)
+check "kagent row: an improver pace with a weekly part is read from the row" "$OUT" \
+  "kagent engineer: expected=24/day state=scheduled improver=6/day+1/week UNOBSERVED"
+nocheck "kagent row: a weekly part is not drift" "$OUT" "DRIFT: kagent"
+sed -i.bak -E "s/\\| 24 runs\\/day \\| 6 runs\\/day \\+ 1 run\\/week \\|/| 24 runs\\/day | — |/" "$FIX/monorepo/AGENTS.md"
 # An unreadable row is an unreadable input, so drift exits 2 (UNKNOWN), never 0.
-sed -i.bak 's/| 24 runs\/day |/| 25 runs\/day |/' "$FIX/monorepo/AGENTS.md"
+sed -i.bak 's/| 24 runs\/day |/| 49 runs\/day |/' "$FIX/monorepo/AGENTS.md"
 OUT=$(run --section drift); kagent_drift_rc=$?
 check "kagent row: a cell the lane cannot have is unknown" "$OUT" \
   "UNKNOWN: kagent engineer schedule absent from or unreadable in the AGENTS.md cadence table"
@@ -1905,9 +1910,10 @@ cp "$FIX/monorepo/AGENTS.md.with-kagent" "$FIX/monorepo/AGENTS.md"
 # A reader answer the drift section does not recognise is unknown too, and exits 2.
 KAGENT_ODD=$(fixture_script_path kagent-odd-cadence) || exit 1
 cp "$TARGET" "$KAGENT_ODD" || exit 1
-for kagent_odd in 'engineer=3/day state=odd improver=none' 'engineer=25/day state=scheduled improver=none' \
-  'engineer=0/day state=scheduled improver=none' 'engineer=3/day state=scheduled improver=25/day' \
-  'engineer=3/day state=scheduled improver=06:00'; do
+for kagent_odd in 'engineer=3/day state=odd improver=none' 'engineer=49/day state=scheduled improver=none' \
+  'engineer=0/day state=scheduled improver=none' 'engineer=3/day state=scheduled improver=49/day' \
+  'engineer=3/day state=scheduled improver=06:00' 'engineer=3/day state=scheduled improver=1/week' \
+  'engineer=3/day state=scheduled improver=3/day+7/week' 'engineer=3/day+1/week state=scheduled improver=none'; do
 printf '#!/usr/bin/env bash\necho "%s"\n' "$kagent_odd" >"${KAGENT_ODD%/*}/kagent-lane-runs.sh"
 OUT=$(TARGET="$KAGENT_ODD" run --section drift); kagent_drift_rc=$?
 check "kagent row: an unrecognised reader answer is unknown" "$OUT" \

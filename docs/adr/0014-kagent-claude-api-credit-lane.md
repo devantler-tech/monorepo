@@ -158,3 +158,9 @@ The maintainer decided on 2026-11-07:
   focus runs. The run's memory is its role's store, which every provider shares and the harness
   restores and saves (durable memory guide), so the harness, not the run, now keeps the lease rules of
   the 2026-11-29 amendment. The one model and the workspace limit as the only spend cap are unchanged.
+- **2026-12-08: the schedules resume at one Engineer run a day and one Improver run a week.** The
+  credit rule asks for fewer runs than December's two a day, so the Engineer runs once a day and the
+  Improver once a week, about 35 runs a month (maintainer decision 2026-12-08). The schedules are no
+  longer paused: until the next billing cycle brings the credit back, the provider refuses each run,
+  which ends at once at no cost, so the lane starts again with no further change. The 20th-of-the-month
+  measurement still raises the pace when more than $10 would go unused.
