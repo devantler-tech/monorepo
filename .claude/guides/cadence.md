@@ -187,6 +187,22 @@ lease and uploads no memory itself. A run whose turn does not succeed saves no m
 lost with its sandbox, and the next run starts from the last saved memory. A run whose turn succeeded can
 still end in an error after the save, such as a failed lease release; its memory stays saved.
 
+**Pre-flight checks in the kagent sandbox.** Each run starts with a fresh workspace and restores
+shared role memory separately. Apply the following limits (monorepo#4867):
+
+- `disk-preflight.sh` can report `UNKNOWN` with exit `2` when the memory-backed workspace reports an
+  implausible free-space value. Follow the [GitHub-only fallback](git-and-worktrees.md#git-safety)
+  and use CI to run changed code.
+- `worktree-lane-sweep.sh` accepts the host lanes. Keep that sweep on the host, since kagent creates a
+  fresh workspace for every run.
+- `sibling-lane-watch.sh` depends on the host transcripts. Use the host result to decide whether a
+  sibling lane needs escalation.
+
+The lane writes as `botantler-1[bot]` or `botantler-2[bot]`. Its eligible drafts follow the
+[host review handoff](review-lanes.md#requesting-reviews--lane-order-and-request-discipline)
+until kagent can request reviews using the approved account. For `blocked-check.sh` to recognize a
+park record or a Wait for check, edit the existing `devantler` record in place (monorepo#5061).
+
 A suspected vulnerability found on the way goes to a private security advisory of its repository, or
 to an issue there when the repository itself is private
 ([advance work guide](advance-work.md#security-advisories--private-vulnerability-reports)), and
