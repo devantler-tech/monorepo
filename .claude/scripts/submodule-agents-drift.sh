@@ -278,14 +278,34 @@ check_loadable() {
         *) labels="$labels no-claude-shim" ;;
       esac
     else
-      # A fence closes only on a bare run of its own character at least as long as its opener.
+      # A fence closes only on a bare run of its own character at least as long as its opener. A
+      # code span closes on a backtick run exactly as long as its opener, possibly on a later line of
+      # the paragraph, so spans are removed per paragraph; an unmatched run is plain text.
       active=$(awk '
         function run(s, c,   n) { n = 0; while (substr(s, n + 1, 1) == c) n++; return n }
+        function spans(s,   out, i, j, n, m) {
+          out = ""; i = 1
+          while (i <= length(s)) {
+            if (substr(s, i, 1) != "`") { out = out substr(s, i, 1); i++; continue }
+            n = run(substr(s, i), "`")
+            for (j = i + n; j <= length(s); j += m) {
+              m = run(substr(s, j), "`")
+              if (m == n) break
+              if (m == 0) m = 1
+            }
+            if (j <= length(s)) i = j + n
+            else { out = out substr(s, i, n); i += n }
+          }
+          return out
+        }
+        function flush() { if (para != "") print spans(para); para = "" }
         { line = $0; sub(/^[ ]*/, "", line) }
         flen { n = run(line, fch); if (n >= flen && substr(line, n + 1) ~ /^[ \t]*$/) flen = 0; next }
-        run(line, "`") >= 3 { fch = "`"; flen = run(line, fch); next }
-        run(line, "~") >= 3 { fch = "~"; flen = run(line, fch); next }
-        { gsub(/`[^`]*`/, "", line); print line }
+        run(line, "`") >= 3 { flush(); fch = "`"; flen = run(line, fch); next }
+        run(line, "~") >= 3 { flush(); fch = "~"; flen = run(line, fch); next }
+        line ~ /^[ \t]*$/ { flush(); next }
+        { para = para " " line }
+        END { flush() }
       ' <<<"$shim") || { printf 'cannot parse CLAUDE.md'; return 1; }
       grep -Eq '(^|[[:space:]])@(\./)?AGENTS\.md([[:space:]]|$)' <<<"$active" || labels="$labels no-claude-shim"
     fi

@@ -349,6 +349,13 @@ check_load "CLAUDE.md whose only import is in a fenced example" l-fenced 1 '^DRI
   "$CURRENT" $'CLAUDE.md::Write the shim like this:\n\n```\n@AGENTS.md\n```'
 check_load "CLAUDE.md whose only import is in a code span" l-span 1 '^DRIFT apps/l-span .*no-claude-shim' \
   "$CURRENT" 'CLAUDE.md::Put `@AGENTS.md` in the shim.'
+# A code span closes on a backtick run as long as its opener, possibly on a later line of the paragraph.
+check_load "CLAUDE.md whose only import is in a double-backtick span" l-dblspan 1 \
+  '^DRIFT apps/l-dblspan .*no-claude-shim' "$CURRENT" 'CLAUDE.md::Put `` @AGENTS.md `` in the shim.'
+check_load "CLAUDE.md whose only import is in a span across lines" l-multispan 1 \
+  '^DRIFT apps/l-multispan .*no-claude-shim' "$CURRENT" $'CLAUDE.md::Put `\n@AGENTS.md\n` in the shim.'
+check_load "CLAUDE.md importing after an unmatched backtick" l-lonetick 0 '^CLEAN apps/l-lonetick' \
+  "$CURRENT" 'CLAUDE.md::A lone ` tick, then @AGENTS.md'
 check_load "CLAUDE.md importing after a closed fence" l-afterfence 0 '^CLEAN apps/l-afterfence' \
   "$CURRENT" $'CLAUDE.md::~~~\nexample\n~~~\n@AGENTS.md'
 # A fence closes only on a run of its own character at least as long as the one that opened it.
