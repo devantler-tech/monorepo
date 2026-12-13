@@ -359,10 +359,18 @@ probe() {
   # BEFORE creating the probe worktree: `worktree add` checks files out and runs that repository's
   # `post-checkout` hook, so probing first would execute code from a repository about to be rejected.
   # Nested checkouts are not registered here; `probe_nested_checkouts` checks each against its own
-  # parent's `.gitmodules` before probing it.
-  if is_registered_submodule "$path"; then
-    origin_is_own "$path" || return "$?"
-  fi
+  # parent's `.gitmodules` before probing it. A registration read that failed skips nothing: the origin
+  # check would be skipped exactly as for an unregistered path, and the probe would pass unchecked.
+  res=0
+  is_registered_submodule "$path" || res=$?
+  case "$res" in
+    0) origin_is_own "$path" || return "$?" ;;
+    1) ;;
+    *)
+      warn "$path — ISOLATION UNKNOWN: could not read whether .gitmodules registers it, so its origin was not checked. Do not edit it."
+      return 2
+      ;;
+  esac
 
   # A unique probe dir per invocation: a fixed `.probe-iso` could collide with — and `rm -rf` — a
   # concurrent session's probe or a user's scratch dir. This script exists FOR overlapping sessions.
@@ -520,11 +528,71 @@ initialised_paths() {
   done < <(all_paths)
 }
 
-# Is $1 one of the paths declared in .gitmodules? Only these may have their config rewritten.
+# Is $1 one of the paths declared in .gitmodules? Only these may have their config rewritten. Returns
+# 0 registered, 1 not registered, 2 the registered paths could not be enumerated (reported here).
+#
+# "Not registered" refuses the path as a finding, so it must come from a read that is proven whole.
+# `all_paths` runs in a process substitution, whose exit status is discarded: in CI a read came back
+# without the path, and a registered submodule was refused as if its name were a typo (#5392). So this
+# read runs in a pipeline whose status is checked, and its outcome meets the same positive control as
+# `gitmodules_enumerable`: `git config` exits 0 only after printing a match, so 0 with no paths read is
+# a lost read, and its exit 1 ("no match", but also a file it could not read) is believed only where
+# the index records no gitlink. Proving the file once at startup is not enough: this is a later read.
 is_registered_submodule() {
-  local p=$1 x
-  while IFS= read -r -d '' x; do [ "$x" = "$p" ] && return 0; done < <(all_paths)
-  return 1
+  local p=$1 res n hit rc control='' why
+  res=$(
+    git config -z -f .gitmodules --get-regexp '^submodule\..*\.path$' | {
+      seen=0 found=0
+      while IFS= read -r -d '' rec; do
+        seen=$((seen + 1))
+        if [ "${rec#*$'\n'}" = "$p" ]; then found=1; fi
+      done
+      printf '%s %s' "$seen" "$found"
+    }
+    printf ' %s' "${PIPESTATUS[0]}"
+  )
+  read -r n hit rc <<<"$res" || true
+  case "${n:-x}${hit:-x}${rc:-x}" in
+    *[!0-9]*) why="the read returned '$res'" ;;
+    *)
+      if [ "$rc" -eq 0 ] && [ "$n" -gt 0 ]; then
+        [ "$hit" -eq 1 ] && return 0
+        return 1
+      fi
+      if [ "$rc" -eq 1 ] && [ "$n" -eq 0 ]; then
+        control=0
+        index_records_gitlink || control=$?
+        [ "$control" -ne 1 ] || return 1
+      fi
+      why="git config exited $rc with $n path(s) read"
+      case "$control" in
+        0) why="$why, yet the index records a submodule" ;;
+        2) why="$why, and the index could not be read" ;;
+      esac
+      ;;
+  esac
+  warn "cannot enumerate the submodules '$(pwd -P)/.gitmodules' registers ($why) — nothing was concluded"
+  return 2
+}
+
+# Refuse path $1 for mode $2 unless `.gitmodules` registers it: a finding (exit 1) when a whole read
+# shows it is not registered, UNKNOWN (exit 2) when the read itself failed (#5392).
+require_registered() {
+  local path=$1 mode=$2 res=0
+  is_registered_submodule "$path" || res=$?
+  case "$res" in
+    0) ;;
+    1) refuse_unregistered "$path" "$mode" ;;
+    *) unknown "cannot tell whether '$path' is a registered submodule, because the .gitmodules read above failed — refusing to $mode it; re-run" ;;
+  esac
+}
+
+# Does the index record a gitlink? 0 yes, 1 no, 2 the index could not be read. The positive control
+# that tells a `.gitmodules` registering nothing from a read that came back empty (#3724, #5392).
+index_records_gitlink() {
+  local stage
+  stage=$(git ls-files --stage 2>/dev/null) || return 2
+  grep -q '^160000 ' <<<"$stage"
 }
 
 # Refuse path $1 for mode $2 when `is_registered_submodule` rejected it, naming WHERE it looked
@@ -556,15 +624,15 @@ refuse_unregistered() {
 #     whatever the spelling of the failure. Review kept finding new ways for the read to come back
 #     empty; checking the outcome against the index closes the class instead of each spelling.
 gitmodules_enumerable() {
-  local rc=0 stage
+  local rc=0 control=0
   if [ -e .gitmodules ] || [ -L .gitmodules ]; then
     [ -f .gitmodules ] && [ -r .gitmodules ] || return 1
   fi
   git config -z -f .gitmodules --get-regexp '^submodule\..*\.path$' >/dev/null 2>&1 || rc=$?
   [ "$rc" -eq 0 ] && return 0
   [ "$rc" -eq 1 ] || return 1
-  stage=$(git ls-files --stage 2>/dev/null) || return 1
-  ! grep -q '^160000 ' <<<"$stage"
+  index_records_gitlink || control=$?
+  [ "$control" -eq 1 ]
 }
 
 # Reduce a remote URL to a comparable form. Only for github.com, where the SSH and HTTPS namespaces
@@ -819,8 +887,7 @@ init_repair_probe() {
   # worktree path (or any other populated directory) by mistake, `repair` would rewrite the shared
   # submodule gitdir's `core.worktree` to point THERE — recreating the exact cross-session collision
   # this script exists to prevent. Validate against .gitmodules first and fail closed.
-  is_registered_submodule "$path" ||
-    refuse_unregistered "$path" repair
+  require_registered "$path" repair
   # Registration compares the raw `.gitmodules` string, so a registered path with a `..` component (or an
   # absolute one) passes it. Joined onto this worktree's module directory by `own_module_dir`, such a path
   # names a directory outside `modules`, which the interrupted-populate cleanup below would delete.
@@ -928,8 +995,7 @@ init_repair_probe() {
 # Never uses `git submodule update` — that command writes shared `core.worktree` (see header).
 advance() {
   local path=${1%/}
-  is_registered_submodule "$path" ||
-    refuse_unregistered "$path" advance
+  require_registered "$path" advance
 
   local populated=0
   is_populated "$path" || populated=$?
