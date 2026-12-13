@@ -95,7 +95,10 @@ case "${method} ${rest}" in
     f="$store/pulls/${rest#pulls/}"
     [ -f "$f" ] || { echo '{"message":"Not Found"}'; exit 1; }
     printf '%s\n' "${rest#pulls/}" >>"$store/pull-reads"
-    cat "$f"; echo ;;
+    cat "$f"; echo
+    if [ "${rest#pulls/}" = "${GH_STUB_PULL_HINT:-}" ]; then
+      echo "hint: use gh event listen to follow this open pull request" >&2
+    fi ;;
   *) echo "stub: unsupported ${method} ${path}" >&2; exit 1 ;;
 esac
 STUB
@@ -290,7 +293,8 @@ expect "dry-run lists closed-PR and superseded-head locks and keeps the live hea
 [[ "$(sort -n "$store/pull-reads")" == $'7\n8\n42' ]] ||
   bad "dry-run did not read each pull request exactly once across interleaved lock refs"
 has_lock 8 "$head_a" || bad "dry-run deleted a lock"
-expect "--apply deletes exactly those" 0 "kept=1 deleted=6" sweep --repo o/r --apply
+GH_STUB_PULL_HINT=7 expect "--apply preserves the current head even when gh prints a hint" \
+  0 "kept=1 deleted=6" sweep --repo o/r --apply
 ! has_lock 8 "$head_a" || bad "--apply left a closed PR's lock"
 ! has_lock 7 "$head_a" || bad "--apply left a superseded head's lock"
 has_lock 7 "$head_b" || bad "--apply deleted the live head's lock"
@@ -298,6 +302,9 @@ mkdir -p "$(lock_dir 11 "$head_a")"
 printf x >"$(lock_dir 11 "$head_a")/1"
 expect "an unreadable PR state is UNKNOWN, never swept" 2 "could not read PR #11" sweep --repo o/r --apply
 has_lock 11 "$head_a" || bad "a lock with an unknown PR state was deleted"
+printf 'open:truncated' >"$store/pulls/11"
+expect "a malformed open PR head is UNKNOWN, never swept" 2 "invalid head SHA" sweep --repo o/r --apply
+has_lock 11 "$head_a" || bad "a lock with an invalid PR head was deleted"
 
 review_lock_test_finished=1
 if [ "$fails" -gt 0 ]; then
