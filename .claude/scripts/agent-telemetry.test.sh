@@ -14411,7 +14411,7 @@ echo "monorepo fallback"
 local copy root out rc
 copy=$(fixture_script_path monorepo-fallback) && cp "$TARGET" "$copy" || { bad "monorepo fallback: fixture copy" "no copy"; return; }
 root=${copy%/.claude/scripts/agent-telemetry.sh}
-sed -i.bak -E 's/^(\| \*\*kagent\*\* — `kagent\/\*` \|)[^|]*\|[^|]*\|$/\1 7 runs\/day | 3 runs\/day |/' "$root/AGENTS.md"
+sed -i.bak -E 's/^\|[[:blank:]]*\*\*kagent\*\* — `kagent\/\*`[[:blank:]]*\|[^|]*\|[^|]*\|$/| **kagent** — `kagent\/*` | 7 runs\/day | 3 runs\/day |/' "$root/AGENTS.md"
 if grep -qF '| **kagent** — `kagent/*` | 7 runs/day | 3 runs/day |' "$root/AGENTS.md"; then
   ok "monorepo fallback: the copy's cadence row is marked"
 else bad "monorepo fallback: the copy's cadence row is marked" "$(grep -F '**kagent**' "$root/AGENTS.md")"; fi
