@@ -138,6 +138,11 @@ expect_no_writes() {
 # Extracts the submitted issue body for content and privacy assertions.
 posted_body() { jq -j '.body' "$GH_STUB_DIR/payload.json" | sed '/^<!-- maintainer-digest-summaries-v1: /d' >"$tmp/posted.md"; }
 
+# Extracts the copyable Markdown example without its surrounding fence.
+template_digest_body() {
+  awk '/^~~~markdown$/ { inside = 1; next } inside && /^~~~$/ { exit } inside { print }' "$template"
+}
+
 # An issue as the REST API lists it: number, author, title, body.
 issue() {
   jq -n --argjson n "$1" --arg login "$2" --arg title "$3" --arg body "$4" '{
@@ -552,7 +557,7 @@ echo "send: the template's digest part as the dated file"
 reset_case
 complete_asks | fixture GET "$asks_path"
 earlier_digests | fixture GET "$digests_path"
-sed -n '/^---$/,$p' "$template" | sed '1d' >"$digest_file"
+template_digest_body >"$digest_file"
 run send --repo "$repo" --date 2026-10-24 --dir "$digests"
 expect_rc 0 "the template's part is a valid dated file"
 posted_body
@@ -619,7 +624,7 @@ token="ghp_$(printf 'x%.0s' 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 2
 while IFS='|' read -r kind line; do
   [ -n "$kind" ] || continue
   f="$tmp/$kind.md"
-  { sed -n '/^---$/,$p' "$template" | sed '1d'; printf '%s\n' "$line"; } >"$f"
+  { template_digest_body; printf '%s\n' "$line"; } >"$f"
   run check "$f"
   expect_rc 1 "$kind is caught"
   expect_in "$tmp/err" "$(basename "$f"):$(wc -l <"$f" | tr -d ' '): private-content: $kind" "$kind is reported by line and kind"
@@ -654,14 +659,14 @@ money|The new plan is $(printf '%s %s' DKK 1200) a year.
 EOF
 
 # Only the template's exact rule line is left out of the scan; the same line with anything added is not.
-{ sed -n '/^---$/,$p' "$template" | sed '1d'
+{ template_digest_body
   printf '%s\n' "- spend findings, prices, money amounts or invoices: they wait for the private Money digest; spend rose." ; } >"$tmp/rule-plus.md"
 run check "$tmp/rule-plus.md"
 expect_rc 1 "the template's rule line with words added is still scanned"
 expect_in "$tmp/err" "private-content: spend-wording" "the added spend wording is named"
 
 echo "check: the digest's shape"
-sed -n '/^---$/,$p' "$template" | sed '1d' >"$tmp/shape.md"
+template_digest_body >"$tmp/shape.md"
 run check "$tmp/shape.md"
 expect_rc 0 "the template's digest part passes on its own"
 grep -v "^## What's in progress$" "$tmp/shape.md" >"$tmp/no-progress.md"
@@ -973,7 +978,12 @@ reset_case
 jq -n --slurpfile sent "$saved_delivery" '[{number:900,title:$sent[0].title,body:$sent[0].body,state:"closed",
   user:{login:"github-actions[bot]"},assignees:[{login:"devantler"}],created_at:"2026-10-24T06:17:00Z"}]' | fixture GET "$digests_path"
 echo '[]' | fixture GET "$asks_path"
-sed 's/Backups now run every night/Quiet-day restore verification now runs/' "$digest_file" > "$digests/2026-10-25.md"
+{
+  printf '# Maintainer digest\n\n'
+  sed 's/Backups now run every night/Quiet-day restore verification now runs/' "$digest_file"
+} >"$digests/2026-10-25.md"
+{ printf '# Maintainer digest\n\n'; cat "$digest_file"; } >"$tmp/titled-summary.md"
+cp "$tmp/titled-summary.md" "$digest_file"
 run send --repo "$repo" --date 2026-10-25 --dir "$digests"
 expect_rc 0 "a quiet day succeeds without consuming the summary"
 expect_no_writes "a quiet day makes no delivery or cleanup write"
@@ -982,7 +992,11 @@ run send --repo "$repo" --date 2026-10-26 --dir "$digests"
 expect_rc 0 "the next unanswered ask gets the pending changelog"
 posted_body
 expect_in "$tmp/posted.md" "Quiet-day restore verification now runs" "quiet-day changes reach the next ask digest"
-expect_not_in "$tmp/posted.md" "Backups now run every night" "an already delivered summary is not repeated"
+expect_not_in "$tmp/posted.md" "Backups now run every night" "adding only a repository title does not repeat a delivered summary"
+expect_not_in "$tmp/posted.md" "# Maintainer digest" "the repository title is absent from the delivery body"
+new_hash=$(shasum -a 256 "$digests/2026-10-25.md" | awk '{print $1}')
+jq -r '.body | split("\n")[1]' "$GH_STUB_DIR/payload.json" >"$tmp/receipt-line.md"
+expect_in "$tmp/receipt-line.md" "$new_hash" "the receipt hashes the complete titled source file"
 expect_not_in "$GH_STUB_LOG" "PATCH $api/issues/900" "a closed digest is left closed"
 
 echo "send: accepted summary whitespace preserves content and delivery receipts"
