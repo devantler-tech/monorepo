@@ -2761,13 +2761,22 @@ grep -Fq 'A single human-authored block anywhere on the PR defeats both classes 
 grep -Fq 'qualifier applies to `devantler` reviews ONLY' "${surveyor}" ||
   fail "surveyor forces the agent/human qualifier onto bot reviewers"
 # A classifier with no schema slot is never reportable, so pin BOTH grammar rows independently.
-grep -Fq 'CHANGES_REQUESTED:<author>@<sha>|CHANGES_REQUESTED:agent(devantler)@<sha>|CHANGES_REQUESTED:human(devantler)@<sha>|none>, mergeState=<…> → REVIEW-READY' "${surveyor}" ||
+trusted_bot_digest_row() {
+  awk -v marker="(trusted bot, $1)" '
+    found && /^  / { sub(/^ +/, " "); printf "%s", $0; next }
+    found { exit }
+    /^- / && index($0, marker) { found = 1; printf "%s", $0 }
+  ' "${surveyor}"
+}
+draft_row="$(trusted_bot_digest_row draft)"
+promoted_row="$(trusted_bot_digest_row non-draft)"
+grep -Fq 'CHANGES_REQUESTED:<author>@<sha>|CHANGES_REQUESTED:agent(devantler)@<sha>|CHANGES_REQUESTED:human(devantler)@<sha>|none>, mergeState=<…> → REVIEW-READY' <<<"${draft_row}" ||
   fail "surveyor draft digest grammar lacks the bot form or the devantler qualifiers"
-grep -Fq 'CHANGES_REQUESTED:<author>@<sha>|CHANGES_REQUESTED:agent(devantler)@<sha>|CHANGES_REQUESTED:human(devantler)@<sha>|none>, mergeState=<…> → MERGE-READY' "${surveyor}" ||
+grep -Fq 'CHANGES_REQUESTED:<author>@<sha>|CHANGES_REQUESTED:agent(devantler)@<sha>|CHANGES_REQUESTED:human(devantler)@<sha>|none>, mergeState=<…> → MERGE-READY' <<<"${promoted_row}" ||
   fail "surveyor non-draft digest grammar lacks the bot form or the devantler qualifiers"
-grep -Fq 'STALE-AGENT-DISMISSAL | STALE-CR-DISMISSAL' "${surveyor}" ||
+grep -Fq 'STALE-AGENT-DISMISSAL | STALE-CR-DISMISSAL' <<<"${promoted_row}" ||
   fail "surveyor non-draft digest grammar cannot emit STALE-AGENT-DISMISSAL"
-grep -Fq 'STALE-CR-DISMISSAL | STALE-AGENT-DISMISSAL' "${surveyor}" ||
+grep -Fq 'STALE-CR-DISMISSAL | STALE-AGENT-DISMISSAL' <<<"${draft_row}" ||
   fail "surveyor draft digest grammar cannot emit STALE-AGENT-DISMISSAL"
 
 # The constitution carries the same defect: it declared the stale-dismissal class CodeRabbit-only
@@ -2873,7 +2882,22 @@ if grep -Fq 'on every Advance candidate you rank' "${surveyor}"; then
 fi
 grep -Fq '— subissues=<completed>/<total> DELIVERY-CHECK' "${surveyor}" ||
   fail "surveyor digest must define the DELIVERY-CHECK row (#2994)"
-subissue_jq="$(sed -n "/subIssuesSummary{total completed} labels(first:100){totalCount nodes{name}}}}}' \\\\\$/{n;s/^[[:space:]]*--jq '\\(.*\\)'\$/\\1/p;}" "${surveyor}")"
+subissue_jq="$(awk -v quote="'" '
+  index($0, "subIssuesSummary{total completed} labels(first:100){totalCount nodes{name}}") { start = 1; next }
+  start {
+    prefix = "^[[:space:]]*--jq " quote
+    if (!sub(prefix, "")) exit 1
+    selected = 1
+    start = 0
+  }
+  selected && substr($0, length($0), 1) == quote {
+    print substr($0, 1, length($0) - 1)
+    closed = 1
+    exit
+  }
+  selected { print }
+  END { if (!closed) exit 1 }
+' "${surveyor}")" || fail "could not extract the dependency/sub-issue jq filter (#2994)"
 [ -n "${subissue_jq}" ] || fail "could not extract the dependency/sub-issue jq filter (#2994)"
 subissue_out="$(jq -c "${subissue_jq}" <<<'{"data":{"repository":{"issue":{"number":2994,"issueDependenciesSummary":{"blockedBy":0,"totalBlockedBy":0},"subIssuesSummary":{"total":1,"completed":1},"labels":{"totalCount":0,"nodes":[]}}}}}')" ||
   fail "the delivered-parent negative control was rejected (#2994)"
@@ -4079,16 +4103,22 @@ for _clause in "${_aggregation_clauses[@]}"; do
 done
 unset _clause _aggregation_clauses
 # The clauses above can be met by prose alone, so the executable pipeline is asserted on its own: the
-# fenced block after "is the reference shape" must hold exactly one command, beginning with the
-# admitted forge read, piping into `jq`, and carrying BOTH fail-closed branches on that same line.
+# Fenced block after "is the reference shape" must hold one pipeline, beginning with the admitted
+# forge read, piping into `jq`, and carrying both fail-closed branches. Physical line continuations
+# and line breaks inside a quoted filter are part of the same shell command.
 _aggregation_cmd=$(sed -n '/is the reference shape/,/^  ```$/p' <<<"${_safety_block}" |
   sed -n '/^  ```sh$/,/^  ```$/p' | sed '1d;$d')
 [ -n "${_aggregation_cmd}" ] ||
   fail "the jq-only aggregation rule must keep its fenced reference command (#3444)"
-[ "$(wc -l <<<"${_aggregation_cmd}" | tr -d ' ')" = "1" ] ||
-  fail "the aggregation reference block must hold exactly one command line (#3444)"
-case "${_aggregation_cmd}" in
-  "  gh api graphql --paginate --slurp "*"| jq -ce '"*'error("QUERY-UNKNOWN: incomplete or malformed issue aggregation input")'*'error("QUERY-UNKNOWN: issue aggregation query failed")'*) ;;
+awk '
+  NR > 1 && !quoted && previous !~ /[\\|][ \t]*$/ { exit 1 }
+  { line = $0; if (gsub(/\047/, "", line) % 2) quoted = !quoted; previous = $0 }
+  END { if (quoted) exit 1 }
+' <<<"${_aggregation_cmd}" ||
+  fail "the aggregation reference block must hold exactly one pipeline (#3444)"
+_aggregation_shape="$(sed 's/[\\]$//' <<<"${_aggregation_cmd}" | tr '\n' ' ' | tr -s ' ')"
+case "${_aggregation_shape}" in
+  " gh api graphql --paginate --slurp "*"| jq -ce '"*'error("QUERY-UNKNOWN: incomplete or malformed issue aggregation input")'*'error("QUERY-UNKNOWN: issue aggregation query failed")'*) ;;
   *) fail "the aggregation reference command must be the admitted forge read piped into jq with both fail-closed branches (#3444)" ;;
 esac
 unset _aggregation_cmd
@@ -4340,8 +4370,10 @@ echo "portfolio surveyor contract: round-17 census execution assertions passed"
 # A row missing its `issueType` key used to be counted as untyped; it must fail closed as
 # QUERY-UNKNOWN, while an explicit `issueType:null` still counts as untyped.
 # ---------------------------------------------------------------------------------------------------
-_agg_line="$(grep -F 'nodes{number issueType{name}}' "${surveyor}" | head -1)"
-[ -n "${_agg_line}" ] || fail "cannot find the issue-aggregation reference command in the overlay (monorepo#3561)"
+_agg_line="${_aggregation_shape% }"
+unset _aggregation_shape
+[[ "${_agg_line}" == *'nodes{number issueType{name}}'* ]] ||
+  fail "cannot find the issue-aggregation reference command in the overlay (monorepo#3561)"
 _agg_filter="${_agg_line#*jq -ce \'}"
 _agg_filter="${_agg_filter%\'}"
 [ "${_agg_filter}" != "${_agg_line}" ] || fail "cannot extract the jq program from the aggregation command (monorepo#3561)"
@@ -4517,9 +4549,16 @@ done
 
 _holder_grammar='holder=<live:…|self:…|none|fork|unknown:<reason>>'
 _holder_rows_error() {
-  local file="$1" rows with
-  rows=$(grep -c 'active=<.*merge_group_result=' "${file}" || true)
-  with=$(grep 'active=<.*merge_group_result=' "${file}" | grep -c -F "${_holder_grammar}" || true)
+  local file="$1" templates rows with
+  # Join the indented continuations of each example before testing its emitted fields.
+  templates=$(awk '
+    /^- / { print row; row = $0; next }
+    /^  / && row != "" { sub(/^ +/, ""); row = row " " $0; next }
+    { print row; row = "" }
+    END { print row }
+  ' "${file}" | grep 'active=<.*merge_group_result=' || true)
+  rows=$(printf '%s\n' "${templates}" | grep -c . || true)
+  with=$(printf '%s\n' "${templates}" | grep -c -F "${_holder_grammar}" || true)
   if [ "${rows}" -lt 3 ]; then
     echo "found ${rows} PR row templates, so the holder= binding would be vacuous"
   elif [ "${rows}" != "${with}" ]; then

@@ -156,8 +156,13 @@ deserves a type rather than a label, and it is why the type tells you what "next
 | **Refactor** | Behaviour-preserving quality | **Never mixed with a behaviour change**; existing tests pass unmodified |
 | **Docs** | Documentation | **Generated** docs are re-run, never hand-edited (authored prose is of course edited by hand); examples actually run |
 | **Spike** | Timeboxed investigation | Output is a **recorded decision + follow-up issues**, not a PR |
-| **Kata** | Improvement Kata | Target condition + **named measurement date**, as a `**Measure on:** YYYY-MM-DD` line in the body; its delivery carried by open sub-issues or its own actions, and recorded as a `**Delivered on:** YYYY-MM-DD` line when done (both near the top of the body: each after a blank line or directly under the other, above any code fence or anything in angle brackets); stays open until the outcome is decided |
+| **Kata** | Improvement Kata | Target condition and **named measurement date**. Record delivery and leave the issue open until the outcome is decided |
 | **Chore** | Mechanical upkeep | No flag required |
+
+A Kata records its measurement with `**Measure on:** YYYY-MM-DD` and uses open sub-issues or
+its own actions for delivery. When delivery completes, add `**Delivered on:** YYYY-MM-DD`.
+Place both lines near the top of the body, above any code fence or anything in angle brackets.
+Each follows a blank line or sits directly under the other.
 
 **Spike execution path (#2267) — how a Spike clears the floor without a delivery PR.** A Spike's
 definition-of-done deliberately forbids a PR, so when a Spike is the selected actionable issue the

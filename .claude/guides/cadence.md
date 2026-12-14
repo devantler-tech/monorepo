@@ -296,8 +296,12 @@ reads it as a lane outage:
 | `sibling-lane-watch.sh --lane <sibling>` | `OK` | `OK` with `degraded=<id>`: reported, never paged. The lane is down only when every scheduled entry is | `OK` with `unscheduled=<id>` while the other produces. If the other is not producing, the outage counts and pages as it did with one entry |
 | `claude-lane-liveness.sh --task <id>`, `codex-lane-liveness.sh --automation <id>` | exit `0` | exit `1`, `NOT-PRODUCING <id>` | exit `2` with a `NOT-SCHEDULED <id>` line |
 | `claude-lane-liveness.sh` and `claude-dispatch-rate.sh` with `--task <id>,<id>` | one line per entry | the entry on its own line; liveness exits `1` | exit `2`: a set is never reduced to the entries that exist, so name the existing entry alone |
-| `agent-telemetry.sh --section drift` | `MATCH`, with an `entries:` line | not a liveness check. An entry that lost its record or pointer, or moved, makes the lane `UNKNOWN` or `DRIFT`, never the schedule of the entry that is left | not created: `UNKNOWN`, naming the entry as not created yet beside the schedules of the entries that exist; the two stagger figures count the existing entries and say which they leave out. Switched off: `UNKNOWN`, as for any entry without a readable record |
+| `agent-telemetry.sh --section drift` | `MATCH`, with an `entries:` line | This check measures schedule drift. A missing record or pointer, or a moved entry, makes the lane `UNKNOWN` or `DRIFT` | `UNKNOWN`, with the entry named as missing or without a readable record |
 | `agent-telemetry.sh --section dispatch` (off by default) | a count per entry | a count is not a verdict | `<id>=0`, with the note that a zero does not show the entry did not run |
+
+The drift check lists the schedules it can read. Its two stagger figures count the entries
+that exist and identify which entries they leave out. A switched-off entry also reports
+`UNKNOWN` when its record cannot be read.
 
 **Two properties of this schedule change how you plan a run.**
 ⚠️ **A sibling being mid-run is the NORMAL case — scan cross-lane on EVERY run, never at one special

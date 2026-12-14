@@ -60,7 +60,20 @@ non-archived repository in the **Portfolio map**, list them with the command bel
 `<repo>` with that declared repository name. Repeated `repo:` qualifiers may combine declared
 repositories within the Search API's query-size limit; do not expand the census to repositories
 outside the map.
-`gh api --paginate --slurp -X GET search/issues -f q='repo:devantler-tech/<repo> archived:false is:issue is:open type:Kata' -f per_page=100 | jq -nr 'input | if type == "array" and length > 0 and all(.[]; .incomplete_results == false and (.items | type) == "array" and (.total_count | type) == "number") then .[0].total_count as $total | [.[].items[]] as $items | if $total <= 1000 and all(.[]; .total_count == $total) and ($items | length) == $total and ([$items[].id] | unique | length) == $total then $items[].html_url else error("UNKNOWN: incomplete Kata census") end else error("UNKNOWN: incomplete Kata census") end'`
+
+```sh
+gh api --paginate --slurp -X GET search/issues \
+  -f q='repo:devantler-tech/<repo> archived:false is:issue is:open type:Kata' -f per_page=100 |
+  jq -nr 'input
+    | if type == "array" and length > 0 and
+        all(.[]; .incomplete_results == false and (.items | type) == "array" and (.total_count | type) == "number")
+      then .[0].total_count as $total | [.[].items[]] as $items
+        | if $total <= 1000 and all(.[]; .total_count == $total) and
+            ($items | length) == $total and ([$items[].id] | unique | length) == $total
+          then $items[].html_url else error("UNKNOWN: incomplete Kata census") end
+      else error("UNKNOWN: incomplete Kata census") end'
+```
+
 and classify each with
 `gh api repos/devantler-tech/<repo>/issues/<n> --jq '{body:(.body // ""),sub_issues:.sub_issues_summary}' | .claude/scripts/kata-measure-date.sh --input -`.
 A `DUE` Kata the Agent Improver owns is this run's finishing work. Complete every repository batch

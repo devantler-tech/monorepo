@@ -139,7 +139,7 @@ The "routine submodule operation" that rewrites the key is **`git submodule upda
 the very command the contract tells agents to use to populate a submodule. Reproduced on a submodule
 that had just been verified fixed:
 
-```
+```text
 $ git config -f .git/modules/templates/dotnet-template/config --get core.worktree
 (unset)
 $ git submodule update --init templates/dotnet-template

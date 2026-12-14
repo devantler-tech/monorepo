@@ -48,6 +48,7 @@ contract_text="${repo_root}/.claude/scripts/contract-text.sh"
 ROOT_BUDGET_BYTES=29696   # 29 KiB: leaves room under Codex's 32 KiB for a nested AGENTS.md
 CODEX_DOC_MAX_BYTES=32768 # Codex `project_doc_max_bytes` default
 REQUIRED_HEADROOM_BYTES=500 # Keep a usable editing margin below both limits (#3986).
+CLAUDE_SHIM=$'# Claude Code instructions\n\n@AGENTS.md'
 
 fail() {
   echo "agent-instructions layout contract: FAIL — $*" >&2
@@ -169,13 +170,13 @@ check_layout() {
       { echo "the AGENTS.md chain down to ${nested} leaves less than 500 B headroom below Codex's ${CODEX_DOC_MAX_BYTES} B limit — move topic detail into .claude/guides/tool-call-discipline.md or its owning guide in the AGENTS.md index"; return 1; }
     # 2. Claude shim beside every nested AGENTS.md
     if [ -e "${root}/CLAUDE.md" ]; then
-      [ "$(cat "${root}/$(dirname "${nested}")/CLAUDE.md" 2>/dev/null)" = '@AGENTS.md' ] ||
-        { echo "${nested} has no CLAUDE.md shim containing exactly '@AGENTS.md' — while the root has one, Claude Code would never read it"; return 1; }
+      [ "$(cat "${root}/$(dirname "${nested}")/CLAUDE.md" 2>/dev/null)" = "${CLAUDE_SHIM}" ] ||
+        { echo "${nested} has no CLAUDE.md shim containing only its heading and AGENTS.md import"; return 1; }
     fi
   done <<<"${nested_list}"
   if [ -e "${root}/CLAUDE.md" ]; then
-    [ "$(cat "${root}/CLAUDE.md")" = '@AGENTS.md' ] ||
-      { echo "root CLAUDE.md must contain exactly '@AGENTS.md', so there is one source of instructions"; return 1; }
+    [ "$(cat "${root}/CLAUDE.md")" = "${CLAUDE_SHIM}" ] ||
+      { echo "root CLAUDE.md must contain only its heading and AGENTS.md import"; return 1; }
   fi
 
   # 3. index ↔ guides
@@ -325,7 +326,7 @@ echo "ok   positive control: exactly 500 bytes of chain headroom"
 fixture
 mkdir -p "${scratch}/repo/.claude/scripts/deep"
 printf '# Deep instructions\n' >"${scratch}/repo/.claude/scripts/deep/AGENTS.md"
-printf '@AGENTS.md\n' >"${scratch}/repo/.claude/scripts/deep/CLAUDE.md"
+printf '%s\n' "${CLAUDE_SHIM}" >"${scratch}/repo/.claude/scripts/deep/CLAUDE.md"
 fixture_parent_size="$(( $(wc -c <"${scratch}/repo/AGENTS.md") + $(wc -c <"${scratch}/repo/.claude/scripts/AGENTS.md") ))"
 pad_fixture_to "${scratch}/repo/.claude/scripts/deep/AGENTS.md" "$((CODEX_DOC_MAX_BYTES - 499 - fixture_parent_size))"
 expect_failure "three-level chain with only 499 bytes spare" "less than 500 B headroom"
@@ -341,6 +342,10 @@ expect_failure "AGENTS.md chain over Codex's limit" "Codex would truncate it"
 fixture
 rm "${scratch}/repo/docs/CLAUDE.md"
 expect_failure "nested AGENTS.md without a Claude shim" "no CLAUDE.md shim"
+
+fixture
+printf '\nAdditional instructions\n' >>"${scratch}/repo/CLAUDE.md"
+expect_failure "root Claude shim contains instructions" "must contain only its heading and AGENTS.md import"
 
 # Positive control for the shim rule: once the root shim is gone (#3448), Claude reads AGENTS.md
 # directly, so nested files no longer need one and the layout must still pass.
