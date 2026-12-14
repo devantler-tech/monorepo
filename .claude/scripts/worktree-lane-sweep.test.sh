@@ -1415,10 +1415,10 @@ else bad "the run procedure starts the sweep and names every non-clean status" "
 
 # The sweep runs from its capture, so every helper the real cleanup runs must be captured, or
 # that helper is missing on the real path while tests that stub it pass (monorepo#3590): each
-# "$SCRIPT_DIR/<helper>.sh" worktree-cleanup-all.sh names, and agent-claim.sh, which
+# shell entry point or library worktree-cleanup-all.sh names, and agent-claim.sh, which
 # agent-claim-sweep.sh runs.
 captured=$(awk '/^for helper in /{f=1} f{print} f && /; do$/{exit}' "$impl" | tr -d '\' | tr -s ' \n' ' ')
-needed=$(grep -o '\$SCRIPT_DIR/[A-Za-z0-9_.-]*\.sh' "$script_dir/worktree-cleanup-all.sh" | sed 's|.*/||' | sort -u)
+needed=$(grep -Eo '\$SCRIPT_DIR/[A-Za-z0-9_.-]*\.sh(lib)?' "$script_dir/worktree-cleanup-all.sh" | sed 's|.*/||' | sort -u)
 needed=$(printf '%s\n%s\n' "$needed" \
   "$(grep -o '\$script_dir/[A-Za-z0-9_.-]*\.sh' "$script_dir/agent-claim-sweep.sh" | sed 's|.*/||' | sort -u)")
 missing=''
