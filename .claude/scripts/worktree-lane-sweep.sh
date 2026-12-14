@@ -753,7 +753,7 @@ mkdir -m 700 -- "$capture" || unknown "cannot reserve the sweep's runtime direct
 runtime_dir=$capture
 runtime_cleanup=1
 mkdir -p -- "$capture/.claude/scripts" || unknown "cannot create the runtime scripts directory"
-for helper in worktree-lane-sweep.sh worktree-cleanup-all.sh worktree-cleanup.sh worktree-claim-lib.sh \
+for helper in worktree-lane-sweep.sh worktree-cleanup-all.sh worktree-cleanup.sh worktree-claim-lib.shlib \
   agent-claim-sweep.sh agent-claim.sh; do
   source_file="$script_dir/$helper"
   target_file="$capture/.claude/scripts/$helper"

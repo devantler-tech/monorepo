@@ -50,7 +50,7 @@ trap cleanup EXIT
 mkdir -p "$fx/source/.claude/scripts" "$fx/home" "$fx/pids"
 git init -q "$fx/source"
 printf 'fixture portfolio contract\n' >"$fx/source/AGENTS.md"
-printf 'CLAIM_FIXTURE_LOADED=1\n' >"$fx/source/.claude/scripts/worktree-claim-lib.sh"
+printf 'CLAIM_FIXTURE_LOADED=1\n' >"$fx/source/.claude/scripts/worktree-claim-lib.shlib"
 cp "$impl" "$fx/source/.claude/scripts/worktree-lane-sweep.sh"
 chmod +x "$fx/source/.claude/scripts/worktree-lane-sweep.sh"
 sut="$fx/source/.claude/scripts/worktree-lane-sweep.sh"
@@ -1260,9 +1260,9 @@ for capture_case in missing changed; do
   capture_home="$fx/capture-$capture_case-home"
   before=$(started_sweeps)
   if [ "$capture_case" = missing ]; then
-    mv "$capture_source/worktree-claim-lib.sh" "$fx/claim-saved"
+    mv "$capture_source/worktree-claim-lib.shlib" "$fx/claim-saved"
     out=$(HOME="$capture_home" bash "$sut" start --lane codex 2>&1); rc=$?
-    mv "$fx/claim-saved" "$capture_source/worktree-claim-lib.sh"
+    mv "$fx/claim-saved" "$capture_source/worktree-claim-lib.shlib"
   else
     mkdir -p "$fx/changed-bin"
     real_cp=$(command -v cp)
@@ -1270,7 +1270,7 @@ for capture_case in missing changed; do
 #!/usr/bin/env bash
 "$real_cp" "\$@" || exit 1
 case "\$*" in
-  *worktree-claim-lib.sh*) printf '# changed copy\n' >>"\${@: -1}" ;;
+  *worktree-claim-lib.shlib*) printf '# changed copy\n' >>"\${@: -1}" ;;
 esac
 EOF
     chmod +x "$fx/changed-bin/cp"
@@ -1280,7 +1280,7 @@ EOF
     bad "the $capture_case capture inventory is readable" "$remaining_captures"
     continue
   fi
-  if [ "$rc" = 2 ] && grep -q 'cannot capture helper worktree-claim-lib.sh unchanged' <<<"$out" \
+  if [ "$rc" = 2 ] && grep -q 'cannot capture helper worktree-claim-lib.shlib unchanged' <<<"$out" \
     && [ "$(started_sweeps)" = "$before" ] \
     && [ ! -e "$capture_home/.claude/worktree-cleanup-manifests/cleanup-codex.started" ] \
     && [ -z "$remaining_captures" ]; then
@@ -1319,7 +1319,7 @@ for lifetime_case in success failure interrupted aliased-home; do
   mkdir -p "$life/source/.claude/scripts"
   cp "$impl" "$life/source/.claude/scripts/worktree-lane-sweep.sh"
   printf 'fixture portfolio contract\n' >"$life/source/AGENTS.md"
-  printf 'CLAIM_FIXTURE_LOADED=1\n' >"$life/source/.claude/scripts/worktree-claim-lib.sh"
+  printf 'CLAIM_FIXTURE_LOADED=1\n' >"$life/source/.claude/scripts/worktree-claim-lib.shlib"
   for claim_helper in agent-claim-sweep.sh agent-claim.sh; do
     printf '#!/usr/bin/env bash\nexit 0\n' >"$life/source/.claude/scripts/$claim_helper"
   done
@@ -1332,7 +1332,7 @@ exec bash "\$(dirname "\${BASH_SOURCE[0]}")/worktree-cleanup.sh"
 EOF
   cat >"$life/source/.claude/scripts/worktree-cleanup.sh" <<EOF
 #!/usr/bin/env bash
-. "\$(dirname "\${BASH_SOURCE[0]}")/worktree-claim-lib.sh" || exit 2
+. "\$(dirname "\${BASH_SOURCE[0]}")/worktree-claim-lib.shlib" || exit 2
 [ "\${CLAIM_FIXTURE_LOADED:-}" = 1 ] || exit 3
 touch "$life/helper-ran"
 [ "$lifetime_case" != failure ] || exit 7

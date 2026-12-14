@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test-inputs: .claude/scripts/test-partitions.sh .claude/scripts/test-partitions.test.sh
-# test-inputs: .claude/scripts/worktree-claim-lib.sh .claude/scripts/worktree-cleanup-all.sh
+# test-inputs: .claude/scripts/worktree-claim-lib.shlib .claude/scripts/worktree-cleanup-all.sh
 # test-inputs: .claude/scripts/worktree-cleanup-all.test.sh
 # test-inputs: .claude/scripts/worktree-inventory-classify.sh
 # test-inputs: .claude/scripts/worktree-inventory-classify.test.sh

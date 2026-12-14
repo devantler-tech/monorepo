@@ -419,7 +419,7 @@ while IFS='|' read -r name args backstop; do
   run_dir="$tmp/converted/$name.d"
   mkdir "$run_dir"
   copy="$run_dir/$name"
-  ln -s "$script_dir"/*.sh "$run_dir/"
+  ln -s "$script_dir"/*.sh "$script_dir"/*.shlib "$run_dir/"
   [ -L "$copy" ] || { fail "${name}: fixture link missing"; continue; }
   rm "$copy"
   {
