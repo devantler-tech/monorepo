@@ -36,7 +36,10 @@ guard="${tree}/.claude/scripts/repo-delete-guard.sh"
 awk '
   { print }
   /^## Stack map$/ { inside = 1 }
-  inside && /^\|---\|---\|---\|$/ { print "| Fixture block | a test | `devantler-tech/stack-only` |"; inside = 0 }
+  inside && /^\|([[:space:]]*-+[[:space:]]*\|){3}$/ {
+    print "| Fixture block | a test | `devantler-tech/stack-only` |"
+    inside = 0
+  }
 ' "${root}/AGENTS.md" >"${tree}/AGENTS.md"
 grep -Fq '`devantler-tech/stack-only`' "${tree}/AGENTS.md" || {
   echo "FAIL fixture: could not add the synthetic Stack map row" >&2
