@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-inputs: .claude/scripts/worktree-claim-lib.sh .claude/scripts/worktree-cleanup-all.sh
+# test-inputs: .claude/scripts/worktree-claim-lib.shlib .claude/scripts/worktree-cleanup-all.sh
 # test-inputs: .claude/scripts/worktree-cleanup-all.test.sh .claude/scripts/worktree-cleanup.sh
 # test-inputs: .claude/scripts/worktree-cleanup.test.sh
 # test-inputs: .claude/scripts/worktree-inventory-classify.sh
