@@ -1545,7 +1545,7 @@ exemption_sites="$(grep -o '[^[:space:]"`'"'"']*programmed-bot-review-exemption\
   grep -vxF '<repo-root>/.claude/scripts/programmed-bot-review-exemption.sh' || true)"
 [ -z "${exemption_sites}" ] ||
   fail "surveyor overlay calls the exemption classifier by a form the guard refuses; use <repo-root>/.claude/scripts/programmed-bot-review-exemption.sh --input -: ${exemption_sites}"
-grep -Fq '| <repo-root>/.claude/scripts/programmed-bot-review-exemption.sh --input -' "${surveyor_agent}" ||
+grep -Fq '| <repo-root>/.claude/scripts/programmed-bot-review-exemption.sh --input -' <<<"$(flatten "${surveyor_agent}")" ||
   fail "surveyor overlay does not prescribe the forge-first stdin call to the exemption classifier"
 
 # The unresolved-thread counter is declared too (monorepo#2670): a hand count of GraphQL pages

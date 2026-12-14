@@ -62,9 +62,7 @@ repositories within the Search API's query-size limit; do not expand the census 
 outside the map.
 
 ```sh
-gh api --paginate --slurp -X GET search/issues \
-  -f q='repo:devantler-tech/<repo> archived:false is:issue is:open type:Kata' -f per_page=100 |
-  jq -nr 'input
+gh api --paginate --slurp -X GET search/issues -f q='repo:devantler-tech/<repo> archived:false is:issue is:open type:Kata' -f per_page=100 | jq -nr 'input
     | if type == "array" and length > 0 and
         all(.[]; .incomplete_results == false and (.items | type) == "array" and (.total_count | type) == "number")
       then .[0].total_count as $total | [.[].items[]] as $items

@@ -552,7 +552,7 @@ flat() { tr '\n' ' ' | tr -s ' '; }
 overlay_flat="$(grep -A 6 -F 'whose named measurement date is still in the FUTURE' "${overlay}" | flat || true)"
 selection_flat="$(sed -n '/(d) a delivered experiment is$/,/Once that date arrives/p' \
   "${repo_root}/.claude/guides/work-selection.md" | flat)"
-board_flat="$(grep -F '| **Kata** |' "${repo_root}/.claude/guides/issues-and-board.md" | flat || true)"
+board_flat="$(sed -n '/^A Kata records its measurement with /,/^$/p' "${repo_root}/.claude/guides/issues-and-board.md" | flat)"
 # missing_clause <text> <clause>... — prints the first clause the text lacks
 missing_clause() {
   local text="$1" clause
@@ -601,7 +601,8 @@ contract "the survey excludes only a delivered Kata and keeps an undelivered one
 contract "skip reason (d) requires delivery on record" "${selection_flat}" "${selection_clauses[@]}"
 # shellcheck disable=SC2016 # backticks are literal Markdown in the clause, not a substitution
 contract "the Kata type names where its delivery is recorded" "${board_flat}" \
-  'its delivery carried by open sub-issues or its own actions, and recorded as a `**Delivered on:** YYYY-MM-DD` line when done'
+  'uses open sub-issues or its own actions for delivery.' \
+  'When delivery completes, add `**Delivered on:** YYYY-MM-DD`.'
 # Controls: the same check must reject a contract that lost the delivery condition, each for the
 # clause that carried it. A mutation that changed nothing would prove nothing.
 control() { # control <label> <text> <mutated text> <expected fragment of the missing clause> <clause>...
@@ -704,19 +705,31 @@ mandate='Every Agent Improver run reads the Kata census before new intake, which
 guide_text="$(cat "${kata_guide}")"
 # Check the point of use, not mentions in examples or another section. The negative fixtures
 # below exercise this checker itself: a test that only finds command names accepts a negation.
-census_contract() {
-  local section search_line
-  section="$(printf '%s\n' "$1" | awk '
+checkpoint_section() {
+  awk '
     /^## Checkpoints finish existing work$/ { inside=1; next }
     /^## / && inside { exit }
     inside { print }
-  ')"
+  ' <<<"$1"
+}
+census_commands() {
+  awk '
+    /^```sh$/ { first=1; next }
+    /^```$/ { first=0; capture=0; next }
+    first { capture=($0 ~ /^gh api .*search\/issues /); first=0 }
+    capture { print }
+  ' <<<"$1"
+}
+census_contract() {
+  local section search_block search_line
+  section="$(checkpoint_section "$1")"
   grep -qxF -- "${mandate}" <<<"${section}" || {
     echo 'missing every-run census prescription'; return 1;
   }
-  search_line="$(printf '%s\n' "${section}" | grep '^`gh api .*search/issues ' || true)"
-  if [ "$(printf '%s\n' "${search_line}" | grep -c '^`gh api ' || true)" != 1 ] ||
-    [[ "${search_line}" != "\`${census_search} | jq -nr 'input | "* ]]; then
+  search_block="$(census_commands "${section}")"
+  search_line="${search_block%%$'\n'*}"
+  if [ "$(grep -c '^gh api ' <<<"${search_block}" || true)" != 1 ] ||
+    [[ "${search_line}" != "${census_search} | jq -nr 'input" ]]; then
     echo 'missing complete active-repository census command'; return 1
   fi
   grep -qxF -- "\`${census_pipeline}\`." <<<"${section}" || {
@@ -750,17 +763,19 @@ expect_contract 'including archived repositories is rejected' 1 "${guide_text/ar
   'missing complete active-repository census command'
 # gh exits with a usage error when --slurp meets --jq, so that form never runs at all.
 expect_contract 'a census gh cannot run (--slurp with --jq) is rejected' 1 \
-  "${guide_text/-f per_page=100 | jq -nr \'input | /-f per_page=100 --jq \'}" \
+  "${guide_text/-f per_page=100 | jq -nr \'input/-f per_page=100 --jq \'input}" \
   'missing complete active-repository census command'
 # The jq cases below run only the filter, so the line must BEGIN with the exact command: a
 # substring match accepts a prefix that makes gh exit before the search runs.
 expect_contract 'a census line with a prefix before the command is rejected' 1 \
-  "${guide_text/\`gh api --paginate --slurp /\`gh api --definitely-invalid gh api --paginate --slurp }" \
+  "${guide_text/gh api --paginate --slurp /gh api --definitely-invalid gh api --paginate --slurp }" \
   'missing complete active-repository census command'
 
 # Execute the guide's actual jq program on complete, partial and inconsistent Search API pages.
 # Slurping before this projection prevents a good first page from escaping a later failure.
-census_filter="$(printf '%s\n' "${guide_text}" | sed -n "s/^\`gh api .*search\/issues .* | jq -nr '\(.*\)'\`$/\1/p")"
+census_block="$(census_commands "$(checkpoint_section "${guide_text}")")"
+census_program="${census_block#"${census_search} | jq -nr '"}"
+census_filter="${census_program%\'}"
 expect_search() {
   local label="$1" want="$2" pages="$3" expected="$4" result rc=0
   checks=$((checks + 1))
