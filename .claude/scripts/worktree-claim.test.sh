@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test-inputs: .claude/guides/** .claude/scripts/contract-text.sh
-# test-inputs: .claude/scripts/worktree-claim-lib.sh .claude/scripts/worktree-cleanup.sh
+# test-inputs: .claude/scripts/worktree-claim-lib.shlib .claude/scripts/worktree-cleanup.sh
 # test-inputs: .claude/scripts/run-affected-tests.sh
 # test-inputs: .claude/skills/portfolio-maintenance/SKILL.md .github/workflows/ci.yaml AGENTS.md
 #
@@ -11,7 +11,7 @@ set -Eeuo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 script="$here/worktree-claim.sh"
 cleanup_script="$here/worktree-cleanup.sh"
-shared_lib="$here/worktree-claim-lib.sh"
+shared_lib="$here/worktree-claim-lib.shlib"
 root_contract="$here/../guides/git-and-worktrees.md"
 maintenance_contract="$here/../skills/portfolio-maintenance/SKILL.md"
 workflow_contract="$here/../../.github/workflows/ci.yaml"
@@ -1672,8 +1672,8 @@ check "contracts require a per-run unique owner token" 0 "$contract_rc"
 # ── the claim and cleanup commands must share one mutex protocol ──────────────────
 shared_rc=0
 [ -f "$shared_lib" ] || shared_rc=1
-grep -qF 'worktree-claim-lib.sh' "$script" || shared_rc=1
-grep -qF 'worktree-claim-lib.sh' "$cleanup_script" || shared_rc=1
+grep -qF 'worktree-claim-lib.shlib' "$script" || shared_rc=1
+grep -qF 'worktree-claim-lib.shlib' "$cleanup_script" || shared_rc=1
 grep -qF 'WORKTREE_CLAIM_LOCK_REF_PREFIX' "$shared_lib" 2>/dev/null || shared_rc=1
 grep -qF 'worktree_claim_lock_acquire()' "$shared_lib" 2>/dev/null || shared_rc=1
 check "claim and cleanup source one mutex protocol" 0 "$shared_rc"

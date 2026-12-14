@@ -4,21 +4,26 @@
   "instances": {
     "claude-local": {
       "namespace": "claude",
-      "authors": {"cli": "devantler", "rest": "devantler", "graphql": "devantler", "search": "devantler"},
+      "authors": { "cli": "devantler", "rest": "devantler", "graphql": "devantler", "search": "devantler" },
       "definitionAdapter": "claude",
       "roles": ["agentic-engineer", "agent-improver"]
     },
     "codex-local": {
       "namespace": "codex",
-      "authors": {"cli": "devantler", "rest": "devantler", "graphql": "devantler", "search": "devantler"},
+      "authors": { "cli": "devantler", "rest": "devantler", "graphql": "devantler", "search": "devantler" },
       "definitionAdapter": "codex",
       "roles": ["agentic-engineer", "agent-improver"]
     },
     "kagent-cluster": {
       "namespace": "kagent",
-      "authors": {"cli": "app/botantler-1", "rest": "botantler-1[bot]", "graphql": "botantler-1", "search": "app/botantler-1"},
+      "authors": {
+        "cli": "app/botantler-1",
+        "rest": "botantler-1[bot]",
+        "graphql": "botantler-1",
+        "search": "app/botantler-1"
+      },
       "furtherAuthors": [
-        {"cli": "app/botantler-2", "rest": "botantler-2[bot]", "graphql": "botantler-2", "search": "app/botantler-2"}
+        { "cli": "app/botantler-2", "rest": "botantler-2[bot]", "graphql": "botantler-2", "search": "app/botantler-2" }
       ],
       "definitionAdapter": "claude",
       "roles": ["agentic-engineer", "agent-improver"]
