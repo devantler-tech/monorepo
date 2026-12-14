@@ -132,7 +132,7 @@ the kagent UI. Its row in the AGENTS.md cadence table sums, for each role, the s
 as runs a day, then ` + ` and the runs a week of the schedules that run on one weekday:
 
 | Provider | Agentic Engineer | Agent Improver | What stops it |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `claude-api` | once a day at 00:05 (`agentic-engineer-claude-api`) | Mondays at 12:00 (`agent-improver-claude-api`) | the workspace's credit; while it is used up, each run is refused and ends at once |
 | `claude-subscription` | every three hours at `:50` (`agentic-engineer-claude-subscription`) | 06:00 and 18:00 (`agent-improver-claude-subscription`) | the plan's limits, at a low pace |
 | `openai-api` | every hour at `:20` (`agentic-engineer-openai-api`) | 01:00, 07:00, 13:00 and 19:00 (`agent-improver-openai-api`) | the API grant or enforced spend limit, whichever stops requests first |
@@ -292,7 +292,7 @@ exists, and whenever one is switched off, every check says so. None reads it as 
 reads it as a lane outage:
 
 | Check | Both entries producing | One entry not producing | Second entry not created yet, or switched off |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `sibling-lane-watch.sh --lane <sibling>` | `OK` | `OK` with `degraded=<id>`: reported, never paged. The lane is down only when every scheduled entry is | `OK` with `unscheduled=<id>` while the other produces. If the other is not producing, the outage counts and pages as it did with one entry |
 | `claude-lane-liveness.sh --task <id>`, `codex-lane-liveness.sh --automation <id>` | exit `0` | exit `1`, `NOT-PRODUCING <id>` | exit `2` with a `NOT-SCHEDULED <id>` line |
 | `claude-lane-liveness.sh` and `claude-dispatch-rate.sh` with `--task <id>,<id>` | one line per entry | the entry on its own line; liveness exits `1` | exit `2`: a set is never reduced to the entries that exist, so name the existing entry alone |

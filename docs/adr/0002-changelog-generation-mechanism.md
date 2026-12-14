@@ -16,7 +16,7 @@ Epic [#2269](https://github.com/devantler-tech/monorepo/issues/2269) requires a 
 **Hybrid release architecture: release-please is the default in-repo CHANGELOG mechanism; semantic-release tag cutting stays only where CD depends on it.**
 
 | Family | Mechanism | Constraint |
-|---|---|---|
+| --- | --- | --- |
 | **Default** (templates, libraries, aws, and other plain `create-release` callers) | **release-please** (`devantler-tech/actions` pattern) | Must produce `CHANGELOG.md` via release PRs; no direct commits to protected `main` |
 | **`actions`** | release-please | Already ships `CHANGELOG.md` this way |
 | **KSail** | semantic-release cuts tags for GoReleaser; `CHANGELOG.md` lands through a sequenced protection-friendly PR path that does **not** dual-own semver | Preserves `feat!` → major and Homebrew cask CD |

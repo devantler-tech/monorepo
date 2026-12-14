@@ -18,7 +18,7 @@ this section supplies the deployment facts it resolves. **Absent or malformed, t
 closed on the cost dimension only** — operate and advance work continue, spend analysis does not.
 
 | What the plugin resolves here | This deployment's fact |
-|---|---|
+| --- | --- |
 | **Effective desired state** | [`.claude/plugin-consumption/agentic-engineering.desired-state.json`](../plugin-consumption/agentic-engineering.desired-state.json) — the single effective desired-state document for this deployment, including `spec.roles["agentic-engineer"].spendStewardshipEnabled: false`. The reviewed entrypoint's opt-in contract governs its resolution. |
 | **Protected-outcomes floor** | [`.claude/finops/lifestyle-floor.md`](../finops/lifestyle-floor.md) — the declared, versioned list of outcomes never traded for money. **Changing it is the maintainer's call**, in a session or over the private channel; never the engineer's, and never inferred from a metric. |
 | **Run procedure for a cost pass** | [`.claude/skills/finops/`](../skills/finops/SKILL.md) — measure → attribute → diagnose → floor-veto → act → verify → record. |
@@ -36,7 +36,7 @@ continue. The **Private decision channel** row supplies an additional restrictio
 entrypoint's explicit opt-in and deployment prerequisites resolve:
 
 | Half of the mandate | State while the channel reads UNRESOLVED | Why |
-|---|---|---|
+| --- | --- | --- |
 | **Measurement & engineering** — wiring an evidence source, fixing the stale price table, an orphaned-volume cleanup | **ON** | ordinary engineering work with no financial output; blocking it would stall the very measurement the rest depends on |
 | **Decision-producing** — a financial ask, a spend proposal, a savings figure put to the maintainer | **OFF** | there is nowhere to send it, and parking it in a report is the passive self-blocking this contract forbids elsewhere |
 
@@ -162,7 +162,7 @@ before a route is enabled. Prompt wording and a successful evaluator result are 
 boundary. A forbidden request must be intercepted before inference, never executed as a probe.
 
 | Task class | Scope and escalation |
-|---|---|
+| --- | --- |
 | `support` | Bounded analysis with an independently verifiable result and measured net context savings |
 | `workhorse` | One repository/behavior, clear acceptance checks and ownership, reversible implementation; routine lint/Git steps stay in the owning task |
 | `diagnosis` | Direct admission for difficult reasoning or sensitive invariants; otherwise two distinct failed repair hypotheses or 20 active minutes without resolution |

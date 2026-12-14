@@ -80,7 +80,7 @@ desktop schedules separately from the evidence that each production replacement 
 ## Options compared
 
 | | Runtime's own sandbox on the host | Platform pod (chosen) | Vendor cloud sessions |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Cut off from the local network | Partly. Claude's sandbox covers the shell only; MCP servers and file tools stay outside | Yes: pod network policy plus an allow-list | Yes |
 | Same tools as today | Yes, except that Claude's network filter blocks SSH pushes | After the pinned tool image exists ([#4867](https://github.com/devantler-tech/monorepo/issues/4867)) | No local tools or MCP servers |
 | Acts as the GitHub App ([#4601](https://github.com/devantler-tech/monorepo/issues/4601)) | No. Personal sign-ins stay within reach | Yes | No. It acts through the user's own GitHub account |

@@ -188,7 +188,7 @@ worktree is refused even when the work is read-only (monorepo#4262). Shapes refu
 2026-10-17, with the form that passes:
 
 | Refused shape | Passing equivalent |
-|---|---|
+| --- | --- |
 | `cd <shared checkout> && …`, even when the rest is a plain `ls` | stay in the worktree; use a path under it, or `/usr/bin/git -C <worktree path>` |
 | `git --git-dir=<shared checkout>/.git/modules/<name> …` | `/usr/bin/git -C <worktree>/<path> …`, or `submodule-init.sh --check` |
 | A `for`/`if` loop, or a `;`/`&&` chain, that names git or a `.git/` path | one plain command per step, or a script under `.claude/scripts/` |

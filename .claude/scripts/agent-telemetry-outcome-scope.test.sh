@@ -40,7 +40,7 @@ cp "$SOURCE_ROOT/.claude/plugin-consumption/agent-instances.json" "$FIX/definiti
 awk '
   { print }
   /^## Portfolio map$/ { inside = 1 }
-  inside && /^\|---\|---\|---\|---\|$/ {
+  inside && /^\|([[:space:]]*-+[[:space:]]*\|){4}$/ {
     print "| Synthetic private products | `devantler-tech/scope-private`, `scope-private-two` | — | `AGENTS.md` |"
     inside = 0
   }

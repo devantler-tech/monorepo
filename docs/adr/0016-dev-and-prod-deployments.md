@@ -27,7 +27,7 @@ to work.
    as set.
 
    | Product | Prod | Dev |
-   |---|---|---|
+   | --- | --- | --- |
    | AS Coaching | `ascoachingogvaner.dk` | `dev.ascoachingogvaner.dk` |
    | devantler.tech site | `devantler.tech` | `dev.devantler.tech` |
    | Wedding app | `wedding.platform.devantler.tech` | `dev.wedding.platform.devantler.tech` |
