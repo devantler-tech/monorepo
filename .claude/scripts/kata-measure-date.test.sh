@@ -762,8 +762,10 @@ expect_contract 'an unpaginated census is rejected' 1 "${guide_text/--paginate /
 expect_contract 'including archived repositories is rejected' 1 "${guide_text/archived:false /}" \
   'missing complete active-repository census command'
 # gh exits with a usage error when --slurp meets --jq, so that form never runs at all.
+slurped_jq_pipe="-f per_page=100 | jq -nr 'input"
+incompatible_gh_jq="-f per_page=100 --jq 'input"
 expect_contract 'a census gh cannot run (--slurp with --jq) is rejected' 1 \
-  "${guide_text/-f per_page=100 | jq -nr \'input/-f per_page=100 --jq \'input}" \
+  "${guide_text/"$slurped_jq_pipe"/"$incompatible_gh_jq"}" \
   'missing complete active-repository census command'
 # The jq cases below run only the filter, so the line must BEGIN with the exact command: a
 # substring match accepts a prefix that makes gh exit before the search runs.
@@ -774,8 +776,10 @@ expect_contract 'a census line with a prefix before the command is rejected' 1 \
 # Execute the guide's actual jq program on complete, partial and inconsistent Search API pages.
 # Slurping before this projection prevents a good first page from escaping a later failure.
 census_block="$(census_commands "$(checkpoint_section "${guide_text}")")"
-census_program="${census_block#"${census_search} | jq -nr '"}"
-census_filter="${census_program%\'}"
+census_prefix="${census_search} | jq -nr '"
+closing_quote="'"
+census_program="${census_block#"$census_prefix"}"
+census_filter="${census_program%"$closing_quote"}"
 expect_search() {
   local label="$1" want="$2" pages="$3" expected="$4" result rc=0
   checks=$((checks + 1))

@@ -42,22 +42,22 @@ worktree. The 2026-06-25 sweep found **every active submodule broken** except th
 probe-verified all of them** — repairing live linked worktrees in place (see *Live linked worktrees*
 below). Current state:
 
-| Submodule | shared `core.worktree` | `extensions.worktreeConfig` | State |
-| --- | --- | --- | --- |
-| `applications/ascoachingogvaner` | ~~set~~ → unset | true | ✅ fixed & verified 2026-06-25 |
-| `applications/ksail` | ~~set~~ → unset | true | ⚠️ **REGRESSED 2026-07-14** — re-fixed & verified (see *Regression watch*) |
-| `applications/unifi` | ~~set~~ → unset | true | ✅ fixed & verified 2026-06-25 |
-| `github/devantler-tech/.github-public` | ~~set~~ → unset | true | ✅ fixed & verified 2026-06-25 |
-| `github/devantler-tech/github-actions/actions` | ~~set~~ → unset | true | ✅ fixed & verified 2026-06-25 |
-| `github/devantler-tech/github-actions/reusable-workflows` | ~~set~~ → unset | true | ✅ fixed & verified 2026-06-25 |
-| `github/personal/.github-public` | ~~set~~ → unset | true | ✅ fixed & verified 2026-06-25 |
-| `github/personal/profile` | ~~set~~ → unset | true | ✅ fixed & verified 2026-06-25 |
-| `templates/dotnet-template` | ~~set~~ → unset | true | ✅ fixed & verified 2026-06-25 |
-| `templates/platform-template` | ~~set~~ → unset | true | ✅ fixed & verified 2026-06-25 |
-| `platform` | ~~set~~ → unset | true | ✅ fixed 2026-06-25 — **6 live worktrees repaired in place** |
-| `templates/go-template` | ~~set~~ → unset | true | ✅ fixed 2026-06-25 — **1 live worktree repaired in place** |
-| `templates/platform-tenant-template` | ~~set~~ → unset | true | ⚠️ **REGRESSED 2026-07-14** — re-fixed & verified (see *Regression watch*) |
-| `projects/ksail` | unset | true | ✅ already isolated — **active, do not delete** (see below) |
+| Submodule                                                 | shared `core.worktree` | `extensions.worktreeConfig` | State                                                                   |
+|-----------------------------------------------------------|------------------------|-----------------------------|-------------------------------------------------------------------------|
+| `applications/ascoachingogvaner`                          | ~~set~~ → unset        | true                        | fixed & verified 2026-06-25                                             |
+| `applications/ksail`                                      | ~~set~~ → unset        | true                        | **REGRESSED 2026-07-14** — re-fixed & verified (see *Regression watch*) |
+| `applications/unifi`                                      | ~~set~~ → unset        | true                        | fixed & verified 2026-06-25                                             |
+| `github/devantler-tech/.github-public`                    | ~~set~~ → unset        | true                        | fixed & verified 2026-06-25                                             |
+| `github/devantler-tech/github-actions/actions`            | ~~set~~ → unset        | true                        | fixed & verified 2026-06-25                                             |
+| `github/devantler-tech/github-actions/reusable-workflows` | ~~set~~ → unset        | true                        | fixed & verified 2026-06-25                                             |
+| `github/personal/.github-public`                          | ~~set~~ → unset        | true                        | fixed & verified 2026-06-25                                             |
+| `github/personal/profile`                                 | ~~set~~ → unset        | true                        | fixed & verified 2026-06-25                                             |
+| `templates/dotnet-template`                               | ~~set~~ → unset        | true                        | fixed & verified 2026-06-25                                             |
+| `templates/platform-template`                             | ~~set~~ → unset        | true                        | fixed & verified 2026-06-25                                             |
+| `platform`                                                | ~~set~~ → unset        | true                        | fixed 2026-06-25 — **6 live worktrees repaired in place**               |
+| `templates/go-template`                                   | ~~set~~ → unset        | true                        | fixed 2026-06-25 — **1 live worktree repaired in place**                |
+| `templates/platform-tenant-template`                      | ~~set~~ → unset        | true                        | **REGRESSED 2026-07-14** — re-fixed & verified (see *Regression watch*) |
+| `projects/ksail`                                          | unset                  | true                        | already isolated — **active, do not delete** (see below)                |
 
 > **`projects/ksail` is ACTIVE — never treat it as orphaned.** An earlier revision of this doc called it
 > "the **stale** old ksail module path … not an active submodule." **That was wrong and dangerous.** It
