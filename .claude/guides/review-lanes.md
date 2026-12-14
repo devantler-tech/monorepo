@@ -35,7 +35,7 @@ publishes its green on a DIFFERENT surface — check the right surface per lane 
 green reads as "no review". Rows are in lane-priority order:**
 
 | Lane | Clean/green artifact | Findings artifact | Key to match |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | **CodeRabbit** (`coderabbitai[bot]`) | current-head review completion with no actionable thread/body/ancillary finding; `APPROVED` is sufficient but not required | review object/body/comment with an actionable finding | REST `commit_id` == head **on an object positively identified as a review** (body begins `**Actionable comments posted:` — **after stripping any leading HTML comments and the whitespace around them**, since CodeRabbit prefixes real bodies with an agent-hint block; or, when every finding sits outside the diff, the body instead begins with the outside-diff `> [!CAUTION]` block), or the auto-generated summary comment updated after the authenticated request whose `recent_review` verdict names the head (`coderabbit-summary-verdict.sh` prints `GREEN`), or a **command-invocation reply carrying a verdict** (`Reviewed pull request #<n> at <sha>` with `<sha>` a prefix of `headRefOid`, plus `I found no actionable issues`), or a **`full review` completion carrying a verdict** (`Full review is complete for <sha>` plus `I found no blocking issues`, whose `<sha>` must still match `headRefOid`) — each carrying no rate-limit/service marker; the head's `CodeRabbit` commit status corroborates that a review RAN only when its `description` begins `Review completed` |
 | **Codex** (`chatgpt-codex-connector[bot]`) | **issue COMMENT** — `Codex Review: Didn't find any major issues` + `**Reviewed commit:** <sha>` (10-char, no `commit_id` field) | review object, `state: COMMENTED`, inline threads — **OR an issue COMMENT carrying a `## Review finding` section** (see below) | clean pass: comment body sha vs `headRefOid[0:10]`; comment-form finding: full 40-char sha in its blob permalinks |
 | **Cursor Bugbot** (`cursor[bot]`) | **CHECK-RUN named `Cursor Bugbot`** (app slug `cursor`), `conclusion: success` — *no review object, no comment* | same check-run with **`conclusion: neutral` AND `output.title: "Bugbot Review"`**, findings as INLINE review comments from `cursor[bot]` on `pulls/<n>/comments` | check-run at `commits/<headRefOid>/check-runs` |
@@ -202,7 +202,7 @@ it says into **three** classes, not two — and bind every class to **this** req
 is transient and reports only whatever CodeRabbit last wrote at that head:
 
 | `description` | class | effect on a green |
-|---|---|---|
+| --- | --- | --- |
 | `Review completed` | evidences an attempt that **ended**, never a result | corroborates an artifact that exists; never outweighs one saying the review failed |
 | `Review rate limited`, or another explicit marker that the review did not run, **and not older than the satisfying artifact** | **not-run marker** | **defeats the green** |
 | `Review skipped: automatic reviews are disabled`; **no status at all**; `Review in progress` or any other value; **or a not-run marker the artifact POSTDATES** | **uninformative status** | **must NOT defeat the green** |
@@ -283,7 +283,7 @@ Bugbot green on `repos/<o>/<r>/commits/<head>/check-runs`, filtered to the Bugbo
 `output.title` as well.** Measured 2026-07-21 over 60 review requests:
 
 | `conclusion` | `output.title` | What it means | What to do |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `success` | `Bugbot Review` | green at that commit | satisfies the gate |
 | `neutral` | `Bugbot Review` | a real review that **found issues** | fix-or-refute the inline `cursor[bot]` comments |
 | `neutral` | `Error` | **the review never ran** — `output.summary` reads `Bugbot run failed` | read the `cursor[bot]` comment for the cause before retrying; count as lane-failure evidence |
@@ -368,7 +368,7 @@ result at the current head — self-promotion is forbidden before that. Request 
   each posted with the disclosure line above it:
 
   | Priority | Lane | Renewal | Trigger comment |
-  |---|---|---|---|
+  | --- | --- | --- | --- |
   | 1 | CodeRabbit | **free only on a public repository, for a PR a user account opened** (below), and **one included review at a time**, refilled on a stated timer | `@coderabbitai review` — or `@coderabbitai full review` to escape the incremental wedge |
   | 2 | Codex | **weekly** limit | `@codex review` (optional focus suffix: `@codex review for <topic>`) |
   | 3 | Cursor Bugbot | **monthly** limit | **`@cursor review`, in a comment containing NOTHING else** — see the carve-out below |
@@ -493,7 +493,7 @@ result at the current head — self-promotion is forbidden before that. Request 
   That was inferred from the two cases above, and the measurement refutes it:
 
   | Comment body | Bugbot check-run |
-  |---|---|
+  | --- | --- |
   | exactly `@cursor review` | started 8 s later |
   | `@cursor review please` (more text on the same line) | started 8 s later |
   | `@cursor review`, then a blank line, a rule and a footer | started 8 s later |

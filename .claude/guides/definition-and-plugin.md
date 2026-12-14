@@ -192,7 +192,7 @@ not what the deployment adopted. Each remote call is bounded (20 seconds by defa
 that stops answering ends as `2` UNKNOWN.
 
 | Instance | Command | What is compared |
-|---|---|---|
+| --- | --- | --- |
 | Claude machine-local | `.claude/scripts/plugin-definition-currency.sh --runtime claude` | The one install path in Claude's runtime registry. |
 | Codex machine-local | `.claude/scripts/plugin-definition-currency.sh --runtime codex` | The one enabled version under Codex's own plugin cache. A disabled plugin, no cached version, or **more than one cached version** is **UNKNOWN** — the check never guesses which copy was loaded. |
 | Declared Git source | `.claude/scripts/plugin-definition-currency.sh --runtime git-ref --loaded-ref <full-commit-id-or-qualified-ref>` | Verified source parity against the consumer pin only; this never attests a loaded session. The instance must separately report what it loaded. |

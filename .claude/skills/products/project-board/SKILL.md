@@ -129,7 +129,7 @@ Never suppress stderr on these calls: a rate-limited `gh` prints `API rate limit
 non-zero, and a `2>/dev/null` turns that into an empty result indistinguishable from a clean board.
 
 | Check | Query | Healthy |
-|---|---|---|
+| --- | --- | --- |
 | **Coverage** | open issues in active **public** repos vs. items on the board (private-repo items are a maintainer decision, never counted against coverage) | 100% |
 | **Status hygiene** | board items with no `Status` | 0 |
 | **Type hygiene** | board items whose issue carries no **Issue Type** | 0 (the contract makes a type mandatory; an untyped item is invisible to Kanban/Roadmap type filters) |
@@ -177,7 +177,7 @@ Until that is solved, backfill is a standing duty, not an exception.
   **Current configuration** (verified live 2026-07-18):
 
   | View | Layout | Filter |
-  |---|---|---|
+  | --- | --- | --- |
   | 🧮 Kanban | Board | `is:issue is:open -status:"✅ Done" -type:"Epic"` |
   | 📋 Backlog | Table | `is:issue is:open no:parent-issue` |
   | 🗺️ Roadmap | Roadmap | `is:issue is:open type:"Epic" no:parent-issue` |

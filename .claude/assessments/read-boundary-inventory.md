@@ -22,7 +22,7 @@ missing observation. None of these labels is a new merge exemption.
 ## Gate reads first
 
 | Read and tempting all-clear | What distinguishes missing evidence | Enacting source and regression coverage |
-|---|---|---|
+| --- | --- | --- |
 | Unresolved review threads: `0` | **Mechanical:** failed, empty or malformed input is UNKNOWN; paginated nodes must equal the reported total. A resolved first page cannot hide an unresolved second page. | [`pr-unresolved-threads.sh`](../scripts/pr-unresolved-threads.sh), [refused/empty/truncated-read tests and guard ablations](../scripts/pr-unresolved-threads.test.sh). |
 | Required checks: the visible rollup is all green | **Mechanical, with caller identity binding:** compare against the base branch's required set, including required workflows and app-bound results. Missing, pending, failed and unverifiable gates stay distinct. An unreadable code-quality surface is UNVERIFIED. | [`required-gate-completeness.sh`](../scripts/required-gate-completeness.sh) and [tests](../scripts/required-gate-completeness.test.sh); [merge policy](../guides/merge-policy.md). |
 | Default-branch CI: empty failures | **Mechanical:** the adopted plugin classifier requires validated repository/source/run/attempt evidence and complete reads. Refusal or malformed output is not an empty red set; the consumer requires its native exit status and complete output shape. | Adopted plugin `scripts/classify-default-branch-ci-runs.sh`; [`portfolio-surveyor.test.sh`](../scripts/portfolio-surveyor.test.sh) and [overlay step 4](../agents/portfolio-surveyor.md). |
@@ -41,7 +41,7 @@ missing observation. None of these labels is a new merge exemption.
 ## Discovery, readiness and preflight
 
 | Read and tempting all-clear | What distinguishes missing evidence | Enacting source and regression coverage |
-|---|---|---|
+| --- | --- | --- |
 | Portfolio: no repository rows | **Procedural, with mechanical bounded consumers:** enumerate the declared map, confirm live visibility/archived state and authenticate before breadth. A missing `.github` file in a shell glob is not an empty repository. There is no universal portfolio snapshot transaction. | [Scope and visibility](../guides/work-selection.md), [fan-out rule](../guides/tool-call-discipline.md); [`lane-draft-count.sh`](../scripts/lane-draft-count.sh) reconciles its own repository inventory. |
 | PR/issue enumeration: an empty search | **Procedural:** bind the repository at retrieval, paginate and reconcile the surface's count; a refused/short read remains QUERY-UNKNOWN. Search identity fields first, then deepen each PR. Raw ad-hoc CLI reads have no universal completeness wrapper. | [PR sweep](../guides/pr-readiness.md), [surveyor](../agents/portfolio-surveyor.md); `pr-sweep-enumeration-contract.test.sh` (removed by monorepo#5048). |
 | Native types: no untyped issues or no matching work | **Caller-bound:** derive the residual from complete primary and typed operands; reject malformed/missing type data. `no:type` is not a reliable operand. Truncation withholds only the affected repository's residual. | [Native-type contract](../guides/issues-and-board.md), [surveyor selection](../agents/portfolio-surveyor.md), [`portfolio-surveyor.test.sh`](../scripts/portfolio-surveyor.test.sh); adopted plugin's native issue classifier. |

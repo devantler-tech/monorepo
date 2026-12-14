@@ -33,7 +33,7 @@ Reduce what is **always loaded**, not what is written. Sections move whole and u
 guides that an agent reads when its work needs them.
 
 | Layer | Holds | Loaded |
-|---|---|---|
+| --- | --- | --- |
 | Root `AGENTS.md` | the portfolio and stack maps, the deployment facts the plugin resolves by section name, the work-selection ladder, the rules that always apply, and an index of the guides with *read it before…* triggers | every session |
 | `.claude/guides/*.md` | the full text of each topic: procedures, edge cases and the evidence behind each rule | on demand, named by the index and by the run procedure |
 | Nested `AGENTS.md` (`docs/`, `.claude/scripts/`) | instructions for one directory, next to its code | when working there |

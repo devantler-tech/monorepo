@@ -232,7 +232,7 @@ Dependabot PR in the portfolio was parked: nine ksail gomod PRs waited on one is
 owned by someone else — and leave it alone this run — when any of these holds:
 
 | Signal | Reading |
-|---|---|
+| --- | --- |
 | A push to its head within the last **~2h**, **by anyone but you** | Someone is mid-flight; do not take over |
 | A **human** comment or review within the last **~2h** | A person is engaged right now |
 | A review request at the current head, **still inside its provider's response envelope** | That lane owns the next move |
@@ -506,7 +506,7 @@ independent ways to lose threads, and neither loss is visible in the answer.** M
 against `platform#3311` (73 threads), varying only those two:
 
 | `first:` | `--paginate` | fetched | `totalCount` | reported unresolved |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | 20 | yes | 73 | 73 | 0 — complete |
 | 20 | **no** | **20** | 73 | **0 — over 53 threads never fetched** |
 | 50 | **no** | **50** | 73 | **0 — over 23 threads never fetched** |

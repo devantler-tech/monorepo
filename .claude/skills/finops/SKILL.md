@@ -91,7 +91,7 @@ Record the numbers with their window. A figure without its window cannot be tren
 Sort each candidate into exactly one bucket — the bucket determines whether it is even allowed:
 
 | Bucket | Test | Allowed? |
-|---|---|---|
+| --- | --- | --- |
 | **Waste** | removing it costs the maintainer *nothing he would notice* | ✅ propose |
 | **Rate** | identical capability, lower unit price | ✅ propose |
 | **Rightsizing** | provisioned far above *measured* usage, with headroom kept | ✅ propose |
@@ -131,7 +131,7 @@ a consideration folded into the ranking.
 ## 5. Act — route by kind
 
 | Kind of change | Where | How |
-|---|---|---|
+| --- | --- | --- |
 | Manifest / config / node shape | `platform` (or the owning repo) | draft PR, normal GitOps path |
 | Measurement or tooling fix | monorepo | draft PR |
 | Needs decomposition | owning repo | well-formed issue, boarded |

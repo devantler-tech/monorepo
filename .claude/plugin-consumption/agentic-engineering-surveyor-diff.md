@@ -11,7 +11,7 @@ target, not what runs. The overlay stays required until digest parity lands (fol
 `agent-plugins`).
 
 | Measure | Local (monorepo) | Plugin (`agentic-engineering` v2.0.0) |
-|---|---|---|
+| --- | --- | --- |
 | Path | `.claude/agents/portfolio-surveyor.md` | `plugins/agentic-engineering/agents/portfolio-surveyor.agent.md` |
 | Lines (approx.) | 526 | ~generic role (local overlay still authoritative for digest shape) |
 | Portfolio scope | Hard-coded `devantler-tech` org search | **Portfolio map** contract section |

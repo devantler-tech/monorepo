@@ -9,13 +9,13 @@ has its own `AGENTS.md`, whose `## Maintenance` section wins for that repository
 
 The portfolio's products, including **devantler.tech**, are Git submodules in one checkout.
 
-| Path | What it holds | Instructions |
+|Path|What it holds|Instructions|
 |---|---|---|
-| `docs/` | Portfolio architecture decisions in `docs/adr/` | [`docs/AGENTS.md`](docs/AGENTS.md) |
-| `.claude/guides/` | the agent guides — the detailed half of this contract | [index](#agent-guides) |
-| `.claude/scripts/` | helpers the engineer runs, and the contract tests that guard the guides | [`.claude/scripts/AGENTS.md`](.claude/scripts/AGENTS.md) |
-| `.claude/skills/`, `.claude/agents/`, `.claude/loaders/` | run procedures, product cards, the surveyor overlay and loaders | [*Agent definition locations*](#agent-definition-locations) |
-| `applications/`, `infrastructure/`, `platform/`, `libraries/`, `templates/`, `github/`, `homebrew-tap/` | product submodules | each submodule's `AGENTS.md` |
+|`docs/`|Portfolio architecture decisions in `docs/adr/`|[`docs/AGENTS.md`](docs/AGENTS.md)|
+|`.claude/guides/`|the agent guides — the detailed half of this contract|[index](#agent-guides)|
+|`.claude/scripts/`|helpers the engineer runs, and the contract tests that guard the guides|[`.claude/scripts/AGENTS.md`](.claude/scripts/AGENTS.md)|
+|`.claude/skills/`, `.claude/agents/`, `.claude/loaders/`|run procedures, product cards, the surveyor overlay and loaders|[*Agent definition locations*](#agent-definition-locations)|
+|`applications/`, `infrastructure/`, `platform/`, `libraries/`, `templates/`, `github/`, `homebrew-tap/`|product submodules|each submodule's `AGENTS.md`|
 
 Populate a submodule with `.claude/scripts/submodule-init.sh <path>` — never a bare
 `git submodule update --init`, which breaks worktree isolation.
@@ -23,7 +23,7 @@ Populate a submodule with `.claude/scripts/submodule-init.sh <path>` — never a
 ## Portfolio map
 
 | Product | Repo | Path | Instructions |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | KSail (Go CLI) | `devantler-tech/ksail` | `applications/ksail` | `AGENTS.md` |
 | KHoist (data products) | `devantler-tech/khoist` | `applications/khoist` | `AGENTS.md` |
 | Platform (GitOps) | `devantler-tech/platform` | `platform` | `AGENTS.md` |
@@ -65,7 +65,7 @@ and `allowed-stack-guardrail` skills read this section to decide what may be bui
 out-of-stack wishes are filed. Needs matching no row are filed on the **default intake repo** below.
 
 | Building block | Good for | Owning repo |
-|---|---|---|
+| --- | --- | --- |
 | devantler.tech website | Public web pages on devantler.tech — docs, guides, announcements, portfolio content | `devantler-tech/business-site` |
 | World at Ruin | THIS suite's own online fantasy game — its world, dungeons, characters, monsters, combat, loot and progression (not games in general) | `devantler-tech/world-at-ruin` |
 | Wedding app | THIS suite's existing deployed wedding website only — its guest pages, RSVPs, schedules, photos and practical info (not new wedding sites in general) | `devantler-tech/wedding-app` |
@@ -127,7 +127,7 @@ role behaviour changes in its owning upstream first** (resolve a bundled skill's
 Plugin agents and skills fail closed unless these sections resolve:
 
 | Contract section (plugin name) | Where it lives |
-|---|---|
+| --- | --- |
 | **Portfolio map** | [Portfolio map](#portfolio-map) (+ [Stack map](#stack-map) and `.claude/skills/products/*`) |
 | **Trust gate** | [Trust gate](#trust-gate--who-may-be-auto-driven--pushed-to--have-branch-code-run) (+ [Merge policy](.claude/guides/merge-policy.md#merge-policy--drive-every-actionable-pr-to-merge-incl-majors)) |
 | **Cadence** | [Cadence & focus](#cadence--focus) |
@@ -168,7 +168,7 @@ runtime-local scheduler entries are **thin pointers that must match this table**
 disagree, the scheduler is the defect — reconcile it there, per *Agent definition locations*.
 
 | Lane | Agentic Engineer | Agent Improver |
-|---|---|---|
+| --- | --- | --- |
 | **Claude** — `claude/*`, hourly at `:50` | Every hour at `:20` and `:50` | 00:00, 06:00, 12:00, 18:00 |
 | **Codex** — `codex/*`, hourly at `:10` | Every hour at `:10` and `:40` | 03:00, 09:00, 15:00, 21:00 |
 | **kagent** — `kagent/*` | 41 runs/day | 8 runs/day + 1 run/week |
@@ -181,7 +181,7 @@ overlapping dispatches. Autonomous real-cluster trials run at most once/day.
 Draft intake is capped:
 
 | Bound | Rule |
-|---|---|
+| --- | --- |
 | **Per run** | Open at most **5** new own drafts. |
 | **Per lane** | While your own lane holds **more than 20** open drafts, open **no** new ones — spend the whole run finishing. |
 
@@ -279,7 +279,7 @@ ordered — **you do not descend while a higher rung still
 has actionable work**:
 
 | # | Rung | What it covers |
-|---|---|---|
+| --- | --- | --- |
 | **0** | **Live breakage** | CI red on `main`, a broken build or site, the live prod cluster, an urgent security fix. Preempts everything. |
 | **1** | **Finish started work — INCLUDING your own drafts** | Actionable PRs, draft and non-draft alike, due verification and started issues: finish by delivery stage or park on a live-verified blocker; preserve clocks and WIP. |
 | **2** | **Critical obligations** | Evidence-backed security deadlines and critical defects; ordinary Security/Bug types do not establish urgency. |
@@ -326,7 +326,7 @@ Guides govern their topics; summaries must agree, and rule changes update both i
 "AGENTS.md → *X*" resolves through this table.
 
 | Guide | Sections | Read it before |
-|---|---|---|
+| --- | --- | --- |
 | [definition-and-plugin](.claude/guides/definition-and-plugin.md) | Design principles · Agentic engineering plugin contract | acting on a plugin role, or changing a definition |
 | [definition-surfaces](.claude/guides/definition-surfaces.md) | Agent definition locations · Authority model · Self-improvement | editing a definition, schedule or permission |
 | [spend-and-inference](.claude/guides/spend-and-inference.md) | Spend contract · Inference routing | a cost pass, or a routing change |

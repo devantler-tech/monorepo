@@ -1169,7 +1169,7 @@ public and private — no per-repo loop needed to enumerate):
    monorepo#3339 made the path resolve (monorepo#3390). Classify the native result directly:
 
    | Native process status and output | Meaning |
-   |---|---|
+   | --- | --- |
    | observed native process status 0 and completely empty output | no red runs → that branch is **green** |
    | observed native process status 0 and **well-formed TSV rows** — exactly nine tab-separated fields in helper order: numeric `workflow_id`, red `conclusion` (`failure`, `timed_out`, or `startup_failure`), `html_url`, `name`, supported `event`, `path`, valid `created_at`, numeric `run_id`, positive numeric `run_attempt` | those are the **red runs** |
    | any nonzero or unavailable native process status; or any other output, including mixed valid and malformed rows | the helper FAILED → **`QUERY-UNKNOWN`** for that repository; never `nothing_on_fire: true` |

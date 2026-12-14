@@ -21,7 +21,7 @@ or weaken an entry on its own, and never infer a change from a metric.
 ## Protected
 
 | # | Outcome | Why it is here |
-|---|---|---|
+| --- | --- | --- |
 | 1 | **The platform stays up without babysitting.** Node loss, a bad deploy or a restart is a non-event, not a pager. | This is the entire point of the platform. Redundancy that looks "idle" is what buys it. |
 | 2 | **Data is recoverable.** Backups run, are retained, and are restorable — including the personal apps. | Its value is realised exactly once, on the worst day. Never judge it by utilisation. |
 | 3 | **Everything is reachable at its own name, over HTTPS, from anywhere.** | Domains, DNS, certificates, ingress and the load balancer are lifestyle, not overhead. |

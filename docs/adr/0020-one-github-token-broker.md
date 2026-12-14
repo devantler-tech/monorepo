@@ -199,7 +199,7 @@ each token still carries only what its reviewed policy grants.
 ## Options compared
 
 | Option | Actions callers | Platform callers | Keys | Outcome |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | octo-sts on the platform, behind a caller gate | Yes, OIDC | Yes, service-account tokens | OpenBao only | Chosen |
 | The same without a gate | Yes | Yes | OpenBao only | Rejected: anyone can spend the Apps' quota, and one loose policy admits outsiders |
 | Two brokers: a public one, and an internal one for the agents' and Crossplane's Apps | Yes | Yes | OpenBao only | Rejected by the maintainer for one broker and one pair of Apps. The gate gives the same caller boundary |

@@ -264,7 +264,7 @@ direction 2026-07-18, reaffirmed interactively 2026-07-23). The grant is bounded
 boundary, the named locations, reversibility, exact-head review, and the following evidence bar:
 
 | Direction | Grant | Required evidence and delivery |
-|---|---|---|
+| --- | --- | --- |
 | **Prose tightening** | Autonomous | Measured recurrence or one severe incident; focused draft PR, RED/GREEN contract proof, current-head review, self-promote on genuine readiness, merge. |
 | **Prose loosening** | Autonomous | Direct maintainer direction or evidence that the rule blocked correct mandated work; ship alone, name the removed protection and replacement coverage, then use the same reviewed merge path. |
 | **Enforcement tightening** | Autonomous | Back up runtime-local state first; prove the intended path still works and the prohibited path remains blocked; record before/after. |
