@@ -64,8 +64,8 @@ SUT="$SCRIPT_DIR/worktree-cleanup.sh"
 [ -x "$SUT" ] || { printf 'worktree-cleanup-all: missing %s\n' "$SUT" >&2; exit 2; }
 # The nested pass honours a parent session's ownership marker with the same rules the
 # per-repo sweep applies to the parent itself.
-# shellcheck source=worktree-claim-lib.sh
-. "$SCRIPT_DIR/worktree-claim-lib.sh" \
+# shellcheck source=worktree-claim-lib.shlib
+. "$SCRIPT_DIR/worktree-claim-lib.shlib" \
   || { printf 'worktree-cleanup-all: cannot load shared claim protocol\n' >&2; exit 2; }
 
 # Validate arguments HERE, not only in the per-repo script. If no repository happens to

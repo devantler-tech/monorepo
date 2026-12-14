@@ -11,7 +11,7 @@
 #   checks the property directly instead of depending on the runtime status.
 #
 # WHAT IT SCANS
-#   Every file this repository tracks whose name ends in `.sh` or `.bash`. Gitlinks are
+#   Every file this repository tracks whose name ends in `.sh`, `.bash`, or `.shlib`. Gitlinks are
 #   skipped: submodules are separate repositories with their own CI. Each file is parsed
 #   with `bash -n` by the bash running this guard, so the CI matrix checks both the bash 5
 #   on the Linux runners and the bash 3.2 the agent host runs these scripts with.
@@ -60,7 +60,7 @@ while IFS= read -r -d '' entry; do
   path="${entry#*$'\t'}"
   [ "$mode" != 160000 ] || continue
   case "$path" in
-    *.sh | *.bash) ;;
+    *.sh | *.bash | *.shlib) ;;
     *) continue ;;
   esac
   file="$top/$path"
@@ -78,7 +78,7 @@ done <"$tmp/index"
 
 # An empty sweep proves nothing: it is what a broken enumeration looks like.
 if [ "$checked" -eq 0 ]; then
-  echo "bash-parse-guard: no tracked .sh or .bash file found in $top; nothing was checked" >&2
+  echo "bash-parse-guard: no tracked shell script found in $top; nothing was checked" >&2
   exit 2
 fi
 if [ "$findings" -gt 0 ]; then

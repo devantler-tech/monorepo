@@ -243,8 +243,8 @@ fold_case() { tr '[:upper:]' '[:lower:]'; }
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P) \
   || die "cannot resolve script directory"
-# shellcheck source=worktree-claim-lib.sh
-. "$SCRIPT_DIR/worktree-claim-lib.sh" || die "cannot load shared claim protocol"
+# shellcheck source=worktree-claim-lib.shlib
+. "$SCRIPT_DIR/worktree-claim-lib.shlib" || die "cannot load shared claim protocol"
 
 [ -n "$REPO_PATH" ] || die "usage: worktree-cleanup.sh <repo_path> <manifest> [dry-run|apply] [min_age_hours] [salvage_age_hours]"
 [ -n "$MANIFEST" ] || die "usage: worktree-cleanup.sh <repo_path> <manifest> [dry-run|apply] [min_age_hours] [salvage_age_hours]"
