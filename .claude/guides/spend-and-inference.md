@@ -17,16 +17,16 @@ in the plugin entrypoint's **Spend stewardship** section (upstream
 this section supplies the deployment facts it resolves. **Absent or malformed, the engineer fails
 closed on the cost dimension only** — operate and advance work continue, spend analysis does not.
 
-| What the plugin resolves here | This deployment's fact |
-| --- | --- |
-| **Effective desired state** | [`.claude/plugin-consumption/agentic-engineering.desired-state.json`](../plugin-consumption/agentic-engineering.desired-state.json) — the single effective desired-state document for this deployment, including `spec.roles["agentic-engineer"].spendStewardshipEnabled: false`. The reviewed entrypoint's opt-in contract governs its resolution. |
-| **Protected-outcomes floor** | [`.claude/finops/lifestyle-floor.md`](../finops/lifestyle-floor.md) — the declared, versioned list of outcomes never traded for money. **Changing it is the maintainer's call**, in a session or over the private channel; never the engineer's, and never inferred from a metric. |
-| **Run procedure for a cost pass** | [`.claude/skills/finops/`](../skills/finops/SKILL.md) — measure → attribute → diagnose → floor-veto → act → verify → record. |
-| **Cost evidence source** | the read-only [`.claude/scripts/finops-snapshot.sh`](../scripts/finops-snapshot.sh) (OpenCost attribution), plus Coroot's Prometheus for actual usage. The **provider billing API is NOT wired**, so every saving figure is *modelled*, never *realised*, and must say so. The run loop carries the full source-by-source state and its four known measurement defects. |
-| **Private decision channel** | **UNRESOLVED**. GitHub asks and digests are public and cannot carry financial detail. Slack is retired. The proposed private Money digest in platform#5030 is pending. Until the maintainer designates a private destination and separately enables spend stewardship, send **nothing** and produce no financial decision (see *Activation gate*). |
-| **Cost-pass cadence** | per *Cadence & focus* — a heavy task, so roughly weekly, never every run, and always behind hotfixes and actionable PRs. |
-| **Which lanes may run it** | Only registered instances with verified access to both the live-cluster evidence source and private ledger. A missing capability skips the cost pass; provider or host labels never establish access. |
-| **Private evidence store** | the out-of-repository ledger named under *Durable memory* — proposals, open asks, and projected-vs-realised. Absolute figures never enter a repo file. |
+| What the plugin resolves here     | This deployment's fact                                                                                                                                                                                                                                                                                                                                                  |
+|-----------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **Effective desired state**       | [`.claude/plugin-consumption/agentic-engineering.desired-state.json`](../plugin-consumption/agentic-engineering.desired-state.json) — the single effective desired-state document for this deployment, including `spec.roles["agentic-engineer"].spendStewardshipEnabled: false`. The reviewed entrypoint's opt-in contract governs its resolution.                     |
+| **Protected-outcomes floor**      | [`.claude/finops/lifestyle-floor.md`](../finops/lifestyle-floor.md) — the declared, versioned list of outcomes never traded for money. **Changing it is the maintainer's call**, in a session or over the private channel; never the engineer's, and never inferred from a metric.                                                                                      |
+| **Run procedure for a cost pass** | [`.claude/skills/finops/`](../skills/finops/SKILL.md) — measure → attribute → diagnose → floor-veto → act → verify → record.                                                                                                                                                                                                                                            |
+| **Cost evidence source**          | the read-only [`.claude/scripts/finops-snapshot.sh`](../scripts/finops-snapshot.sh) (OpenCost attribution), plus Coroot's Prometheus for actual usage. The **provider billing API is NOT wired**, so every saving figure is *modelled*, never *realised*, and must say so. The run loop carries the full source-by-source state and its four known measurement defects. |
+| **Private decision channel**      | **UNRESOLVED**. GitHub asks and digests are public and cannot carry financial detail. Slack is retired. The proposed private Money digest in platform#5030 is pending. Until the maintainer designates a private destination and separately enables spend stewardship, send **nothing** and produce no financial decision (see *Activation gate*).                      |
+| **Cost-pass cadence**             | per *Cadence & focus* — a heavy task, so roughly weekly, never every run, and always behind hotfixes and actionable PRs.                                                                                                                                                                                                                                                |
+| **Which lanes may run it**        | Only registered instances with verified access to both the live-cluster evidence source and private ledger. A missing capability skips the cost pass; provider or host labels never establish access.                                                                                                                                                                   |
+| **Private evidence store**        | the out-of-repository ledger named under *Durable memory* — proposals, open asks, and projected-vs-realised. Absolute figures never enter a repo file.                                                                                                                                                                                                                  |
 
 **Activation gate — the decision-producing half is DEFAULT-OFF until the private channel resolves.**
 While unresolved, route only **non-financial** blockers through the run report; never produce or
@@ -35,10 +35,10 @@ Spend stewardship is disabled in the effective desired state; ordinary operate a
 continue. The **Private decision channel** row supplies an additional restriction after the reviewed
 entrypoint's explicit opt-in and deployment prerequisites resolve:
 
-| Half of the mandate | State while the channel reads UNRESOLVED | Why |
-| --- | --- | --- |
-| **Measurement & engineering** — wiring an evidence source, fixing the stale price table, an orphaned-volume cleanup | **ON** | ordinary engineering work with no financial output; blocking it would stall the very measurement the rest depends on |
-| **Decision-producing** — a financial ask, a spend proposal, a savings figure put to the maintainer | **OFF** | there is nowhere to send it, and parking it in a report is the passive self-blocking this contract forbids elsewhere |
+| Half of the mandate                                                                                                 | State while the channel reads UNRESOLVED | Why                                                                                                                  |
+|---------------------------------------------------------------------------------------------------------------------|------------------------------------------|----------------------------------------------------------------------------------------------------------------------|
+| **Measurement & engineering** — wiring an evidence source, fixing the stale price table, an orphaned-volume cleanup | **ON**                                   | ordinary engineering work with no financial output; blocking it would stall the very measurement the rest depends on |
+| **Decision-producing** — a financial ask, a spend proposal, a savings figure put to the maintainer                  | **OFF**                                  | there is nowhere to send it, and parking it in a report is the passive self-blocking this contract forbids elsewhere |
 
 Only after the reviewed entrypoint resolves explicit spend enablement and the required deployment
 facts may the cost pass run steps 1–4 of its run loop and **stop before step 5's ask** while the channel
@@ -161,12 +161,12 @@ containing `fable`, case-insensitively; native controls must prove opaque resolu
 before a route is enabled. Prompt wording and a successful evaluator result are not proof of that
 boundary. A forbidden request must be intercepted before inference, never executed as a probe.
 
-| Task class | Scope and escalation |
-| --- | --- |
-| `support` | Bounded analysis with an independently verifiable result and measured net context savings |
-| `workhorse` | One repository/behavior, clear acceptance checks and ownership, reversible implementation; routine lint/Git steps stay in the owning task |
-| `diagnosis` | Direct admission for difficult reasoning or sensitive invariants; otherwise two distinct failed repair hypotheses or 20 active minutes without resolution |
-| `deepRefactor` | Verified native workflow advantage or measured class-specific benefit; not an automatic next rung after diagnosis |
+| Task class     | Scope and escalation                                                                                                                                      |
+|----------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `support`      | Bounded analysis with an independently verifiable result and measured net context savings                                                                 |
+| `workhorse`    | One repository/behavior, clear acceptance checks and ownership, reversible implementation; routine lint/Git steps stay in the owning task                 |
+| `diagnosis`    | Direct admission for difficult reasoning or sensitive invariants; otherwise two distinct failed repair hypotheses or 20 active minutes without resolution |
+| `deepRefactor` | Verified native workflow advantage or measured class-specific benefit; not an automatic next rung after diagnosis                                         |
 
 The exact runtime/model IDs are in the policy, not inferred from this table. Unknown scope, missing
 checks or irreversible writes hold implementation; a diagnostic step may investigate read-only.

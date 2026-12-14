@@ -162,13 +162,13 @@ reported through a blocker Wait for issue (*Issue-driven → Pull valuable Ready
 account posture" as private runtime state it must never carry into an artifact. Each is right about
 half of it, so the split is by **granularity**, exactly as it already is for a security finding:
 
-| Publishable — this is what triage acts on | Private operator notes only |
-| --- | --- |
-| the **cause class**: `quota/billing`, `credentials/auth`, `runtime/config`, `unknown` | exact reset or retry timestamps |
-| that a named lane or provider is degraded, and since when | quota, credit, or balance figures |
-| whether the remedy is **agent-actionable or maintainer-only** | plan, tier, or subscription identity |
-| the dated check result recorded on that Wait for issue | account, organisation, or billing identifiers |
-| | correlation of posture **across vendors** |
+| Publishable — this is what triage acts on                                             | Private operator notes only                   |
+|---------------------------------------------------------------------------------------|-----------------------------------------------|
+| the **cause class**: `quota/billing`, `credentials/auth`, `runtime/config`, `unknown` | exact reset or retry timestamps               |
+| that a named lane or provider is degraded, and since when                             | quota, credit, or balance figures             |
+| whether the remedy is **agent-actionable or maintainer-only**                         | plan, tier, or subscription identity          |
+| the dated check result recorded on that Wait for issue                                | account, organisation, or billing identifiers |
+|                                                                                       | correlation of posture **across vendors**     |
 
 The right-hand column is what turns an outage note into a map of the deployment's dependencies and
 their failure windows. Note which half of the window each column holds: *degraded since* is

@@ -643,7 +643,7 @@ grep -Fq 'Zero review-output on all three surfaces is `not-requested`, not `none
   fail "surveyor's LANE-SIGNAL grammar does not admit a bugbot usage-limit row at both definition sites"
 # Literal Markdown code spans; command substitution is intentionally disabled.
 # shellcheck disable=SC2016
-grep -Fq '| `output.title` |' "${constitution}" ||
+grep -Eq '^\|[[:blank:]]+`conclusion`[[:blank:]]+\|[[:blank:]]+`output\.title`[[:blank:]]+\|' "${constitution}" ||
   fail "constitution does not name the field that separates Bugbot's two neutral states"
 grep -Fq 'Bugbot run failed' "${constitution}" ||
   fail "constitution does not name the marker that identifies a Bugbot run which never happened"
@@ -4274,16 +4274,16 @@ echo "portfolio surveyor contract: round-14 managed-failing pentad assertions pa
 _out_step=$(sed -n '/^4\. \*\*CI red on `main` — deployment delta only\.\*\*/,/^   \*\*Split GitHub-MANAGED runs/p' "${surveyor}")
 [ -n "${_out_step}" ] ||
   fail "portfolio-surveyor.md must keep an extractable step '4. **CI red on \`main\` — deployment delta only.**' (monorepo#3390)"
-# Flattened exactly as round 12 does: the table and the prose wrap at 100 columns, so an
+# Flattened exactly as round 12 does: the verdict paragraphs wrap at 100 columns, so an
 # unflattened grep reads a present clause as missing.
 _out_step=$(tr "\n" " " <<<"${_out_step}" | tr -s "[:space:]" " ")
 grep -Fq -- "Read the verdict from the helper's native tool result, never by capturing its exit status with shell syntax." <<<"${_out_step}" ||
   fail "step 4 must use the native tool result, not the guard-denied \`; echo \"EXIT=\$?\"\` idiom (monorepo#3390)"
-grep -Fq '| observed native process status 0 and completely empty output | no red runs → that branch is **green** |' <<<"${_out_step}" ||
+grep -Fq '**Green.** An observed native process status 0 and completely empty output means there are no red runs on the branch.' <<<"${_out_step}" ||
   fail "step 4 must require both native process status 0 and empty output as the green case (monorepo#3390)"
-grep -Fq '| observed native process status 0 and **well-formed TSV rows** — exactly nine tab-separated fields in helper order: numeric `workflow_id`, red `conclusion` (`failure`, `timed_out`, or `startup_failure`), `html_url`, `name`, supported `event`, `path`, valid `created_at`, numeric `run_id`, positive numeric `run_attempt` | those are the **red runs** |' <<<"${_out_step}" ||
-  fail "step 4 must couple the complete nine-field TSV predicate to the red verdict in one table row (monorepo#3390, #3427)"
-grep -Fq '| any nonzero or unavailable native process status; or any other output, including mixed valid and malformed rows | the helper FAILED → **`QUERY-UNKNOWN`** for that repository; never `nothing_on_fire: true` |' <<<"${_out_step}" ||
+grep -Fq '**Red runs.** Require observed native process status 0 and **well-formed TSV rows** with exactly nine tab-separated fields in helper order. Read the numeric `workflow_id`, red `conclusion` (`failure`, `timed_out`, or `startup_failure`), `html_url`, `name`, supported `event`, `path`, valid `created_at`, numeric `run_id`, and positive numeric `run_attempt`.' <<<"${_out_step}" ||
+  fail "step 4 must couple the complete nine-field TSV predicate to the red verdict (monorepo#3390, #3427)"
+grep -Fq '**`QUERY-UNKNOWN`.** The helper failed for that repository on any nonzero or unavailable native process status or any other output, including mixed valid and malformed rows. Never report `nothing_on_fire: true` in that case.' <<<"${_out_step}" ||
   fail "step 4 must route nonzero or unavailable status and malformed or mixed output to QUERY-UNKNOWN (monorepo#3390)"
 grep -Fq 'never treat "not empty" as "red runs"' <<<"${_out_step}" ||
   fail "step 4 must require POSITIVE identification of red rows — the helper's \`usage:\` block is not empty and is not TSV (monorepo#3390)"

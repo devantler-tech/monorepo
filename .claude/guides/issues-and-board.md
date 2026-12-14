@@ -146,18 +146,18 @@ monorepo checkout would retype the same-numbered **monorepo** issue instead.
 **Each type exists because it changes what *done* means** — that is the test for whether something
 deserves a type rather than a label, and it is why the type tells you what "next" looks like:
 
-| Type | What it is | The definition-of-done it implies |
-| --- | --- | --- |
-| **Epic** | Strategic item | **Decomposed into sub-issues, never implemented directly**; closes when its children do |
-| **Feature** | New user-visible capability | Feature-flag-first, default-off, **tested in BOTH states**, docs in the same PR |
-| **Bug** | A defect | **RED/GREEN reproduction proof** |
-| **Security** | Vulnerability or hardening gap | Fix-vs-except ladder; **sanitized** public body, evidence kept private |
-| **Performance** | Speed / resource usage | **Before/after numbers** in the PR body, against a measured baseline |
-| **Refactor** | Behaviour-preserving quality | **Never mixed with a behaviour change**; existing tests pass unmodified |
-| **Docs** | Documentation | **Generated** docs are re-run, never hand-edited (authored prose is of course edited by hand); examples actually run |
-| **Spike** | Timeboxed investigation | Output is a **recorded decision + follow-up issues**, not a PR |
-| **Kata** | Improvement Kata | Target condition and **named measurement date**. Record delivery and leave the issue open until the outcome is decided |
-| **Chore** | Mechanical upkeep | No flag required |
+| Type            | What it is                     | The definition-of-done it implies                                                                                      |
+|-----------------|--------------------------------|------------------------------------------------------------------------------------------------------------------------|
+| **Epic**        | Strategic item                 | **Decomposed into sub-issues, never implemented directly**; closes when its children do                                |
+| **Feature**     | New user-visible capability    | Feature-flag-first, default-off, **tested in BOTH states**, docs in the same PR                                        |
+| **Bug**         | A defect                       | **RED/GREEN reproduction proof**                                                                                       |
+| **Security**    | Vulnerability or hardening gap | Fix-vs-except ladder; **sanitized** public body, evidence kept private                                                 |
+| **Performance** | Speed / resource usage         | **Before/after numbers** in the PR body, against a measured baseline                                                   |
+| **Refactor**    | Behaviour-preserving quality   | **Never mixed with a behaviour change**; existing tests pass unmodified                                                |
+| **Docs**        | Documentation                  | **Generated** docs are re-run, never hand-edited (authored prose is of course edited by hand); examples actually run   |
+| **Spike**       | Timeboxed investigation        | Output is a **recorded decision + follow-up issues**, not a PR                                                         |
+| **Kata**        | Improvement Kata               | Target condition and **named measurement date**. Record delivery and leave the issue open until the outcome is decided |
+| **Chore**       | Mechanical upkeep              | No flag required                                                                                                       |
 
 A Kata records its measurement with `**Measure on:** YYYY-MM-DD` and uses open sub-issues or
 its own actions for delivery. When delivery completes, add `**Delivered on:** YYYY-MM-DD`.
@@ -214,16 +214,31 @@ single navigation surface across the portfolio, so **every open issue in every a
 status is invisible in board layout and unsortable in triage, which defeats the surface. **The status
 ladder mirrors the agent's actual lifecycle, so every state answers "what's next":**
 
-| Status | Entry condition | What's next |
-| --- | --- | --- |
-| **✅ Done** | Acceptance criteria validated, outcome decided | — |
-| **📊 Verifying** | **Merged**, and a post-merge check can be run **now** (the release is out, the measurement date has arrived) | Verify it actually works E2E; measure a Kata's signal; then decide. If only a wait this lane cannot end remains, return the card to Ready (see below) |
-| **🚀 Ready to Merge** | Green review at head, all checks green, nothing unresolved | Self-promote and merge |
-| **👀 In Review** | PR open, CI green, review requested | Fix findings, re-request, re-secure green at the new head |
-| **🏃🏻‍♂️ In Progress** | Refined work pulled within downstream capacity; actual first-start evidenced | Finish the implementation, get CI green |
-| **🫴 Ready** | Refinement, priority rationale and prerequisites verified | Pull by importance only with downstream capacity |
-| **📥 Backlog** | Captured and triaged, not yet refined | Refine, or decompose if it is an Epic |
-| **🧊 Icebox** | Parked | Revisit at triage |
+- **✅ Done**
+  - **Entry condition** Acceptance criteria validated, outcome decided
+- **📊 Verifying**
+  - **Entry condition** **Merged**, and a post-merge check can be run **now** (the release is out, the
+    measurement date has arrived)
+  - **What’s next** Verify it actually works E2E; measure a Kata's signal; then decide. If only a wait
+    this lane cannot end remains, return the card to Ready (see below)
+- **🚀 Ready to Merge**
+  - **Entry condition** Green review at head, all checks green, nothing unresolved
+  - **What’s next** Self-promote and merge
+- **👀 In Review**
+  - **Entry condition** PR open, CI green, review requested
+  - **What’s next** Fix findings, re-request, re-secure green at the new head
+- **🏃🏻‍♂️ In Progress**
+  - **Entry condition** Refined work pulled within downstream capacity; actual first-start evidenced
+  - **What’s next** Finish the implementation, get CI green
+- **🫴 Ready**
+  - **Entry condition** Refinement, priority rationale and prerequisites verified
+  - **What’s next** Pull by importance only with downstream capacity
+- **📥 Backlog**
+  - **Entry condition** Captured and triaged, not yet refined
+  - **What’s next** Refine, or decompose if it is an Epic
+- **🧊 Icebox**
+  - **Entry condition** Parked
+  - **What’s next** Revisit at triage
 
 **The merge is the boundary** between pre-merge work (*Ready to Merge*, mechanical) and post-merge
 evidence work — shipped is not the same as decided. Which column an open, merged issue sits in

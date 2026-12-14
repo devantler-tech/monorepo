@@ -131,12 +131,12 @@ Agent. A Job in the platform repository keeps the schedules equal to their manif
 the kagent UI. Its row in the AGENTS.md cadence table sums, for each role, the schedules that are not paused,
 as runs a day, then ` + ` and the runs a week of the schedules that run on one weekday:
 
-| Provider | Agentic Engineer | Agent Improver | What stops it |
-| --- | --- | --- | --- |
-| `claude-api` | once a day at 00:05 (`agentic-engineer-claude-api`) | Mondays at 12:00 (`agent-improver-claude-api`) | the workspace's credit; while it is used up, each run is refused and ends at once |
-| `claude-subscription` | every three hours at `:50` (`agentic-engineer-claude-subscription`) | 06:00 and 18:00 (`agent-improver-claude-subscription`) | the plan's limits, at a low pace |
-| `openai-api` | every hour at `:20` (`agentic-engineer-openai-api`) | 01:00, 07:00, 13:00 and 19:00 (`agent-improver-openai-api`) | the API grant or enforced spend limit, whichever stops requests first |
-| `openai-subscription` | every three hours at `:35` from 01:35 (`agentic-engineer-openai-subscription`) | 03:05 and 15:05 (`agent-improver-openai-subscription`) | the plan's limits, at a low pace; while they are spent, each run is refused and ends at once |
+| Provider              | Agentic Engineer                                                               | Agent Improver                                              | What stops it                                                                                |
+|-----------------------|--------------------------------------------------------------------------------|-------------------------------------------------------------|----------------------------------------------------------------------------------------------|
+| `claude-api`          | once a day at 00:05 (`agentic-engineer-claude-api`)                            | Mondays at 12:00 (`agent-improver-claude-api`)              | the workspace's credit; while it is used up, each run is refused and ends at once            |
+| `claude-subscription` | every three hours at `:50` (`agentic-engineer-claude-subscription`)            | 06:00 and 18:00 (`agent-improver-claude-subscription`)      | the plan's limits, at a low pace                                                             |
+| `openai-api`          | every hour at `:20` (`agentic-engineer-openai-api`)                            | 01:00, 07:00, 13:00 and 19:00 (`agent-improver-openai-api`) | the API grant or enforced spend limit, whichever stops requests first                        |
+| `openai-subscription` | every three hours at `:35` from 01:35 (`agentic-engineer-openai-subscription`) | 03:05 and 15:05 (`agent-improver-openai-subscription`)      | the plan's limits, at a low pace; while they are spent, each run is refused and ends at once |
 
 Times are Europe/Copenhagen. A run has no time limit and goes until the agent ends it. No kagent run reads
 `get_usage`, so *Weekly pacing* does not apply, and neither do the two-entry rules below. A paused
@@ -291,13 +291,13 @@ runtime or by the maintainer, so a named entry can be outstanding for a while. U
 exists, and whenever one is switched off, every check says so. None reads it as producing, and none
 reads it as a lane outage:
 
-| Check | Both entries producing | One entry not producing | Second entry not created yet, or switched off |
-| --- | --- | --- | --- |
-| `sibling-lane-watch.sh --lane <sibling>` | `OK` | `OK` with `degraded=<id>`: reported, never paged. The lane is down only when every scheduled entry is | `OK` with `unscheduled=<id>` while the other produces. If the other is not producing, the outage counts and pages as it did with one entry |
-| `claude-lane-liveness.sh --task <id>`, `codex-lane-liveness.sh --automation <id>` | exit `0` | exit `1`, `NOT-PRODUCING <id>` | exit `2` with a `NOT-SCHEDULED <id>` line |
-| `claude-lane-liveness.sh` and `claude-dispatch-rate.sh` with `--task <id>,<id>` | one line per entry | the entry on its own line; liveness exits `1` | exit `2`: a set is never reduced to the entries that exist, so name the existing entry alone |
-| `agent-telemetry.sh --section drift` | `MATCH`, with an `entries:` line | This check measures schedule drift. A missing record or pointer, or a moved entry, makes the lane `UNKNOWN` or `DRIFT` | `UNKNOWN`, with the entry named as missing or without a readable record |
-| `agent-telemetry.sh --section dispatch` (off by default) | a count per entry | a count is not a verdict | `<id>=0`, with the note that a zero does not show the entry did not run |
+| Check                                                                             | Both entries producing           | One entry not producing                                                                                                | Second entry not created yet, or switched off                                                                                              |
+|-----------------------------------------------------------------------------------|----------------------------------|------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------|
+| `sibling-lane-watch.sh --lane <sibling>`                                          | `OK`                             | `OK` with `degraded=<id>`: reported, never paged. The lane is down only when every scheduled entry is                  | `OK` with `unscheduled=<id>` while the other produces. If the other is not producing, the outage counts and pages as it did with one entry |
+| `claude-lane-liveness.sh --task <id>`, `codex-lane-liveness.sh --automation <id>` | exit `0`                         | exit `1`, `NOT-PRODUCING <id>`                                                                                         | exit `2` with a `NOT-SCHEDULED <id>` line                                                                                                  |
+| `claude-lane-liveness.sh` and `claude-dispatch-rate.sh` with `--task <id>,<id>`   | one line per entry               | the entry on its own line; liveness exits `1`                                                                          | exit `2`: a set is never reduced to the entries that exist, so name the existing entry alone                                               |
+| `agent-telemetry.sh --section drift`                                              | `MATCH`, with an `entries:` line | This check measures schedule drift. A missing record or pointer, or a moved entry, makes the lane `UNKNOWN` or `DRIFT` | `UNKNOWN`, with the entry named as missing or without a readable record                                                                    |
+| `agent-telemetry.sh --section dispatch` (off by default)                          | a count per entry                | a count is not a verdict                                                                                               | `<id>=0`, with the note that a zero does not show the entry did not run                                                                    |
 
 The drift check lists the schedules it can read. Its two stagger figures count the entries
 that exist and identify which entries they leave out. A switched-off entry also reports

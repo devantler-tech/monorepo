@@ -1209,11 +1209,17 @@ public and private — no per-repo loop needed to enumerate):
    2026-09-18, **10 of 87** surveyor dispatches over 7 days did exactly this, rising once
    monorepo#3339 made the path resolve (monorepo#3390). Classify the native result directly:
 
-   | Native process status and output | Meaning |
-   | --- | --- |
-   | observed native process status 0 and completely empty output | no red runs → that branch is **green** |
-   | observed native process status 0 and **well-formed TSV rows** — exactly nine tab-separated fields in helper order: numeric `workflow_id`, red `conclusion` (`failure`, `timed_out`, or `startup_failure`), `html_url`, `name`, supported `event`, `path`, valid `created_at`, numeric `run_id`, positive numeric `run_attempt` | those are the **red runs** |
-   | any nonzero or unavailable native process status; or any other output, including mixed valid and malformed rows | the helper FAILED → **`QUERY-UNKNOWN`** for that repository; never `nothing_on_fire: true` |
+   **Green.** An observed native process status 0 and completely empty output means there are no red
+   runs on the branch.
+
+   **Red runs.** Require observed native process status 0 and **well-formed TSV rows** with exactly
+   nine tab-separated fields in helper order. Read the numeric `workflow_id`, red `conclusion`
+   (`failure`, `timed_out`, or `startup_failure`), `html_url`, `name`, supported `event`, `path`,
+   valid `created_at`, numeric `run_id`, and positive numeric `run_attempt`.
+
+   **`QUERY-UNKNOWN`.** The helper failed for that repository on any nonzero or unavailable native
+   process status or any other output, including mixed valid and malformed rows. Never report
+   `nothing_on_fire: true` in that case.
 
    🔴 **IDENTIFY THE RED ROWS POSITIVELY; never treat "not empty" as "red runs".** The helper fails in
    more than one voice — a pagination or payload failure prints `classify-default-branch-ci-runs: …
