@@ -20,6 +20,7 @@ jobs:
     concurrency:
       group: kagent-review-pilot
       cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-latest
     environment: kagent-review-pilot
     timeout-minutes: 3
