@@ -8,10 +8,10 @@ Date: 2026-11-14
 
 The portfolio had three starter templates:
 
-| Template | Gave | Synced into |
-| --- | --- | --- |
-| `go-template` | A Go module, golangci-lint, GoReleaser binaries, the shared Go validator | KHoist, Bookkeeper |
-| `dotnet-template` | A .NET library with tests, NuGet publishing | nothing |
+| Template                   | Gave                                                                         | Synced into                  |
+|----------------------------|------------------------------------------------------------------------------|------------------------------|
+| `go-template`              | A Go module, golangci-lint, GoReleaser binaries, the shared Go validator     | KHoist, Bookkeeper           |
+| `dotnet-template`          | A .NET library with tests, NuGet publishing                                  | nothing                      |
 | `platform-tenant-template` | `deploy/` manifests, a signed image and manifests release, delivery CI gates | the wedding app, AS Coaching |
 
 Template-sync follows one source per repository, and all three own the same paths:
@@ -107,13 +107,13 @@ with tenancy something you scaffold, since not every application needs it.
      beyond the template's applications stays in `devantler-tech/.github`, pinned like any
      dependency.
 
-     | Concern | Shared | The application's own |
-     | --- | --- | --- |
-     | Linting | `lint.yaml` and `.github/mega-linter.base.yml` (MegaLinter cupcake, read-only) | `.mega-linter.yml`, which extends the base |
-     | Markdown and YAML style | `.markdownlint.json`, `.yamllint.yml` | ignored copies |
-     | Code scanning | `codeql.yaml`, advanced, with languages detected from the files | `.github/codeql/codeql-config.yml` |
-     | Code review | `.coderabbit.yaml`, layered over the organization's settings | an ignored copy |
-     | Dependencies | `renovate.json` for `deploy/` image tags and Helm charts (tenants) | `.github/dependabot.yml`, composed per stack by the scaffold |
+     | Concern                 | Shared                                                                         | The application's own                                        |
+     |-------------------------|--------------------------------------------------------------------------------|--------------------------------------------------------------|
+     | Linting                 | `lint.yaml` and `.github/mega-linter.base.yml` (MegaLinter cupcake, read-only) | `.mega-linter.yml`, which extends the base                   |
+     | Markdown and YAML style | `.markdownlint.json`, `.yamllint.yml`                                          | ignored copies                                               |
+     | Code scanning           | `codeql.yaml`, advanced, with languages detected from the files                | `.github/codeql/codeql-config.yml`                           |
+     | Code review             | `.coderabbit.yaml`, layered over the organization's settings                   | an ignored copy                                              |
+     | Dependencies            | `renovate.json` for `deploy/` image tags and Helm charts (tenants)             | `.github/dependabot.yml`, composed per stack by the scaffold |
 
   3. **SvelteKit is a stack.** `stacks/svelte` is a SvelteKit 3 and Svelte 5 app on Node 26 with
      `adapter-node`, OpenFeature, Vitest, svelte-check and ESLint, serving `GET /` on port 3000
@@ -134,14 +134,14 @@ with tenancy something you scaffold, since not every application needs it.
      files first, then the two `go-template` consumers switch their source, then the rest add a
      sync caller. Each runs in its own pull request in its own repository:
 
-     | Application | Stack | Tenancy | Syncs from today |
-     | --- | --- | --- | --- |
-     | Wedding app, AS Coaching | SvelteKit | yes | this template |
-     | KHoist, Bookkeeper | Go | own Helm chart and release | `go-template` |
-     | Business site | Go and Node | yes | nothing |
-     | World at Ruin | Godot and Go | own server release | nothing |
-     | KSail | Go CLI | no | nothing |
-     | aws | none | configuration tenant | nothing |
-     | unifi, Cloudflare, fleet-gitops | none | no | nothing |
-     | agent-plugins, kyverno-policies, the skill actions | none | no | nothing |
-     | provider-upjet-unifi | Go (generated provider) | no | nothing |
+     | Application                                        | Stack                   | Tenancy                    | Syncs from today |
+     |----------------------------------------------------|-------------------------|----------------------------|------------------|
+     | Wedding app, AS Coaching                           | SvelteKit               | yes                        | this template    |
+     | KHoist, Bookkeeper                                 | Go                      | own Helm chart and release | `go-template`    |
+     | Business site                                      | Go and Node             | yes                        | nothing          |
+     | World at Ruin                                      | Godot and Go            | own server release         | nothing          |
+     | KSail                                              | Go CLI                  | no                         | nothing          |
+     | aws                                                | none                    | configuration tenant       | nothing          |
+     | unifi, Cloudflare, fleet-gitops                    | none                    | no                         | nothing          |
+     | agent-plugins, kyverno-policies, the skill actions | none                    | no                         | nothing          |
+     | provider-upjet-unifi                               | Go (generated provider) | no                         | nothing          |

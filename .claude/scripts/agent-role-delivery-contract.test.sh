@@ -1087,7 +1087,7 @@ cmp -s "${desired_state}" "${plugin_root}/resources/provider-neutral.desired-sta
   done
   for invalid_source in missing wrong duplicate outside; do
     awk -v scenario="${invalid_source}" '
-      /^\| \*\*Effective desired state\*\* \|/ {
+      /^\|[[:blank:]]+\*\*Effective desired state\*\*[[:blank:]]+\|/ {
         if (scenario == "missing" || scenario == "outside") next
         if (scenario == "wrong") sub(/\]\([^)]*\)/, "](wrong.json)")
         if (scenario == "duplicate") print
@@ -1096,7 +1096,7 @@ cmp -s "${desired_state}" "${plugin_root}/resources/provider-neutral.desired-sta
     ' "${spend_guide}" >"${spend_tmp}/AGENTS.md"
     if [ "${invalid_source}" = outside ]; then
       printf '\n### Unrelated example\n' >>"${spend_tmp}/AGENTS.md"
-      awk '/^\| \*\*Effective desired state\*\* \|/' "${spend_guide}" \
+      awk '/^\|[[:blank:]]+\*\*Effective desired state\*\*[[:blank:]]+\|/' "${spend_guide}" \
         >>"${spend_tmp}/AGENTS.md"
     fi
     if (assert_spend_configuration "${spend_tmp}/AGENTS.md" "${desired_state}") \
@@ -1556,7 +1556,7 @@ exemption_sites="$(grep -o '[^[:space:]"`'"'"']*programmed-bot-review-exemption\
   grep -vxF '<repo-root>/.claude/scripts/programmed-bot-review-exemption.sh' || true)"
 [ -z "${exemption_sites}" ] ||
   fail "surveyor overlay calls the exemption classifier by a form the guard refuses; use <repo-root>/.claude/scripts/programmed-bot-review-exemption.sh --input -: ${exemption_sites}"
-grep -Fq '| <repo-root>/.claude/scripts/programmed-bot-review-exemption.sh --input -' "${surveyor_agent}" ||
+grep -Fq '| <repo-root>/.claude/scripts/programmed-bot-review-exemption.sh --input -' <<<"$(flatten "${surveyor_agent}")" ||
   fail "surveyor overlay does not prescribe the forge-first stdin call to the exemption classifier"
 
 # The unresolved-thread counter is declared too (monorepo#2670): a hand count of GraphQL pages
