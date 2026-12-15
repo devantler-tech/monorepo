@@ -35,7 +35,10 @@ on_test_exit() {
 }
 trap on_test_exit EXIT
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
-fail() { printf 'FAIL provider-neutral agents: %s\n' "$*" >&2; exit 1; }
+fail() {
+  printf 'FAIL provider-neutral agents: %s\n' "$*" >&2
+  exit 1
+}
 [[ ! -e "$ROOT/.claude/loaders/cursor-daily-ai-engineer.md" ]] || fail 'retired loader remains'
 [[ ! -e "$ROOT/.cursor/environment.json" ]] || fail 'retired environment configuration remains'
 [[ ! -e "$ROOT/.claude/scripts/cursor-issue-board-sweep.sh" ]] || fail 'provider-specific board helper remains'
@@ -56,9 +59,9 @@ grep -nE 'Cursor (cloud|Automation)|cursor-daily|cursor-issue-board|cursor/\*|--
   "$ROOT/.claude/agents/portfolio-surveyor.md" "$ROOT/.claude/plugin-consumption/inference-routing-runtime.md" \
   >/dev/null || scan_status=$?
 case "$scan_status" in
-  0) fail 'active instructions retain retired engineering wiring' ;;
-  1) : ;;
-  *) fail "retired-wiring scan could not read its inputs (grep status $scan_status)" ;;
+0) fail 'active instructions retain retired engineering wiring' ;;
+1) : ;;
+*) fail "retired-wiring scan could not read its inputs (grep status $scan_status)" ;;
 esac
 valid_registry() {
   jq -e '
@@ -72,9 +75,9 @@ valid_registry() {
       keys == ["cli","graphql","rest","search"] and all(.[]; type == "string" and length > 0))
     and (.definitionAdapter | type == "string" and length > 0)
     and (.roles | type == "array" and length > 0))
-' > /dev/null 2>&1
+' >/dev/null 2>&1
 }
-valid_registry < "$ROOT/.claude/plugin-consumption/agent-instances.json" || fail 'invalid instance registry'
+valid_registry <"$ROOT/.claude/plugin-consumption/agent-instances.json" || fail 'invalid instance registry'
 # A review lane's identity never registers as a writer: a row carrying one would let that
 # lane's review artifacts satisfy checks written for our own instances (#3490).
 reviewer_free() {
@@ -85,26 +88,26 @@ reviewer_free() {
      "copilot-pull-request-reviewer[bot]", "app/copilot-pull-request-reviewer",
      "copilot-pull-request-reviewer"] as $reviewers
     | all(.instances[] | (.authors, (.furtherAuthors // [])[])[]; ascii_downcase as $a | ($reviewers | index($a)) == null)
-  ' > /dev/null
+  ' >/dev/null
 }
-reviewer_free < "$ROOT/.claude/plugin-consumption/agent-instances.json" ||
+reviewer_free <"$ROOT/.claude/plugin-consumption/agent-instances.json" ||
   fail 'instance registry assigns a review lane identity to a writer'
 jq '.instances.probe = {namespace: "probe", definitionAdapter: "probe", roles: ["agentic-engineer"],
     authors: {cli: "app/cursor", rest: "cursor[bot]", graphql: "cursor", search: "app/cursor"}}' \
-  "$ROOT/.claude/plugin-consumption/agent-instances.json" > "$probe"
-if reviewer_free < "$probe"; then
+  "$ROOT/.claude/plugin-consumption/agent-instances.json" >"$probe"
+if reviewer_free <"$probe"; then
   rm -f "$probe"
   fail 'reviewer-identity check accepted a row carrying a review lane identity'
 fi
 jq '.instances["kagent-cluster"].furtherAuthors += [{cli: "app/cursor", rest: "cursor[bot]", graphql: "cursor", search: "app/cursor"}]' \
-  "$ROOT/.claude/plugin-consumption/agent-instances.json" > "$probe"
-if reviewer_free < "$probe"; then
+  "$ROOT/.claude/plugin-consumption/agent-instances.json" >"$probe"
+if reviewer_free <"$probe"; then
   rm -f "$probe"
   fail 'reviewer-identity check accepted a review lane identity as a further author'
 fi
 for further in false 0 '{}' '"app"' '["app"]' '[{"rest":"x[bot]"}]'; do
-  jq --argjson f "$further" '.instances["kagent-cluster"].furtherAuthors = $f' "$ROOT/.claude/plugin-consumption/agent-instances.json" > "$probe"
-  if valid_registry < "$probe"; then
+  jq --argjson f "$further" '.instances["kagent-cluster"].furtherAuthors = $f' "$ROOT/.claude/plugin-consumption/agent-instances.json" >"$probe"
+  if valid_registry <"$probe"; then
     rm -f "$probe"
     fail "registry check accepted malformed further authors: $further"
   fi
@@ -113,6 +116,6 @@ rm -f "$probe"
 jq -e --slurpfile registry "$ROOT/.claude/plugin-consumption/agent-instances.json" '
   all(.routes[]; .runtime as $id | $registry[0].instances | has($id))
   and all(.runtimes | keys[]; . as $id | $registry[0].instances | has($id))
-' "$ROOT/.claude/plugin-consumption/inference-routing.policy.json" > /dev/null || fail 'routing references an undeclared instance'
+' "$ROOT/.claude/plugin-consumption/inference-routing.policy.json" >/dev/null || fail 'routing references an undeclared instance'
 test_run_finished=1
 printf 'PASS provider-neutral ownership and active instruction boundaries\n'

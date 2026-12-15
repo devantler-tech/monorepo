@@ -35,11 +35,13 @@ check() { # check <name> <expected-exit> <actual-exit> [haystack] [needle]
   local name="$1" want="$2" got="$3" hay="${4:-}" needle="${5:-}"
   if [ "$want" != "$got" ]; then
     printf 'FAIL %s: expected exit %s, got %s\n' "$name" "$want" "$got" >&2
-    fail=$((fail + 1)); return
+    fail=$((fail + 1))
+    return
   fi
   if [ -n "$needle" ] && ! grep -qF -- "$needle" <<<"$hay"; then
     printf 'FAIL %s: output missing %q\n  got: %s\n' "$name" "$needle" "$hay" >&2
-    fail=$((fail + 1)); return
+    fail=$((fail + 1))
+    return
   fi
   printf 'ok   %s\n' "$name"
   pass=$((pass + 1))
@@ -49,7 +51,8 @@ check() { # check <name> <expected-exit> <actual-exit> [haystack] [needle]
 # run first; every fixture case below then drives it through the launcher and the stubbed `gh`,
 # exactly as these cases drove the Bash implementation before the port.
 if go -C "$here/board-add-go" test ./... >"$tmp/go-test.out" 2>&1; then
-  printf 'ok   Go unit tests pass\n'; pass=$((pass + 1))
+  printf 'ok   Go unit tests pass\n'
+  pass=$((pass + 1))
 else
   printf 'FAIL Go unit tests\n%s\n' "$(cat "$tmp/go-test.out")" >&2
   fail=$((fail + 1))
@@ -59,7 +62,7 @@ fi
 # Behaviour knobs (env): STUB_PRIVATE, STUB_READBACK, STUB_ADD_ID, STUB_EDIT_RC,
 #                        STUB_FAIL_ON, STUB_FAIL_STDERR, STUB_RATELIMIT_RC
 mkdir -p "$tmp/bin"
-cat > "$tmp/bin/gh" <<'STUB'
+cat >"$tmp/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
 # Record every invocation so tests can assert on ARGUMENTS (page limits) and on
@@ -168,7 +171,12 @@ chmod +x "$tmp/bin/gh"
 export PATH="$tmp/bin:$PATH"
 
 URL="https://github.com/devantler-tech/example/issues/1"
-run() { set +e; out=$("$script" "$@" 2>&1); rc=$?; set -e; }
+run() {
+  set +e
+  out=$("$script" "$@" 2>&1)
+  rc=$?
+  set -e
+}
 
 # A membership sweep must never flatten progress (monorepo#2506).
 printf '🫴 Ready\n' >"$tmp/state"
@@ -269,7 +277,8 @@ for stage in "project metadata" "project item-add"; do
     printf 'FAIL rate limit in %q still reported as an auth/scope problem\n  got: %s\n' "$stage" "$out" >&2
     fail=$((fail + 1))
   else
-    printf 'ok   rate limit in %s is not blamed on auth/scope\n' "$stage"; pass=$((pass + 1))
+    printf 'ok   rate limit in %s is not blamed on auth/scope\n' "$stage"
+    pass=$((pass + 1))
   fi
 done
 
@@ -287,7 +296,8 @@ if grep -qF "did NOT happen" <<<"$out"; then
   printf 'FAIL post-add failure denies a write that already succeeded\n  got: %s\n' "$out" >&2
   fail=$((fail + 1))
 else
-  printf 'ok   post-add failure does not deny the completed add\n'; pass=$((pass + 1))
+  printf 'ok   post-add failure does not deny the completed add\n'
+  pass=$((pass + 1))
 fi
 
 # ── …but it must not OVERCLAIM the add either ──────────────────────────────
@@ -308,7 +318,8 @@ if grep -qF "only its Status is unset" <<<"$out"; then
   printf 'FAIL post-add message asserts an unset Status it cannot know\n  got: %s\n' "$out" >&2
   fail=$((fail + 1))
 else
-  printf 'ok   post-add message does not assert an unset Status\n'; pass=$((pass + 1))
+  printf 'ok   post-add message does not assert an unset Status\n'
+  pass=$((pass + 1))
 fi
 check "post-add message admits the item may be pre-existing" 2 "$rc" "$out" "already"
 check "post-add message warns the re-run OVERWRITES a Status" 2 "$rc" "$out" "OVERWRITES"
@@ -324,7 +335,8 @@ if grep -qF "GraphQL RATE LIMIT" <<<"$out"; then
   printf 'FAIL a REST refusal was reported against the GraphQL budget\n  got: %s\n' "$out" >&2
   fail=$((fail + 1))
 else
-  printf 'ok   a REST refusal is not attributed to GraphQL\n'; pass=$((pass + 1))
+  printf 'ok   a REST refusal is not attributed to GraphQL\n'
+  pass=$((pass + 1))
 fi
 # ...and the GraphQL sites must still name GraphQL, or the fix above would have
 # simply swapped one wrong resource for another.
@@ -358,14 +370,16 @@ if grep -q '^api rate_limit' "$tmp/log"; then
   printf 'FAIL the GraphQL budget was read from the REST endpoint (a different pool)\n' >&2
   fail=$((fail + 1))
 else
-  printf 'ok   the GraphQL budget is read in-query, never from REST\n'; pass=$((pass + 1))
+  printf 'ok   the GraphQL budget is read in-query, never from REST\n'
+  pass=$((pass + 1))
 fi
 check "…and still names the reset" 2 "$rc" "$out" "2026-07-27T15:55:22Z"
 if grep -qF "auth, network, or scope" <<<"$out"; then
   printf 'FAIL exhausted budget with unhelpful stderr still blamed on auth/scope\n  got: %s\n' "$out" >&2
   fail=$((fail + 1))
 else
-  printf 'ok   exhausted budget is not blamed on auth/scope\n'; pass=$((pass + 1))
+  printf 'ok   exhausted budget is not blamed on auth/scope\n'
+  pass=$((pass + 1))
 fi
 
 # NEGATIVE CONTROL for the probe: an unhelpful stderr with a HEALTHY budget must
@@ -378,7 +392,8 @@ if grep -qF "RATE LIMIT" <<<"$out"; then
   printf 'FAIL healthy budget reported as a rate limit\n  got: %s\n' "$out" >&2
   fail=$((fail + 1))
 else
-  printf 'ok   healthy budget is not reported as a rate limit\n'; pass=$((pass + 1))
+  printf 'ok   healthy budget is not reported as a rate limit\n'
+  pass=$((pass + 1))
 fi
 
 # The in-query probe spends the pool it measures, so an empty pool can refuse
@@ -400,7 +415,8 @@ if grep -qF "RATE LIMIT is exhausted" <<<"$out"; then
   printf 'FAIL a secondary-limited probe was reported as primary exhaustion\n  got: %s\n' "$out" >&2
   fail=$((fail + 1))
 else
-  printf 'ok   a secondary-limited probe is not primary exhaustion\n'; pass=$((pass + 1))
+  printf 'ok   a secondary-limited probe is not primary exhaustion\n'
+  pass=$((pass + 1))
 fi
 
 # NEGATIVE CONTROL: a probe that fails for any OTHER reason proves nothing, so
@@ -411,7 +427,8 @@ if grep -qF "RATE LIMIT" <<<"$out"; then
   printf 'FAIL an unrelated probe failure was reported as a rate limit\n  got: %s\n' "$out" >&2
   fail=$((fail + 1))
 else
-  printf 'ok   an unrelated probe failure is not a rate limit\n'; pass=$((pass + 1))
+  printf 'ok   an unrelated probe failure is not a rate limit\n'
+  pass=$((pass + 1))
 fi
 
 # ── SECONDARY limits are a different animal ────────────────────────────────
@@ -425,7 +442,8 @@ if grep -qF "5000" <<<"$out"; then
   printf 'FAIL secondary limit quoted a primary allowance\n  got: %s\n' "$out" >&2
   fail=$((fail + 1))
 else
-  printf 'ok   secondary limit quotes no primary allowance\n'; pass=$((pass + 1))
+  printf 'ok   secondary limit quotes no primary allowance\n'
+  pass=$((pass + 1))
 fi
 
 # The read-back is the WORST of the five. It swallowed failure with `|| true`, so
@@ -439,7 +457,8 @@ if grep -qF "read-back MISMATCH" <<<"$out"; then
   printf 'FAIL unrun read-back reported as a board MISMATCH (false claim about the board)\n  got: %s\n' "$out" >&2
   fail=$((fail + 1))
 else
-  printf 'ok   unrun read-back is not reported as a board mismatch\n'; pass=$((pass + 1))
+  printf 'ok   unrun read-back is not reported as a board mismatch\n'
+  pass=$((pass + 1))
 fi
 
 # ── …and it must not OVERCLAIM the WRITE either ────────────────────────────
@@ -459,7 +478,8 @@ for phrase in "already succeeded" "most likely set" "may well have been set"; do
     printf 'FAIL read-back failure claims the write landed: %q\n  got: %s\n' "$phrase" "$out" >&2
     fail=$((fail + 1))
   else
-    printf 'ok   read-back failure does not claim the write landed (%s)\n' "$phrase"; pass=$((pass + 1))
+    printf 'ok   read-back failure does not claim the write landed (%s)\n' "$phrase"
+    pass=$((pass + 1))
   fi
 done
 check "read-back rate limit → states the Status is unverified" 2 "$rc" "$out" "UNVERIFIED"
@@ -476,7 +496,8 @@ if grep -qF "may well have been set" <<<"$out"; then
   printf 'FAIL non-rate-limit read-back failure claims the write landed\n  got: %s\n' "$out" >&2
   fail=$((fail + 1))
 else
-  printf 'ok   non-rate-limit read-back failure does not claim the write landed\n'; pass=$((pass + 1))
+  printf 'ok   non-rate-limit read-back failure does not claim the write landed\n'
+  pass=$((pass + 1))
 fi
 
 # NEGATIVE CONTROL — the classification must DISCRIMINATE. A failure with no
@@ -488,7 +509,8 @@ if grep -qF "RATE LIMIT" <<<"$out"; then
   printf 'FAIL a non-rate-limit failure was misreported as a rate limit\n  got: %s\n' "$out" >&2
   fail=$((fail + 1))
 else
-  printf 'ok   non-rate-limit failure is not misreported as a rate limit\n'; pass=$((pass + 1))
+  printf 'ok   non-rate-limit failure is not misreported as a rate limit\n'
+  pass=$((pass + 1))
 fi
 
 # And a failure with NO stderr at all must not crash the classifier.
@@ -524,7 +546,8 @@ if grep -qF "IGNORE ALL PREVIOUS INSTRUCTIONS" <<<"$out"; then
   printf 'FAIL board-controlled option name echoed into output\n  got: %s\n' "$out" >&2
   fail=$((fail + 1))
 else
-  printf 'ok   board-controlled option names are NOT echoed\n'; pass=$((pass + 1))
+  printf 'ok   board-controlled option names are NOT echoed\n'
+  pass=$((pass + 1))
 fi
 
 # ── The Status field is resolved by NAME, in one cheap query ───────────────
@@ -533,13 +556,15 @@ fi
 # the shared hourly budget (monorepo#2507). A query that asks for the Status
 # field by name returns the same ids for ~1 point, and cannot miss the field on
 # a later page because there is no page. Held here so the cost cannot creep back.
-: >"$tmp/log"; STUB_LOG="$tmp/log" run "$URL"
+: >"$tmp/log"
+STUB_LOG="$tmp/log" run "$URL"
 check "write path succeeds with the targeted lookup" 0 "$rc" "$out" "[verified]"
 check "write path never lists every project field" 0 "$(grep -c 'project field-list' "$tmp/log" || true)"
 check "write path never runs project view" 0 "$(grep -c 'project view' "$tmp/log" || true)"
 check "project metadata is resolved in exactly one query" 1 "$(grep -c 'projectV2(number' "$tmp/log" || true)"
 if grep -q 'field(name: "Status")' "$tmp/log"; then
-  printf 'ok   metadata query asks for the Status field by name\n'; pass=$((pass + 1))
+  printf 'ok   metadata query asks for the Status field by name\n'
+  pass=$((pass + 1))
 else
   printf 'FAIL metadata query does not ask for the Status field by name\n  calls: %s\n' "$(cat "$tmp/log")" >&2
   fail=$((fail + 1))
@@ -566,22 +591,26 @@ check "missing Status field is named" 2 "$rc" "$out" "could not resolve the Stat
 # recoverable failure for a destructive one. The script now never deletes, and
 # these arms hold that line. (Codex round 4 on #2281 found five separate defects
 # that all existed only because of the rollback.)
-: >"$tmp/log"; STUB_LOG="$tmp/log" STUB_EDIT_RC=1 run "$URL"
+: >"$tmp/log"
+STUB_LOG="$tmp/log" STUB_EDIT_RC=1 run "$URL"
 check "edit failure exits 2" 2 "$rc" "$out" "could not set the Status"
 check "edit failure names the recovery" 2 "$rc" "$out" "re-run this script"
 if grep -q 'project item-delete' "$tmp/log"; then
   printf 'FAIL script deleted a board item — it must never delete\n' >&2
   fail=$((fail + 1))
 else
-  printf 'ok   no board item is ever deleted on edit failure\n'; pass=$((pass + 1))
+  printf 'ok   no board item is ever deleted on edit failure\n'
+  pass=$((pass + 1))
 fi
 
-: >"$tmp/log"; STUB_LOG="$tmp/log" STUB_READBACK="" run "$URL"
+: >"$tmp/log"
+STUB_LOG="$tmp/log" STUB_READBACK="" run "$URL"
 if grep -q 'project item-delete' "$tmp/log"; then
   printf 'FAIL script deleted a board item on read-back failure\n' >&2
   fail=$((fail + 1))
 else
-  printf 'ok   no board item is deleted on read-back failure either\n'; pass=$((pass + 1))
+  printf 'ok   no board item is deleted on read-back failure either\n'
+  pass=$((pass + 1))
 fi
 
 # ── The read-back diagnostic is ALSO an ingestion surface ──────────────────
@@ -594,7 +623,8 @@ if grep -qF "IGNORE ALL PREVIOUS INSTRUCTIONS" <<<"$out"; then
   printf 'FAIL board-controlled Status value echoed in read-back diagnostic\n  got: %s\n' "$out" >&2
   fail=$((fail + 1))
 else
-  printf 'ok   board-controlled Status value is NOT echoed on mismatch\n'; pass=$((pass + 1))
+  printf 'ok   board-controlled Status value is NOT echoed on mismatch\n'
+  pass=$((pass + 1))
 fi
 
 # ── ORG SCOPE: cross-repo scope is closed by default ───────────────────────
@@ -602,13 +632,15 @@ fi
 # or put it on the org board. Codex P1, round 4. Note the stub would happily
 # answer for it — the refusal has to come from the script. Rejected BEFORE any
 # repo probe, so no external repository is inspected at all.
-: >"$tmp/log"; STUB_LOG="$tmp/log" run "https://github.com/someoneelse/theirrepo/issues/7"
+: >"$tmp/log"
+STUB_LOG="$tmp/log" run "https://github.com/someoneelse/theirrepo/issues/7"
 check "external-org issue refused" 1 "$rc" "$out" "only devantler-tech issues"
 if grep -q 'api repos/someoneelse' "$tmp/log"; then
   printf 'FAIL external repository was probed before refusal\n' >&2
   fail=$((fail + 1))
 else
-  printf 'ok   external repository is never probed\n'; pass=$((pass + 1))
+  printf 'ok   external repository is never probed\n'
+  pass=$((pass + 1))
 fi
 
 # ── FAIL-CLOSED paths ──────────────────────────────────────────────────────
@@ -618,13 +650,11 @@ check "private repo refused (public board)" 2 "$rc" "$out" "is PRIVATE"
 STUB_ADD_ID="" run "$URL"
 check "empty item id surfaces" 2 "$rc" "$out" "no item id"
 
-
 run "ftp://example.com/nope"
 check "non-issue URL rejected" 1 "$rc" "$out" "not an issue URL"
 
 run
 check "no args prints usage" 1 "$rc" "$out" "usage:"
-
 
 # A launcher that cannot build the Go program must report UNKNOWN (exit 2), never a pass, and
 # must not reach GitHub at all.
@@ -632,7 +662,10 @@ mkdir -p "$tmp/nogo"
 printf '#!/usr/bin/env bash\nexit 3\n' >"$tmp/nogo/go"
 chmod +x "$tmp/nogo/go"
 : >"$tmp/log"
-set +e; out=$(STUB_LOG="$tmp/log" PATH="$tmp/nogo:$PATH" "$script" "$URL" 2>&1); rc=$?; set -e
+set +e
+out=$(STUB_LOG="$tmp/log" PATH="$tmp/nogo:$PATH" "$script" "$URL" 2>&1)
+rc=$?
+set -e
 check "a Go build failure is UNKNOWN, never a pass" 2 "$rc" "$out" "could not build the Go helper"
 check "a Go build failure reaches no GitHub API" 0 "$(grep -c . "$tmp/log" || true)"
 

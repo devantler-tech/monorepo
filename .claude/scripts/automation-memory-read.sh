@@ -10,21 +10,31 @@
 set -euo pipefail
 export LC_ALL=C
 file="" sections=3 max_bytes=12000 before_line=0 expected="" expected_set=0
-unknown() { printf 'automation-memory-read: UNKNOWN %s\n' "$1" >&2; exit 2; }
+unknown() {
+  printf 'automation-memory-read: UNKNOWN %s\n' "$1" >&2
+  exit 2
+}
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --file|--sections|--max-bytes|--before-line|--expected-sha256)
-      [ "$#" -ge 2 ] || unknown 'missing option value'
-      case "$1" in
-        --file) file=$2 ;;
-        --sections) sections=$2 ;;
-        --max-bytes) max_bytes=$2 ;;
-        --before-line) before_line=$2 ;;
-        --expected-sha256) expected=$2; expected_set=1 ;;
-      esac
-      shift 2 ;;
-    --help|-h) sed -n '2,9p' "$0"; exit 0 ;;
-    *) unknown 'unknown option' ;;
+  --file | --sections | --max-bytes | --before-line | --expected-sha256)
+    [ "$#" -ge 2 ] || unknown 'missing option value'
+    case "$1" in
+    --file) file=$2 ;;
+    --sections) sections=$2 ;;
+    --max-bytes) max_bytes=$2 ;;
+    --before-line) before_line=$2 ;;
+    --expected-sha256)
+      expected=$2
+      expected_set=1
+      ;;
+    esac
+    shift 2
+    ;;
+  --help | -h)
+    sed -n '2,9p' "$0"
+    exit 0
+    ;;
+  *) unknown 'unknown option' ;;
   esac
 done
 for n in "$sections" "$max_bytes" "$before_line"; do
@@ -69,7 +79,7 @@ digest() {
   fi
 }
 before="$(fingerprint)" && [ -n "$before" ] || unknown 'cannot stat source'
-cat "$file" > "$tmp/source" || unknown 'failed snapshot read'
+cat "$file" >"$tmp/source" || unknown 'failed snapshot read'
 [ -s "$tmp/source" ] || unknown 'empty source'
 last="$(tail -c 1 "$tmp/source" | od -An -tu1 | tr -d ' \n')" || unknown 'cannot inspect final record'
 [ "$last" = 10 ] || unknown 'partial final record (missing newline)'
@@ -136,11 +146,11 @@ if ! awk -v cap="$max_bytes" -v count="$sections" -v before="$before_line" -v sh
     printf "%s",metadata(first,picked,used)
     for (i=first; i<=last; i++) printf "%s",text[i]
   }
-' "$tmp/source" > "$tmp/result" 2> "$tmp/reason"; then
+' "$tmp/source" >"$tmp/result" 2>"$tmp/reason"; then
   reason="$(cat "$tmp/reason")" || reason='selection failed'
   unknown "$reason"
 fi
-bytes="$(wc -c < "$tmp/result" | tr -d ' ')" || unknown 'cannot verify output size'
+bytes="$(wc -c <"$tmp/result" | tr -d ' ')" || unknown 'cannot verify output size'
 [ "$bytes" -le "$max_bytes" ] || unknown 'output exceeds requested byte budget'
 cat "$tmp/result" || unknown 'cannot emit snapshot'
 automation_memory_read_finished=1

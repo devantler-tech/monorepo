@@ -66,9 +66,9 @@ require_check() {
   shift 2
   "$@" || rc=$?
   case "$rc" in
-    0) ;;
-    1) die "$finding" ;;
-    *) unknown "$unverified" ;;
+  0) ;;
+  1) die "$finding" ;;
+  *) unknown "$unverified" ;;
   esac
 }
 
@@ -120,8 +120,11 @@ provably_not_dir() {
   [ -L "$p" ] && return 1
   while :; do
     case "$p" in
-      */*) parent=${p%/*}; [ -n "$parent" ] || parent=/ ;;
-      *) parent=. ;;
+    */*)
+      parent=${p%/*}
+      [ -n "$parent" ] || parent=/
+      ;;
+    *) parent=. ;;
     esac
     [ "$parent" != "$p" ] || return 1
     p=$parent
@@ -325,15 +328,15 @@ probe() {
 
   is_populated "$path" || res=$?
   case "$res" in
-    0) ;;
-    1)
-      warn "$path — not checked out here; nothing to probe"
-      return 1
-      ;;
-    *)
-      warn "$path — ISOLATION UNKNOWN: cannot list its directory, so it was not probed. Do not edit it."
-      return 2
-      ;;
+  0) ;;
+  1)
+    warn "$path — not checked out here; nothing to probe"
+    return 1
+    ;;
+  *)
+    warn "$path — ISOLATION UNKNOWN: cannot list its directory, so it was not probed. Do not edit it."
+    return 2
+    ;;
   esac
 
   # THE collision, detected directly: the submodule is populated, but git resolves it to a DIFFERENT
@@ -343,15 +346,15 @@ probe() {
   res=0
   resolves_to_itself "$path" || res=$?
   case "$res" in
-    0) ;;
-    1)
-      warn "$path — ISOLATION BROKEN: git resolves it to '$(git -C "$path" rev-parse --show-toplevel 2>/dev/null)', not '$(module_tree "$path")'. Another checkout is sharing this working tree — do not edit it."
-      return 1
-      ;;
-    *)
-      warn "$path — ISOLATION UNKNOWN: git cannot resolve its top level (a dangling core.worktree, an unreadable gitdir or a failed git), so nothing was compared. Do not edit it."
-      return 2
-      ;;
+  0) ;;
+  1)
+    warn "$path — ISOLATION BROKEN: git resolves it to '$(git -C "$path" rev-parse --show-toplevel 2>/dev/null)', not '$(module_tree "$path")'. Another checkout is sharing this working tree — do not edit it."
+    return 1
+    ;;
+  *)
+    warn "$path — ISOLATION UNKNOWN: git cannot resolve its top level (a dangling core.worktree, an unreadable gitdir or a failed git), so nothing was compared. Do not edit it."
+    return 2
+    ;;
   esac
 
   # A tree that resolves to itself can still be the WRONG repository: a registered path is only this
@@ -364,12 +367,12 @@ probe() {
   res=0
   is_registered_submodule "$path" || res=$?
   case "$res" in
-    0) origin_is_own "$path" || return "$?" ;;
-    1) ;;
-    *)
-      warn "$path — ISOLATION UNKNOWN: could not read whether .gitmodules registers it, so its origin was not checked. Do not edit it."
-      return 2
-      ;;
+  0) origin_is_own "$path" || return "$?" ;;
+  1) ;;
+  *)
+    warn "$path — ISOLATION UNKNOWN: could not read whether .gitmodules registers it, so its origin was not checked. Do not edit it."
+    return 2
+    ;;
   esac
 
   # A unique probe dir per invocation: a fixed `.probe-iso` could collide with — and `rm -rf` — a
@@ -427,9 +430,9 @@ probe() {
   res=0
   check_existing_worktrees "$path" "$probe_admin" || res=$?
   case "$res" in
-    0) ;;
-    1) broken=1 ;;
-    *) unverified=1 ;;
+  0) ;;
+  1) broken=1 ;;
+  *) unverified=1 ;;
   esac
 
   # Clean up ONLY this probe's own entry. A repository-wide `git worktree prune` also deletes a
@@ -442,7 +445,7 @@ probe() {
   rm -rf "$probe_dir"
   if [ -n "$probe_admin" ]; then
     case "$probe_admin" in
-      */worktrees/*) rm -rf "${probe_admin:?}" ;;
+    */worktrees/*) rm -rf "${probe_admin:?}" ;;
     esac
   fi
 
@@ -480,16 +483,22 @@ probe_nested_checkouts() {
     res=0
     origin_is_own -C "$parent" "$sm" || res=$?
     case "$res" in
-      0) ;;
-      1) broken=1; continue ;;
-      *) unverified=1; continue ;;
+    0) ;;
+    1)
+      broken=1
+      continue
+      ;;
+    *)
+      unverified=1
+      continue
+      ;;
     esac
     idx_flags=$(git --no-replace-objects -C "$nested" ls-files -v 2>/dev/null) || {
       warn "$nested — could not read nested submodule index flags"
       unverified=1
       continue
     }
-    if grep -q '^[a-zS]' <<< "$idx_flags"; then
+    if grep -q '^[a-zS]' <<<"$idx_flags"; then
       warn "$nested — nested submodule has assume-unchanged/skip-worktree files"
       broken=1
       continue
@@ -497,11 +506,11 @@ probe_nested_checkouts() {
     res=0
     probe "$nested" || res=$?
     case "$res" in
-      0) ;;
-      1) broken=1 ;;
-      *) unverified=1 ;;
+    0) ;;
+    1) broken=1 ;;
+    *) unverified=1 ;;
     esac
-  done <<< "$nested_rows"
+  done <<<"$nested_rows"
   [ "$broken" -eq 0 ] || return 1
   [ "$unverified" -eq 0 ] || return 2
 }
@@ -538,9 +547,9 @@ load_registered_paths() {
   registered_paths=()
   while IFS= read -r -d '' rec; do
     case "$rec" in
-      submodule.*) registered_paths+=("${rec#*$'\n'}") ;;
-      'exit '*) rc=${rec#exit } ;;
-      *) stray=$((stray + 1)) ;;
+    submodule.*) registered_paths+=("${rec#*$'\n'}") ;;
+    'exit '*) rc=${rec#exit } ;;
+    *) stray=$((stray + 1)) ;;
     esac
   done < <(all_paths)
   n=${#registered_paths[@]}
@@ -559,8 +568,8 @@ load_registered_paths() {
     fi
     why="git config exited $rc with $n path(s) read"
     case "$control" in
-      0) why="$why, yet the index records a submodule" ;;
-      2) why="$why, and the index could not be read" ;;
+    0) why="$why, yet the index records a submodule" ;;
+    2) why="$why, and the index could not be read" ;;
     esac
   fi
   warn "cannot enumerate the submodules '$(pwd -P)/.gitmodules' registers ($why) — nothing was concluded"
@@ -605,9 +614,9 @@ require_registered() {
   local path=$1 mode=$2 res=0
   is_registered_submodule "$path" || res=$?
   case "$res" in
-    0) ;;
-    1) refuse_unregistered "$path" "$mode" ;;
-    *) unknown "cannot tell whether '$path' is a registered submodule, because the .gitmodules read above failed — refusing to $mode it; re-run" ;;
+  0) ;;
+  1) refuse_unregistered "$path" "$mode" ;;
+  *) unknown "cannot tell whether '$path' is a registered submodule, because the .gitmodules read above failed — refusing to $mode it; re-run" ;;
   esac
 }
 
@@ -670,12 +679,24 @@ gitmodules_enumerable() {
 normalize_url() {
   local u=${1%/} scheme='' host path
   case "$u" in
-    /*) [ -d "$u" ] && u=$(cd "$u" && pwd -P); printf '%s' "$u"; return ;;
+  /*)
+    [ -d "$u" ] && u=$(cd "$u" && pwd -P)
+    printf '%s' "$u"
+    return
+    ;;
   esac
   u=${u%.git}
   case "$u" in
-    *://*) scheme=$(printf '%s' "${u%%://*}" | tr '[:upper:]' '[:lower:]'); u=${u#*://}; u=${u#*@} ;;
-    *@*:*) scheme=ssh; u=${u#*@}; u="${u%%:*}/${u#*:}" ;;
+  *://*)
+    scheme=$(printf '%s' "${u%%://*}" | tr '[:upper:]' '[:lower:]')
+    u=${u#*://}
+    u=${u#*@}
+    ;;
+  *@*:*)
+    scheme=ssh
+    u=${u#*@}
+    u="${u%%:*}/${u#*:}"
+    ;;
   esac
   host=$(printf '%s' "${u%%/*}" | tr '[:upper:]' '[:lower:]')
   path=${u#*/}
@@ -704,9 +725,9 @@ single_origin_url() {
   urls=$(git -C "$1" remote get-url --all "$remote" 2>/dev/null) || rc=$?
   # git exits 2 for "No such remote" — an answer about this repository, not a failed read.
   case "$rc" in
-    0) ;;
-    2) return 0 ;;
-    *) return 2 ;;
+  0) ;;
+  2) return 0 ;;
+  *) return 2 ;;
   esac
   if [ "$(printf '%s\n' "$urls" | grep -c .)" -eq 1 ]; then printf '%s' "$urls"; fi
 }
@@ -735,15 +756,15 @@ resolve_relative_url() {
   base=${base%/}
   while :; do
     case "$rel" in
-      ./*) rel=${rel#./} ;;
-      ../*)
-        rel=${rel#../}
-        case "$base" in
-          */*) base=${base%/*} ;;
-          *) return 0 ;;
-        esac
-        ;;
-      *) break ;;
+    ./*) rel=${rel#./} ;;
+    ../*)
+      rel=${rel#../}
+      case "$base" in
+      */*) base=${base%/*} ;;
+      *) return 0 ;;
+      esac
+      ;;
+    *) break ;;
     esac
   done
   [ -n "$base" ] && printf '%s/%s' "$base" "$rel"
@@ -773,14 +794,14 @@ origin_is_own() {
   local rec rec_key rec_val keys=() rc='' n=0 stray=0
   while IFS= read -r -d '' rec; do
     case "$rec" in
-      submodule.*)
-        n=$((n + 1))
-        rec_key=${rec%%$'\n'*}
-        rec_val=${rec#*$'\n'}
-        [ "$rec_val" = "$path" ] && keys+=("$rec_key")
-        ;;
-      'exit '*) rc=${rec#exit } ;;
-      *) stray=$((stray + 1)) ;;
+    submodule.*)
+      n=$((n + 1))
+      rec_key=${rec%%$'\n'*}
+      rec_val=${rec#*$'\n'}
+      [ "$rec_val" = "$path" ] && keys+=("$rec_key")
+      ;;
+    'exit '*) rc=${rec#exit } ;;
+    *) stray=$((stray + 1)) ;;
     esac
   done < <(all_paths "$super")
   # Every caller names a path it found in `.gitmodules`, so a read that ended early, failed, or now
@@ -818,12 +839,12 @@ origin_is_own() {
   fi
   if [ "$want_rc" -eq 0 ]; then
     case "$want" in
-      ./* | ../*)
-        want=$(resolve_relative_url "$super" "$want") || want_rc=$?
-        [ "$want_rc" -eq 2 ] || want_rc=0
-        ;;
-      '') ;;
-      *) want=$(git -C "$super" ls-remote --get-url "$want" 2>/dev/null || printf '%s' "$want") ;;
+    ./* | ../*)
+      want=$(resolve_relative_url "$super" "$want") || want_rc=$?
+      [ "$want_rc" -eq 2 ] || want_rc=0
+      ;;
+    '') ;;
+    *) want=$(git -C "$super" ls-remote --get-url "$want" 2>/dev/null || printf '%s' "$want") ;;
     esac
   fi
   got=$(single_origin_url "$super/$path") || got_rc=$?
@@ -898,13 +919,13 @@ shared_object_store() {
 normalize_path() {
   local p=$1 parent
   case "$p" in
-    /*)
-      p=${p%/}
-      parent=$(cd -- "${p%/*}/" 2>/dev/null && pwd -P) && p="${parent%/}/${p##*/}"
-      ;;
+  /*)
+    p=${p%/}
+    parent=$(cd -- "${p%/*}/" 2>/dev/null && pwd -P) && p="${parent%/}/${p##*/}"
+    ;;
   esac
   case "$p" in
-    "$super_root"/*) p=${p#"$super_root"/} ;;
+  "$super_root"/*) p=${p#"$super_root"/} ;;
   esac
   while [ "${p#./}" != "$p" ]; do p=${p#./}; done
   printf '%s' "${p%/}"
@@ -937,7 +958,7 @@ init_repair_probe() {
   # absolute one) passes it. Joined onto this worktree's module directory by `own_module_dir`, such a path
   # names a directory outside `modules`, which the interrupted-populate cleanup below would delete.
   case "/$path/" in
-    */../* | //*) die "'$path' is registered with an absolute path or a '..' component — refusing to repair or populate it" ;;
+  */../* | //*) die "'$path' is registered with an absolute path or a '..' component — refusing to repair or populate it" ;;
   esac
 
   # A directory that cannot be listed is neither "populated" nor "empty": refuse it rather than
@@ -1027,7 +1048,7 @@ init_repair_probe() {
     local fresh_flags
     fresh_flags=$(git --no-replace-objects -C "$path" ls-files -v 2>/dev/null) ||
       unknown "could not read the index flags of freshly populated '$path' — do not read or edit it"
-    if grep -q '^[a-zS]' <<< "$fresh_flags"; then
+    if grep -q '^[a-zS]' <<<"$fresh_flags"; then
       die "'$path' is INCOMPLETE after 'git submodule update --init': tracked files are hidden by skip-worktree or assume-unchanged (a sparse checkout?) — do not read or edit it"
     fi
   fi
@@ -1073,7 +1094,7 @@ advance() {
   local idx_flags
   idx_flags=$(git --no-replace-objects -C "$path" ls-files -v 2>/dev/null) ||
     unknown "could not read index flags for '$path' — refusing to advance"
-  if grep -q '^[a-zS]' <<< "$idx_flags"; then
+  if grep -q '^[a-zS]' <<<"$idx_flags"; then
     die "'$path' has assume-unchanged/skip-worktree files — clear those index flags before advancing"
   fi
 
@@ -1085,8 +1106,8 @@ advance() {
   entry=$(git --no-replace-objects ls-tree HEAD -- ":(literal)$path" 2>/dev/null) ||
     unknown "could not read HEAD's tree to find the gitlink for '$path'"
   case "$entry" in
-    160000\ commit\ *) ;;
-    *) die "no gitlink recorded for '$path' at HEAD, although .gitmodules registers it" ;;
+  160000\ commit\ *) ;;
+  *) die "no gitlink recorded for '$path' at HEAD, although .gitmodules registers it" ;;
   esac
   target=$(git --no-replace-objects rev-parse "HEAD:$path" 2>/dev/null) ||
     unknown "could not read the gitlink recorded for '$path' at HEAD"
@@ -1125,7 +1146,7 @@ advance() {
   fi
   nested_status=$(git --no-replace-objects -C "$path" submodule status --recursive 2>/dev/null) ||
     unknown "could not verify nested submodules in '$path' — refusing to report a successful advance"
-  if grep -q '^[^ ]' <<< "$nested_status"; then
+  if grep -q '^[^ ]' <<<"$nested_status"; then
     die "nested submodule checkout does not match '$path' at $target — advance it separately before use"
   fi
   require_check "nested submodule isolation is broken for '$path' — repair it from its parent before use" \
@@ -1214,12 +1235,12 @@ sync_url_allowed() {
 
 sync_url_is_portfolio() {
   case "$1" in
-    git@github.com:devantler-tech/?* | ssh://git@github.com/devantler-tech/?* | https://github.com/devantler-tech/?*)
-      case "$1" in
-        *..* | *'?'* | *'#'* | *' '*) return 1 ;;
-      esac
-      return 0
-      ;;
+  git@github.com:devantler-tech/?* | ssh://git@github.com/devantler-tech/?* | https://github.com/devantler-tech/?*)
+    case "$1" in
+    *..* | *'?'* | *'#'* | *' '*) return 1 ;;
+    esac
+    return 0
+    ;;
   esac
   return 1
 }
@@ -1242,7 +1263,7 @@ sync_from() {
     exit "$status"
   }
   trap on_sync_exit EXIT
-  if ! git --no-replace-objects diff-tree -z -r --no-renames --raw "$from" HEAD > "$diff_file"; then
+  if ! git --no-replace-objects diff-tree -z -r --no-renames --raw "$from" HEAD >"$diff_file"; then
     unknown "could not diff $from..HEAD — refusing to sync"
   fi
   while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
@@ -1256,12 +1277,12 @@ sync_from() {
     else
       removed_paths+=("$path")
     fi
-  done < "$diff_file"
+  done <"$diff_file"
 
   local i a_path is_rename cur_dir
-  for ((i=0; i<${#records[@]}; i+=2)); do
+  for ((i = 0; i < ${#records[@]}; i += 2)); do
     meta="${records[i]}"
-    path="${records[i+1]}"
+    path="${records[i + 1]}"
     old_mode=${meta%% *}
     old_mode=${old_mode#:}
     new_mode=$(printf '%s' "$meta" | awk '{print $2}')
@@ -1283,7 +1304,7 @@ sync_from() {
       # Check all ancestor components of $path. An unsearchable ancestor conceals everything below it.
       cur_dir="${path%/*}"
       while [ "$cur_dir" != "$path" ] && [ -n "$cur_dir" ] && [ "$cur_dir" != "." ]; do
-        if [ -e "$cur_dir" ] && { ! ls -A "$cur_dir" > /dev/null 2>&1 || { [ -d "$cur_dir" ] && [ ! -x "$cur_dir" ]; }; }; then
+        if [ -e "$cur_dir" ] && { ! ls -A "$cur_dir" >/dev/null 2>&1 || { [ -d "$cur_dir" ] && [ ! -x "$cur_dir" ]; }; }; then
           unknown "cannot inspect '$path', which is no longer a submodule at HEAD — refusing to report it clean"
         fi
         if [ "$cur_dir" = "${cur_dir%/*}" ]; then
@@ -1296,7 +1317,7 @@ sync_from() {
       # left behind". A replacement symlink at HEAD is inspected as a link directly; dereferencing it
       # would inspect its target rather than the removed path.
       if [ ! -L "$path" ]; then
-        if [ -e "$path" ] && { ! ls -A "$path" > /dev/null 2>&1 || { [ -d "$path" ] && [ ! -x "$path" ]; }; }; then
+        if [ -e "$path" ] && { ! ls -A "$path" >/dev/null 2>&1 || { [ -d "$path" ] && [ ! -x "$path" ]; }; }; then
           unknown "cannot inspect '$path', which is no longer a submodule at HEAD — refusing to report it clean"
         fi
 
@@ -1330,13 +1351,13 @@ sync_from() {
       fi
       init_repair_probe "$path"
     fi
-  done < "$diff_file"
+  done <"$diff_file"
   for path in "${changed[@]+"${changed[@]}"}"; do
     st=$(git --no-replace-objects submodule status -- ":(literal)$path" 2>/dev/null) ||
       unknown "could not read submodule status for '$path' after syncing"
     case "$st" in
-      ' '*) ;;
-      *) die "'$path' is not on HEAD's recorded pin after syncing ($st)" ;;
+    ' '*) ;;
+    *) die "'$path' is not on HEAD's recorded pin after syncing ($st)" ;;
     esac
   done
   printf 'submodule-init: submodules in sync with HEAD (changes since %s)\n' "$from"
@@ -1372,46 +1393,46 @@ gitmodules_enumerable ||
   unknown "cannot read '$super_root/.gitmodules' — refusing to report on submodules it may register"
 
 case "$1" in
-  # NON-DESTRUCTIVE probe (see the header note): never touches content or other sessions' trees, but
-  # not strictly read-only — `probe` adds/removes its own throwaway worktree. It must NOT repair
-  # first: a check that fixes what it is checking can never fail.
-  --check)
-    broken=0
-    unverified=0
-    # A list that could not be read whole examined nothing, so it must never reach the success below.
-    load_initialised_paths ||
-      unknown 'cannot list the submodules to check (the read above failed) — nothing was concluded about any of them; re-run before editing them'
-    for path in ${initialised[@]+"${initialised[@]}"}; do
-      res=0
-      probe "$path" || res=$?
-      case "$res" in
-        0) ;;
-        1) broken=1 ;;
-        *) unverified=1 ;;
-      esac
-    done
-    # A confirmed break outranks a submodule that could not be read: both are reported above.
-    [ "$broken" -eq 0 ] ||
-      die 'one or more submodules are NOT isolated — run submodule-init.sh <path> to repair before editing them'
-    [ "$unverified" -eq 0 ] ||
-      unknown 'one or more submodules could not be verified (a failed read, reported above) — nothing was concluded about them; resolve the read and re-run before editing them'
-    ;;
-  --all)
-    load_registered_paths ||
-      unknown 'cannot list the submodules to initialise (the read above failed) — none was initialised; re-run'
-    # The word list is expanded once, before the loop, so each path's own registration read (which
-    # reloads `registered_paths`) cannot change what is iterated.
-    for path in ${registered_paths[@]+"${registered_paths[@]}"}; do init_repair_probe "$path"; done
-    ;;
-  --advance)
-    [ $# -eq 2 ] || unknown 'usage: submodule-init.sh --advance <submodule-path>'
-    advance "$(normalize_path "$2")"
-    ;;
-  --sync)
-    [ $# -eq 2 ] || unknown 'usage: submodule-init.sh --sync <from-sha>'
-    sync_from "$2"
-    ;;
-  *)
-    for path in "$@"; do init_repair_probe "$(normalize_path "$path")"; done
-    ;;
+# NON-DESTRUCTIVE probe (see the header note): never touches content or other sessions' trees, but
+# not strictly read-only — `probe` adds/removes its own throwaway worktree. It must NOT repair
+# first: a check that fixes what it is checking can never fail.
+--check)
+  broken=0
+  unverified=0
+  # A list that could not be read whole examined nothing, so it must never reach the success below.
+  load_initialised_paths ||
+    unknown 'cannot list the submodules to check (the read above failed) — nothing was concluded about any of them; re-run before editing them'
+  for path in ${initialised[@]+"${initialised[@]}"}; do
+    res=0
+    probe "$path" || res=$?
+    case "$res" in
+    0) ;;
+    1) broken=1 ;;
+    *) unverified=1 ;;
+    esac
+  done
+  # A confirmed break outranks a submodule that could not be read: both are reported above.
+  [ "$broken" -eq 0 ] ||
+    die 'one or more submodules are NOT isolated — run submodule-init.sh <path> to repair before editing them'
+  [ "$unverified" -eq 0 ] ||
+    unknown 'one or more submodules could not be verified (a failed read, reported above) — nothing was concluded about them; resolve the read and re-run before editing them'
+  ;;
+--all)
+  load_registered_paths ||
+    unknown 'cannot list the submodules to initialise (the read above failed) — none was initialised; re-run'
+  # The word list is expanded once, before the loop, so each path's own registration read (which
+  # reloads `registered_paths`) cannot change what is iterated.
+  for path in ${registered_paths[@]+"${registered_paths[@]}"}; do init_repair_probe "$path"; done
+  ;;
+--advance)
+  [ $# -eq 2 ] || unknown 'usage: submodule-init.sh --advance <submodule-path>'
+  advance "$(normalize_path "$2")"
+  ;;
+--sync)
+  [ $# -eq 2 ] || unknown 'usage: submodule-init.sh --sync <from-sha>'
+  sync_from "$2"
+  ;;
+*)
+  for path in "$@"; do init_repair_probe "$(normalize_path "$path")"; done
+  ;;
 esac

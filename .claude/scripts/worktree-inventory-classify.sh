@@ -97,11 +97,17 @@
 # the same way. On input it cannot join it prints no CLASS row at all.
 set -euo pipefail
 
-die() { printf 'worktree-inventory-classify: %s\n' "$1" >&2; exit 2; }
+die() {
+  printf 'worktree-inventory-classify: %s\n' "$1" >&2
+  exit 2
+}
 
 USAGE="usage: worktree-inventory-classify.sh --inventory <file> [--read-verdicts <file>] < merged-check-output"
 case "${1:-}" in
-  -h|--help) sed -n '2,/^set -euo pipefail$/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'; exit 0 ;;
+-h | --help)
+  sed -n '2,/^set -euo pipefail$/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'
+  exit 0
+  ;;
 esac
 { [ $# -eq 2 ] || [ $# -eq 4 ]; } && [ "$1" = --inventory ] || die "$USAGE"
 INVENTORY=$2
@@ -129,8 +135,8 @@ trap on_exit EXIT
 # never be read as an awk assignment and a row can never be attributed to the wrong text.
 rc=0
 {
-  if [ -n "$READ_VERDICTS" ]; then sed 's/^/R	/' < "$READ_VERDICTS" || exit 1; fi
-  sed 's/^/I	/' < "$INVENTORY" || exit 1
+  if [ -n "$READ_VERDICTS" ]; then sed 's/^/R	/' <"$READ_VERDICTS" || exit 1; fi
+  sed 's/^/I	/' <"$INVENTORY" || exit 1
   sed 's/^/C	/' || exit 1
 } | LC_ALL=C awk -F'\t' '
   function fail(msg) { printf "worktree-inventory-classify: %s\n", msg > "/dev/stderr"; failed = 1; exit 3 }
@@ -342,11 +348,14 @@ rc=0
     printf "\tworktrees=%d\twt_nothing_held=%d\twt_merged_in_content=%d\twt_made_on_github=%d\twt_tool_output=%d\twt_work_in_flight=%d\twt_needs_a_person=%d\twt_unknown=%d\tbelow_min_idle=%d\tsettled_by_reading=%d\twt_settled_by_reading=%d\n", wn, w_total["nothing-held"], w_total["merged-in-content"], w_total["made-on-github"], w_total["tool-output"], w_total["work-in-flight"], w_total["needs-a-person"], w_total["unknown"], below, total["settled-by-reading"], w_total["settled-by-reading"]
     if (total["unknown"] > 0) exit 4
   }
-' > "$OUT" || rc=$?
+' >"$OUT" || rc=$?
 
 case "$rc" in
-  0|4) ;;
-  *) classify_finished=1; exit 2 ;;
+0 | 4) ;;
+*)
+  classify_finished=1
+  exit 2
+  ;;
 esac
 # A complete answer ends with its closing line; anything else is a cut-short run.
 [ "$(tail -n 1 "$OUT" | cut -f1)" = CLASSIFIED ] || die "the classification did not finish"

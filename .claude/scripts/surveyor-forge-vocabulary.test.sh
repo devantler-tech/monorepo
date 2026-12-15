@@ -143,17 +143,25 @@ fi
 # rest on a discrimination proof that was never obtained. Note also that the
 # probe and the corpus differ in their PR number, so a guard broken only for the
 # corpus' spelling would still pass a probe that accepts any failure.
-smoke_out=$(GH_TELEMETRY=0 "$guard" --command 'gh pr list --repo devantler-tech/monorepo --state open' 2>&1); smoke_status=$?
+smoke_out=$(GH_TELEMETRY=0 "$guard" --command 'gh pr list --repo devantler-tech/monorepo --state open' 2>&1)
+smoke_status=$?
 if [ "$smoke_status" -ne 0 ]; then
   echo "surveyor-forge-vocabulary: UNKNOWN — guard returned status $smoke_status for its own smoke-test read, so no verdict it gives is trustworthy: $(printf '%s\n' "$smoke_out" | head -1)" >&2
   exit 2
 fi
-smoke_out=$(GH_TELEMETRY=0 "$guard" --command 'gh pr merge 1 --repo devantler-tech/monorepo --squash' 2>&1); smoke_status=$?
+smoke_out=$(GH_TELEMETRY=0 "$guard" --command 'gh pr merge 1 --repo devantler-tech/monorepo --squash' 2>&1)
+smoke_status=$?
 smoke_reason=$(printf '%s\n' "$smoke_out" | head -1)
 case "$smoke_status:$smoke_reason" in
-  1:deny:*) : ;;
-  0:*) echo "surveyor-forge-vocabulary: UNKNOWN — guard allowed a merge; it is not discriminating" >&2; exit 2 ;;
-  *) echo "surveyor-forge-vocabulary: UNKNOWN — guard returned status $smoke_status for the merge probe, so its refusal is unverifiable rather than a denial: $smoke_reason" >&2; exit 2 ;;
+1:deny:*) : ;;
+0:*)
+  echo "surveyor-forge-vocabulary: UNKNOWN — guard allowed a merge; it is not discriminating" >&2
+  exit 2
+  ;;
+*)
+  echo "surveyor-forge-vocabulary: UNKNOWN — guard returned status $smoke_status for the merge probe, so its refusal is unverifiable rather than a denial: $smoke_reason" >&2
+  exit 2
+  ;;
 esac
 
 # ── Corpus ───────────────────────────────────────────────────────────────────
@@ -166,7 +174,8 @@ esac
 # PR-ownership disclosure row, hidden until a list-item fence closed (monorepo#3648), and
 # so are the worktree-holder row (monorepo#3067) and the maintainer-comment candidates
 # row (monorepo#3163).
-corpus=$(cat <<'CORPUS'
+corpus=$(
+  cat <<'CORPUS'
 allow	gh pr list --repo devantler-tech/monorepo --state open --limit 100 --json number,title,isDraft,headRefName
 allow	gh pr view 2927 --repo devantler-tech/monorepo --json number,isDraft,headRefOid,mergeStateStatus,state
 allow	gh issue view 108 --repo devantler-tech/agent-plugins --json number,title,state
@@ -241,20 +250,26 @@ deny	gh api graphql --paginate -f query='query($endCursor:String){search(query:"
 CORPUS
 )
 
-pass=0; fail=0; gaps=0
+pass=0
+fail=0
+gaps=0
 while IFS=$'\t' read -r want cmd; do
   [ -n "${want:-}" ] || continue
   GH_TELEMETRY=0 "$guard" --command "$cmd" >/dev/null 2>&1 && got=allow || got=deny
   case "$want" in
-    allow|deny) expect=$want ;;
-    gap)        expect=deny ;;
-    *) echo "BAD-DISPOSITION '$want'" >&2; fail=$((fail+1)); continue ;;
+  allow | deny) expect=$want ;;
+  gap) expect=deny ;;
+  *)
+    echo "BAD-DISPOSITION '$want'" >&2
+    fail=$((fail + 1))
+    continue
+    ;;
   esac
   if [ "$got" = "$expect" ]; then
-    pass=$((pass+1))
-    [ "$want" = gap ] && gaps=$((gaps+1))
+    pass=$((pass + 1))
+    [ "$want" = gap ] && gaps=$((gaps + 1))
   else
-    fail=$((fail+1))
+    fail=$((fail + 1))
     if [ "$want" = gap ]; then
       echo "PROMOTE  (upstream fix appears to have landed — change 'gap' to 'allow'):"
       echo "         $cmd"
@@ -264,7 +279,7 @@ while IFS=$'\t' read -r want cmd; do
       [ "$got" = deny ] && echo "         reason: $(GH_TELEMETRY=0 "$guard" --command "$cmd" 2>&1)"
     fi
   fi
-done <<< "$corpus"
+done <<<"$corpus"
 
 # ── #3127: the declared classifier is admitted ONLY at the RUNNING checkout's path ─────────────
 # The forge hook declares `${REPO_ROOT}/.claude/scripts/pr-ownership-disclosure.sh`, resolving

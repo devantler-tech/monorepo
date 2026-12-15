@@ -165,11 +165,11 @@ assert_last_line() { # <label> <prefix>
   local last
   last="$(printf '%s\n' "$OUT" | sed -n '$p')"
   case "$last" in
-    "$2"*) printf '  ok   %s\n' "$1" ;;
-    *)
-      printf '  FAIL %s: last line was %s\n' "$1" "$last"
-      failures=$((failures + 1))
-      ;;
+  "$2"*) printf '  ok   %s\n' "$1" ;;
+  *)
+    printf '  FAIL %s: last line was %s\n' "$1" "$last"
+    failures=$((failures + 1))
+    ;;
   esac
 }
 
@@ -232,7 +232,10 @@ assert_private "windows"
 # Only site holds triage reports in the next two runs; the control lists the same set.
 site_triage_only() { # <advisory JSON>...
   local list
-  list="$(IFS=,; printf '%s' "$*")"
+  list="$(
+    IFS=,
+    printf '%s' "$*"
+  )"
   base_org
   fixture "$(read_path devantler-tech/site triage)" "[${list}]"
   fixture "$CONTROL" "[$(adv devantler-tech/ksail "$KSAIL_DRAFT_ID" draft '"medium"' 3600),${list}]"

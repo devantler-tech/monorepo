@@ -77,7 +77,10 @@ solo() {
   fi
 }
 
-[ -x "${tool}" ] || { echo "FAIL cannot execute ${tool}" >&2; exit 1; }
+[ -x "${tool}" ] || {
+  echo "FAIL cannot execute ${tool}" >&2
+  exit 1
+}
 
 body=$'## Target condition\n\nHalve the wait.\n\n**Measure on:** 2026-10-20\n'
 expect "a future date is NOT-DUE, so skip reason (d) applies" 1 "NOT-DUE 2026-10-20" "$(kata "${body}" 2026-09-25)"
@@ -348,91 +351,91 @@ hidden() { measured 2 "UNKNOWN malformed-delivery" "the page does not show it, a
 moved() { measured 2 "UNKNOWN malformed-delivery" "the page shows it, but it is reported for moving: $1" "$2"; }
 # shellcheck disable=SC2016 # backticks are literal Markdown in the cases, not substitutions
 {
-# The page does not show the line: as raw text or code, or not at all once a comment has opened.
-hidden "inside <pre> after a blank line" '<pre>\n\n%s\n\n</pre>'
-hidden "inside an upper-case <PRE> with an attribute" '<PRE class="x">\n\n%s\n\n</PRE>'
-hidden "inside <script> after a blank line" '<script>\n\n%s\n\n</script>'
-hidden "inside <style> after a blank line" '<style>\n\n%s\n\n</style>'
-hidden "inside <textarea> after a blank line" '<textarea>\n\n%s\n\n</textarea>'
-hidden "inside a declaration" '<!DOCTYPE note\n\n%s\n\n>'
-hidden "inside a processing instruction" '<?note\n\n%s\n\n?>'
-hidden "inside a CDATA section" '<![CDATA[\n\n%s\n\n]]>'
-hidden "inside <pre> opened on a list item line" '- <pre>\n\n  %s\n  </pre>'
-hidden "under a tag that interrupts a quote" '> someone wrote\n<div>\n%s'
-hidden "inside a multi-line comment with blank lines" '<!--\n\n%s\n\n-->'
-hidden "inside a comment that interrupts a paragraph" 'text\n<!--\n\n%s\n\n-->'
-hidden "inside a comment opened on a list item line" '- <!--\n\n  %s\n  -->'
-hidden "after a comment opened on a block-level tag line" '<div> <!--\n\n%s\n\n-->'
-hidden "after a comment opened on a closing tag line" '</div> <!--\n\n%s'
-hidden "after <div> and a comment opener on a list item line" '- <div> <!--\n\n%s'
-hidden "after a comment opened on a text line inside a tag-opened block" '<div>\ntext <!--\n\n%s\n\n-->'
-hidden "after a comment opened inside <pre>, with a closer further down" '<pre>\n<!--\n</pre>\n\n%s\n\n-->'
-hidden "after a comment opened inside <pre> and never closed" '<pre>\n<!--\n</pre>\n\n%s'
-hidden "after a comment opened inside <script>" '<script>\n<!--\n</script>\n\n%s'
-hidden "after a comment opened inside <textarea>" '<textarea>\n<!--\n</textarea>\n\n%s'
-hidden "after a second comment left open on the line that closed the first" '<!-- a --> <!-- b\n\n%s'
-hidden "after a comment reopened on its closing line" '<!-- first\n--> <!-- second\n\n%s\n\n-->'
-hidden "after a comment that only --!> tries to close" '<!--\na --!>\n\n%s'
-hidden "after a raw comment and a closer in a paragraph, which is escaped" '<div> <!--\n\nx\n\n-->\n\n%s'
-hidden "after a raw comment and a closer inside a fence" '<div> <!--\n\n```\n-->\n```\n\n%s'
-hidden "after a raw comment and a closer in indented code" '<div> <!--\n\n    -->\n\n%s'
-hidden "after a raw comment and a closer in a code span" '<div> <!--\n\nsee `-->` here\n\n%s'
-hidden "after a raw comment and a closer on a heading" '<div> <!--\n\n## T -->\n\n%s'
-hidden "after a raw comment and a closer under a line of inline tags" '<div> <!--\n\n<span>x</span>\n-->\n\n%s'
-hidden "after a comment opened under a self-closing tag line" '<br/>\ntext <!--\n\n%s'
-hidden "after a comment opened under a closing tag line" '</span>\ntext <!--\n\n%s'
-hidden "after a comment opened under a custom element line" '<my-box>\ntext <!--\n\n%s'
-hidden "after a comment opened under a tag with a bare attribute" '<input disabled>\ntext <!--\n\n%s'
-hidden "after a comment opened under a tag whose quoted value holds >" '<a title="a>b">\ntext <!--\n\n%s'
-hidden "after a comment opened under <div split over two lines" '<div\nclass="x"> <!--\n\n%s'
-hidden "after a comment opened inside an indented <div>" '  <div>\ntext <!--\n\n%s'
-hidden "after a comment opened inside <div> on a list item line" '- <div>\n  text <!--\n\n%s'
-hidden "after a comment and a <pre> in a list item, both closed at the margin" \
-  '<div> <!--\n\n- item\n  <pre>\noutdented --> </pre>\n\n%s'
-hidden "inside a fence opened at the margin after a list item left its own open" '- ```\n  code\n```\n\n%s\n```'
-hidden "inside a fence opened at the margin after an indented one in a list item" '- item\n  ```\n  code\n```\n\n%s\n```'
-hidden "inside a fence opened at the margin after a quoted one left open" '> ```\n> code\n```\n\n%s\n```'
-hidden "inside a one-space fence that holds a deeper fence line" ' ```\n    ```\n\n%s\n ```'
-hidden "inside a fence opened after an outdented line ended one in a list item" '- item\n  ```\noutdented\n  ```\n\n%s\n  ```'
-hidden "inside a fence at the margin under <div> in a list item" '- item\n  <div>\n```\n\n%s\n```'
-hidden "below <select> left open in the middle of a line, which strips its formatting" 'text <select>\n\n%s'
-hidden "below a comment line that > ends early, with a tag left after it" '<!--> <select> -->\n\n%s'
-hidden "below a comment line that --!> ends early, with a tag left after it" '<!-- a --!> <select> -->\n\n%s'
-hidden "below a comment line that -> ends early, with a tag left after it" '<!---> <select> -->\n\n%s'
-# Two shapes the page does not show are not date lines to begin with, so nothing is reported.
-measured 0 "UNDELIVERED 2026-10-20" "the page does not show it, and it is no date line: a quoted line inside a quoted <pre>" \
-  '> <pre>\n>\n> %s\n> </pre>'
-measured 0 "UNDELIVERED 2026-10-20" "the page does not show it, and it is no date line: four spaces of indentation, which is code" \
-  'text\n\n    %s'
-# The page shows the line and nothing above it could be a fence or HTML, so it counts.
-counts "a line that is one whole comment above it" '<!-- note -->\n\n%s'
-counts "an indented whole comment above it, inside a list item" '- item\n  <!-- note -->\n\n%s'
-counts "a whole comment holding a double hyphen above it" '<!-- a -- b -->\n\n%s'
-counts "two whole comment lines above it" '<!-- a -->\n<!-- b -->\n\n%s'
-counts "a comment made of dashes above it" '<!----->\n\n%s'
-counts "a table above it" '| a | b |\n|---|---|\n| 1 | 2 |\n\n%s'
-counts "a link reference definition above it" '[x]: https://example.com\n\n%s'
-counts "a footnote definition above it" 'See[^1].\n\n[^1]: note\n\n%s'
-counts "a math block around it, which a blank line ends" '$$\n\n%s\n\n$$'
-counts "two blank lines above it" 'text\n\n\n%s'
-counts "a list item above it, the line at the margin" '- item\n\n%s'
-counts "a list item above it, the line inside the item" '- item\n\n  %s'
-counts "three spaces of indentation" 'text\n\n   %s'
-counts "a setext underline below it" '%s\n==='
-# The page shows the line too, but a fence or HTML stands above it, so it is reported for moving.
-moved "below a code span holding a comment opener" 'The token `<!--` starts a comment.\n\n%s'
-moved "below a comment opener left open in a paragraph" 'text <!-- x\n\n%s\n\n-->'
-moved "below a whole comment inside one paragraph, over two lines" 'text <!-- a\nb --> more\n\n%s'
-moved "below an opener at the end of a heading" '## Title <!--\n\n%s'
-moved "below an opener in a table cell" '| a |\n|---|\n| <!-- |\n\n%s'
-moved "below <pre> in the middle of a line" 'text <pre>\n\n%s'
-moved "below a closed multi-line comment" '<!--\nnote\n-->\n\n%s'
-moved "below a closed fence inside an ordered item" '1. step\n   ```\n   code\n   ```\n\n%s'
-moved "below <details> with its summary and a text line" '<details>\n<summary>x</summary>\nsome text\n\n%s'
-moved "inside <details>, after a blank line" '<details>\n<summary>x</summary>\n\n%s\n\n</details>'
-moved "below a four-space-indented <pre>, which is code" 'Example:\n\n    <pre>\n\n%s'
-moved "below a paragraph that starts with an autolink" '<https://example.com> <!--\n\n%s'
-moved "below a comment opened and closed inside <pre>" '<pre>\n<!--\n-->\n</pre>\n\n%s'
+  # The page does not show the line: as raw text or code, or not at all once a comment has opened.
+  hidden "inside <pre> after a blank line" '<pre>\n\n%s\n\n</pre>'
+  hidden "inside an upper-case <PRE> with an attribute" '<PRE class="x">\n\n%s\n\n</PRE>'
+  hidden "inside <script> after a blank line" '<script>\n\n%s\n\n</script>'
+  hidden "inside <style> after a blank line" '<style>\n\n%s\n\n</style>'
+  hidden "inside <textarea> after a blank line" '<textarea>\n\n%s\n\n</textarea>'
+  hidden "inside a declaration" '<!DOCTYPE note\n\n%s\n\n>'
+  hidden "inside a processing instruction" '<?note\n\n%s\n\n?>'
+  hidden "inside a CDATA section" '<![CDATA[\n\n%s\n\n]]>'
+  hidden "inside <pre> opened on a list item line" '- <pre>\n\n  %s\n  </pre>'
+  hidden "under a tag that interrupts a quote" '> someone wrote\n<div>\n%s'
+  hidden "inside a multi-line comment with blank lines" '<!--\n\n%s\n\n-->'
+  hidden "inside a comment that interrupts a paragraph" 'text\n<!--\n\n%s\n\n-->'
+  hidden "inside a comment opened on a list item line" '- <!--\n\n  %s\n  -->'
+  hidden "after a comment opened on a block-level tag line" '<div> <!--\n\n%s\n\n-->'
+  hidden "after a comment opened on a closing tag line" '</div> <!--\n\n%s'
+  hidden "after <div> and a comment opener on a list item line" '- <div> <!--\n\n%s'
+  hidden "after a comment opened on a text line inside a tag-opened block" '<div>\ntext <!--\n\n%s\n\n-->'
+  hidden "after a comment opened inside <pre>, with a closer further down" '<pre>\n<!--\n</pre>\n\n%s\n\n-->'
+  hidden "after a comment opened inside <pre> and never closed" '<pre>\n<!--\n</pre>\n\n%s'
+  hidden "after a comment opened inside <script>" '<script>\n<!--\n</script>\n\n%s'
+  hidden "after a comment opened inside <textarea>" '<textarea>\n<!--\n</textarea>\n\n%s'
+  hidden "after a second comment left open on the line that closed the first" '<!-- a --> <!-- b\n\n%s'
+  hidden "after a comment reopened on its closing line" '<!-- first\n--> <!-- second\n\n%s\n\n-->'
+  hidden "after a comment that only --!> tries to close" '<!--\na --!>\n\n%s'
+  hidden "after a raw comment and a closer in a paragraph, which is escaped" '<div> <!--\n\nx\n\n-->\n\n%s'
+  hidden "after a raw comment and a closer inside a fence" '<div> <!--\n\n```\n-->\n```\n\n%s'
+  hidden "after a raw comment and a closer in indented code" '<div> <!--\n\n    -->\n\n%s'
+  hidden "after a raw comment and a closer in a code span" '<div> <!--\n\nsee `-->` here\n\n%s'
+  hidden "after a raw comment and a closer on a heading" '<div> <!--\n\n## T -->\n\n%s'
+  hidden "after a raw comment and a closer under a line of inline tags" '<div> <!--\n\n<span>x</span>\n-->\n\n%s'
+  hidden "after a comment opened under a self-closing tag line" '<br/>\ntext <!--\n\n%s'
+  hidden "after a comment opened under a closing tag line" '</span>\ntext <!--\n\n%s'
+  hidden "after a comment opened under a custom element line" '<my-box>\ntext <!--\n\n%s'
+  hidden "after a comment opened under a tag with a bare attribute" '<input disabled>\ntext <!--\n\n%s'
+  hidden "after a comment opened under a tag whose quoted value holds >" '<a title="a>b">\ntext <!--\n\n%s'
+  hidden "after a comment opened under <div split over two lines" '<div\nclass="x"> <!--\n\n%s'
+  hidden "after a comment opened inside an indented <div>" '  <div>\ntext <!--\n\n%s'
+  hidden "after a comment opened inside <div> on a list item line" '- <div>\n  text <!--\n\n%s'
+  hidden "after a comment and a <pre> in a list item, both closed at the margin" \
+    '<div> <!--\n\n- item\n  <pre>\noutdented --> </pre>\n\n%s'
+  hidden "inside a fence opened at the margin after a list item left its own open" '- ```\n  code\n```\n\n%s\n```'
+  hidden "inside a fence opened at the margin after an indented one in a list item" '- item\n  ```\n  code\n```\n\n%s\n```'
+  hidden "inside a fence opened at the margin after a quoted one left open" '> ```\n> code\n```\n\n%s\n```'
+  hidden "inside a one-space fence that holds a deeper fence line" ' ```\n    ```\n\n%s\n ```'
+  hidden "inside a fence opened after an outdented line ended one in a list item" '- item\n  ```\noutdented\n  ```\n\n%s\n  ```'
+  hidden "inside a fence at the margin under <div> in a list item" '- item\n  <div>\n```\n\n%s\n```'
+  hidden "below <select> left open in the middle of a line, which strips its formatting" 'text <select>\n\n%s'
+  hidden "below a comment line that > ends early, with a tag left after it" '<!--> <select> -->\n\n%s'
+  hidden "below a comment line that --!> ends early, with a tag left after it" '<!-- a --!> <select> -->\n\n%s'
+  hidden "below a comment line that -> ends early, with a tag left after it" '<!---> <select> -->\n\n%s'
+  # Two shapes the page does not show are not date lines to begin with, so nothing is reported.
+  measured 0 "UNDELIVERED 2026-10-20" "the page does not show it, and it is no date line: a quoted line inside a quoted <pre>" \
+    '> <pre>\n>\n> %s\n> </pre>'
+  measured 0 "UNDELIVERED 2026-10-20" "the page does not show it, and it is no date line: four spaces of indentation, which is code" \
+    'text\n\n    %s'
+  # The page shows the line and nothing above it could be a fence or HTML, so it counts.
+  counts "a line that is one whole comment above it" '<!-- note -->\n\n%s'
+  counts "an indented whole comment above it, inside a list item" '- item\n  <!-- note -->\n\n%s'
+  counts "a whole comment holding a double hyphen above it" '<!-- a -- b -->\n\n%s'
+  counts "two whole comment lines above it" '<!-- a -->\n<!-- b -->\n\n%s'
+  counts "a comment made of dashes above it" '<!----->\n\n%s'
+  counts "a table above it" '| a | b |\n|---|---|\n| 1 | 2 |\n\n%s'
+  counts "a link reference definition above it" '[x]: https://example.com\n\n%s'
+  counts "a footnote definition above it" 'See[^1].\n\n[^1]: note\n\n%s'
+  counts "a math block around it, which a blank line ends" '$$\n\n%s\n\n$$'
+  counts "two blank lines above it" 'text\n\n\n%s'
+  counts "a list item above it, the line at the margin" '- item\n\n%s'
+  counts "a list item above it, the line inside the item" '- item\n\n  %s'
+  counts "three spaces of indentation" 'text\n\n   %s'
+  counts "a setext underline below it" '%s\n==='
+  # The page shows the line too, but a fence or HTML stands above it, so it is reported for moving.
+  moved "below a code span holding a comment opener" 'The token `<!--` starts a comment.\n\n%s'
+  moved "below a comment opener left open in a paragraph" 'text <!-- x\n\n%s\n\n-->'
+  moved "below a whole comment inside one paragraph, over two lines" 'text <!-- a\nb --> more\n\n%s'
+  moved "below an opener at the end of a heading" '## Title <!--\n\n%s'
+  moved "below an opener in a table cell" '| a |\n|---|\n| <!-- |\n\n%s'
+  moved "below <pre> in the middle of a line" 'text <pre>\n\n%s'
+  moved "below a closed multi-line comment" '<!--\nnote\n-->\n\n%s'
+  moved "below a closed fence inside an ordered item" '1. step\n   ```\n   code\n   ```\n\n%s'
+  moved "below <details> with its summary and a text line" '<details>\n<summary>x</summary>\nsome text\n\n%s'
+  moved "inside <details>, after a blank line" '<details>\n<summary>x</summary>\n\n%s\n\n</details>'
+  moved "below a four-space-indented <pre>, which is code" 'Example:\n\n    <pre>\n\n%s'
+  moved "below a paragraph that starts with an autolink" '<https://example.com> <!--\n\n%s'
+  moved "below a comment opened and closed inside <pre>" '<pre>\n<!--\n-->\n</pre>\n\n%s'
 }
 
 # A NUL byte inside a date must not be deleted: that would join the pieces into a date nobody wrote.
@@ -559,8 +562,11 @@ missing_clause() {
   shift
   for clause in "$@"; do
     case "${text}" in
-      *"${clause}"*) ;;
-      *) printf '%s\n' "${clause}"; return ;;
+    *"${clause}"*) ;;
+    *)
+      printf '%s\n' "${clause}"
+      return
+      ;;
     esac
   done
 }
@@ -712,18 +718,22 @@ census_contract() {
     inside { print }
   ')"
   grep -qxF -- "${mandate}" <<<"${section}" || {
-    echo 'missing every-run census prescription'; return 1;
+    echo 'missing every-run census prescription'
+    return 1
   }
   search_line="$(printf '%s\n' "${section}" | grep '^`gh api .*search/issues ' || true)"
   if [ "$(printf '%s\n' "${search_line}" | grep -c '^`gh api ' || true)" != 1 ] ||
     [[ "${search_line}" != "\`${census_search} | jq -nr 'input | "* ]]; then
-    echo 'missing complete active-repository census command'; return 1
+    echo 'missing complete active-repository census command'
+    return 1
   fi
   grep -qxF -- "\`${census_pipeline}\`." <<<"${section}" || {
-    echo 'missing census classification pipeline'; return 1;
+    echo 'missing census classification pipeline'
+    return 1
   }
   grep -qF 'never an empty census' <<<"${section}" || {
-    echo 'missing UNKNOWN disposition'; return 1;
+    echo 'missing UNKNOWN disposition'
+    return 1
   }
 }
 expect_contract() {

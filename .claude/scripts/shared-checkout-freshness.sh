@@ -57,7 +57,10 @@ on_exit() {
 }
 trap on_exit EXIT
 
-unknown() { printf '%s: UNKNOWN — %s\n' "$prog" "$1" >&2; exit 2; }
+unknown() {
+  printf '%s: UNKNOWN — %s\n' "$prog" "$1" >&2
+  exit 2
+}
 usage='usage: shared-checkout-freshness.sh [--repo-dir <dir>] [--branch <name>] [--remote <name>] [--no-fetch]'
 
 repo_dir=''
@@ -66,17 +69,20 @@ remote=origin
 fetch=1
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --repo-dir | --branch | --remote)
-      [ "$#" -ge 2 ] || unknown "$1 needs a value; $usage"
-      case "$1" in
-        --repo-dir) repo_dir=$2 ;;
-        --branch) branch=$2 ;;
-        --remote) remote=$2 ;;
-      esac
-      shift 2
-      ;;
-    --no-fetch) fetch=0; shift ;;
-    *) unknown "unexpected argument '$1'; $usage" ;;
+  --repo-dir | --branch | --remote)
+    [ "$#" -ge 2 ] || unknown "$1 needs a value; $usage"
+    case "$1" in
+    --repo-dir) repo_dir=$2 ;;
+    --branch) branch=$2 ;;
+    --remote) remote=$2 ;;
+    esac
+    shift 2
+    ;;
+  --no-fetch)
+    fetch=0
+    shift
+    ;;
+  *) unknown "unexpected argument '$1'; $usage" ;;
   esac
 done
 # Both names are interpolated into refspecs, so hold them to a plain ref-name alphabet.
@@ -84,15 +90,15 @@ case "$branch" in '' | -* | *[!A-Za-z0-9._/-]* | *..*) unknown "invalid branch n
 case "$remote" in '' | -* | *[!A-Za-z0-9._-]*) unknown "invalid remote name '$remote'" ;; esac
 
 if [ -z "$repo_dir" ]; then
-  repo_dir=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P) \
-    || unknown "cannot resolve the script directory"
+  repo_dir=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P) ||
+    unknown "cannot resolve the script directory"
 fi
 [ -d "$repo_dir" ] || unknown "not a directory: $repo_dir"
 
 # The first entry of the worktree list is always the main worktree. That is the checkout new
 # dispatch worktrees are created from, so it is the one to judge.
-listing=$(git -C "$repo_dir" worktree list --porcelain 2>/dev/null) \
-  || unknown "not a git repository: $repo_dir"
+listing=$(git -C "$repo_dir" worktree list --porcelain 2>/dev/null) ||
+  unknown "not a git repository: $repo_dir"
 shared=$(printf '%s\n' "$listing" | sed -n '1s/^worktree //p')
 [ -n "$shared" ] && [ -d "$shared" ] || unknown "cannot resolve the main worktree of $repo_dir"
 
@@ -108,10 +114,10 @@ if [ "$fetch" = 1 ]; then
   done
 fi
 
-base=$(git -C "$shared" rev-parse --verify --quiet 'HEAD^{commit}') \
-  || unknown "cannot read HEAD of $shared"
-upstream=$(git -C "$shared" rev-parse --verify --quiet "refs/remotes/${remote}/${branch}^{commit}") \
-  || unknown "cannot read ${remote}/${branch} in $shared"
+base=$(git -C "$shared" rev-parse --verify --quiet 'HEAD^{commit}') ||
+  unknown "cannot read HEAD of $shared"
+upstream=$(git -C "$shared" rev-parse --verify --quiet "refs/remotes/${remote}/${branch}^{commit}") ||
+  unknown "cannot read ${remote}/${branch} in $shared"
 # Empty for a detached HEAD, which is a state to report rather than a failed read.
 checked_out=$(git -C "$shared" symbolic-ref --quiet --short HEAD || true)
 
@@ -126,10 +132,10 @@ if [ "$base" = "$upstream" ]; then
   finish 0 "CURRENT — $shared is at ${remote}/${branch} ($(short "$upstream"))"
 fi
 
-behind=$(git -C "$shared" rev-list --count "${base}..${upstream}") \
-  || unknown "cannot count commits between $shared and ${remote}/${branch}"
-ahead=$(git -C "$shared" rev-list --count "${upstream}..${base}") \
-  || unknown "cannot count commits between ${remote}/${branch} and $shared"
+behind=$(git -C "$shared" rev-list --count "${base}..${upstream}") ||
+  unknown "cannot count commits between $shared and ${remote}/${branch}"
+ahead=$(git -C "$shared" rev-list --count "${upstream}..${base}") ||
+  unknown "cannot count commits between ${remote}/${branch} and $shared"
 case "$behind$ahead" in '' | *[!0-9]*) unknown "unreadable commit counts for $shared" ;; esac
 where="$shared ($(short "$base")) vs ${remote}/${branch} ($(short "$upstream"))"
 
@@ -149,17 +155,17 @@ fi
 # Untracked files are listed one by one: a collapsed `dir/` entry would never equal an incoming
 # `dir/file`. The status read takes no optional lock, so it cannot disturb a session working there.
 tmp=$(mktemp -d) || unknown "cannot create a temporary directory"
-git -C "$shared" diff --name-only -z "$base" "$upstream" > "$tmp/incoming" \
-  || unknown "cannot list the paths changed between $shared and ${remote}/${branch}"
+git -C "$shared" diff --name-only -z "$base" "$upstream" >"$tmp/incoming" ||
+  unknown "cannot list the paths changed between $shared and ${remote}/${branch}"
 incoming=()
-while IFS= read -r -d '' path; do incoming+=("$path"); done < "$tmp/incoming"
+while IFS= read -r -d '' path; do incoming+=("$path"); done <"$tmp/incoming"
 [ "${#incoming[@]}" -gt 0 ] || unknown "no changed paths between $(short "$base") and $(short "$upstream"), although they differ"
 
 # Ask git for the status of the incoming paths only, as literal pathspecs. The shared checkout
 # holds thousands of untracked files, and only the ones an incoming commit touches can block.
 xargs -0 git -C "$shared" --no-optional-locks --literal-pathspecs status --porcelain=v1 -z \
-  --ignore-submodules=all --untracked-files=all -- < "$tmp/incoming" > "$tmp/dirty" \
-  || unknown "cannot read the working tree status of $shared"
+  --ignore-submodules=all --untracked-files=all -- <"$tmp/incoming" >"$tmp/dirty" ||
+  unknown "cannot read the working tree status of $shared"
 
 blocking=()
 is_incoming() {
@@ -177,12 +183,12 @@ while IFS= read -r -d '' entry; do
   if [ "$status" != ' D' ] && is_incoming "$path"; then blocking+=("$path"); fi
   # A rename or copy entry is followed by its source path as a separate field.
   case "$status" in
-    *R* | *C*)
-      IFS= read -r -d '' source_path || unknown "truncated rename entry in the status of $shared"
-      if is_incoming "$source_path"; then blocking+=("$source_path"); fi
-      ;;
+  *R* | *C*)
+    IFS= read -r -d '' source_path || unknown "truncated rename entry in the status of $shared"
+    if is_incoming "$source_path"; then blocking+=("$source_path"); fi
+    ;;
   esac
-done < "$tmp/dirty"
+done <"$tmp/dirty"
 
 if [ "${#blocking[@]}" -eq 0 ]; then
   finish 1 "BEHIND — $behind commit(s), and a fast-forward would succeed: $where; run: git -C $(printf '%q' "$shared") merge --ff-only ${remote}/${branch}"

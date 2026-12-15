@@ -59,7 +59,10 @@ failures=0
 checks=0
 
 for f in "${capture}" "${summary_fixture}" "${codex_fixture}"; do
-  [ -s "${f}" ] || { echo "FAIL fixture missing or empty: ${f}" >&2; exit 1; }
+  [ -s "${f}" ] || {
+    echo "FAIL fixture missing or empty: ${f}" >&2
+    exit 1
+  }
 done
 
 # --- Builders ----------------------------------------------------------------------------------
@@ -426,7 +429,6 @@ else
   failures=$((failures + 1))
 fi
 
-
 # --- The gaps the review of #3807 left (monorepo#3821) -------------------------------------------
 # 1. A request marker counts only on a line of its own. Round one: request, review with findings,
 #    the resolution record. Afterwards a disclosed comment only QUOTES the marker, so no request
@@ -652,12 +654,12 @@ while IFS='|' read -r fault program; do
   broken="$tmp/registry-broken.json"
   rm -f "$broken"
   case "$fault" in
-    missing) ;;
-    empty) : >"$broken" ;;
-    truncated) printf '%s' "$program" >"$broken" ;;
-    "two documents") cat "$shipped_registry" "$shipped_registry" >"$broken" ;;
-    "a list") jq -s . "$shipped_registry" >"$broken" ;;
-    *) jq "${program#*| }" "$shipped_registry" >"$broken" ;;
+  missing) ;;
+  empty) : >"$broken" ;;
+  truncated) printf '%s' "$program" >"$broken" ;;
+  "two documents") cat "$shipped_registry" "$shipped_registry" >"$broken" ;;
+  "a list") jq -s . "$shipped_registry" >"$broken" ;;
+  *) jq "${program#*| }" "$shipped_registry" >"$broken" ;;
   esac
   faults=$((faults + 1))
   AGENT_INSTANCES_FILE="$broken" expect_unknown "an unreadable registry is UNKNOWN (${fault})" "instance registry is unreadable" \

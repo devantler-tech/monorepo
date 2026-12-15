@@ -56,7 +56,10 @@ trap on_test_exit EXIT
 
 failures=0
 pass() { printf 'ok   — %s\n' "$1"; }
-fail() { printf 'FAIL — %s\n' "$1"; failures=$(( failures + 1 )); }
+fail() {
+  printf 'FAIL — %s\n' "$1"
+  failures=$((failures + 1))
+}
 
 check() {
   local desc="$1" expected="$2" actual="$3"
@@ -77,7 +80,7 @@ git -C "$seed" config user.email "agent-claim-test@example.com"
 git -C "$seed" config user.name "agent-claim-test"
 git -C "$seed" config commit.gpgsign false
 # One shared parent so trap 3 is reproducible (identical parent + message → same sha).
-echo seed > "$seed/README"
+echo seed >"$seed/README"
 git -C "$seed" add README
 git -C "$seed" commit --quiet -m "chore: seed"
 git -C "$seed" push --quiet origin HEAD:main
@@ -142,10 +145,10 @@ for failure_mode in missing-key signer-failure untrusted-signature invalid-signa
   git -C "$clone_b" config gpg.ssh.program ssh-keygen
   git -C "$clone_b" config gpg.ssh.allowedSignersFile "$tmp/allowed-signers"
   case "$failure_mode" in
-    missing-key) git -C "$clone_b" config user.signingkey "$tmp/absent-key" ;;
-    signer-failure) git -C "$clone_b" config gpg.ssh.program /usr/bin/false ;;
-    untrusted-signature) git -C "$clone_b" config gpg.ssh.allowedSignersFile "$tmp/no-allowed-signers" ;;
-    invalid-signature) git -C "$clone_b" config gpg.ssh.program "$tmp/invalid-signer" ;;
+  missing-key) git -C "$clone_b" config user.signingkey "$tmp/absent-key" ;;
+  signer-failure) git -C "$clone_b" config gpg.ssh.program /usr/bin/false ;;
+  untrusted-signature) git -C "$clone_b" config gpg.ssh.allowedSignersFile "$tmp/no-allowed-signers" ;;
+  invalid-signature) git -C "$clone_b" config gpg.ssh.program "$tmp/invalid-signer" ;;
   esac
   rc17=0
   "$tool" acquire "$failure_issue" --repo-dir "$clone_b" >"$tmp/out-17-failure" 2>"$tmp/err-17-failure" || rc17=$?
@@ -168,8 +171,8 @@ for failure_mode in missing-key untrusted-signature; do
   git -C "$clone_b" config user.signingkey "$tmp/claim-key"
   git -C "$clone_b" config gpg.ssh.allowedSignersFile "$tmp/allowed-signers"
   case "$failure_mode" in
-    missing-key) git -C "$clone_b" config user.signingkey "$tmp/absent-key" ;;
-    untrusted-signature) git -C "$clone_b" config gpg.ssh.allowedSignersFile "$tmp/no-allowed-signers" ;;
+  missing-key) git -C "$clone_b" config user.signingkey "$tmp/absent-key" ;;
+  untrusted-signature) git -C "$clone_b" config gpg.ssh.allowedSignersFile "$tmp/no-allowed-signers" ;;
   esac
   rc17=0
   "$tool" renew 1722 "$held17" --repo-dir "$clone_b" >"$tmp/out-17-renew-failure" 2>"$tmp/err-17-renew-failure" || rc17=$?
@@ -188,8 +191,8 @@ for failure_mode in missing-key untrusted-signature; do
   git -C "$clone_b" config user.signingkey "$tmp/claim-key"
   git -C "$clone_b" config gpg.ssh.allowedSignersFile "$tmp/allowed-signers"
   case "$failure_mode" in
-    missing-key) git -C "$clone_b" config user.signingkey "$tmp/absent-key" ;;
-    untrusted-signature) git -C "$clone_b" config gpg.ssh.allowedSignersFile "$tmp/no-allowed-signers" ;;
+  missing-key) git -C "$clone_b" config user.signingkey "$tmp/absent-key" ;;
+  untrusted-signature) git -C "$clone_b" config gpg.ssh.allowedSignersFile "$tmp/no-allowed-signers" ;;
   esac
   rc17=0
   "$tool" acquire 1723 --takeover --repo-dir "$clone_b" >"$tmp/out-17-takeover-failure" 2>"$tmp/err-17-takeover-failure" || rc17=$?
@@ -272,7 +275,7 @@ pipe_status=("${PIPESTATUS[@]}")
 set -o pipefail
 push_rc="${pipe_status[0]}"
 sink_rc="${pipe_status[1]}"
-if (( push_rc != 0 )); then
+if ((push_rc != 0)); then
   pass "trap2: rejected push status is nonzero"
 else
   fail "trap2: rejected push status is nonzero"
@@ -359,7 +362,7 @@ unset GIT_AUTHOR_DATE GIT_COMMITTER_DATE
 # closed with the helper's usage/safety exit, leaving no claim ref behind.
 entropy_shim="$tmp/entropy-shim"
 mkdir -p "$entropy_shim"
-cat > "$entropy_shim/od" <<'SHIM'
+cat >"$entropy_shim/od" <<'SHIM'
 #!/usr/bin/env bash
 exit 1
 SHIM
@@ -410,7 +413,7 @@ fi
 parent4="$(git -C "$clone_a" rev-parse HEAD)"
 sha_a4="$(GIT_AUTHOR_DATE="$old_claim_time" GIT_COMMITTER_DATE="$old_claim_time" \
   git -C "$clone_a" commit-tree "${parent4}^{tree}" -p "$parent4" \
-    -m "chore: stale agent-claim #${ISSUE4}")"
+  -m "chore: stale agent-claim #${ISSUE4}")"
 git -C "$clone_a" push --quiet origin "${sha_a4}:refs/heads/agent-claim/${ISSUE4}"
 
 # B takes over the genuinely expired tip with the fixed production lease.
@@ -515,7 +518,7 @@ git -C "$clone_a" fetch --quiet origin 2>/dev/null || true
 rc_cas=0
 git -C "$clone_a" push --quiet --force-with-lease="agent-claim/${ISSUE5}:${sha_a5}" \
   origin ":agent-claim/${ISSUE5}" >/dev/null 2>&1 || rc_cas=$?
-if (( rc_cas != 0 )); then
+if ((rc_cas != 0)); then
   pass "trap5: compare-and-delete against a stale tip is refused"
 else
   fail "trap5: compare-and-delete against a stale tip is refused (it succeeded)"
@@ -549,7 +552,7 @@ shim_dir="$tmp/shim"
 mkdir -p "$shim_dir"
 retire_tmp="$tmp/retire-tmp"
 mkdir -p "$retire_tmp"
-cat > "$shim_dir/git" <<SHIM
+cat >"$shim_dir/git" <<SHIM
 #!/usr/bin/env bash
 # Delegates to real git, but the first time it sees the claim delete it lets a
 # rival replace the tip first — simulating a retire+reacquire landing inside the
@@ -576,7 +579,7 @@ if [[ -f "$tmp/shim.fired" ]]; then
 else
   fail "trap5b: fixture — the race never fired (shim did not intercept the delete)"
 fi
-if (( rc_race != 0 )); then
+if ((rc_race != 0)); then
   pass "trap5b: helper's delete fails closed when the tip moved under it"
 else
   fail "trap5b: helper's delete fails closed when the tip moved under it (it succeeded)"
@@ -603,7 +606,7 @@ unset sha_a5b
 # ---------------------------------------------------------------------------
 ISSUE6=6006
 # clone_b pushes a commit clone_a has never seen.
-echo "remote-only change" >> "$clone_b/README"
+echo "remote-only change" >>"$clone_b/README"
 git -C "$clone_b" add README
 git -C "$clone_b" commit --quiet -m "chore: remote-only advance"
 git -C "$clone_b" push --quiet origin HEAD:main
@@ -629,7 +632,7 @@ check "trap6: the claim tip is ours" "$sha_a6" \
 # ---------------------------------------------------------------------------
 ISSUE7=7007
 hook="$bare/hooks/pre-receive"
-cat > "$hook" <<'HOOK'
+cat >"$hook" <<'HOOK'
 #!/usr/bin/env bash
 while read -r _old _new ref; do
   if [[ "$ref" == "refs/heads/agent-claim/7007" ]]; then
@@ -666,7 +669,7 @@ sha_11="$("$tool" acquire "$ISSUE11" --repo-dir "$clone_a" --remote origin 2>/de
 shim_dir_11="$tmp/shim-11"
 mkdir -p "$shim_dir_11"
 real_git_11="$(command -v git)"
-cat > "$shim_dir_11/git" <<SHIM
+cat >"$shim_dir_11/git" <<SHIM
 #!/usr/bin/env bash
 for arg in "\$@"; do
   if [[ "\$arg" == ":agent-claim/${ISSUE11}" || "\$arg" == ":refs/heads/agent-claim/${ISSUE11}" ]]; then
@@ -702,7 +705,7 @@ ISSUE12=1212
 parent12="$(git -C "$clone_a" rev-parse HEAD)"
 sha_old12="$(GIT_AUTHOR_DATE="$old_claim_time" GIT_COMMITTER_DATE="$old_claim_time" \
   git -C "$clone_a" commit-tree "${parent12}^{tree}" -p "$parent12" \
-    -m "chore: stale agent-claim #${ISSUE12}")"
+  -m "chore: stale agent-claim #${ISSUE12}")"
 git -C "$clone_a" push --quiet origin "${sha_old12}:refs/heads/agent-claim/${ISSUE12}"
 rc_renew12=0
 out_renew12="$tmp/out-renew12"
@@ -762,7 +765,7 @@ ISSUE15=1515
 shim_dir_15="$tmp/shim-15"
 mkdir -p "$shim_dir_15"
 real_git_15="$(command -v git)"
-cat > "$shim_dir_15/git" <<SHIM
+cat >"$shim_dir_15/git" <<SHIM
 #!/usr/bin/env bash
 is_claim_create=0
 for arg in "\$@"; do
@@ -841,14 +844,14 @@ git -C "$clone_b" push --quiet origin "${head16_v1}:${pull16}"
 # The holder claimed the pull request three hours ago and never retired.
 stale16="$(GIT_AUTHOR_DATE="$old_claim_time" GIT_COMMITTER_DATE="$old_claim_time" \
   git -C "$clone_b" commit-tree "${base16}^{tree}" -p "$base16" \
-    -m "chore: stale agent-claim #${ISSUE16}")"
+  -m "chore: stale agent-claim #${ISSUE16}")"
 git -C "$clone_b" push --quiet origin "${stale16}:${claim16}"
 # Afterwards a commit the holder did not make lands on the pull request.
 head16_v2="$(git -C "$clone_b" commit-tree "${base16}^{tree}" -p "$head16_v1" -p "$base16" \
   -m "Merge branch 'main' into the pull request")"
 git -C "$clone_b" push --quiet origin "${head16_v2}:${pull16}"
 
-if (( $(git -C "$clone_b" log -1 --format=%ct "$head16_v2") > $(git -C "$clone_b" log -1 --format=%ct "$stale16") )); then
+if (($(git -C "$clone_b" log -1 --format=%ct "$head16_v2") > $(git -C "$clone_b" log -1 --format=%ct "$stale16"))); then
   pass "trap16: fixture — a commit landed on the pull request after the stale tip"
 else
   fail "trap16: fixture — a commit landed on the pull request after the stale tip"
@@ -897,7 +900,7 @@ check "trap16: no refusal prints the current head" "0" \
 shim_dir_16="$tmp/shim-16"
 mkdir -p "$shim_dir_16"
 real_git_16="$(command -v git)"
-cat > "$shim_dir_16/git" <<SHIM
+cat >"$shim_dir_16/git" <<SHIM
 #!/usr/bin/env bash
 listing=0
 patterned=0
@@ -994,8 +997,8 @@ if [[ "$sha_16" =~ ^[0-9a-f]{40}$ ]]; then
   subject_16="$(git -C "$clone_b" log -1 --format=%s refs/trap16/claim)"
 fi
 case "$subject_16" in
-  *" takeover-pr-head=${head16_v2}") pass "trap16: the claim commit records the head that was re-read" ;;
-  *) fail "trap16: the claim commit records the head that was re-read (subject '$subject_16')" ;;
+*" takeover-pr-head=${head16_v2}") pass "trap16: the claim commit records the head that was re-read" ;;
+*) fail "trap16: the claim commit records the head that was re-read (subject '$subject_16')" ;;
 esac
 
 # Naming the head never replaces the lease: the fresh takeover is a live claim.
@@ -1028,8 +1031,8 @@ if [[ "$sha_16_gone" =~ ^[0-9a-f]{40}$ ]]; then
   "$tool" retire "$ISSUE16" "$sha_16_gone" --repo-dir "$clone_c" --remote origin >/dev/null 2>&1 || true
 fi
 case "$subject_16_gone" in
-  *" takeover-pr-head=${head16_v2}") pass "trap16: that claim records the head too" ;;
-  *) fail "trap16: that claim records the head too (subject '$subject_16_gone')" ;;
+*" takeover-pr-head=${head16_v2}") pass "trap16: that claim records the head too" ;;
+*) fail "trap16: that claim records the head too (subject '$subject_16_gone')" ;;
 esac
 
 # An issue number has no pull-request head, so --pr-head is a mistake there and
@@ -1040,7 +1043,7 @@ claim16i="refs/heads/agent-claim/${ISSUE16I}"
 tip16i() { git -C "$clone_c" ls-remote origin "$claim16i" | awk '{print $1}'; }
 stale16i="$(GIT_AUTHOR_DATE="$old_claim_time" GIT_COMMITTER_DATE="$old_claim_time" \
   git -C "$clone_b" commit-tree "${base16}^{tree}" -p "$base16" \
-    -m "chore: stale agent-claim #${ISSUE16I}")"
+  -m "chore: stale agent-claim #${ISSUE16I}")"
 git -C "$clone_b" push --quiet origin "${stale16i}:${claim16i}"
 git -C "$clone_b" push --quiet origin "${head16_v2}:refs/heads/decoy/refs/pull/${ISSUE16I}/head"
 check "trap16: fixture — a decoy branch matches the pull-ref pattern" "1" \
@@ -1138,17 +1141,17 @@ api_dir="$tmp/api"
 api_shim="$tmp/api-shim"
 real_git_api="$(command -v git)"
 mkdir -p "$api_dir" "$api_shim"
-cat > "$api_shim/git" <<SHIM
+cat >"$api_shim/git" <<SHIM
 #!/usr/bin/env bash
 echo "\$*" >> "$api_dir/git-calls"
 exit 98
 SHIM
-cat > "$api_shim/sleep" <<SHIM
+cat >"$api_shim/sleep" <<SHIM
 #!/usr/bin/env bash
 echo "\$*" >> "$api_dir/sleeps"
 exit "\${FAKE_SLEEP_RC:-0}"
 SHIM
-cat > "$api_shim/gh" <<'FAKE'
+cat >"$api_shim/gh" <<'FAKE'
 #!/usr/bin/env bash
 # Fault switches (environment):
 #   FAKE_READ_FILTER   jq program applied to a state answer (FAKE_READ_WHEN: pre, post or always)
@@ -1361,7 +1364,7 @@ main_tip="$(git --git-dir="$bare" rev-parse main)"
 # plant <issue> <age in seconds> — a claim tip of that age, on the remote only.
 plant() {
   local when sha
-  when=$(( $(date -u +%s) - $2 ))
+  when=$(($(date -u +%s) - $2))
   sha="$(GIT_AUTHOR_DATE="@$when +0000" GIT_COMMITTER_DATE="@$when +0000" git --git-dir="$bare" \
     commit-tree "$main_tree" -p "$main_tip" -m "chore: planted agent-claim #$1")"
   git --git-dir="$bare" update-ref "refs/heads/agent-claim/$1" "$sha"
@@ -1377,7 +1380,7 @@ rival_hook() {
     printf '"%s" --git-dir="%s" update-ref -d refs/heads/agent-claim/%s\n' "$real_git_api" "$bare" "$1"
   else
     printf '"%s" --git-dir="%s" update-ref refs/heads/agent-claim/%s %s\n' "$real_git_api" "$bare" "$1" "$2"
-  fi > "$tmp/rival-hook"
+  fi >"$tmp/rival-hook"
 }
 
 # --- The life of one claim (traps 1, 5, 8, 12 and 17). ------------------------
@@ -1479,10 +1482,12 @@ for round in 1 2 3; do
   export FAKE_DATE FAKE_BARRIER=2
   FAKE_DATE="$(date -u +%s)"
   for who in left right; do
-    ( api_rc=0
+    (
+      api_rc=0
       FAKE_GIT="$real_git_api" FAKE_BARE="$bare" FAKE_DIR="$api_dir" PATH="$api_shim:$PATH" \
         "$tool" acquire 7102 --transport api --repo "$API_REPO" >"$tmp/race-$who" 2>"$tmp/race-err-$who" || api_rc=$?
-      echo "$api_rc" > "$tmp/race-rc-$who" ) &
+      echo "$api_rc" >"$tmp/race-rc-$who"
+    ) &
   done
   wait
   unset FAKE_DATE FAKE_BARRIER
@@ -1549,8 +1554,8 @@ for command in renew retire takeover; do
   rival="$(rival_tip "before a second read, $command")"
   rival_hook 7104 "$rival"
   case "$command" in
-    takeover) FAKE_SECOND_READ="$tmp/rival-hook" api acquire 7104 --takeover ;;
-    *) FAKE_SECOND_READ="$tmp/rival-hook" api "$command" 7104 "$held" ;;
+  takeover) FAKE_SECOND_READ="$tmp/rival-hook" api acquire 7104 --takeover ;;
+  *) FAKE_SECOND_READ="$tmp/rival-hook" api "$command" 7104 "$held" ;;
   esac
   check "api trap5: $command swaps only from the tip it judged" "$rival $held" \
     "$(tip_of 7104) $(swap 1 | cut -d' ' -f1)"
@@ -1605,7 +1610,7 @@ says "api trap15: it is UNKNOWN" "UNKNOWN — the claim may have been published"
 check "api trap15: it returns the token that is in fact live" "$(tip_of 7107)" "$out"
 is_sha "api trap15: which is a claim" "$out"
 check "api trap15: the tip was read five times before giving up" "5 4" \
-  "$(( $(grep -c . "$api_dir/reads") - 1 )) $(grep -c . "$api_dir/sleeps")"
+  "$(($(grep -c . "$api_dir/reads") - 1)) $(grep -c . "$api_dir/sleeps")"
 held="$out"
 FAKE_READ_WHEN=post FAKE_READ_RAW='' FAKE_READ_RC=0 api renew 7107 "$held"
 check "api trap15: renew with an empty answer after the swap exits 2 with the live token" "2 $(tip_of 7107)" "$rc $out"
@@ -1826,15 +1831,15 @@ while IFS= read -r row; do
   [[ "$unreadable" -gt 2 ]] || commands="tip verify is-stale renew retire acquire takeover"
   for command in $commands; do
     case "$command" in
-      tip | is-stale | acquire) set -- "$command" 7109 ;;
-      verify | renew | retire) set -- "$command" 7109 "$held" ;;
-      takeover) set -- acquire 7109 --takeover ;;
+    tip | is-stale | acquire) set -- "$command" 7109 ;;
+    verify | renew | retire) set -- "$command" 7109 "$held" ;;
+    takeover) set -- acquire 7109 --takeover ;;
     esac
     case "$name" in
-      raw-*) FAKE_READ_RAW="$filter" api "$@" ;;
-      failed-*) FAKE_READ_RAW="$filter" FAKE_READ_RC=1 api "$@" ;;
-      status-*) FAKE_READ_FILTER="$filter" FAKE_READ_RC=1 api "$@" ;;
-      *) FAKE_READ_FILTER="$filter" api "$@" ;;
+    raw-*) FAKE_READ_RAW="$filter" api "$@" ;;
+    failed-*) FAKE_READ_RAW="$filter" FAKE_READ_RC=1 api "$@" ;;
+    status-*) FAKE_READ_FILTER="$filter" FAKE_READ_RC=1 api "$@" ;;
+    *) FAKE_READ_FILTER="$filter" api "$@" ;;
     esac
     check "api unreadable ($name): $command exits 2, says nothing on stdout and changes nothing" "2  0 0 $held" \
       "$rc $out $(posts) $(moves) $(tip_of 7109)"
@@ -1844,11 +1849,11 @@ while IFS= read -r row; do
   # A fault in anything but the claim itself is just as unreadable when no claim
   # is there, and that is where it could be taken for "absent".
   case "$name" in
-    another-ref | another-prefix | tip-* | short-tip | zero-tip | no-tip* | no-date | odd-date | date-*) continue ;;
-    raw-*) FAKE_READ_RAW="$filter" api retire 7119 "$held" ;;
-    failed-*) FAKE_READ_RAW="$filter" FAKE_READ_RC=1 api retire 7119 "$held" ;;
-    status-*) FAKE_READ_FILTER="$filter" FAKE_READ_RC=1 api retire 7119 "$held" ;;
-    *) FAKE_READ_FILTER="$filter" api retire 7119 "$held" ;;
+  another-ref | another-prefix | tip-* | short-tip | zero-tip | no-tip* | no-date | odd-date | date-*) continue ;;
+  raw-*) FAKE_READ_RAW="$filter" api retire 7119 "$held" ;;
+  failed-*) FAKE_READ_RAW="$filter" FAKE_READ_RC=1 api retire 7119 "$held" ;;
+  status-*) FAKE_READ_FILTER="$filter" FAKE_READ_RC=1 api retire 7119 "$held" ;;
+  *) FAKE_READ_FILTER="$filter" api retire 7119 "$held" ;;
   esac
   check "api unreadable ($name): an absent claim is UNKNOWN too" "2  0" "$rc $out $(moves)"
 done <<'ROWS'
@@ -1935,11 +1940,11 @@ no committer date|del(.committer.date)
 ROWS
 FAKE_POST_FILTER='.sha = "../../../../user"' candidate_fault "create answer that is a path"
 check "api candidate: a sha that is a path is never requested" "POST graphql POST repos/$API_REPO/git/commits" \
-  "$(tr '\n' ' ' < "$api_dir/calls" | sed 's/ $//')"
+  "$(tr '\n' ' ' <"$api_dir/calls" | sed 's/ $//')"
 FAKE_UNSIGNED=1 api acquire 7110
 says "api trap17: an unsigned candidate is named as such" "did not sign and verify the claim candidate"
-FAKE_DATE=$(( $(date -u +%s) - 1200 )) candidate_fault "a lease clock twenty minutes behind" every
-FAKE_DATE=$(( $(date -u +%s) + 1200 )) candidate_fault "a lease clock twenty minutes ahead"
+FAKE_DATE=$(($(date -u +%s) - 1200)) candidate_fault "a lease clock twenty minutes behind" every
+FAKE_DATE=$(($(date -u +%s) + 1200)) candidate_fault "a lease clock twenty minutes ahead"
 export GIT_AUTHOR_DATE="2020-01-01T00:00:00Z" GIT_COMMITTER_DATE="2020-01-01T00:00:00Z"
 api acquire 7110
 unset GIT_AUTHOR_DATE GIT_COMMITTER_DATE
@@ -1991,7 +1996,7 @@ drop 7111
 head1="$(rival_tip head-1)"
 head2="$(rival_tip head-2)"
 held="$(plant 7112 10800)"
-echo "$head2" > "$api_dir/pull-7112"
+echo "$head2" >"$api_dir/pull-7112"
 api acquire 7112 --takeover
 check "api trap16: takeover without --pr-head exits 2" "2  0 $held" "$rc $out $(posts) $(tip_of 7112)"
 says "api trap16: the refusal asks for the head that was re-read" "is a pull request"
@@ -2020,8 +2025,8 @@ ROWS
 api acquire 7112 --takeover --pr-head "$head2"
 check "api trap16: takeover naming the current head exits 0" "0 $(tip_of 7112)" "$rc $out"
 case "$(jq -r .message "$api_dir/posts")" in
-  *" takeover-pr-head=$head2") pass "api trap16: the claim commit records the head" ;;
-  *) fail "api trap16: the claim commit records the head" ;;
+*" takeover-pr-head=$head2") pass "api trap16: the claim commit records the head" ;;
+*) fail "api trap16: the claim commit records the head" ;;
 esac
 api acquire 7112 --takeover --pr-head "$head2"
 check "api trap16: the current head does not take over a live claim" 1 "$rc"
@@ -2113,7 +2118,7 @@ check "api: the API transport ran no git" none "$([[ -f "$api_dir/git-calls" ]] 
 
 # ---------------------------------------------------------------------------
 test_run_finished=1
-if (( failures > 0 )); then
+if ((failures > 0)); then
   printf '\n%d failure(s)\n' "$failures" >&2
   exit 1
 fi

@@ -44,7 +44,10 @@ trap on_exit EXIT
 failures=0
 checks=0
 
-[ -s "${live_fixture}" ] || { echo "FAIL fixture missing or empty: ${live_fixture}" >&2; exit 1; }
+[ -s "${live_fixture}" ] || {
+  echo "FAIL fixture missing or empty: ${live_fixture}" >&2
+  exit 1
+}
 
 # r <id> <name|null> <conclusion|null> <created_at> [branch] [status]  -> one run object
 r() {

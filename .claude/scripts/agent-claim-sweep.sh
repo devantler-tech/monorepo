@@ -40,16 +40,34 @@ REPO_DIR="."
 REMOTE="origin"
 APPLY=0
 
-die() { echo "agent-claim-sweep: $*" >&2; exit 2; }
+die() {
+  echo "agent-claim-sweep: $*" >&2
+  exit 2
+}
 
 while (($#)); do
   case "$1" in
-    --repo) REPO="${2:-}"; shift 2 || die "--repo needs a value" ;;
-    --repo-dir) REPO_DIR="${2:-}"; shift 2 || die "--repo-dir needs a value" ;;
-    --remote) REMOTE="${2:-}"; shift 2 || die "--remote needs a value" ;;
-    --apply) APPLY=1; shift ;;
-    -h|--help) sed -n '/^# Usage:/,/^# Exit codes:/p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) die "unexpected argument '$1'" ;;
+  --repo)
+    REPO="${2:-}"
+    shift 2 || die "--repo needs a value"
+    ;;
+  --repo-dir)
+    REPO_DIR="${2:-}"
+    shift 2 || die "--repo-dir needs a value"
+    ;;
+  --remote)
+    REMOTE="${2:-}"
+    shift 2 || die "--remote needs a value"
+    ;;
+  --apply)
+    APPLY=1
+    shift
+    ;;
+  -h | --help)
+    sed -n '/^# Usage:/,/^# Exit codes:/p' "$0" | sed 's/^# \{0,1\}//'
+    exit 0
+    ;;
+  *) die "unexpected argument '$1'" ;;
   esac
 done
 
@@ -111,30 +129,39 @@ while IFS=$'\t' read -r sha ref; do
     continue
   fi
   case "$state" in
-    open)
-      echo "KEEP $n open"
-      kept=$((kept + 1))
-      ;;
-    closed)
-      if ((APPLY == 0)); then
-        echo "WOULD-REMOVE $n closed $sha"
+  open)
+    echo "KEEP $n open"
+    kept=$((kept + 1))
+    ;;
+  closed)
+    if ((APPLY == 0)); then
+      echo "WOULD-REMOVE $n closed $sha"
+      removed=$((removed + 1))
+    else
+      # agent-claim.sh retire: 1 = LOST (the tip moved), 2 = the query, push or
+      # confirmation failed. Its diagnostics stay on stderr.
+      retire_rc=0
+      "$claim_tool" retire "$n" "$sha" --repo-dir "$REPO_DIR" --remote "$REMOTE" >/dev/null || retire_rc=$?
+      case "$retire_rc" in
+      0)
+        echo "REMOVE $n closed $sha"
         removed=$((removed + 1))
-      else
-        # agent-claim.sh retire: 1 = LOST (the tip moved), 2 = the query, push or
-        # confirmation failed. Its diagnostics stay on stderr.
-        retire_rc=0
-        "$claim_tool" retire "$n" "$sha" --repo-dir "$REPO_DIR" --remote "$REMOTE" >/dev/null || retire_rc=$?
-        case "$retire_rc" in
-          0) echo "REMOVE $n closed $sha"; removed=$((removed + 1)) ;;
-          1) echo "RACED $n $sha"; raced=$((raced + 1)) ;;
-          *) echo "FAILED $n $sha"; failed=$((failed + 1)) ;;
-        esac
-      fi
-      ;;
-    *)
-      echo "UNKNOWN $n unexpected issue state '$state'"
-      unknown=$((unknown + 1))
-      ;;
+        ;;
+      1)
+        echo "RACED $n $sha"
+        raced=$((raced + 1))
+        ;;
+      *)
+        echo "FAILED $n $sha"
+        failed=$((failed + 1))
+        ;;
+      esac
+    fi
+    ;;
+  *)
+    echo "UNKNOWN $n unexpected issue state '$state'"
+    unknown=$((unknown + 1))
+    ;;
   esac
 done <<<"$listing"
 

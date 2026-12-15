@@ -422,7 +422,8 @@ grep -qE '^set -[A-Za-z]*E' "$SCRIPT" || note_fail "set -E is required for the E
 # "has an inbox item" and therefore to the healthy verdict. Asserting its presence is what stops it
 # being removed as dead code, which is exactly how a fail-open gets reintroduced.
 asserts=$(( asserts + 1 ))
-grep -qF 'malformed=1; break' "$SCRIPT" || note_fail "an unparsable run row must fail closed, not default to healthy"
+tr '\n' ' ' < "$SCRIPT" | grep -E 'malformed=1[[:space:]]*;?[[:space:]]+break' >/dev/null ||
+  note_fail "an unparsable run row must fail closed, not default to healthy"
 asserts=$(( asserts + 1 ))
 grep -qF 'unparsable run row' "$SCRIPT" || note_fail "a malformed window must be reported UNKNOWN"
 

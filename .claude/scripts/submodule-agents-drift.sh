@@ -75,9 +75,9 @@ die_unknown() {
 # resolve_url rewrites a GitHub SSH URL to anonymous HTTPS; any other URL is returned unchanged.
 resolve_url() {
   case "$1" in
-    git@github.com:*) printf 'https://github.com/%s\n' "${1#git@github.com:}" ;;
-    ssh://git@github.com/*) printf 'https://github.com/%s\n' "${1#ssh://git@github.com/}" ;;
-    *) printf '%s\n' "$1" ;;
+  git@github.com:*) printf 'https://github.com/%s\n' "${1#git@github.com:}" ;;
+  ssh://git@github.com/*) printf 'https://github.com/%s\n' "${1#ssh://git@github.com/}" ;;
+  *) printf '%s\n' "$1" ;;
   esac
 }
 
@@ -87,22 +87,34 @@ exceptions=""
 allow_local=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --allow-local-urls)
-      allow_local=1
-      shift
+  --allow-local-urls)
+    allow_local=1
+    shift
+    ;;
+  --root | --ref | --exceptions | --resolve-url)
+    [ "$#" -ge 2 ] || {
+      usage
+      exit 2
+    }
+    case "$1" in
+    --root) root=$2 ;;
+    --ref) ref=$2 ;;
+    --exceptions) exceptions=$2 ;;
+    --resolve-url)
+      resolve_url "$2"
+      exit 0
       ;;
-    --root | --ref | --exceptions | --resolve-url)
-      [ "$#" -ge 2 ] || { usage; exit 2; }
-      case "$1" in
-        --root) root=$2 ;;
-        --ref) ref=$2 ;;
-        --exceptions) exceptions=$2 ;;
-        --resolve-url) resolve_url "$2"; exit 0 ;;
-      esac
-      shift 2
-      ;;
-    -h | --help) usage; exit 0 ;;
-    *) usage; exit 2 ;;
+    esac
+    shift 2
+    ;;
+  -h | --help)
+    usage
+    exit 0
+    ;;
+  *)
+    usage
+    exit 2
+    ;;
   esac
 done
 
@@ -130,7 +142,7 @@ if [ -f "$exceptions" ]; then
   while IFS= read -r line || [ -n "$line" ]; do
     row=$((row + 1))
     case "$line" in
-      '' | '#'*) continue ;;
+    '' | '#'*) continue ;;
     esac
     IFS=$'\t' read -r ex_path ex_rev ex_reason ex_extra <<<"$line"
     if [ -z "${ex_path:-}" ] || [ -z "${ex_reason:-}" ] || [ -n "${ex_extra:-}" ] ||
@@ -261,21 +273,30 @@ check_loadable() {
   local repo=$1 pin=$2 labels="" size listing mode shim active path dir chain extra
   local -a nested=() present=()
   # Byte sizes come from the blobs; the text read into $body has lost its trailing newlines.
-  size=$(remote_git "$repo" cat-file -s "$pin:AGENTS.md" 2>/dev/null) || { printf 'cannot size AGENTS.md'; return 1; }
+  size=$(remote_git "$repo" cat-file -s "$pin:AGENTS.md" 2>/dev/null) || {
+    printf 'cannot size AGENTS.md'
+    return 1
+  }
   [ "$size" -le "$codex_max_bytes" ] || labels="$labels over-codex-limit"
 
-  listing=$(git -C "$repo" ls-tree "$pin" -- CLAUDE.md 2>/dev/null) || { printf 'cannot list CLAUDE.md'; return 1; }
+  listing=$(git -C "$repo" ls-tree "$pin" -- CLAUDE.md 2>/dev/null) || {
+    printf 'cannot list CLAUDE.md'
+    return 1
+  }
   if [ -z "$listing" ]; then
     labels="$labels no-claude-shim"
   else
     mode=${listing%% *}
-    shim=$(remote_git "$repo" show "$pin:CLAUDE.md" 2>/dev/null) || { printf 'cannot read CLAUDE.md'; return 1; }
+    shim=$(remote_git "$repo" show "$pin:CLAUDE.md" 2>/dev/null) || {
+      printf 'cannot read CLAUDE.md'
+      return 1
+    }
     # A symbolic link to AGENTS.md also loads it; anything else must import it. Claude Code skips
     # imports inside code blocks and code spans, so an example of the shim is not a load.
     if [ "$mode" = 120000 ]; then
       case "$shim" in
-        AGENTS.md | ./AGENTS.md) ;;
-        *) labels="$labels no-claude-shim" ;;
+      AGENTS.md | ./AGENTS.md) ;;
+      *) labels="$labels no-claude-shim" ;;
       esac
     else
       # A fence closes only on a bare run of its own character at least as long as its opener. A
@@ -306,16 +327,22 @@ check_loadable() {
         line ~ /^[ \t]*$/ { flush(); next }
         { para = para " " line }
         END { flush() }
-      ' <<<"$shim") || { printf 'cannot parse CLAUDE.md'; return 1; }
+      ' <<<"$shim") || {
+        printf 'cannot parse CLAUDE.md'
+        return 1
+      }
       grep -Eq '(^|[[:space:]])@(\./)?AGENTS\.md([[:space:]]|$)' <<<"$active" || labels="$labels no-claude-shim"
     fi
   fi
 
   # Nested AGENTS.md files: NUL-separated, so no path is quoted or split and then missed.
-  git -C "$repo" ls-tree -r -z --name-only "$pin" >"$scratch/tree" 2>/dev/null || { printf 'cannot list the pinned tree'; return 1; }
+  git -C "$repo" ls-tree -r -z --name-only "$pin" >"$scratch/tree" 2>/dev/null || {
+    printf 'cannot list the pinned tree'
+    return 1
+  }
   while IFS= read -r -d '' path; do
     case "$path" in
-      */AGENTS.md) nested+=("$path") ;;
+    */AGENTS.md) nested+=("$path") ;;
     esac
   done <"$scratch/tree"
   present=("${nested[@]+"${nested[@]}"}")
@@ -326,14 +353,17 @@ check_loadable() {
       for extra in "${present[@]}"; do
         if [ "$extra" = "$dir/AGENTS.md" ]; then
           extra=$(remote_git "$repo" cat-file -s "$pin:$dir/AGENTS.md" 2>/dev/null) ||
-            { printf 'cannot size %s/AGENTS.md' "$dir"; return 1; }
+            {
+              printf 'cannot size %s/AGENTS.md' "$dir"
+              return 1
+            }
           chain=$((chain + extra))
           break
         fi
       done
       case "$dir" in
-        */*) dir=${dir%/*} ;;
-        *) break ;;
+      */*) dir=${dir%/*} ;;
+      *) break ;;
       esac
     done
     [ "$chain" -le "$codex_max_bytes" ] || labels="$labels over-codex-limit:$path"
@@ -360,15 +390,15 @@ while IFS=$'\t' read -r sub pin; do
   # The URL is pull-request-controlled text: classify it before anything is fetched, and never echo
   # a rejected one back.
   case $(classify_url "$url") in
-    out-of-scope)
-      echo "OUT-OF-SCOPE $sub $short"
-      continue
-      ;;
-    unapproved)
-      echo "UNKNOWN $sub $short unapproved URL (only https://github.com/devantler-tech/<repo> is fetched)"
-      bump 2
-      continue
-      ;;
+  out-of-scope)
+    echo "OUT-OF-SCOPE $sub $short"
+    continue
+    ;;
+  unapproved)
+    echo "UNKNOWN $sub $short unapproved URL (only https://github.com/devantler-tech/<repo> is fetched)"
+    bump 2
+    continue
+    ;;
   esac
 
   if grep -qxF "$(printf '%s\t%s' "$sub" "$pin")" "$scratch/exceptions"; then
@@ -379,7 +409,7 @@ while IFS=$'\t' read -r sub pin; do
   repo="$scratch/repo-$index"
   fetch_url=$url
   case "$fetch_url" in
-    /*) fetch_url="file://$fetch_url" ;;
+  /*) fetch_url="file://$fetch_url" ;;
   esac
   if ! git init -q --bare "$repo" >/dev/null 2>&1 ||
     ! git -C "$repo" remote add origin "$fetch_url" >/dev/null 2>&1; then

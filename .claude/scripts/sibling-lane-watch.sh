@@ -133,14 +133,17 @@ try_lock_file() {
   # Refuse existing nonregular entries before redirection (a FIFO could block).
   # This check is only a refusal; noclobber still arbitrates concurrent creates.
   [ ! -e "$1" ] && [ ! -L "$1" ] || return 1
-  (set -C; printf '%s\n' "$lock_token" > "$1") 2>/dev/null
+  (
+    set -C
+    printf '%s\n' "$lock_token" >"$1"
+  ) 2>/dev/null
 }
 release_lock_file() {
   local held_token=''
   [ -f "$1" ] && [ ! -L "$1" ] || return 0
   # Bash 3.2 command substitution can lose the token when stdout is closed.
   # Cleanup must still release our lock after a failed summary write.
-  IFS= read -r held_token < "$1" || return 0
+  IFS= read -r held_token <"$1" || return 0
   [ "$held_token" = "$lock_token" ] || return 0
   rm -f "$1" 2>/dev/null || true
 }
@@ -175,28 +178,28 @@ is_uint() {
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --lane | --state-file | --threshold | --now-epoch | --entries)
-      [ "$#" -ge 2 ] || unknown "$1 needs a value"
-      case "$1" in
-        --lane) LANE="$2" ;;
-        --state-file) STATE_FILE="$2" ;;
-        --threshold) THRESHOLD="$2" ;;
-        --entries)
-          ENTRIES="$2"
-          ENTRIES_SET=1
-          ;;
-        --now-epoch)
-          NOW_EPOCH="$2"
-          NOW_SET=1
-          ;;
-      esac
-      shift 2
+  --lane | --state-file | --threshold | --now-epoch | --entries)
+    [ "$#" -ge 2 ] || unknown "$1 needs a value"
+    case "$1" in
+    --lane) LANE="$2" ;;
+    --state-file) STATE_FILE="$2" ;;
+    --threshold) THRESHOLD="$2" ;;
+    --entries)
+      ENTRIES="$2"
+      ENTRIES_SET=1
       ;;
-    --mark-notified)
-      MARK_NOTIFIED=1
-      shift
+    --now-epoch)
+      NOW_EPOCH="$2"
+      NOW_SET=1
       ;;
-    *) unknown "unrecognised argument: $1" ;;
+    esac
+    shift 2
+    ;;
+  --mark-notified)
+    MARK_NOTIFIED=1
+    shift
+    ;;
+  *) unknown "unrecognised argument: $1" ;;
   esac
 done
 
@@ -205,24 +208,24 @@ done
 # sibling slot this run can judge. The second entry starts half an hour later and is judged in the
 # same slot, so three bad slots still means three hours.
 case "$LANE" in
-  claude)
-    default_state="$HOME/.codex/lane-watch/claude.json"
-    sibling_minute=50
-    default_entries="daily-ai-assistant,agentic-engineer-2"
-    liveness_flag="--task"
-    liveness_args=(--grace-seconds "$CLAUDE_GRACE_SECONDS")
-    ;;
-  codex)
-    default_state="$HOME/.claude/lane-watch/codex.json"
-    sibling_minute=10
-    default_entries="daily-ai-engineer,agentic-engineer-2"
-    liveness_flag="--automation"
-    liveness_args=()
-    ;;
-  *)
-    LANE="unset"
-    unknown "--lane must be claude or codex (the lane being watched, never the caller's own)"
-    ;;
+claude)
+  default_state="$HOME/.codex/lane-watch/claude.json"
+  sibling_minute=50
+  default_entries="daily-ai-assistant,agentic-engineer-2"
+  liveness_flag="--task"
+  liveness_args=(--grace-seconds "$CLAUDE_GRACE_SECONDS")
+  ;;
+codex)
+  default_state="$HOME/.claude/lane-watch/codex.json"
+  sibling_minute=10
+  default_entries="daily-ai-engineer,agentic-engineer-2"
+  liveness_flag="--automation"
+  liveness_args=()
+  ;;
+*)
+  LANE="unset"
+  unknown "--lane must be claude or codex (the lane being watched, never the caller's own)"
+  ;;
 esac
 [ -n "$STATE_FILE" ] || STATE_FILE="$default_state"
 
@@ -233,7 +236,8 @@ esac
 # locale it also matches capitals.
 [ "$ENTRIES_SET" -eq 1 ] || ENTRIES="$default_entries"
 case "$ENTRIES" in '' | ,* | *, | *,,* | *[!abcdefghijklmnopqrstuvwxyz0123456789,-]*)
-  unknown "--entries must be a comma-separated list of ids made of lowercase letters, digits and hyphens" ;;
+  unknown "--entries must be a comma-separated list of ids made of lowercase letters, digits and hyphens"
+  ;;
 esac
 ENTRY_LIST=()
 entries_rest="$ENTRIES"
@@ -271,7 +275,8 @@ is_stale() {
 # symlink or an unrecognized nonempty directory never grants ownership.
 remove_stale_lock() {
   [ ! -L "$1" ] || return 0
-  if [ -d "$1" ]; then rmdir "$1" 2>/dev/null || true
+  if [ -d "$1" ]; then
+    rmdir "$1" 2>/dev/null || true
   elif [ -f "$1" ]; then rm -f "$1" 2>/dev/null || true; fi
 }
 
@@ -371,8 +376,8 @@ liveness_cmd="${script_dir}/${LANE}-lane-liveness.sh"
 [ -x "$liveness_cmd" ] || unknown "liveness check is missing or not executable: $liveness_cmd"
 if [ "$NOW_SET" -eq 1 ]; then
   case "$LANE" in
-    claude) liveness_args+=(--now-epoch "$NOW_EPOCH") ;;
-    codex) liveness_args+=(--now-ms "${NOW_EPOCH}000") ;;
+  claude) liveness_args+=(--now-epoch "$NOW_EPOCH") ;;
+  codex) liveness_args+=(--now-ms "${NOW_EPOCH}000") ;;
   esac
 fi
 
@@ -397,32 +402,35 @@ for entry in "${ENTRY_LIST[@]}"; do
   entry_rc=0
   # bash 3.2 runs the inherited ERR trap inside this substitution even though the status is handled
   # here, which would turn the check's exit 1 into 2. The trap is dropped for the subshell only.
-  entry_out="$(trap - ERR; "$liveness_cmd" "$liveness_flag" "$entry" ${liveness_args[@]+"${liveness_args[@]}"} 2>/dev/null)" || entry_rc=$?
+  entry_out="$(
+    trap - ERR
+    "$liveness_cmd" "$liveness_flag" "$entry" ${liveness_args[@]+"${liveness_args[@]}"} 2>/dev/null
+  )" || entry_rc=$?
   case "$entry_rc" in
-    0) producing=1 ;;
-    1)
-      entry_down="$(printf '%s\n' "$entry_out" | grep -E '^[[:space:]]*NOT-PRODUCING[[:space:]]' || true)"
-      if [ -n "$entry_down" ]; then
-        down_ids="${down_ids:+${down_ids},}${entry}"
-        down_lines="${down_lines:+${down_lines}
+  0) producing=1 ;;
+  1)
+    entry_down="$(printf '%s\n' "$entry_out" | grep -E '^[[:space:]]*NOT-PRODUCING[[:space:]]' || true)"
+    if [ -n "$entry_down" ]; then
+      down_ids="${down_ids:+${down_ids},}${entry}"
+      down_lines="${down_lines:+${down_lines}
 }${entry_down}"
-      else
-        unjudged_ids="${unjudged_ids:+${unjudged_ids},}${entry}"
-        [ -n "$unjudged_reason" ] || unjudged_reason="exited 1 without a NOT-PRODUCING line"
-      fi
-      ;;
-    *)
-      # The exit status still decides: only an UNKNOWN (2) that names THIS entry on a NOT-SCHEDULED
-      # line is an entry the scheduler is not dispatching. Every other non-verdict is unjudged.
-      if [ "$entry_rc" -eq 2 ] &&
-        grep -qE "^[[:space:]]*NOT-SCHEDULED[[:space:]]+${entry}[[:space:]]" <<<"$entry_out"; then
-        unscheduled_ids="${unscheduled_ids:+${unscheduled_ids},}${entry}"
-      else
-        unjudged_ids="${unjudged_ids:+${unjudged_ids},}${entry}"
-        # Usually a dispatch still in flight, which a later look in the same run can judge.
-        [ -n "$unjudged_reason" ] || unjudged_reason="could not judge (exit ${entry_rc})"
-      fi
-      ;;
+    else
+      unjudged_ids="${unjudged_ids:+${unjudged_ids},}${entry}"
+      [ -n "$unjudged_reason" ] || unjudged_reason="exited 1 without a NOT-PRODUCING line"
+    fi
+    ;;
+  *)
+    # The exit status still decides: only an UNKNOWN (2) that names THIS entry on a NOT-SCHEDULED
+    # line is an entry the scheduler is not dispatching. Every other non-verdict is unjudged.
+    if [ "$entry_rc" -eq 2 ] &&
+      grep -qE "^[[:space:]]*NOT-SCHEDULED[[:space:]]+${entry}[[:space:]]" <<<"$entry_out"; then
+      unscheduled_ids="${unscheduled_ids:+${unscheduled_ids},}${entry}"
+    else
+      unjudged_ids="${unjudged_ids:+${unjudged_ids},}${entry}"
+      # Usually a dispatch still in flight, which a later look in the same run can judge.
+      [ -n "$unjudged_reason" ] || unjudged_reason="could not judge (exit ${entry_rc})"
+    fi
+    ;;
   esac
 done
 

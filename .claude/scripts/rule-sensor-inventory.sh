@@ -62,16 +62,39 @@ guide_arg=""
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 while [ $# -gt 0 ]; do
   case "$1" in
-    --check) mode=check; shift ;;
-    --report) mode=report; shift ;;
-    --extract)
-      [ $# -ge 2 ] || { echo "rule-sensor-inventory: --extract needs a guide path" >&2; exit 2; }
-      mode=extract; guide_arg="$2"; shift 2 ;;
-    --root)
-      [ $# -ge 2 ] || { echo "rule-sensor-inventory: --root needs a value" >&2; exit 2; }
-      root="$2"; shift 2 ;;
-    -h|--help) sed -n '2,56p' "${BASH_SOURCE[0]}"; exit 0 ;;
-    *) echo "usage: rule-sensor-inventory.sh [--root <repo-root>] [--check | --report | --extract <guide.md>]" >&2; exit 2 ;;
+  --check)
+    mode=check
+    shift
+    ;;
+  --report)
+    mode=report
+    shift
+    ;;
+  --extract)
+    [ $# -ge 2 ] || {
+      echo "rule-sensor-inventory: --extract needs a guide path" >&2
+      exit 2
+    }
+    mode=extract
+    guide_arg="$2"
+    shift 2
+    ;;
+  --root)
+    [ $# -ge 2 ] || {
+      echo "rule-sensor-inventory: --root needs a value" >&2
+      exit 2
+    }
+    root="$2"
+    shift 2
+    ;;
+  -h | --help)
+    sed -n '2,56p' "${BASH_SOURCE[0]}"
+    exit 0
+    ;;
+  *)
+    echo "usage: rule-sensor-inventory.sh [--root <repo-root>] [--check | --report | --extract <guide.md>]" >&2
+    exit 2
+    ;;
   esac
 done
 
@@ -154,21 +177,33 @@ sentences() {
 has_rule() { printf '%s\n' "$1" | awk -F'\t' '$3 == 1 { found = 1 } END { exit !found }'; }
 
 if [ "$mode" = extract ]; then
-  [ -r "$guide_arg" ] || { echo "rule-sensor-inventory: cannot read $guide_arg" >&2; exit 2; }
+  [ -r "$guide_arg" ] || {
+    echo "rule-sensor-inventory: cannot read $guide_arg" >&2
+    exit 2
+  }
   if ! sents="$(sentences "$guide_arg")"; then exit 2; fi
-  has_rule "$sents" || { echo "rule-sensor-inventory: no rule found in $guide_arg (empty extraction)" >&2; exit 2; }
+  has_rule "$sents" || {
+    echo "rule-sensor-inventory: no rule found in $guide_arg (empty extraction)" >&2
+    exit 2
+  }
   printf '%s\n' "$sents" | awk -F'\t' '$3 == 1 { print $1 "\t" $2 "\t" substr($0, length($1) + length($2) + length($3) + 4) }'
   exit 0
 fi
 
 guides_dir="$root/.claude/guides"
-[ -d "$guides_dir" ] || { echo "rule-sensor-inventory: no guides directory at $guides_dir" >&2; exit 2; }
+[ -d "$guides_dir" ] || {
+  echo "rule-sensor-inventory: no guides directory at $guides_dir" >&2
+  exit 2
+}
 
 inventories=()
 for f in "$guides_dir"/*.sensors.tsv; do
   [ -e "$f" ] && inventories+=("$f")
 done
-[ "${#inventories[@]}" -gt 0 ] || { echo "rule-sensor-inventory: no .claude/guides/*.sensors.tsv inventory found" >&2; exit 2; }
+[ "${#inventories[@]}" -gt 0 ] || {
+  echo "rule-sensor-inventory: no .claude/guides/*.sensors.tsv inventory found" >&2
+  exit 2
+}
 
 status=0
 report=""
@@ -178,13 +213,25 @@ for inv in "${inventories[@]}"; do
   name="$(basename "$inv" .sensors.tsv)"
   guide="$guides_dir/$name.md"
   rel=".claude/guides/$name.sensors.tsv"
-  [ -r "$guide" ] || { echo "rule-sensor-inventory: $rel has no readable guide .claude/guides/$name.md" >&2; status=2; continue; }
-  [ -r "$inv" ] || { echo "rule-sensor-inventory: cannot read $rel" >&2; status=2; continue; }
+  [ -r "$guide" ] || {
+    echo "rule-sensor-inventory: $rel has no readable guide .claude/guides/$name.md" >&2
+    status=2
+    continue
+  }
+  [ -r "$inv" ] || {
+    echo "rule-sensor-inventory: cannot read $rel" >&2
+    status=2
+    continue
+  }
 
-  if ! sents="$(sentences "$guide")"; then status=2; continue; fi
+  if ! sents="$(sentences "$guide")"; then
+    status=2
+    continue
+  fi
   if ! has_rule "$sents"; then
     echo "rule-sensor-inventory: no rule found in .claude/guides/$name.md (empty extraction)" >&2
-    status=2; continue
+    status=2
+    continue
   fi
 
   # Validate the rows in one parse. Each problem is one stderr line; stdout carries one
@@ -252,7 +299,10 @@ for inv in "${inventories[@]}"; do
   ' <(printf '%s\n' "$sents") "$inv")"
   rc=$?
   set -e
-  if [ "$rc" -eq 2 ]; then status=2; continue; fi
+  if [ "$rc" -eq 2 ]; then
+    status=2
+    continue
+  fi
   [ "$rc" -eq 0 ] || fail
 
   while IFS=$'\t' read -r tag line id ctl ev; do
@@ -263,7 +313,10 @@ for inv in "${inventories[@]}"; do
       part="${rest%%/*}"
       if [ "$part" = "$rest" ]; then rest=""; else rest="${rest#*/}"; fi
       walk="$walk/$part"
-      if [ -L "$walk" ]; then linked="${walk#"$root"/}"; break; fi
+      if [ -L "$walk" ]; then
+        linked="${walk#"$root"/}"
+        break
+      fi
     done
     if [ -n "$linked" ]; then
       echo "rule-sensor-inventory: $rel: line $line: $id: control $ctl passes through the symlink $linked; cite the real file" >&2

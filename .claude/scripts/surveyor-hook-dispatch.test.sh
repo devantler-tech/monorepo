@@ -61,7 +61,7 @@ trap on_exit EXIT
 
 cp "${dispatch}" "${tmp}/surveyor-hook-dispatch.sh"
 chmod +x "${tmp}/surveyor-hook-dispatch.sh"
-cat > "${tmp}/portfolio-surveyor-forge-hook.sh" <<'EOF'
+cat >"${tmp}/portfolio-surveyor-forge-hook.sh" <<'EOF'
 #!/usr/bin/env bash
 # Stub target: record that it ran and echo stdin back so forwarding is verifiable.
 printf 'ran\n' >> "${STUB_LOG}"
@@ -164,8 +164,8 @@ chmod +x "${tmp}/portfolio-surveyor-forge-hook.sh"
 # --- Ablation: the forwarding is what the surveyor cases prove ----------------------------
 # Neutralise the case arm (keep the script otherwise intact) and assert the surveyor case
 # now fails — so the assertions above cannot pass on a dispatch that forwards nothing.
-sed 's/^  portfolio-surveyor|agentic-engineering:portfolio-surveyor) ;;$/  never-matches) ;;/' \
-  "${dispatch}" > "${tmp}/surveyor-hook-dispatch.sh"
+sed -E 's/^([[:space:]]*)portfolio-surveyor[[:space:]]*\|[[:space:]]*agentic-engineering:portfolio-surveyor\)[[:space:]]*;;$/\1never-matches) ;;/' \
+  "${dispatch}" >"${tmp}/surveyor-hook-dispatch.sh"
 grep -q 'never-matches' "${tmp}/surveyor-hook-dispatch.sh" || fail_case "ablation did not apply; the case arm was not found"
 run "ablated" "${payload}"
 [ "${ran}" -eq 0 ] || fail_case "ablation control: a dispatch with no surveyor arm still forwarded (test is vacuous)"

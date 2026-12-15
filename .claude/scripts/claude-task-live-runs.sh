@@ -51,7 +51,10 @@
 
 set -euo pipefail
 
-die_unknown() { printf 'claude-task-live-runs: UNKNOWN -- %s\n' "$1" >&2; exit 2; }
+die_unknown() {
+  printf 'claude-task-live-runs: UNKNOWN -- %s\n' "$1" >&2
+  exit 2
+}
 
 TASK=""
 PROJECTS="${HOME}/.claude/projects"
@@ -64,20 +67,27 @@ OPENING_RECORDS=20
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --task|--projects|--self-pid|--ps-file|--cwd-file|--now-epoch)
-      [ "$#" -ge 2 ] || die_unknown "$1 needs a value"
-      case "$1" in
-        --task) TASK="$2" ;;
-        --projects) PROJECTS="$2" ;;
-        --self-pid) SELF_PID="$2" ;;
-        --ps-file) PS_FILE="$2" ;;
-        --cwd-file) CWD_FILE="$2" ;;
-        --now-epoch) NOW="$2" ;;
-      esac
-      shift 2 ;;
-    --quiet) QUIET=1; shift ;;
-    --help|-h) sed -n '2,50p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) die_unknown "unknown argument: $1" ;;
+  --task | --projects | --self-pid | --ps-file | --cwd-file | --now-epoch)
+    [ "$#" -ge 2 ] || die_unknown "$1 needs a value"
+    case "$1" in
+    --task) TASK="$2" ;;
+    --projects) PROJECTS="$2" ;;
+    --self-pid) SELF_PID="$2" ;;
+    --ps-file) PS_FILE="$2" ;;
+    --cwd-file) CWD_FILE="$2" ;;
+    --now-epoch) NOW="$2" ;;
+    esac
+    shift 2
+    ;;
+  --quiet)
+    QUIET=1
+    shift
+    ;;
+  --help | -h)
+    sed -n '2,50p' "$0" | sed 's/^# \{0,1\}//'
+    exit 0
+    ;;
+  *) die_unknown "unknown argument: $1" ;;
   esac
 done
 
@@ -90,8 +100,9 @@ tasks_rest="$TASK"
 while :; do
   task_id="${tasks_rest%%,*}"
   case "$task_id" in
-    ""|*[!A-Za-z0-9._-]*)
-      die_unknown "--task must be a task id (letters, digits, '.', '_' or '-'), or up to four separated by commas" ;;
+  "" | *[!A-Za-z0-9._-]*)
+    die_unknown "--task must be a task id (letters, digits, '.', '_' or '-'), or up to four separated by commas"
+    ;;
   esac
   case "$tasks_seen" in *",${task_id},"*) die_unknown "--task names an id twice: $task_id" ;; esac
   tasks_seen="${tasks_seen}${task_id},"
@@ -99,11 +110,11 @@ while :; do
   case "$tasks_rest" in *,*) tasks_rest="${tasks_rest#*,}" ;; *) break ;; esac
 done
 [ "$task_count" -le 4 ] || die_unknown "--task takes at most four ids"
-case "$SELF_PID" in ""|*[!0-9]*) die_unknown "--self-pid must be a process id" ;; esac
+case "$SELF_PID" in "" | *[!0-9]*) die_unknown "--self-pid must be a process id" ;; esac
 [ -d "$PROJECTS" ] || die_unknown "projects root not found: $PROJECTS"
 command -v jq >/dev/null 2>&1 || die_unknown "jq is required"
 [ -n "$NOW" ] || NOW=$(date +%s) || die_unknown "could not read the clock"
-case "$NOW" in ""|*[!0-9]*) die_unknown "--now-epoch must be a number of seconds" ;; esac
+case "$NOW" in "" | *[!0-9]*) die_unknown "--now-epoch must be a number of seconds" ;; esac
 
 if [ -n "$PS_FILE" ]; then
   [ -r "$PS_FILE" ] || die_unknown "process snapshot is not readable: $PS_FILE"
@@ -161,7 +172,7 @@ working_directory() {
 # `ps` prints elapsed time as [[dd-]hh:]mm:ss.
 elapsed_seconds() {
   case "$1" in
-    ""|*[!0-9:-]*) return 1 ;;
+  "" | *[!0-9:-]*) return 1 ;;
   esac
   awk -v elapsed="$1" 'BEGIN {
     days = 0
@@ -206,7 +217,10 @@ while IFS="$TAB" read -r pid elapsed kind cwd; do
   [ "$kind" = "other" ] || continue
   others=$((others + 1))
 
-  if [ -z "$cwd" ]; then unattributed "$pid" "$elapsed" no-working-directory; continue; fi
+  if [ -z "$cwd" ]; then
+    unattributed "$pid" "$elapsed" no-working-directory
+    continue
+  fi
 
   # The runtime names a session's transcript directory after its working directory, with every
   # character that is not a letter or a digit replaced by a dash. Two directories can therefore
@@ -215,13 +229,19 @@ while IFS="$TAB" read -r pid elapsed kind cwd; do
   sharing=$(printf '%s' "$rows" | awk -F '\t' -v slug="$slug" '
     $4 != "" { name = $4; gsub(/[^A-Za-z0-9]/, "-", name); if (name == slug) count++ }
     END { print count + 0 }')
-  if [ "$sharing" -ne 1 ]; then unattributed "$pid" "$elapsed" shared-working-directory; continue; fi
+  if [ "$sharing" -ne 1 ]; then
+    unattributed "$pid" "$elapsed" shared-working-directory
+    continue
+  fi
   newest=""
   for candidate in "$PROJECTS/$slug"/*.jsonl; do
     [ -f "$candidate" ] || continue
     if [ -z "$newest" ] || [ "$candidate" -nt "$newest" ]; then newest="$candidate"; fi
   done
-  if [ -z "$newest" ]; then unattributed "$pid" "$elapsed" no-transcript; continue; fi
+  if [ -z "$newest" ]; then
+    unattributed "$pid" "$elapsed" no-transcript
+    continue
+  fi
 
   # A session that has not written its transcript yet must not be read from the one an earlier
   # session left in the same directory: the live session's own transcript is never older than it.
@@ -230,10 +250,14 @@ while IFS="$TAB" read -r pid elapsed kind cwd; do
   age=$(elapsed_seconds "$elapsed") || age=""
   modified=$(modified_epoch "$newest") || modified=""
   case "$age:$modified" in
-    :*|*:|*[!0-9:]*) unattributed "$pid" "$elapsed" unreadable-age; continue ;;
+  :* | *: | *[!0-9:]*)
+    unattributed "$pid" "$elapsed" unreadable-age
+    continue
+    ;;
   esac
   if [ "$modified" -lt $((NOW - age)) ]; then
-    unattributed "$pid" "$elapsed" stale-transcript; continue
+    unattributed "$pid" "$elapsed" stale-transcript
+    continue
   fi
 
   # The same anchored recognition claude-lane-liveness.sh uses: only the opening of the session's
@@ -258,17 +282,21 @@ while IFS="$TAB" read -r pid elapsed kind cwd; do
       end
   ' 2>/dev/null) || name="null"
   case "$name" in
-    "message "*) name=${name#message } ;;
-    *) unattributed "$pid" "$elapsed" no-opening-message; continue ;;
+  "message "*) name=${name#message } ;;
+  *)
+    unattributed "$pid" "$elapsed" no-opening-message
+    continue
+    ;;
   esac
 
   # An interactive session has no task name, and the empty name must match no entry of the set.
   [ -n "$name" ] || continue
   case "$tasks_seen" in
-    *",${name},"*)
-      live=$((live + 1))
-      session_name=${newest##*/}
-      printf 'LIVE task=%s pid=%s elapsed=%s session=%s\n' "$name" "$pid" "$elapsed" "${session_name%.jsonl}" ;;
+  *",${name},"*)
+    live=$((live + 1))
+    session_name=${newest##*/}
+    printf 'LIVE task=%s pid=%s elapsed=%s session=%s\n' "$name" "$pid" "$elapsed" "${session_name%.jsonl}"
+    ;;
   esac
 done <<EOF2
 $rows
