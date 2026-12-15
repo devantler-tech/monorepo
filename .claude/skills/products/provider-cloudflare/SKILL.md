@@ -6,7 +6,7 @@ description: Maintenance + advance task menu for devantler-tech/provider-cloudfl
 # Maintain: Cloudflare Crossplane provider (shared infra library)
 
 - **Serves:** people who already run Crossplane and want their Cloudflare zone, DNS records, R2 buckets and account API tokens configured from Git; in this portfolio, the platform cluster and the `cloudflare` tenant ([README](https://github.com/devantler-tech/provider-cloudflare#readme)) · **Outcome:** Cloudflare account objects managed as Kubernetes resources, adopted instead of recreated
-- **Constraints:** a native provider that calls the Cloudflare API through the official `cloudflare-go` SDK, so each SDK release is checked against the services it uses; objects are adopted by name, except a `DNSRecord` that its name, type and content do not single out among records of that name and type, which needs the record ID in its `crossplane.io/external-name` annotation; a token's scopes and IP conditions come from a Secret; generated files change only through `make generate`
+- **Constraints:** a native provider that calls the Cloudflare API through the official `cloudflare-go` SDK, so each SDK release is checked against the services it uses; objects are adopted by name; a `DNSRecord` is adopted by name and type only when it is the one record of that name and type, or when exactly one of several has the spec's content and that reconcile saves its ID as the external name, and otherwise needs the record ID in its `crossplane.io/external-name` annotation; a token's scopes and IP conditions come from a Secret; generated files change only through `make generate`
 - **Non-goals:** UNKNOWN
 - **Evidence:** UNKNOWN
 
