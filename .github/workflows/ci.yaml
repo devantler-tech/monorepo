@@ -1292,6 +1292,7 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           SHARD: ${{ matrix.shard }}
+          AGENT_TELEMETRY_TEST_WORKERS: "4"
         run: |
           if [ "${SHARD}" -eq 0 ]; then
             echo 'No affected test suites on either OS'
