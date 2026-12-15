@@ -1013,8 +1013,10 @@ assert_prose 'World at Ruin-specific automation therefore stays in `devantler-te
 # is exactly where a boundary gets quietly dropped by a later edit.
 grep -Fq '### Spend contract' "${constitution}" ||
   fail "consumer does not define the Spend contract section the engineer resolves"
-grep -Fq '| **Spend contract** |' "${constitution}" ||
-  fail "plugin contract table does not map the Spend contract section"
+plugin_contract_index="$(sed -n '/^### Agentic engineering plugin contract$/,/^### /p' "${constitution}")"
+grep -Fxq -- '- **Spend contract** — [Spend contract](#spend-contract--the-money-side-of-the-same-portfolio)' \
+  <<<"${plugin_contract_index}" ||
+  fail "plugin contract index does not link to the Spend contract section"
 
 # Resolve the source from the Spend contract itself, in the spend guide that carries its facts
 # table. The same desired-state path appears elsewhere in the contract, which must not satisfy a
