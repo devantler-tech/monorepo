@@ -26,13 +26,13 @@ to work.
    production platform. Prod is unchanged: the newest stable release, at today's hostname, with flags
    as set.
 
-   | Product | Prod | Dev |
-   | --- | --- | --- |
-   | AS Coaching | `ascoachingogvaner.dk` | `dev.ascoachingogvaner.dk` |
-   | devantler.tech site | `devantler.tech` | `dev.devantler.tech` |
-   | Wedding app | `wedding.platform.devantler.tech` | `dev.wedding.platform.devantler.tech` |
-   | World at Ruin zone server | `zone-trial.devantler.tech` | `dev.zone-trial.devantler.tech` |
-   | KHoist | its `*.platform.devantler.tech` hosts | `dev.` + each prod host |
+   | Product                   | Prod                                  | Dev                                   |
+   |---------------------------|---------------------------------------|---------------------------------------|
+   | AS Coaching               | `ascoachingogvaner.dk`                | `dev.ascoachingogvaner.dk`            |
+   | devantler.tech site       | `devantler.tech`                      | `dev.devantler.tech`                  |
+   | Wedding app               | `wedding.platform.devantler.tech`     | `dev.wedding.platform.devantler.tech` |
+   | World at Ruin zone server | `zone-trial.devantler.tech`           | `dev.zone-trial.devantler.tech`       |
+   | KHoist                    | its `*.platform.devantler.tech` hosts | `dev.` + each prod host               |
 
    A new custom-built app gets both environments when it is onboarded. The dev hostname is always
    `dev.` + the prod hostname.
