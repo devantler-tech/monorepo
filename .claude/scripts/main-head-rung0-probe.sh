@@ -57,19 +57,19 @@ org=""
 repos=()
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --repo)
-      [ "$#" -ge 2 ] || usage
-      [[ "$2" =~ ^devantler-tech/[A-Za-z0-9_.-]+$ ]] || usage
-      case "${2#*/}" in . | ..) usage ;; esac
-      repos+=("$2 main")
-      shift 2
-      ;;
-    --org)
-      [ "$#" -ge 2 ] && [ "$2" = devantler-tech ] && [ -z "${org}" ] || usage
-      org="$2"
-      shift 2
-      ;;
-    *) usage ;;
+  --repo)
+    [ "$#" -ge 2 ] || usage
+    [[ "$2" =~ ^devantler-tech/[A-Za-z0-9_.-]+$ ]] || usage
+    case "${2#*/}" in . | ..) usage ;; esac
+    repos+=("$2 main")
+    shift 2
+    ;;
+  --org)
+    [ "$#" -ge 2 ] && [ "$2" = devantler-tech ] && [ -z "${org}" ] || usage
+    org="$2"
+    shift 2
+    ;;
+  *) usage ;;
   esac
 done
 # Exactly one form: an org census, or an explicit repository list.
@@ -87,9 +87,9 @@ read_json() {
 worst=0
 note() { # note <rc> — keep the worst outcome: breakage beats UNKNOWN beats OK
   case "$1" in
-    0) ;;
-    1) worst=1 ;;
-    *) [ "${worst}" = 1 ] || worst=2 ;;
+  0) ;;
+  1) worst=1 ;;
+  *) [ "${worst}" = 1 ] || worst=2 ;;
   esac
 }
 
@@ -97,21 +97,36 @@ if [ -n "${org}" ]; then
   # The repository list has no total_count, so its length is proven against the org's own counts.
   census() {
     local meta expected pages listed
-    meta="$(read_json "orgs/${org}")" || { echo "RUNG0-ORG ${org} UNKNOWN read-failed org"; return 2; }
+    meta="$(read_json "orgs/${org}")" || {
+      echo "RUNG0-ORG ${org} UNKNOWN read-failed org"
+      return 2
+    }
     expected="$(jq -r 'if (.public_repos | type) == "number" and (.total_private_repos | type) == "number"
       then .public_repos + .total_private_repos else error("count") end' <<<"${meta}" 2>/dev/null)" ||
-      { echo "RUNG0-ORG ${org} UNKNOWN malformed org-count"; return 2; }
+      {
+        echo "RUNG0-ORG ${org} UNKNOWN malformed org-count"
+        return 2
+      }
     pages="$(read_json --paginate "orgs/${org}/repos?type=all&per_page=100")" ||
-      { echo "RUNG0-ORG ${org} UNKNOWN read-failed repos"; return 2; }
+      {
+        echo "RUNG0-ORG ${org} UNKNOWN read-failed repos"
+        return 2
+      }
     listed="$(jq -s -r 'if all(.[]; type == "array") then [.[][]] else error("shape") end
       | if all(.[]; (.name | type) == "string" and (.archived | type) == "boolean"
           and (.default_branch | type) == "string")
         then .[] | select(.archived | not) | "\(.name) \(.default_branch)" else error("shape") end' \
-      <<<"${pages}" 2>/dev/null)" || { echo "RUNG0-ORG ${org} UNKNOWN malformed repos"; return 2; }
+      <<<"${pages}" 2>/dev/null)" || {
+      echo "RUNG0-ORG ${org} UNKNOWN malformed repos"
+      return 2
+    }
     local total
     total="$(jq -s '[.[][]] | length' <<<"${pages}")"
     [ "${total}" = "${expected}" ] ||
-      { echo "RUNG0-ORG ${org} UNKNOWN truncated repos fetched=${total} total=${expected}"; return 2; }
+      {
+        echo "RUNG0-ORG ${org} UNKNOWN truncated repos fetched=${total} total=${expected}"
+        return 2
+      }
     local name branch
     while read -r name branch; do
       [ -n "${name}" ] || continue
@@ -146,12 +161,21 @@ probe() {
     return 2
   fi
   sha="$(jq -r '.sha // empty' <<<"${commit}" 2>/dev/null)" || sha=""
-  [[ "${sha}" =~ ^[0-9a-f]{40}$ ]] || { echo "RUNG0 ${repo} UNKNOWN malformed head"; return 2; }
+  [[ "${sha}" =~ ^[0-9a-f]{40}$ ]] || {
+    echo "RUNG0 ${repo} UNKNOWN malformed head"
+    return 2
+  }
 
   check_pages="$(read_json --paginate "repos/${repo}/commits/${sha}/check-runs?per_page=100")" ||
-    { echo "RUNG0 ${repo} UNKNOWN read-failed check-runs"; return 2; }
+    {
+      echo "RUNG0 ${repo} UNKNOWN read-failed check-runs"
+      return 2
+    }
   run_pages="$(read_json --paginate "repos/${repo}/actions/runs?head_sha=${sha}&per_page=100")" ||
-    { echo "RUNG0 ${repo} UNKNOWN read-failed workflow-runs"; return 2; }
+    {
+      echo "RUNG0 ${repo} UNKNOWN read-failed workflow-runs"
+      return 2
+    }
 
   # Every list must be complete before an absence of failures means anything.
   for key in check_runs workflow_runs; do
@@ -159,7 +183,10 @@ probe() {
     counts="$(jq -s -r --arg k "${key}" \
       'if all(.[]; (.[$k] | type) == "array") and ((.[0].total_count | type) == "number")
        then "\([.[][$k][]] | length) \(.[0].total_count)" else error("shape") end' \
-      <<<"${pages}" 2>/dev/null)" || { echo "RUNG0 ${repo} UNKNOWN malformed ${key}"; return 2; }
+      <<<"${pages}" 2>/dev/null)" || {
+      echo "RUNG0 ${repo} UNKNOWN malformed ${key}"
+      return 2
+    }
     if [ "${counts% *}" != "${counts#* }" ]; then
       gap="${gap:-truncated ${key} fetched=${counts% *} total=${counts#* }}"
     fi
@@ -200,13 +227,28 @@ probe() {
           | select(.conclusion as $x | $f | index($x))
           | "workflow:\(.path // .name)=\(.conclusion)") ]
     | map(gsub("[^A-Za-z0-9_./:=@+-]"; "_")) | join(",")')" ||
-    { echo "RUNG0 ${repo} UNKNOWN malformed conclusions"; return 2; }
+    {
+      echo "RUNG0 ${repo} UNKNOWN malformed conclusions"
+      return 2
+    }
 
   local head="RUNG0 ${repo} sha=${sha} checks=${checks_seen} runs=${runs_seen}"
-  if [ -n "${bad}" ]; then echo "${head} BREAKAGE ${bad}"; return 1; fi
-  if [ -n "${gap}" ]; then echo "RUNG0 ${repo} UNKNOWN ${gap}"; return 2; fi
-  [ "${checks_seen}" -gt 0 ] || { echo "RUNG0 ${repo} UNKNOWN no-check-runs"; return 2; }
-  [ "${runs_seen}" -gt 0 ] || { echo "RUNG0 ${repo} UNKNOWN no-workflow-runs"; return 2; }
+  if [ -n "${bad}" ]; then
+    echo "${head} BREAKAGE ${bad}"
+    return 1
+  fi
+  if [ -n "${gap}" ]; then
+    echo "RUNG0 ${repo} UNKNOWN ${gap}"
+    return 2
+  fi
+  [ "${checks_seen}" -gt 0 ] || {
+    echo "RUNG0 ${repo} UNKNOWN no-check-runs"
+    return 2
+  }
+  [ "${runs_seen}" -gt 0 ] || {
+    echo "RUNG0 ${repo} UNKNOWN no-workflow-runs"
+    return 2
+  }
   echo "${head} OK"
 }
 

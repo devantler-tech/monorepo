@@ -18,7 +18,10 @@ checker="${script_dir}/rule-sensor-inventory.sh"
 
 failures=0
 pass() { printf 'ok   %s\n' "$1"; }
-fail() { printf 'FAIL %s\n' "$1"; failures=$((failures + 1)); }
+fail() {
+  printf 'FAIL %s\n' "$1"
+  failures=$((failures + 1))
+}
 
 work=$(mktemp -d)
 # Bash 3.2 hands an EXIT trap $? = 0 after a `set -u` abort, so a successful rm could turn a crash
@@ -63,8 +66,8 @@ fi
 fx="$work/fx"
 mkdir -p "$fx/.claude/guides" "$fx/.claude/scripts"
 printf '%s\n' '#!/usr/bin/env bash' 'echo "refuses main"' 'echo "refuses\main"' 'echo "tab\there"' \
-  > "$fx/.claude/scripts/demo-guard.sh"
-cat > "$fx/.claude/guides/demo.md" <<'EOF'
+  >"$fx/.claude/scripts/demo-guard.sh"
+cat >"$fx/.claude/guides/demo.md" <<'EOF'
 # Demo guide
 
 ## First section
@@ -94,7 +97,8 @@ The always-on core is described here. Reviewers never re-approve a stale head. ð
 
 ### Never merge on red
 EOF
-valid=$(cat <<'EOF'
+valid=$(
+  cat <<'EOF'
 # a comment line
 id	section	quote	kind	control	evidence
 DG-001	first-section	Agents must run the helper before	computational	.claude/scripts/demo-guard.sh	refuses main
@@ -107,8 +111,8 @@ DG-007	never-merge-on-red	Never merge on red	none	-	-
 EOF
 )
 inv="$fx/.claude/guides/demo.sensors.tsv"
-plant() { printf '%s\n' "$1" > "$inv"; }
-mutate() { printf '%s\n' "$valid" | awk -F'\t' -v OFS='\t' "$1" > "$inv"; }
+plant() { printf '%s\n' "$1" >"$inv"; }
+mutate() { printf '%s\n' "$valid" | awk -F'\t' -v OFS='\t' "$1" >"$inv"; }
 want_report=$(printf 'demo.md\trules=6\tprose-only=3 (50%%)\tcomputational=1\truntime=1\tinferential=1\tnarrative=1')
 
 plant "$valid"
@@ -183,14 +187,14 @@ mutate '$1 == "DG-001" { $5 = ".claude/guides/demo.md"; $6 = "Agents must" } { p
 expect "the guide itself is not a control" 1 "must be code, not prose" --root "$fx" --check
 mutate '$1 == "DG-001" { $5 = ".claude/guides/demo.sensors.tsv"; $6 = "DG-002" } { print }'
 expect "the inventory itself is not a control" 1 "must be code, not prose" --root "$fx" --check
-printf 'refuses main\n' > "$fx/.claude/scripts/notes.md"
+printf 'refuses main\n' >"$fx/.claude/scripts/notes.md"
 mutate '$1 == "DG-001" { $5 = ".claude/scripts/notes.md" } { print }'
 expect "a markdown file is not a control" 1 "must be code, not prose" --root "$fx" --check
-printf 'refuses main\n' > "$fx/.claude/scripts/NOTES.MD"
+printf 'refuses main\n' >"$fx/.claude/scripts/NOTES.MD"
 mutate '$1 == "DG-001" { $5 = ".claude/scripts/NOTES.MD" } { print }'
 expect "the prose refusal ignores case" 1 "must be code, not prose" --root "$fx" --check
 ln -s ../guides/demo.md "$fx/.claude/scripts/guide-link.sh"
-printf 'refuses main\n' >> "$fx/.claude/guides/demo.md"
+printf 'refuses main\n' >>"$fx/.claude/guides/demo.md"
 mutate '$1 == "DG-001" { $5 = ".claude/scripts/guide-link.sh" } { print }'
 expect "a symlinked control is refused" 1 "passes through the symlink .claude/scripts/guide-link.sh" --root "$fx" --check
 rm "$fx/.claude/scripts/guide-link.sh"
@@ -199,7 +203,7 @@ mutate '$1 == "DG-001" { $5 = ".claude/scripts/gdir/demo.md.txt" } { print }'
 cp "$fx/.claude/guides/demo.md" "$fx/.claude/guides/demo.md.txt"
 expect "a control under a symlinked directory is refused" 1 "passes through the symlink .claude/scripts/gdir" --root "$fx" --check
 rm "$fx/.claude/scripts/gdir" "$fx/.claude/guides/demo.md.txt"
-awk 'NR == 1 || !/^refuses main$/' "$fx/.claude/guides/demo.md" > "$work/demo.md.tmp" && mv "$work/demo.md.tmp" "$fx/.claude/guides/demo.md"
+awk 'NR == 1 || !/^refuses main$/' "$fx/.claude/guides/demo.md" >"$work/demo.md.tmp" && mv "$work/demo.md.tmp" "$fx/.claude/guides/demo.md"
 mutate '$1 == "DG-001" { $6 = "refuses\\main" } { print }'
 expect "evidence with a backslash is matched literally" 0 - --root "$fx" --check
 mutate '$1 == "DG-001" { $6 = "tab\\there" } { print }'
@@ -220,25 +224,25 @@ mutate '/^#/ || $1 == "id" { print }'
 expect "inventory with no rows exits 2" 2 "empty inventory" --root "$fx" --check
 plant "$valid"
 cp "$fx/.claude/guides/demo.md" "$work/demo.md.bak"
-printf '%s\n' '# Demo guide' '' 'Nothing here is binding.' > "$fx/.claude/guides/demo.md"
+printf '%s\n' '# Demo guide' '' 'Nothing here is binding.' >"$fx/.claude/guides/demo.md"
 expect "guide with no rule exits 2" 2 "empty extraction" --root "$fx" --check
 expect "extract of a guide with no rule exits 2" 2 "empty extraction" --extract "$fx/.claude/guides/demo.md"
 printf '%s\n' '# Demo guide' '' '```x``` is inline code, not a fence.' '' 'You must never merge on red.' '' \
-  '```sh' 'never a rule' '```' '' 'Always sign commits.' > "$fx/.claude/guides/demo.md"
+  '```sh' 'never a rule' '```' '' 'Always sign commits.' >"$fx/.claude/guides/demo.md"
 expect "inline triple-backtick code is not a fence" 0 - --extract "$fx/.claude/guides/demo.md"
 if [ "$(awk -F'\t' '{ print $3 }' "$work/out")" = "$(printf '%s\n' 'You must never merge on red.' 'Always sign commits.')" ]; then
   pass "rules after inline triple-backtick code are still extracted"
 else
   fail "inline backticks hid a rule: $(cat "$work/out")"
 fi
-printf '%s\n' '# Demo guide' '' 'You must run it.' '' '```sh' 'never closed' > "$fx/.claude/guides/demo.md"
+printf '%s\n' '# Demo guide' '' 'You must run it.' '' '```sh' 'never closed' >"$fx/.claude/guides/demo.md"
 expect "an unclosed fence exits 2" 2 "is never closed" --root "$fx" --check
 expect "extract of an unclosed fence exits 2" 2 "is never closed" --extract "$fx/.claude/guides/demo.md"
 rm "$fx/.claude/guides/demo.md"
 expect "inventory without its guide exits 2" 2 "has no readable guide" --root "$fx" --check
 cp "$work/demo.md.bak" "$fx/.claude/guides/demo.md"
 plant "$valid"
-printf 'id\tsection\tquote\tkind\tcontrol\tevidence\n' > "$fx/.claude/guides/aaa.sensors.tsv"
+printf 'id\tsection\tquote\tkind\tcontrol\tevidence\n' >"$fx/.claude/guides/aaa.sensors.tsv"
 mutate '$1 == "DG-001" { $3 = "Agents must run the missing helper" } { print }'
 expect "an unreadable inventory is not lowered to a plain failure by another" 2 "has no readable guide" --root "$fx" --check
 rm "$fx/.claude/guides/aaa.sensors.tsv" "$inv"

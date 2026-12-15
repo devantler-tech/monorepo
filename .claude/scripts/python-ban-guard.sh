@@ -72,19 +72,36 @@
 # python-ban-guard: allow-file — this file names every form it rejects, as documentation.
 set -Eeuo pipefail
 
-[ $# -le 1 ] || { echo "usage: python-ban-guard.sh [<repo-dir>]" >&2; exit 2; }
+[ $# -le 1 ] || {
+  echo "usage: python-ban-guard.sh [<repo-dir>]" >&2
+  exit 2
+}
 if [ $# -eq 1 ]; then
   repo="$1"
 else
   repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 fi
 top="$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null)" ||
-  { echo "python-ban-guard: not a git repository: $repo" >&2; exit 2; }
+  {
+    echo "python-ban-guard: not a git repository: $repo" >&2
+    exit 2
+  }
 
 # Keep NUL-delimited paths intact, and inspect the producer's exit status before scanning.
-tracked_paths="$(mktemp)" || { echo "python-ban-guard: cannot allocate tracked-file list" >&2; exit 2; }
-parser_binary="$(mktemp)" || { echo "python-ban-guard: cannot allocate parser binary" >&2; rm -f -- "$tracked_paths"; exit 2; }
-utf16_scratch="$(mktemp)" || { echo "python-ban-guard: cannot allocate decode buffer" >&2; rm -f -- "$tracked_paths" "$parser_binary"; exit 2; }
+tracked_paths="$(mktemp)" || {
+  echo "python-ban-guard: cannot allocate tracked-file list" >&2
+  exit 2
+}
+parser_binary="$(mktemp)" || {
+  echo "python-ban-guard: cannot allocate parser binary" >&2
+  rm -f -- "$tracked_paths"
+  exit 2
+}
+utf16_scratch="$(mktemp)" || {
+  echo "python-ban-guard: cannot allocate decode buffer" >&2
+  rm -f -- "$tracked_paths" "$parser_binary"
+  exit 2
+}
 # Bash 3.2 reports a `set -u` abort to an EXIT trap as status 0, and the trap's own successful
 # cleanup then becomes the script's status. Completion is recorded explicitly, so reaching the end is
 # the only way a zero status leaves this script; an abort reports UNKNOWN (monorepo#3414).
@@ -137,8 +154,8 @@ report() {
 # iconv is absent from the image or the payload is truncated.
 decode_utf16() {
   case "$(od -An -N2 -tx1 -- "$1" 2>/dev/null | tr -d ' \n')" in
-    fffe|feff) ;;
-    *) return 1 ;;
+  fffe | feff) ;;
+  *) return 1 ;;
   esac
   iconv -f UTF-16 -t UTF-8 -- "$1" >"$utf16_scratch" 2>/dev/null || return 2
 }
@@ -437,41 +454,46 @@ while IFS= read -r -d '' path; do
     echo "python-ban-guard: $path: symlink inputs are not supported" >&2
     exit 2
   fi
-  [ -f "$file" ] || continue                     # a gitlink, or a path missing from the tree
+  [ -f "$file" ] || continue # a gitlink, or a path missing from the tree
   case "$path" in
-    *.py|*.pyi|*.pyw)
-      report "$path: Python source file"
-      continue ;;
+  *.py | *.pyi | *.pyw)
+    report "$path: Python source file"
+    continue
+    ;;
   esac
   probe_rc=0
   grep -Iq . "$file" 2>/dev/null || probe_rc=$?
   case "$probe_rc" in
-    0) ;;
-    1)
-      # A BOM-prefixed UTF-16 script is text; everything else here is binary or empty.
-      # decode_utf16 separates "no mark" (1, genuinely not text) from "marked but undecodable"
-      # (2), because only the first is a file this scan may skip.
-      decode_rc=0
-      decode_utf16 "$file" || decode_rc=$?
-      case "$decode_rc" in
-        0) file="$utf16_scratch" ;;
-        1) continue ;;
-        *)
-          echo "python-ban-guard: $path: cannot decode UTF-16 contents" >&2
-          exit 2 ;;
-      esac ;;
+  0) ;;
+  1)
+    # A BOM-prefixed UTF-16 script is text; everything else here is binary or empty.
+    # decode_utf16 separates "no mark" (1, genuinely not text) from "marked but undecodable"
+    # (2), because only the first is a file this scan may skip.
+    decode_rc=0
+    decode_utf16 "$file" || decode_rc=$?
+    case "$decode_rc" in
+    0) file="$utf16_scratch" ;;
+    1) continue ;;
     *)
-      echo "python-ban-guard: $path: cannot inspect tracked file contents" >&2
-      exit 2 ;;
+      echo "python-ban-guard: $path: cannot decode UTF-16 contents" >&2
+      exit 2
+      ;;
+    esac
+    ;;
+  *)
+    echo "python-ban-guard: $path: cannot inspect tracked file contents" >&2
+    exit 2
+    ;;
   esac
   parser_rc=0
   hits="$("$parser_binary" "$path" "$file")" || parser_rc=$?
   case "$parser_rc" in
-    0) ;;
-    3)
-      legacy_hits="$(scan_invocations "$path" "$file")"
-      if [ -n "$legacy_hits" ]; then hits="${hits:+$hits$'\n'}$legacy_hits"; fi ;;
-    *) exit 2 ;;
+  0) ;;
+  3)
+    legacy_hits="$(scan_invocations "$path" "$file")"
+    if [ -n "$legacy_hits" ]; then hits="${hits:+$hits$'\n'}$legacy_hits"; fi
+    ;;
+  *) exit 2 ;;
   esac
   if [ -n "$hits" ]; then
     while IFS= read -r hit; do

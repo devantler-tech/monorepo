@@ -30,8 +30,8 @@ require() {
   local why="$1"
   local text="$2"
   case "${flat}" in
-    *"${text}"*) ;;
-    *) fail "${why}: AGENTS.md no longer says: ${text}" ;;
+  *"${text}"*) ;;
+  *) fail "${why}: AGENTS.md no longer says: ${text}" ;;
   esac
 }
 
@@ -45,8 +45,8 @@ require_in() {
   local file="$1" why="$2" text="$3" body
   body="$(tr '\n' ' ' <"${repo_root}/${file}" | tr -s '[:space:]' ' ')" || fail "${file} could not be read"
   case "${body}" in
-    *"${text}"*) ;;
-    *) fail "${why}: ${file} no longer says: ${text}" ;;
+  *"${text}"*) ;;
+  *) fail "${why}: ${file} no longer says: ${text}" ;;
   esac
 }
 require_in .claude/guides/trust-and-input.md "trusted authors" 'a substring):** `devantler`, `botantler-1[bot]`, `botantler-2[bot]`, `dependabot[bot]`, `github-actions[bot]`, and `renovate[bot]`.'

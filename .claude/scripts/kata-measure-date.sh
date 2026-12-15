@@ -100,10 +100,10 @@ is_calendar_date() {
   [[ "$1" =~ ^([0-9]{4})-([0-9]{2})-([0-9]{2})$ ]] || return 1
   local y=$((10#${BASH_REMATCH[1]})) m=$((10#${BASH_REMATCH[2]})) d=$((10#${BASH_REMATCH[3]})) last
   case "$m" in
-    1 | 3 | 5 | 7 | 8 | 10 | 12) last=31 ;;
-    4 | 6 | 9 | 11) last=30 ;;
-    2) if { [ $((y % 4)) -eq 0 ] && [ $((y % 100)) -ne 0 ]; } || [ $((y % 400)) -eq 0 ]; then last=29; else last=28; fi ;;
-    *) return 1 ;;
+  1 | 3 | 5 | 7 | 8 | 10 | 12) last=31 ;;
+  4 | 6 | 9 | 11) last=30 ;;
+  2) if { [ $((y % 4)) -eq 0 ] && [ $((y % 100)) -ne 0 ]; } || [ $((y % 400)) -eq 0 ]; then last=29; else last=28; fi ;;
+  *) return 1 ;;
   esac
   [ "$d" -ge 1 ] && [ "$d" -le "$last" ]
 }
@@ -265,16 +265,16 @@ fi
 open_child="$(jq -r 'if .sub_issues == null then "unknown"
   elif (.sub_issues.total - .sub_issues.completed) >= 1 then "yes" else "no" end' <<<"${payload}")"
 case "${open_child}" in
-  yes)
-    echo "NOT-DUE ${measure_on}"
-    exit 1
-    ;;
-  no)
-    echo "UNDELIVERED ${measure_on}"
-    exit 0
-    ;;
-  *)
-    echo "kata-measure-date: the verdict needs the sub-issue summary, and stdin did not carry one" >&2
-    exit 2
-    ;;
+yes)
+  echo "NOT-DUE ${measure_on}"
+  exit 1
+  ;;
+no)
+  echo "UNDELIVERED ${measure_on}"
+  exit 0
+  ;;
+*)
+  echo "kata-measure-date: the verdict needs the sub-issue summary, and stdin did not carry one" >&2
+  exit 2
+  ;;
 esac

@@ -31,9 +31,15 @@ expect() {
   local want="$1" text="$2" got=0
   shift 2
   "$@" >"${tmp}/out" 2>"${tmp}/err" || got=$?
-  [ "${got}" -eq "${want}" ] || { cat "${tmp}/err" >&2; fail "'$*' exited ${got}, want ${want}"; }
+  [ "${got}" -eq "${want}" ] || {
+    cat "${tmp}/err" >&2
+    fail "'$*' exited ${got}, want ${want}"
+  }
   [ -z "${text}" ] || grep -Fq -- "${text}" "${tmp}/err" "${tmp}/out" ||
-    { cat "${tmp}/err" >&2; fail "'$*' did not report '${text}'"; }
+    {
+      cat "${tmp}/err" >&2
+      fail "'$*' did not report '${text}'"
+    }
 }
 
 # A Claude-style store with backup artifacts beside real memory.

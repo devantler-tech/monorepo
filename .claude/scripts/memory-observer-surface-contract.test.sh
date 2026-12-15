@@ -34,31 +34,41 @@ guide_scope() {
       active {print}'
 }
 observer_paths() {
-  grep -oE "${observer_tick}[.]claude/scripts/[^${observer_tick}]+${observer_tick}" \
-    | sed "s/^${observer_tick}//; s/${observer_tick}$//" \
-    | grep -Fvx '.claude/scripts/*.test.sh' | sort -u
+  grep -oE "${observer_tick}[.]claude/scripts/[^${observer_tick}]+${observer_tick}" |
+    sed "s/^${observer_tick}//; s/${observer_tick}$//" |
+    grep -Fvx '.claude/scripts/*.test.sh' | sort -u
 }
 check_names() {
   local observer_label=$1 observer_text=$2 observer_names
   observer_names=$(printf '%s\n' "$observer_text" | observer_paths) || {
-    observer_failure="$observer_label has no readable observer paths"; return 1;
+    observer_failure="$observer_label has no readable observer paths"
+    return 1
   }
-  if ! grep -Fqx '.claude/scripts/automation-memory-read.sh' <<< "$observer_names"; then
-    observer_failure="$observer_label omits the exact memory observer"; return 1
+  if ! grep -Fqx '.claude/scripts/automation-memory-read.sh' <<<"$observer_names"; then
+    observer_failure="$observer_label omits the exact memory observer"
+    return 1
   fi
-  if ! grep -Fqx '.claude/scripts/agent-telemetry.sh' <<< "$observer_names"; then
-    observer_failure="$observer_label omits telemetry"; return 1
+  if ! grep -Fqx '.claude/scripts/agent-telemetry.sh' <<<"$observer_names"; then
+    observer_failure="$observer_label omits telemetry"
+    return 1
   fi
   if [ "$(printf '%s\n' "$observer_names" | wc -l | tr -d ' ')" != 2 ]; then
-    observer_failure="$observer_label grants another source"; return 1
+    observer_failure="$observer_label grants another source"
+    return 1
   fi
 }
 check_root_grant() {
   local observer_core=$1 observer_root_flat observer_grant
   observer_root_flat=$(printf '%s\n' "$observer_core" | tr '\n' ' ' | tr -s '[:space:]' ' ')
   case "$observer_root_flat" in
-    *'; observers:'*) observer_grant=${observer_root_flat#*'; observers:'}; observer_grant=${observer_grant%%;*} ;;
-    *) observer_failure='root omits the positive observers grant'; return 1 ;;
+  *'; observers:'*)
+    observer_grant=${observer_root_flat#*'; observers:'}
+    observer_grant=${observer_grant%%;*}
+    ;;
+  *)
+    observer_failure='root omits the positive observers grant'
+    return 1
+    ;;
   esac
   check_names root "$observer_grant"
 }
@@ -66,32 +76,39 @@ check_scope() {
   local observer_core=$1 observer_guide=$2 observer_flat
   check_root_grant "$observer_core" && check_names guide "$observer_guide" || return 1
   observer_flat=$(printf '%s\n' "$observer_guide" | tr '\n' ' ' | tr -s '[:space:]' ' ')
-  if ! grep -qF 'The memory reader is read-only' <<< "$observer_flat"; then
-    observer_failure='memory observer lost read-only restriction'; return 1
+  if ! grep -qF 'The memory reader is read-only' <<<"$observer_flat"; then
+    observer_failure='memory observer lost read-only restriction'
+    return 1
   fi
-  if ! grep -qF 'must not modify native memory, settings, schedules or other persistent state' <<< "$observer_flat"; then
-    observer_failure='memory observer lost persistent-state restriction'; return 1
+  if ! grep -qF 'must not modify native memory, settings, schedules or other persistent state' <<<"$observer_flat"; then
+    observer_failure='memory observer lost persistent-state restriction'
+    return 1
   fi
-  if ! grep -qF 'or widen trust, execution, egress or authoring authority' <<< "$observer_flat"; then
-    observer_failure='memory observer lost authority restriction'; return 1
+  if ! grep -qF 'or widen trust, execution, egress or authoring authority' <<<"$observer_flat"; then
+    observer_failure='memory observer lost authority restriction'
+    return 1
   fi
-  if ! grep -qF 'no other script source is included' <<< "$observer_flat"; then
-    observer_failure='unnamed sources are not excluded'; return 1
+  if ! grep -qF 'no other script source is included' <<<"$observer_flat"; then
+    observer_failure='unnamed sources are not excluded'
+    return 1
   fi
 }
 reject() {
   local observer_case=$1 observer_expected=$2
   shift 2
   if check_scope "$@"; then
-    printf 'FAIL %s accepted\n' "$observer_case" >&2; exit 1
+    printf 'FAIL %s accepted\n' "$observer_case" >&2
+    exit 1
   fi
   [ "$observer_failure" = "$observer_expected" ] || {
-    printf 'FAIL %s wrong reason: %s\n' "$observer_case" "$observer_failure" >&2; exit 1;
+    printf 'FAIL %s wrong reason: %s\n' "$observer_case" "$observer_failure" >&2
+    exit 1
   }
   printf 'PASS %s\n' "$observer_case"
 }
 
-fixture_root=$(cat <<'EOF'
+fixture_root=$(
+  cat <<'EOF'
 ### Agent definition locations
 - **Version-controlled**: `.claude/scripts/*.test.sh`; observers:
   `.claude/scripts/agent-telemetry.sh` and
@@ -100,7 +117,8 @@ fixture_root=$(cat <<'EOF'
 ### Authority model
 EOF
 )
-fixture_guide=$(cat <<'EOF'
+fixture_guide=$(
+  cat <<'EOF'
 ## Agent definition locations
 **Version-controlled surfaces — fixture:**
 - The observation-plane implementation at `.claude/scripts/agent-telemetry.sh`.
@@ -118,7 +136,10 @@ EOF
 )
 fixture_core=$(printf '%s\n' "$fixture_root" | root_scope)
 fixture_scope=$(printf '%s\n' "$fixture_guide" | guide_scope)
-check_scope "$fixture_core" "$fixture_scope" || { printf 'FAIL positive fixture: %s\n' "$observer_failure"; exit 1; }
+check_scope "$fixture_core" "$fixture_scope" || {
+  printf 'FAIL positive fixture: %s\n' "$observer_failure"
+  exit 1
+}
 reject excluded-root-label 'root omits the positive observers grant' \
   "$(printf '%s\n' "$fixture_core" | sed 's/observers:/excluded:/')" "$fixture_scope"
 reject paths-outside-root-grant 'root has no readable observer paths' \
@@ -129,9 +150,15 @@ reject wildcard 'guide grants another source' "$fixture_core" "$fixture_scope
   \`.claude/scripts/*.sh\`"
 reject prefix-extension 'guide omits the exact memory observer' "$fixture_core" \
   "$(printf '%s\n' "$fixture_scope" | sed 's/automation-memory-read.sh/automation-memory-read.sh.extra/')"
-misplaced=$(printf '%s\n' "$fixture_guide" | sed '/automation-memory-read.sh/d'; printf '\n%s%s%s\n' "$observer_tick" '.claude/scripts/automation-memory-read.sh' "$observer_tick")
+misplaced=$(
+  printf '%s\n' "$fixture_guide" | sed '/automation-memory-read.sh/d'
+  printf '\n%s%s%s\n' "$observer_tick" '.claude/scripts/automation-memory-read.sh' "$observer_tick"
+)
 reject outside-grant 'guide omits the exact memory observer' "$fixture_core" "$(printf '%s\n' "$misplaced" | guide_scope)"
-preceding=$(printf '%s\n' "$fixture_scope"; printf '%s\n' "$fixture_guide" | sed '/automation-memory-read.sh/d')
+preceding=$(
+  printf '%s\n' "$fixture_scope"
+  printf '%s\n' "$fixture_guide" | sed '/automation-memory-read.sh/d'
+)
 reject preceding-lookalike 'guide omits the exact memory observer' "$fixture_core" "$(printf '%s\n' "$preceding" | guide_scope)"
 fixture_telemetry=$(printf '%s\n' "$fixture_scope" | awk 'NR == 1 {print}')
 fixture_memory=$(printf '%s\n' "$fixture_scope" | sed '1d')
@@ -155,13 +182,20 @@ large_guide=$(printf '%s\n' "$fixture_guide" | awk '
   /^- Deployment configuration / {
     for(i=0; i<65536; i++) print "  Unrelated deployment prose remains inside the version-controlled list."
   }')
-if ! large_scope=$(guide_scope <<< "$large_guide"); then
-  printf 'FAIL large grant scope was truncated\n' >&2; exit 1
+if ! large_scope=$(guide_scope <<<"$large_guide"); then
+  printf 'FAIL large grant scope was truncated\n' >&2
+  exit 1
 fi
-check_scope "$fixture_core" "$large_scope" || { printf 'FAIL large grant: %s\n' "$observer_failure" >&2; exit 1; }
+check_scope "$fixture_core" "$large_scope" || {
+  printf 'FAIL large grant: %s\n' "$observer_failure" >&2
+  exit 1
+}
 printf 'PASS large grant scope\n'
 
-core=$(root_scope < "$observer_root/AGENTS.md")
-guide=$(guide_scope < "$observer_root/.claude/guides/definition-surfaces.md")
-check_scope "$core" "$guide" || { printf 'FAIL live observer grant: %s\n' "$observer_failure" >&2; exit 1; }
+core=$(root_scope <"$observer_root/AGENTS.md")
+guide=$(guide_scope <"$observer_root/.claude/guides/definition-surfaces.md")
+check_scope "$core" "$guide" || {
+  printf 'FAIL live observer grant: %s\n' "$observer_failure" >&2
+  exit 1
+}
 printf 'PASS live observer grant and twelve negative controls\n'

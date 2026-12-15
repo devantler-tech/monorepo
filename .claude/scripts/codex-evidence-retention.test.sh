@@ -24,7 +24,10 @@ fail() {
 }
 ok() { printf 'ok: %s\n' "$*"; }
 
-tmp=$(mktemp -d) || { echo 'cannot create a temp dir' >&2; exit 2; }
+tmp=$(mktemp -d) || {
+  echo 'cannot create a temp dir' >&2
+  exit 2
+}
 tests_finished=0
 # shellcheck disable=SC2329 # Invoked indirectly by the EXIT trap.
 cleanup() {
@@ -47,7 +50,7 @@ stamp=$(date -v-30d +%Y%m%d%H%M 2>/dev/null || date -d '30 days ago' +%Y%m%d%H%M
 age() { find "$1" -exec touch -h -t "$stamp" {} + 2>/dev/null; }
 
 # Stub lsof: prints `n<path>` for every line of $bin/open, or fails when $bin/lsof-fail exists.
-cat > "${bin}/lsof" <<EOF
+cat >"${bin}/lsof" <<EOF
 #!/bin/sh
 [ -e '${bin}/lsof-fail' ] && exit 1
 printf 'p1\nn/dev/null\n'
@@ -57,7 +60,7 @@ EOF
 # Stub gh: answers the search with one hit when its query names a folder listed in $bin/links and
 # none otherwise; fails when $bin/gh-fail exists; reports an incomplete search when
 # $bin/gh-incomplete exists. Every query is appended to $bin/queries.
-cat > "${bin}/gh" <<EOF
+cat >"${bin}/gh" <<EOF
 #!/bin/sh
 [ -e '${bin}/gh-fail' ] && exit 1
 q=''
@@ -89,7 +92,7 @@ fixture() {
   shift
   for r in "$@"; do
     mkdir -p "${home}/automations/${a}/evidence/${r}/sub" &&
-      printf 'proof\n' > "${home}/automations/${a}/evidence/${r}/sub/file" || exit 2
+      printf 'proof\n' >"${home}/automations/${a}/evidence/${r}/sub/file" || exit 2
   done
 }
 reset() {
@@ -120,16 +123,16 @@ fixture eng a1 a2 a3 a4 a5 # one full batch of old, unlinked folders: removed
 fixture eng young          # written now: kept
 fixture other held         # a process uses it: kept
 fixture other zz-linked    # an open issue names it, alone in the last batch: kept
-mkdir -p "${tmp}/elsewhere/target" && printf 'x\n' > "${tmp}/elsewhere/target/file"
+mkdir -p "${tmp}/elsewhere/target" && printf 'x\n' >"${tmp}/elsewhere/target/file"
 fixture linkhome x
 rm -rf -- "${home}/automations/linkhome/evidence"
-ln -s "${tmp}/elsewhere" "${home}/automations/linkhome/evidence" # evidence is a link: not followed
-mkdir -p "$(ev eng 'bad name')" && printf 'x\n' > "$(ev eng 'bad name')/f" # unsafe name: kept
+ln -s "${tmp}/elsewhere" "${home}/automations/linkhome/evidence"          # evidence is a link: not followed
+mkdir -p "$(ev eng 'bad name')" && printf 'x\n' >"$(ev eng 'bad name')/f" # unsafe name: kept
 age "$home"
 age "${tmp}/elsewhere"
-printf 'fresh\n' > "$(ev eng young)/sub/file"
-printf '%s\n' "$(ev other held)/sub/file" > "${bin}/open"
-printf 'zz-linked\n' > "${bin}/links"
+printf 'fresh\n' >"$(ev eng young)/sub/file"
+printf '%s\n' "$(ev other held)/sub/file" >"${bin}/open"
+printf 'zz-linked\n' >"${bin}/links"
 
 out=$(run dry-run)
 rc=$?
@@ -153,7 +156,7 @@ if [ -d "$(ev other zz-linked)" ] && grep -q 'linked=1 ' <<<"$out"; then ok 'a f
 if [ -f "${tmp}/elsewhere/target/file" ]; then ok 'a symbolic-link evidence folder is not followed'; else fail 'the target of an evidence link was removed'; fi
 if [ -d "$(ev eng 'bad name')" ]; then ok 'an unsafe folder name is kept'; else fail 'an unsafe folder name was removed'; fi
 q1=$(sed -n 1p "${bin}/queries" 2>/dev/null)
-if [ "$(wc -l < "${bin}/queries" | tr -d ' ')" = 2 ] && [ "$q1" = 'org:devantler-tech is:open "a1" OR "a2" OR "a3" OR "a4" OR "a5"' ]; then
+if [ "$(wc -l <"${bin}/queries" | tr -d ' ')" = 2 ] && [ "$q1" = 'org:devantler-tech is:open "a1" OR "a2" OR "a3" OR "a4" OR "a5"' ]; then
   ok 'names are searched five to a query in the organisation, open items only, oldest first'
 else
   fail "unexpected search queries: $(cat "${bin}/queries" 2>/dev/null)"
@@ -163,7 +166,7 @@ fi
 reset
 fixture eng b1 b2 b3
 age "$home"
-printf 'b2\n' > "${bin}/links"
+printf 'b2\n' >"${bin}/links"
 out=$(run apply)
 rc=$?
 if [ "$rc" -eq 0 ] && [ -d "$(ev eng b1)" ] && [ -d "$(ev eng b3)" ] && grep -q 'linked=3 ' <<<"$out"; then

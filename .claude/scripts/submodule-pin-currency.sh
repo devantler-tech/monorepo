@@ -41,27 +41,36 @@ sub=""
 branch=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --branch)
-      [ "$#" -ge 2 ] || { usage; exit 2; }
-      branch="$2"
-      shift 2
-      ;;
-    -h | --help)
+  --branch)
+    [ "$#" -ge 2 ] || {
       usage
       exit 2
-      ;;
-    -*)
+    }
+    branch="$2"
+    shift 2
+    ;;
+  -h | --help)
+    usage
+    exit 2
+    ;;
+  -*)
+    usage
+    exit 2
+    ;;
+  *)
+    [ -z "$sub" ] || {
       usage
       exit 2
-      ;;
-    *)
-      [ -z "$sub" ] || { usage; exit 2; }
-      sub="$1"
-      shift
-      ;;
+    }
+    sub="$1"
+    shift
+    ;;
   esac
 done
-[ -n "$sub" ] || { usage; exit 2; }
+[ -n "$sub" ] || {
+  usage
+  exit 2
+}
 
 # Strip a trailing slash so `platform/` and `platform` name the same submodule.
 sub="${sub%/}"
@@ -139,7 +148,7 @@ shq() {
 behind="$(git -C "$subabs" rev-list --count "${pin}..${tip}" 2>/dev/null)" ||
   die_unknown "cannot count $pin..origin/$branch in $sub"
 case "$behind" in
-  '' | *[!0-9]*) die_unknown "non-numeric commit count for $sub" ;;
+'' | *[!0-9]*) die_unknown "non-numeric commit count for $sub" ;;
 esac
 
 printf 'submodule        : %s\n' "$sub"

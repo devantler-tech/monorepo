@@ -36,7 +36,10 @@ trap on_exit EXIT
 
 fails=0
 asserts=0
-note_fail() { echo "FAIL: $1" >&2; fails=$((fails + 1)); }
+note_fail() {
+  echo "FAIL: $1" >&2
+  fails=$((fails + 1))
+}
 pass() { echo "ok   $1"; }
 
 # The stub answers `kubectl --context prod-ctx --request-timeout=<t> get --raw <reader proxy>/<path>`
@@ -94,9 +97,11 @@ index() {
     printf '\t\t\t\t\t<tr class="file">\n\t\t\t\t\t\t<td>\n\t\t\t\t\t\t</td>\n\t\t\t\t\t\t<td>\n'
     printf '\t\t\t\t\t\t\t<span class="name"><a href="%s">%s</a></span>\n' "$e" "$e"
     case "$e" in
-      */) printf '\t\t\t\t\t\t\t<a class="zip" href="%s?download=zip" title="Download folder as .zip">\n\t\t\t\t\t\t\t</a>\n' "$e"
-          printf '\t\t\t\t\t\t</td>\n\t\t\t\t\t\t<td data-order="-1">&mdash;</td>\n' ;;
-      *) printf '\t\t\t\t\t\t</td>\n\t\t\t\t\t\t<td data-order="42"><size>42</size></td>\n' ;;
+    */)
+      printf '\t\t\t\t\t\t\t<a class="zip" href="%s?download=zip" title="Download folder as .zip">\n\t\t\t\t\t\t\t</a>\n' "$e"
+      printf '\t\t\t\t\t\t</td>\n\t\t\t\t\t\t<td data-order="-1">&mdash;</td>\n'
+      ;;
+    *) printf '\t\t\t\t\t\t</td>\n\t\t\t\t\t\t<td data-order="42"><size>42</size></td>\n' ;;
     esac
     printf '\t\t\t\t\t\t<td class="hideable"><time datetime="2026-11-09T03:00:00Z">2026-11-09T03:00:00Z</time></td>\n\t\t\t\t\t\t<td class="hideable"></td>\n\t\t\t\t\t</tr>\n'
   done
@@ -110,7 +115,7 @@ index() {
 # and the placeholder row the page's filter shows.
 index_v176() {
   local e dirs=0 files=0
-  for e in "$@"; do case "$e" in */) dirs=$((dirs + 1)) ;; *) files=$((files + 1)) ;; esac; done
+  for e in "$@"; do case "$e" in */) dirs=$((dirs + 1)) ;; *) files=$((files + 1)) ;; esac done
   printf '<!DOCTYPE html>\n<html>\n\t<head>\n\t\t<title>/</title>\n\t\t<meta charset="utf-8">\n\t</head>\n\t<body>\n'
   printf '\t\t<header>\n\t\t\t<div class="eyebrow">Folder path</div>\n\t\t\t<h1><a href="../">/</a>\n'
   printf '\t\t\t\t<a class="zip-root" href="?download=zip" title="Download root as .zip"><svg><use href="#zip-folder"></use></svg></a>\n\t\t\t</h1>\n\t\t</header>\n'
@@ -123,13 +128,17 @@ index_v176() {
   printf '\t\t\t\t\t\t\t<tr class="goup"><td class="name"><a href="..">Go up</a></td><td class="size">&mdash;</td><td class="time">&mdash;</td></tr>\n'
   for e in "$@"; do
     case "$e" in
-      */) printf '\t\t\t\t\t\t\t<tr class="file dir" data-size="0" data-time="2026-11-09 03:00:00 +0000 UTC">\n'
-          printf '\t\t\t\t\t\t\t\t<td class="name"><svg><use href="#folder"></use></svg><a href="./%s">%s</a>\n' "$e" "$e"
-          printf '\t\t\t\t\t\t\t\t\t<a class="zip" href="./%s?download=zip" title="Download folder as .zip"><svg><use href="#zip-folder"></use></svg></a>\n' "$e"
-          printf '\t\t\t\t\t\t\t\t</td>\n\t\t\t\t\t\t\t\t<td class="size">&mdash;</td>\n' ;;
-      *) printf '\t\t\t\t\t\t\t<tr class="file" data-size="42" data-time="2026-11-09 03:00:00 +0000 UTC">\n'
-         printf '\t\t\t\t\t\t\t\t<td class="name"><svg><use href="#file"></use></svg><a href="./%s">%s</a>\n' "$e" "$e"
-         printf '\t\t\t\t\t\t\t\t</td>\n\t\t\t\t\t\t\t\t<td class="size"><size>42</size></td>\n' ;;
+    */)
+      printf '\t\t\t\t\t\t\t<tr class="file dir" data-size="0" data-time="2026-11-09 03:00:00 +0000 UTC">\n'
+      printf '\t\t\t\t\t\t\t\t<td class="name"><svg><use href="#folder"></use></svg><a href="./%s">%s</a>\n' "$e" "$e"
+      printf '\t\t\t\t\t\t\t\t\t<a class="zip" href="./%s?download=zip" title="Download folder as .zip"><svg><use href="#zip-folder"></use></svg></a>\n' "$e"
+      printf '\t\t\t\t\t\t\t\t</td>\n\t\t\t\t\t\t\t\t<td class="size">&mdash;</td>\n'
+      ;;
+    *)
+      printf '\t\t\t\t\t\t\t<tr class="file" data-size="42" data-time="2026-11-09 03:00:00 +0000 UTC">\n'
+      printf '\t\t\t\t\t\t\t\t<td class="name"><svg><use href="#file"></use></svg><a href="./%s">%s</a>\n' "$e" "$e"
+      printf '\t\t\t\t\t\t\t\t</td>\n\t\t\t\t\t\t\t\t<td class="size"><size>42</size></td>\n'
+      ;;
     esac
     printf '\t\t\t\t\t\t\t\t<td class="time"><time datetime="2026-11-09 03:00:00 +0000 UTC">2026-11-09 03:00:00 &#43;0000 UTC</time></td>\n\t\t\t\t\t\t\t</tr>\n'
   done
@@ -214,8 +223,8 @@ role_store() {
   "$index_fn" 2026-11-09/ >"$1/runs_"
   "$index_fn" report-161500.md transcript-161500.jsonl.gz >"$1/runs_2026-11-09_"
   printf '# kagent run 2026-11-09 16:15:00Z\n\n- Harness: codex\n' >"$1/runs_2026-11-09_report-161500.md"
-  printf '{"timestamp":"2026-11-09T16:15:01Z","type":"session_meta","payload":{}}\n' \
-    | gzip -c >"$1/runs_2026-11-09_transcript-161500.jsonl.gz"
+  printf '{"timestamp":"2026-11-09T16:15:01Z","type":"session_meta","payload":{}}\n' |
+    gzip -c >"$1/runs_2026-11-09_transcript-161500.jsonl.gz"
 }
 # exact_request <label> <request line> — that exact request reached a store
 exact_request() {
@@ -234,25 +243,35 @@ bash -n "$reader" || note_fail "the reader does not parse"
 
 # ── usage ─────────────────────────────────────────────────────────────────────
 scenario usage
-run; expect "no mode is a usage error" 2 - "a mode is required"
-run fetch; expect "an unknown mode is a usage error" 2 - "unknown mode"
-run list --bogus 's3cr3t-value'; expect "an unknown argument is a usage error" 2 - "unknown argument"
+run
+expect "no mode is a usage error" 2 - "a mode is required"
+run fetch
+expect "an unknown mode is a usage error" 2 - "unknown mode"
+run list --bogus 's3cr3t-value'
+expect "an unknown argument is a usage error" 2 - "unknown argument"
 absent "an unknown argument's value is never echoed" 's3cr3t-value'
-run report; expect "report needs a run date" 2 - "needs a run date"
-run report ../../etc; expect "a run date that is not a date is refused" 2 - "real date"
-run transcript 2026-02-30; expect "an impossible calendar date is refused" 2 - "real date"
-run liveness --max-age-days 0; expect "a zero age window is refused" 2 - "at least 1"
-run liveness --today 2026-13-01; expect "an impossible --today is refused" 2 - "real date"
+run report
+expect "report needs a run date" 2 - "needs a run date"
+run report ../../etc
+expect "a run date that is not a date is refused" 2 - "real date"
+run transcript 2026-02-30
+expect "an impossible calendar date is refused" 2 - "real date"
+run liveness --max-age-days 0
+expect "a zero age window is refused" 2 - "at least 1"
+run liveness --today 2026-13-01
+expect "an impossible --today is refused" 2 - "real date"
 asserts=$((asserts + 1))
 if [ -z "$(requests)" ]; then pass "no usage error reads the store"; else note_fail "a usage error read the store: $(requests)"; fi
-run --help; expect "help prints the usage" 0 "USAGE"
+run --help
+expect "help prints the usage" 0 "USAGE"
 
 # ── list ──────────────────────────────────────────────────────────────────────
 scenario list-healthy
 run list
 expect "list prints the run dates" 0 "2026-11-08"
 asserts=$((asserts + 1))
-if [ "$out" = "$(printf '2026-11-08\n2026-11-09')" ]; then pass "list prints every run once, oldest first"
+if [ "$out" = "$(printf '2026-11-08\n2026-11-09')" ]; then
+  pass "list prints every run once, oldest first"
 else note_fail "list order or content: $out"; fi
 asserts=$((asserts + 1))
 if [ "$(requests)" = "$(printf -- '--request-timeout=30s \n--request-timeout=30s runs/')" ]; then
@@ -373,7 +392,8 @@ scenario v176-list
 run list
 expect "a v1.76 index lists the run dates" 0 "2026-11-08"
 asserts=$((asserts + 1))
-if [ "$out" = "$(printf '2026-11-08\n2026-11-09')" ]; then pass "a v1.76 index lists every run once, without its ./ prefix"
+if [ "$out" = "$(printf '2026-11-08\n2026-11-09')" ]; then
+  pass "a v1.76 index lists every run once, without its ./ prefix"
 else note_fail "v1.76 list order or content: $out"; fi
 
 scenario v176-files
@@ -525,7 +545,8 @@ scenario files
 run report 2026-11-09
 expect "report prints the run's report" 0 "shipped one PR"
 asserts=$((asserts + 1))
-if [ "$out" = "$(cat "$FAKE/runs_2026-11-09_report.md")" ]; then pass "report prints the file unchanged"
+if [ "$out" = "$(cat "$FAKE/runs_2026-11-09_report.md")" ]; then
+  pass "report prints the file unchanged"
 else note_fail "report content changed: $out"; fi
 run transcript 2026-11-09
 expect "transcript prints the run's transcript" 0 '{"type":"assistant","message":"done"}'
@@ -586,10 +607,14 @@ expect "liveness refuses an invalid run time in the store" 2 "UNKNOWN reason=run
 # Every provider's runs land in their role's store, and the two role stores are the only stores:
 # the lane's first store is retired.
 scenario stores
-run list --store bogus; expect "an unknown store is a usage error" 2 - "--store needs one of"
-run list --store first; expect "the retired first store is a usage error" 2 - "--store needs one of"
-run list --store; expect "--store without a value is a usage error" 2 - "--store needs one of"
-run list --store agentic-engineer --store agent-improver; expect "two stores are a usage error" 2 - "--store needs one of"
+run list --store bogus
+expect "an unknown store is a usage error" 2 - "--store needs one of"
+run list --store first
+expect "the retired first store is a usage error" 2 - "--store needs one of"
+run list --store
+expect "--store without a value is a usage error" 2 - "--store needs one of"
+run list --store agentic-engineer --store agent-improver
+expect "two stores are a usage error" 2 - "--store needs one of"
 run liveness --store agent-improver --agents-md "$FAKE/AGENTS.md"
 expect "liveness refuses --store, since it reads both role stores" 2 - "liveness reads both role stores"
 asserts=$((asserts + 1))
@@ -680,7 +705,8 @@ index report-161500.md transcript-161500.jsonl.gz transcript-161500/ report-0900
 run transcript 2026-11-09/161500
 expect "a gzipped transcript is read" 0 '{"type":"user","message":"evening"}'
 asserts=$((asserts + 1))
-if [ "$out" = '{"type":"user","message":"evening"}' ]; then pass "a gzipped transcript prints decompressed and nothing else"
+if [ "$out" = '{"type":"user","message":"evening"}' ]; then
+  pass "a gzipped transcript prints decompressed and nothing else"
 else note_fail "gzipped transcript output: $out"; fi
 run subagents 2026-11-09/161500
 expect "a gzipped subagent transcript is listed by its stored name" 0 "agent-d1e2.jsonl.gz"
@@ -870,7 +896,8 @@ cadence_md '1 run/day; suspended' >"$FAKE/AGENTS.md"
 live
 expect "a suspended lane is NOT-SCHEDULED, not producing and not down" 2 "KAGENT-LANE=NOT-SCHEDULED"
 asserts=$((asserts + 1))
-if [ -z "$(requests)" ]; then pass "a suspended lane's liveness does not read the store"
+if [ -z "$(requests)" ]; then
+  pass "a suspended lane's liveness does not read the store"
 else note_fail "a suspended lane's liveness read the store: $(requests)"; fi
 
 scenario live-no-row
@@ -932,17 +959,27 @@ scenario resolve-twice
 lift_reads "$FAKE/lifted.sh"
 asserts=$((asserts + 1))
 lifted=$(grep -cE '^(classify|resolve_context|store_get)\(\) \{$' "$FAKE/lifted.sh" || true)
-if [ "$lifted" = 3 ]; then pass "the three read functions are lifted from the reader"
+if [ "$lifted" = 3 ]; then
+  pass "the three read functions are lifted from the reader"
 else note_fail "lifted $lifted of the 3 read functions; the cases below prove nothing"; fi
 touch "$FAKE/config.fail"
-set +e; out=$(bash "$FAKE/lifted.sh" 2>"$tmp/err"); rc=$?; set -e; err=$(cat "$tmp/err")
+set +e
+out=$(bash "$FAKE/lifted.sh" 2>"$tmp/err")
+rc=$?
+set -e
+err=$(cat "$tmp/err")
 expect "a failed context resolution fails the first read" 0 "read 1 failed: no-prod-context"
 expect "a read after a failed context resolution is still refused, as no prod context" 0 "read 2 failed: no-prod-context"
 asserts=$((asserts + 1))
-if [ ! -e "$FAKE/contexts" ]; then pass "no read after a failed context resolution reaches kubectl"
+if [ ! -e "$FAKE/contexts" ]; then
+  pass "no read after a failed context resolution reaches kubectl"
 else note_fail "kubectl was called after a failed context resolution: $(cat "$FAKE/contexts")"; fi
 rm -f "$FAKE/config.fail" "$FAKE/config.calls" "$FAKE/contexts"
-set +e; out=$(bash "$FAKE/lifted.sh" 2>"$tmp/err"); rc=$?; set -e; err=$(cat "$tmp/err")
+set +e
+out=$(bash "$FAKE/lifted.sh" 2>"$tmp/err")
+rc=$?
+set -e
+err=$(cat "$tmp/err")
 expect "a resolved context serves the first read" 0 "read 1 ok"
 expect "a resolved context serves a later read" 0 "read 2 ok"
 asserts=$((asserts + 1))
@@ -958,7 +995,8 @@ set +e
 PATH="$FAKE/bin:$PATH" KUBECTL="$tmp/kubectl" bash "$reader" liveness --agents-md "$FAKE/AGENTS.md" >"$tmp/out" 2>"$tmp/err"
 rc=$?
 set -e
-out=$(cat "$tmp/out"); err=$(cat "$tmp/err")
+out=$(cat "$tmp/out")
+err=$(cat "$tmp/err")
 expect "a clock that cannot be read is UNKNOWN, never a verdict" 2 "KAGENT-LANE=UNKNOWN reason=no-usable-clock"
 
 if [ "$fails" -ne 0 ]; then

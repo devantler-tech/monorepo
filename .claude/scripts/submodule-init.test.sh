@@ -22,7 +22,8 @@ test_run_finished=0
 # bash 3.2 can report a set -e abort inside an EXIT trap as exit 0, so require completion.
 on_test_exit() {
   local status=$?
-  chmod -R u+rwx "$tmp" 2>/dev/null; rm -rf "$tmp"
+  chmod -R u+rwx "$tmp" 2>/dev/null
+  rm -rf "$tmp"
   if [ "${test_run_finished}" != 1 ]; then
     echo "submodule-init.test.sh: aborted before finishing; reporting failure rather than a clean pass" >&2
     [ "${status}" != 0 ] || status=1
@@ -190,7 +191,7 @@ same_dir_rc() (
 # `same_dir` at all, command-not-found exits non-zero and every "compare UNEQUAL" assertion below
 # would report PASS against nothing. Pin that the helper is really there first.
 # shellcheck source=/dev/null
-( . "$helper" >/dev/null 2>&1 && declare -f same_dir >/dev/null ) && ok=yes || ok=no
+(. "$helper" >/dev/null 2>&1 && declare -f same_dir >/dev/null) && ok=yes || ok=no
 report "same_dir: helper is defined when the script is sourced (guards the controls below)" "$ok"
 
 same_dir_rc "$real" "$alias_link" && ok=yes || ok=no
@@ -536,7 +537,6 @@ report "parent-escape negative control: a properly initialised submodule still r
   "$([[ $rc -eq 0 ]] && echo yes || echo no)" "rc=$rc $out"
 report "parent-escape negative control: its core.worktree is still pinned to the submodule's own path" \
   "$([[ "$(git config -f "$c15b/super/.git/modules/sub/config.worktree" core.worktree 2>/dev/null || true)" == "$(abspath "$c15b/super/sub")" ]] && echo yes || echo no)"
-
 
 # 15c. The second guard, and why it is not redundant with the `.git`-existence check: a `.git` that
 #      EXISTS but points at the superproject passes that check while still resolving outward. Same
@@ -1597,7 +1597,7 @@ c67_from="$(git -C "$c67/super" rev-parse HEAD)"
   git add .gitmodules
   git commit -q -m "remove sub"
   mkdir -p sub
-  echo "dirty" > sub/untracked.txt
+  echo "dirty" >sub/untracked.txt
 )
 out="$(cd "$c67/super" && "$helper" --sync "$c67_from" 2>&1)" && rc=0 || rc=$?
 report "sync: abort on dirty removed submodule preserves non-zero exit code" \
@@ -1689,7 +1689,8 @@ exit_case "init: .gitmodules registers nothing while the index records a gitlink
 
 # Codex on #3724, round 4: a failed superproject lookup must not read as "top-level repository".
 c75_shim="$tmp/c75-shim"
-mkdir -p "$c75_shim"; c75_git="$(command -v git)"
+mkdir -p "$c75_shim"
+c75_git="$(command -v git)"
 cat >"$c75_shim/git" <<EOF
 #!/usr/bin/env bash
 if [[ "\$*" == "rev-parse --show-superproject-working-tree" ]]; then exit 128; fi

@@ -33,7 +33,10 @@ trap cleanup EXIT
 
 fails=0
 pass() { echo "  ok   $1"; }
-fail() { echo "  FAIL $1" >&2; fails=$((fails + 1)); }
+fail() {
+  echo "  FAIL $1" >&2
+  fails=$((fails + 1))
+}
 check() { # <name> <condition-result yes|no> [detail]
   if [ "$2" = yes ]; then pass "$1"; else fail "$1${3:+ — $3}"; fi
 }

@@ -27,7 +27,10 @@ cleanup() {
   exit "$rc"
 }
 trap cleanup EXIT
-fail() { echo "test-partitions test: $*" >&2; exit 1; }
+fail() {
+  echo "test-partitions test: $*" >&2
+  exit 1
+}
 [ -r "$driver" ] || fail 'partition driver is missing'
 cat >"$tmp/suite" <<'SUITE'
 #!/usr/bin/env bash
@@ -92,7 +95,10 @@ if [ "$rc" -ne 0 ] || [ "$(grep -c '^CASE ' "$tmp/out")" -ne 5 ]; then
 fi
 grep -q 'cases=5 completed=5 jobs=1' "$tmp/out" || fail 'serial coverage receipt missing'
 BARRIER=1 run --jobs 4
-[ "$rc" -eq 0 ] || { cat "$tmp/err" >&2; fail 'parallel positive control failed'; }
+[ "$rc" -eq 0 ] || {
+  cat "$tmp/err" >&2
+  fail 'parallel positive control failed'
+}
 grep -q 'cases=5 completed=5 jobs=4' "$tmp/out" || fail 'parallel coverage receipt missing'
 awk '$1=="start" { if (++n > max) max=n } $1=="done" { n-- }
   END { exit !(max==4 && n==0) }' "$tmp/state/activity" || fail 'actual concurrency was not four'
@@ -114,18 +120,24 @@ for jobs in 0 5 -1 nope; do
 done
 
 # Interrupt the parent after four writers start. Cleanup must wait for all four.
-rm -rf "$tmp/state"; mkdir -p "$tmp/state/temp"
+rm -rf "$tmp/state"
+mkdir -p "$tmp/state/temp"
 STATE="$tmp/state" DELAY=0.2 TMPDIR="$tmp/state/temp" \
   bash "$driver" --suite "$tmp/suite" >"$tmp/out" 2>"$tmp/err" &
 parent=$!
 tries=0
 until [ -f "$tmp/state/started.t_a" ] && [ -f "$tmp/state/started.t_d" ]; do
   tries=$((tries + 1))
-  if [ "$tries" -gt 200 ]; then kill -TERM "$parent"; wait "$parent" || true; fail 'interrupt fixture did not start'; fi
+  if [ "$tries" -gt 200 ]; then
+    kill -TERM "$parent"
+    wait "$parent" || true
+    fail 'interrupt fixture did not start'
+  fi
   sleep 0.01
 done
 kill -TERM "$parent"
-rc=0; wait "$parent" || rc=$?
+rc=0
+wait "$parent" || rc=$?
 [ "$rc" -eq 2 ] || fail 'interrupted driver was not UNKNOWN'
 [ -z "$(find "$tmp/state" -name 'active.*')" ] || fail 'interrupted driver left a writer'
 [ -z "$(find "$tmp/state/temp" -mindepth 1 -maxdepth 1)" ] || fail 'interrupted driver leaked scratch'

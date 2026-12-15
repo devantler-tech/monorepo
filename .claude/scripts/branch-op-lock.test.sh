@@ -33,7 +33,10 @@ trap on_test_exit EXIT
 
 failures=0
 pass() { printf 'ok   — %s\n' "$1"; }
-fail() { printf 'FAIL — %s\n' "$1"; failures=$(( failures + 1 )); }
+fail() {
+  printf 'FAIL — %s\n' "$1"
+  failures=$((failures + 1))
+}
 
 check() {
   local desc="$1" expected="$2" actual="$3"
@@ -66,7 +69,10 @@ lockdir=$(branch_op_lock_dir "$repo")
 token=$(branch_op_lock_acquire "$repo" 5)
 check "acquire exits 0 / returns token" "1" "$([[ -n "$token" ]] && echo 1 || echo 0)"
 check "lock dir exists while held" "1" "$([[ -d "$lockdir" ]] && echo 1 || echo 0)"
-check "release exits 0" "0" "$(branch_op_lock_release "$repo" "$token" >/dev/null 2>&1; echo $?)"
+check "release exits 0" "0" "$(
+  branch_op_lock_release "$repo" "$token" >/dev/null 2>&1
+  echo $?
+)"
 check "lock dir gone after release" "0" "$([[ -d "$lockdir" ]] && echo 1 || echo 0)"
 
 # ---------------------------------------------------------------------------
@@ -142,7 +148,7 @@ check "worktree exists after serialised add" "1" "$([[ -d "$wt_path" ]] && echo 
 
 hold_end=$(cat "$tmp/cleanup_hold_end")
 add_done=$(cat "$tmp/add_done")
-if (( add_done >= hold_end )); then
+if ((add_done >= hold_end)); then
   pass "worktree-add finished only after cleanup released the lock"
 else
   fail "worktree-add finished ($add_done) before cleanup release ($hold_end) — overlap"
@@ -154,9 +160,15 @@ bash "$script_dir/worktree-remove.sh" "$repo" "$wt_path" >/dev/null 2>&1 || true
 # run subcommand wraps an arbitrary command.
 # ---------------------------------------------------------------------------
 check "run wraps true" "0" \
-  "$(bash "$lock_tool" run "$repo" --timeout-sec 5 -- true >/dev/null 2>&1; echo $?)"
+  "$(
+    bash "$lock_tool" run "$repo" --timeout-sec 5 -- true >/dev/null 2>&1
+    echo $?
+  )"
 check "run propagates failure" "7" \
-  "$(bash "$lock_tool" run "$repo" --timeout-sec 5 -- bash -c 'exit 7' >/dev/null 2>&1; echo $?)"
+  "$(
+    bash "$lock_tool" run "$repo" --timeout-sec 5 -- bash -c 'exit 7' >/dev/null 2>&1
+    echo $?
+  )"
 check "lock not left behind after run" "0" "$([[ -d "$lockdir" ]] && echo 1 || echo 0)"
 
 # ---------------------------------------------------------------------------
@@ -168,8 +180,10 @@ cli_token=$(bash "$lock_tool" acquire "$repo" --timeout-sec 5)
 # still-held lock by rewriting pid to our live shell before release.
 printf '%s\n' "$$" >"$lockdir/pid"
 check "CLI release with token exits 0" "0" \
-  "$(bash "$lock_tool" release "$repo" --token "$cli_token" >/dev/null 2>&1; echo $?)"
-
+  "$(
+    bash "$lock_tool" release "$repo" --token "$cli_token" >/dev/null 2>&1
+    echo $?
+  )"
 
 # ---------------------------------------------------------------------------
 # Codex P1/P2 findings (t1139): staleness must not reap a LIVE or a HALF-WRITTEN
@@ -187,20 +201,27 @@ stale_lockdir=$(branch_op_lock_dir "$stale_repo")
 
 # (1) A LIVE same-host supervised holder whose recorded start time still matches is never stale, even
 #     far past the TTL.
-rm -rf "$stale_lockdir"; mkdir -p "$stale_lockdir"
+rm -rf "$stale_lockdir"
+mkdir -p "$stale_lockdir"
 printf '%s\n' "$$" >"$stale_lockdir/pid"
 printf '%s\n' "$(uname -n)" >"$stale_lockdir/host"
 printf '%s\n' "supervised" >"$stale_lockdir/pid_mode"
 printf '%s\n' "$(_branch_op_lock_pid_start "$$")" >"$stale_lockdir/pid_start"
-printf '%s\n' "$(( $(date -u +%s) - 99999 ))" >"$stale_lockdir/acquired_epoch"
+printf '%s\n' "$(($(date -u +%s) - 99999))" >"$stale_lockdir/acquired_epoch"
 check "live same-host supervised holder is NOT stale past TTL" "1" \
-  "$(_branch_op_lock_is_stale "$stale_lockdir" 600; echo $?)"
+  "$(
+    _branch_op_lock_is_stale "$stale_lockdir" 600
+    echo $?
+  )"
 
 # (1a) PID REUSE (monorepo#2867): the recorded PID is alive but now belongs to a DIFFERENT process, so
 #      its start time no longer matches the holder's. `kill -0` alone kept this lock forever.
 printf '%s\n' "Thu Jan  1 00:00:00 1970" >"$stale_lockdir/pid_start"
 check "a live but RECYCLED pid (start-time mismatch) IS stale" "0" \
-  "$(_branch_op_lock_is_stale "$stale_lockdir" 600; echo $?)"
+  "$(
+    _branch_op_lock_is_stale "$stale_lockdir" 600
+    echo $?
+  )"
 
 # (1b) No recorded start time (a lock written by the script before this field existed): the holder is
 #      live, and a live holder's critical section may legitimately outlast the TTL, so it is kept
@@ -208,7 +229,10 @@ check "a live but RECYCLED pid (start-time mismatch) IS stale" "0" \
 #      at most a transitional wait on a recycled PID, which has a documented manual recovery.
 rm -f "$stale_lockdir/pid_start"
 check "live pid with NO recorded start time is NOT stale past TTL" "1" \
-  "$(_branch_op_lock_is_stale "$stale_lockdir" 600; echo $?)"
+  "$(
+    _branch_op_lock_is_stale "$stale_lockdir" 600
+    echo $?
+  )"
 
 # (1b'') The recorded start time exists but THIS reading fails (a transient `ps` failure). Unproven is
 #       not recycled, so the live holder is kept past the TTL rather than reaped.
@@ -216,23 +240,31 @@ printf '%s\n' "$(_branch_op_lock_pid_start "$$")" >"$stale_lockdir/pid_start"
 check "live pid whose start time cannot be read now is NOT stale past TTL" "1" \
   "$(
     _branch_op_lock_pid_start() { return 1; }
-    _branch_op_lock_is_stale "$stale_lockdir" 600; echo $?
+    _branch_op_lock_is_stale "$stale_lockdir" 600
+    echo $?
   )"
 
 # (1b') The recorded start time must not depend on the reader's timezone. `ps -o lstart=` prints local
 #       time, so a holder that recorded under one TZ and a waiter judging under another would see two
 #       different strings for the SAME live process and reclaim an actively held lock.
-rm -rf "$stale_lockdir"; mkdir -p "$stale_lockdir"
+rm -rf "$stale_lockdir"
+mkdir -p "$stale_lockdir"
 printf '%s\n' "$$" >"$stale_lockdir/pid"
 printf '%s\n' "$(uname -n)" >"$stale_lockdir/host"
 printf '%s\n' "supervised" >"$stale_lockdir/pid_mode"
 printf '%s\n' "$(TZ=UTC _branch_op_lock_pid_start "$$")" >"$stale_lockdir/pid_start"
-printf '%s\n' "$(( $(date -u +%s) - 99999 ))" >"$stale_lockdir/acquired_epoch"
+printf '%s\n' "$(($(date -u +%s) - 99999))" >"$stale_lockdir/acquired_epoch"
 check "a live holder recorded under TZ=UTC is NOT stale when judged under another TZ" "1" \
-  "$(TZ=America/New_York _branch_op_lock_is_stale "$stale_lockdir" 600; echo $?)"
+  "$(
+    TZ=America/New_York _branch_op_lock_is_stale "$stale_lockdir" 600
+    echo $?
+  )"
 check "…nor when the holder recorded under another TZ and the waiter judges under UTC" "1" \
-  "$(printf '%s\n' "$(TZ=Asia/Tokyo _branch_op_lock_pid_start "$$")" >"$stale_lockdir/pid_start"
-     TZ=UTC _branch_op_lock_is_stale "$stale_lockdir" 600; echo $?)"
+  "$(
+    printf '%s\n' "$(TZ=Asia/Tokyo _branch_op_lock_pid_start "$$")" >"$stale_lockdir/pid_start"
+    TZ=UTC _branch_op_lock_is_stale "$stale_lockdir" 600
+    echo $?
+  )"
 
 # (1c) A real supervised acquisition records the holder's start time, so (1) is the path it takes.
 rm -rf "$stale_lockdir"
@@ -242,37 +274,55 @@ check "supervised acquire records the holder start time" "$(_branch_op_lock_pid_
 branch_op_lock_release "$stale_repo" "$start_token" >/dev/null 2>&1 || true
 
 # (2) A DEAD same-host supervised holder still IS stale — the recovery path must survive fix (1).
-rm -rf "$stale_lockdir"; mkdir -p "$stale_lockdir"
-dead_pid=$(bash -c 'echo $$')          # exited before we read it
+rm -rf "$stale_lockdir"
+mkdir -p "$stale_lockdir"
+dead_pid=$(bash -c 'echo $$') # exited before we read it
 printf '%s\n' "$dead_pid" >"$stale_lockdir/pid"
 printf '%s\n' "$(uname -n)" >"$stale_lockdir/host"
 printf '%s\n' "supervised" >"$stale_lockdir/pid_mode"
 printf '%s\n' "$(date -u +%s)" >"$stale_lockdir/acquired_epoch"
 check "dead same-host supervised holder IS stale" "0" \
-  "$(_branch_op_lock_is_stale "$stale_lockdir" 600; echo $?)"
+  "$(
+    _branch_op_lock_is_stale "$stale_lockdir" 600
+    echo $?
+  )"
 
 # (3) A DETACHED lock is not reaped for a dead pid — the CLI `acquire` process exits by design.
-rm -rf "$stale_lockdir"; mkdir -p "$stale_lockdir"
+rm -rf "$stale_lockdir"
+mkdir -p "$stale_lockdir"
 printf '%s\n' "$dead_pid" >"$stale_lockdir/pid"
 printf '%s\n' "$(uname -n)" >"$stale_lockdir/host"
 printf '%s\n' "detached" >"$stale_lockdir/pid_mode"
 printf '%s\n' "$(date -u +%s)" >"$stale_lockdir/acquired_epoch"
 check "detached lock with dead pid is NOT stale inside TTL" "1" \
-  "$(_branch_op_lock_is_stale "$stale_lockdir" 600; echo $?)"
+  "$(
+    _branch_op_lock_is_stale "$stale_lockdir" 600
+    echo $?
+  )"
 
 # (4) …but a detached lock past its TTL still IS recoverable.
-printf '%s\n' "$(( $(date -u +%s) - 99999 ))" >"$stale_lockdir/acquired_epoch"
+printf '%s\n' "$(($(date -u +%s) - 99999))" >"$stale_lockdir/acquired_epoch"
 check "detached lock past TTL IS stale" "0" \
-  "$(_branch_op_lock_is_stale "$stale_lockdir" 600; echo $?)"
+  "$(
+    _branch_op_lock_is_stale "$stale_lockdir" 600
+    echo $?
+  )"
 
 # (5) A freshly-mkdir'd lock with NO metadata yet is the mkdir/write window — not stale.
-rm -rf "$stale_lockdir"; mkdir -p "$stale_lockdir"
+rm -rf "$stale_lockdir"
+mkdir -p "$stale_lockdir"
 check "half-written lock (no metadata) is NOT stale inside TTL" "1" \
-  "$(_branch_op_lock_is_stale "$stale_lockdir" 600; echo $?)"
+  "$(
+    _branch_op_lock_is_stale "$stale_lockdir" 600
+    echo $?
+  )"
 
 # (6) …but an abandoned half-write is still recovered once it ages out (TTL 0 ⇒ any age qualifies).
 check "half-written lock IS stale once past TTL" "0" \
-  "$(_branch_op_lock_is_stale "$stale_lockdir" 0; echo $?)"
+  "$(
+    _branch_op_lock_is_stale "$stale_lockdir" 0
+    echo $?
+  )"
 
 # (7) `run` surfaces a failed release instead of reporting success over a leaked lock.
 rm -rf "$stale_lockdir"
@@ -350,8 +400,8 @@ metadata_err="$tmp/metadata-write.err"
   # exhausted inodes produces — without depending on filesystem permissions.
   _pf_calls=0
   printf() {
-    _pf_calls=$(( _pf_calls + 1 ))
-    (( _pf_calls >= 2 )) && return 1
+    _pf_calls=$((_pf_calls + 1))
+    ((_pf_calls >= 2)) && return 1
     builtin printf "$@"
   }
   branch_op_lock_acquire "$stale_repo" 5 600 >/dev/null 2>"$metadata_err"
@@ -370,7 +420,7 @@ check "a metadata-write failure leaves NO lock dir behind" "0" \
 # section. `_branch_op_lock_try_remove_stale` brackets its verdict with the directory's inode+token.
 # ---------------------------------------------------------------------------
 rm -rf "$stale_lockdir"
-mkdir -p "$stale_lockdir"                       # half-written ⇒ stale at TTL 0
+mkdir -p "$stale_lockdir" # half-written ⇒ stale at TTL 0
 ident_orig=$(_branch_op_lock_identity "$stale_lockdir")
 check "identity is readable for an existing lock dir" "1" \
   "$([[ -n "$ident_orig" ]] && echo 1 || echo 0)"
@@ -381,31 +431,38 @@ check "identity is readable for an existing lock dir" "1" \
 # straight back after an rmdir (measured — overlayfs reuses it on every attempt, APFS never does), so
 # an inode-only fixture asserts nothing on Linux while passing on macOS. That is exactly the case the
 # identity function's token half exists for.
-rm -rf "$stale_lockdir"; mkdir -p "$stale_lockdir"
+rm -rf "$stale_lockdir"
+mkdir -p "$stale_lockdir"
 printf '%s\n' "replacement-holder-token" >"$stale_lockdir/token"
 ident_new=$(_branch_op_lock_identity "$stale_lockdir")
 check "a replaced lock dir has a DIFFERENT identity" "1" \
   "$([[ "$ident_orig" != "$ident_new" ]] && echo 1 || echo 0)"
 
 # Positive control: an unreplaced stale dir IS reclaimed.
-rm -rf "$stale_lockdir"; mkdir -p "$stale_lockdir"
+rm -rf "$stale_lockdir"
+mkdir -p "$stale_lockdir"
 check "unreplaced stale lock IS reclaimed" "0" \
-  "$(_branch_op_lock_try_remove_stale "$stale_lockdir" 0; echo $?)"
+  "$(
+    _branch_op_lock_try_remove_stale "$stale_lockdir" 0
+    echo $?
+  )"
 check "reclaimed lock dir is gone" "0" \
   "$([[ -d "$stale_lockdir" ]] && echo 1 || echo 0)"
 
 # NEGATIVE control — the race itself, made deterministic. Shadow the staleness test so it replaces
 # the directory as a side effect, exactly as a competing waiter would between the verdict and the
 # clear. The reclaim must decline, and the new holder's directory must survive untouched.
-rm -rf "$stale_lockdir"; mkdir -p "$stale_lockdir"
+rm -rf "$stale_lockdir"
+mkdir -p "$stale_lockdir"
 race_rc=0
 race_out=$(
   # shellcheck source=branch-op-lock.sh
   source "$lock_tool"
   _branch_op_lock_is_stale() {
-    rm -rf "$1"; mkdir -p "$1"          # a rival reclaimed and re-acquired under us
+    rm -rf "$1"
+    mkdir -p "$1" # a rival reclaimed and re-acquired under us
     printf 'newholder\n' >"$1/token"
-    return 0                             # …and we still say "stale", as the old code would
+    return 0 # …and we still say "stale", as the old code would
   }
   _branch_op_lock_try_remove_stale "$stale_lockdir" 0 || echo DECLINED
 ) || race_rc=$?
@@ -481,7 +538,7 @@ check "dir mtime probe resolves on this host" "1" \
 # bash error instead of the failing check. Substitute an obviously-out-of-range age instead, and
 # let the check below report it.
 if [[ "$probe_mtime" =~ ^[0-9]+$ ]]; then
-  probe_age=$(( $(date -u +%s) - probe_mtime ))
+  probe_age=$(($(date -u +%s) - probe_mtime))
 else
   probe_age=999999
 fi

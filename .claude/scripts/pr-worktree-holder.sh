@@ -196,8 +196,8 @@ unreadable() {
 
 payload="$(cat)" || unreadable "cannot read stdin"
 case "${payload}" in
-  *[![:space:]]*) ;;
-  *) unreadable "stdin is empty" ;;
+*[![:space:]]*) ;;
+*) unreadable "stdin is empty" ;;
 esac
 
 # One TSV row per PR: <id> <input|fork|key> <head owner/repo, lower-cased> <head branch>. The key is
@@ -229,7 +229,7 @@ jq -r '
 heads=$'\n'"$(awk -F'\t' '$2 == "key" { print $4 }' "${work}/prs")"$'\n'
 wanted() {
   case "${heads}" in
-    *$'\n'"$1"$'\n'*) return 0 ;;
+  *$'\n'"$1"$'\n'*) return 0 ;;
   esac
   return 1
 }
@@ -240,8 +240,8 @@ repo_slug() {
   url="${url%/}"
   url="${url%.git}"
   case "${url}" in
-    */*) ;;
-    *) return 0 ;;
+  */*) ;;
+  *) return 0 ;;
   esac
   name="${url##*/}"
   rest="${url%/*}"
@@ -296,24 +296,24 @@ resolve() {
   if [ "${gitdir}" != "${common}" ]; then R_LINKED=1; fi
   R_BRANCH=''
   case "${head}" in
-    refs/heads/?*) R_BRANCH="${head#refs/heads/}" ;;
-    *)
-      # Detached mid-rebase or mid-bisect: the checkout is still working on the branch it names.
-      # Read with $(...), which keeps a value whose file lacks a trailing newline; `read` would not.
-      for f in rebase-merge/head-name rebase-apply/head-name; do
-        if [ -f "${gitdir}/${f}" ] && head="$(cat -- "${gitdir}/${f}" 2>/dev/null)"; then
-          case "${head}" in
-            refs/heads/?*) R_BRANCH="${head#refs/heads/}" && break ;;
-          esac
-        fi
-      done
-      if [ -z "${R_BRANCH}" ] && [ -f "${gitdir}/BISECT_START" ] &&
-        head="$(cat -- "${gitdir}/BISECT_START" 2>/dev/null)"; then
+  refs/heads/?*) R_BRANCH="${head#refs/heads/}" ;;
+  *)
+    # Detached mid-rebase or mid-bisect: the checkout is still working on the branch it names.
+    # Read with $(...), which keeps a value whose file lacks a trailing newline; `read` would not.
+    for f in rebase-merge/head-name rebase-apply/head-name; do
+      if [ -f "${gitdir}/${f}" ] && head="$(cat -- "${gitdir}/${f}" 2>/dev/null)"; then
         case "${head}" in
-          '' | *[!0-9a-f]*) R_BRANCH="${head}" ;;
+        refs/heads/?*) R_BRANCH="${head#refs/heads/}" && break ;;
         esac
       fi
-      ;;
+    done
+    if [ -z "${R_BRANCH}" ] && [ -f "${gitdir}/BISECT_START" ] &&
+      head="$(cat -- "${gitdir}/BISECT_START" 2>/dev/null)"; then
+      case "${head}" in
+      '' | *[!0-9a-f]*) R_BRANCH="${head}" ;;
+      esac
+    fi
+    ;;
   esac
   return 0
 }
@@ -352,8 +352,8 @@ served() {
       return 0
     fi
     case "${line}" in
-      created_at=*) created="${line#created_at=}" ;;
-      serves=*) ids="${ids}${line#serves=}"$'\n' ;;
+    created_at=*) created="${line#created_at=}" ;;
+    serves=*) ids="${ids}${line#serves=}"$'\n' ;;
     esac
   done <"${marker}" || {
     # The file went, or stopped being readable, between the tests above and the read.
@@ -437,15 +437,15 @@ git_directory() {
     # git drops every newline and carriage return that ends the file.
     while :; do
       case "${pointer}" in
-        *$'\r') pointer="${pointer%$'\r'}" ;;
-        *$'\n') pointer="${pointer%$'\n'}" ;;
-        *) break ;;
+      *$'\r') pointer="${pointer%$'\r'}" ;;
+      *$'\n') pointer="${pointer%$'\n'}" ;;
+      *) break ;;
       esac
     done
     case "${pointer}" in
-      'gitdir: /'*) target="${pointer#gitdir: }" ;;
-      'gitdir: '?*) target="${dir}/${pointer#gitdir: }" ;;
-      *) return 1 ;;
+    'gitdir: /'*) target="${pointer#gitdir: }" ;;
+    'gitdir: '?*) target="${dir}/${pointer#gitdir: }" ;;
+    *) return 1 ;;
     esac
   fi
   G_DIR="$(cd -- "${target}" 2>/dev/null && pwd -P)" || return 1
@@ -473,9 +473,9 @@ confined() {
   [ -f "${G_DIR}/commondir" ] || return 1
   common="$(cat -- "${G_DIR}/commondir" 2>/dev/null)" || return 1
   case "${common}" in
-    '') return 1 ;;
-    /*) ;;
-    *) common="${G_DIR}/${common}" ;;
+  '') return 1 ;;
+  /*) ;;
+  *) common="${G_DIR}/${common}" ;;
   esac
   [ -d "${common}" ] || return 1
   if inside "${subdir}" "${common}"; then return 0; fi
@@ -508,13 +508,13 @@ expand_nested() {
   fi
   while IFS= read -r line; do
     case "${line}" in
-      'worktree '*)
-        # Resolved by git, so the path compares in the same spelling as <sub>; a pruned one fails.
-        resolve "${line#worktree }" || continue
-        case "${R_TOP}" in
-          "${sub}"/?*) record "${top}" "${R_TOP}" "${R_BRANCH}" ;;
-        esac
-        ;;
+    'worktree '*)
+      # Resolved by git, so the path compares in the same spelling as <sub>; a pruned one fails.
+      resolve "${line#worktree }" || continue
+      case "${R_TOP}" in
+      "${sub}"/?*) record "${top}" "${R_TOP}" "${R_BRANCH}" ;;
+      esac
+      ;;
     esac
   done <<<"${list}"
 }
@@ -540,18 +540,18 @@ expand_own_nested() {
   ' <<<"${list}")"
   while IFS= read -r line; do
     case "${line}" in
-      'worktree '*)
-        # A pruned worktree fails to resolve; one that lost its `.git` entry resolves to the
-        # checkout around it, which is <top> itself or a nested worktree this loop records anyway.
-        resolve "${line#worktree }" || continue
-        case "${R_TOP}" in
-          "${top}"/?*) ;;
-          *) continue ;;
-        esac
-        nested="${R_TOP}"
-        record "${top}" "${nested}" "${R_BRANCH}"
-        expand_submodules "${top}" "${nested}" 1 0
-        ;;
+    'worktree '*)
+      # A pruned worktree fails to resolve; one that lost its `.git` entry resolves to the
+      # checkout around it, which is <top> itself or a nested worktree this loop records anyway.
+      resolve "${line#worktree }" || continue
+      case "${R_TOP}" in
+      "${top}"/?*) ;;
+      *) continue ;;
+      esac
+      nested="${R_TOP}"
+      record "${top}" "${nested}" "${R_BRANCH}"
+      expand_submodules "${top}" "${nested}" 1 0
+      ;;
     esac
   done <<<"${list}"
 }
@@ -575,10 +575,10 @@ expand_submodules() {
     [ -n "${rel}" ] || continue
     # A path holding the byte that stands for a newline in this list: which path it is cannot be told.
     case "${rel}" in
-      *"${stx}"*)
-        scan_failed
-        return 0
-        ;;
+    *"${stx}"*)
+      scan_failed
+      return 0
+      ;;
     esac
     # `.gitmodules` is repository content. A path in it that leaves the checkout names no submodule,
     # so its `.git` entry is not judged either: content alone must not be able to turn every answer
@@ -586,21 +586,21 @@ expand_submodules() {
     below_rc=0
     below "${dir}" "${rel//${soh}/${nl}}" || below_rc=$?
     case "${below_rc}" in
-      0) ;;
-      2)
-        scan_failed
-        return 0
-        ;;
-      *) continue ;;
+    0) ;;
+    2)
+      scan_failed
+      return 0
+      ;;
+    *) continue ;;
     esac
     sub="${B_PATH}"
     [ -e "${sub}/.git" ] || continue
     # The record lines are tab-separated and read back one to a line.
     case "${sub}" in
-      *"${tab}"* | *"${nl}"*)
-        scan_failed
-        return 0
-        ;;
+    *"${tab}"* | *"${nl}"*)
+      scan_failed
+      return 0
+      ;;
     esac
     # Nothing of a submodule is read through an entry that names a git directory elsewhere.
     confined_rc=0
@@ -672,10 +672,10 @@ lock_rows() {
 # repository is one the scan knows of and cannot reach, and fails like the others.
 scan_row() {
   case "$1$2" in
-    *$'\t'* | *$'\n'*)
-      scan_failed
-      return 1
-      ;;
+  *$'\t'* | *$'\n'*)
+    scan_failed
+    return 1
+    ;;
   esac
   # A row that could not be written is a repository the scan knows of and will not read.
   if ! printf '%s\t%s\n' "$1" "$2" >>"${work}/repos"; then
@@ -726,9 +726,9 @@ lockless() {
     [ -f "${sub}/.git" ] || return 1
     IFS= read -r pointer <"${sub}/.git" 2>/dev/null || [ -n "${pointer}" ] || return 1
     case "${pointer}" in
-      'gitdir: /'?*) gitdir="${pointer#gitdir: }" ;;
-      'gitdir: '?*) gitdir="${sub}/${pointer#gitdir: }" ;;
-      *) return 1 ;;
+    'gitdir: /'?*) gitdir="${pointer#gitdir: }" ;;
+    'gitdir: '?*) gitdir="${sub}/${pointer#gitdir: }" ;;
+    *) return 1 ;;
     esac
   fi
   [ -d "${gitdir}/objects" ] && [ ! -e "${gitdir}/worktrees" ]
@@ -752,9 +752,9 @@ submodule_paths() {
   if [ ! -s "${work}/index.z" ]; then
     tree="$(git -C "${dir}" rev-parse --verify --quiet 'HEAD^{tree}' 2>/dev/null)" || tree=''
     case "${tree}" in
-      '' | 4b825dc642cb6eb9a060e54bf8d69288fbee4904) ;;
-      6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321) ;;
-      *) return 1 ;;
+    '' | 4b825dc642cb6eb9a060e54bf8d69288fbee4904) ;;
+    6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321) ;;
+    *) return 1 ;;
     esac
   fi
   # The byte \001 stands for a newline in the lines below. A path that holds that byte itself would
@@ -785,13 +785,13 @@ B_PATH=''
 below() {
   local path="$1" rest="${2%/}" step
   case "/${rest}/" in
-    *//* | */./* | */../*) return 1 ;;
+  *//* | */./* | */../*) return 1 ;;
   esac
   while [ -n "${rest}" ]; do
     step="${rest%%/*}"
     case "${rest}" in
-      */*) rest="${rest#*/}" ;;
-      *) rest='' ;;
+    */*) rest="${rest#*/}" ;;
+    *) rest='' ;;
     esac
     path="${path}/${step}"
     [ ! -L "${path}" ] || return 1
@@ -814,10 +814,10 @@ scan_submodules() {
     # A path holding the byte that stands for a newline here, or the one that stands for it: which
     # path that is cannot be told, so neither can whether a submodule is populated there.
     case "${rel}" in
-      *"${stx}"*)
-        scan_failed
-        return 0
-        ;;
+    *"${stx}"*)
+      scan_failed
+      return 0
+      ;;
     esac
     # `.gitmodules` is repository content, and a path it names can lead out of the checkout: a step
     # up, an absolute path, a symbolic link. No submodule lives outside its superproject's working
@@ -825,22 +825,22 @@ scan_submodules() {
     below_rc=0
     below "${dir}" "${rel//${soh}/${nl}}" || below_rc=$?
     case "${below_rc}" in
-      0) ;;
-      2)
-        scan_failed
-        return 0
-        ;;
-      *) continue ;;
+    0) ;;
+    2)
+      scan_failed
+      return 0
+      ;;
+    *) continue ;;
     esac
     sub="${B_PATH}"
     [ -e "${sub}/.git" ] || continue
     # A populated submodule at a path the lists the scan keeps, one path to a line and
     # tab-separated, cannot carry.
     case "${sub}" in
-      *"${tab}"* | *"${nl}"*)
-        scan_failed
-        return 0
-        ;;
+    *"${tab}"* | *"${nl}"*)
+      scan_failed
+      return 0
+      ;;
     esac
     # A checkout the scan already starts from is walked from there, to its own depth.
     if grep -qxF -- "${sub}" "${work}/scan"; then continue; fi
@@ -979,7 +979,6 @@ registry_found() {
   fi
   registry_modules "${gitdir}" "$((depth + 1))"
 }
-
 
 # registered <path> — resolve a path the worktree registry names, and fail unless it is still its
 # own checkout. A registration outlives its directory, and a directory whose `.git` entry is gone

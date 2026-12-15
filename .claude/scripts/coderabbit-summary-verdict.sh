@@ -49,18 +49,18 @@ head=""
 input="-"
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --head)
-      [ "$#" -ge 2 ] || usage
-      head="$2"
-      shift 2
-      ;;
-    --input)
-      [ "$#" -ge 2 ] || usage
-      input="$2"
-      shift 2
-      ;;
-    -h | --help) usage ;;
-    *) usage ;;
+  --head)
+    [ "$#" -ge 2 ] || usage
+    head="$2"
+    shift 2
+    ;;
+  --input)
+    [ "$#" -ge 2 ] || usage
+    input="$2"
+    shift 2
+    ;;
+  -h | --help) usage ;;
+  *) usage ;;
   esac
 done
 
@@ -134,8 +134,8 @@ finding_counts="$(sed -nE 's/.*Actionable comments posted: ([0-9]+).*/\1/p' <<<"
 findings=""
 while IFS= read -r count; do
   case "$count" in
-    *[1-9]*) verdict "FINDINGS $count" ;;
-    0*) findings=0 ;;
+  *[1-9]*) verdict "FINDINGS $count" ;;
+  0*) findings=0 ;;
   esac
 done <<<"$finding_counts"
 

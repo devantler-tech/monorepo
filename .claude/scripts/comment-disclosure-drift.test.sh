@@ -97,8 +97,8 @@ legacy_shape="\`> Requested by the 🤖 Daily AI Engineer\`"
 permanent_rule='permanently own-output only when it begins the body'
 human_holdout="the surrounding \`devantler\` comment remains a human-maintainer instruction"
 if [[ "$disambiguator" == *"$legacy_shape"* ]] &&
-   [[ "$disambiguator" == *"$permanent_rule"* ]] &&
-   [[ "$disambiguator" == *"$human_holdout"* ]]; then
+  [[ "$disambiguator" == *"$permanent_rule"* ]] &&
+  [[ "$disambiguator" == *"$human_holdout"* ]]; then
   echo "ok    legacy review-request sender attribution is pinned"
 else
   echo "FAIL  legacy review-request sender attribution is not pinned in the disambiguator"
@@ -117,9 +117,9 @@ reverify_scope='a bare `@cursor review` is **never paired on the sweep itself**'
 non_bugbot_scope='A bare `@coderabbitai review` or `@codex review` is a violation on sight'
 no_carveout_reason='`--issue` reports them violating even when a canonical disclosure comment sits immediately before them'
 if [[ -n "$sweep_rule" ]] &&
-   [[ "$sweep_rule" == *"$reverify_scope"* ]] &&
-   [[ "$sweep_rule" == *"$non_bugbot_scope"* ]] &&
-   [[ "$sweep_rule" == *"$no_carveout_reason"* ]]; then
+  [[ "$sweep_rule" == *"$reverify_scope"* ]] &&
+  [[ "$sweep_rule" == *"$non_bugbot_scope"* ]] &&
+  [[ "$sweep_rule" == *"$no_carveout_reason"* ]]; then
   echo "ok    --since pairs the Bugbot body on full history, non-Bugbot triggers violate on sight"
 else
   echo "FAIL  --since rule does not say the Bugbot body is paired on full history, not the sweep"

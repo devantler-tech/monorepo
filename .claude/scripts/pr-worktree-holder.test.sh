@@ -74,7 +74,10 @@ on_test_exit() {
 trap on_test_exit EXIT
 sandbox="$(cd "${sandbox}" && /bin/pwd -P)"
 
-[ -x "${tool}" ] || { echo "FAIL cannot execute ${tool}" >&2; exit 1; }
+[ -x "${tool}" ] || {
+  echo "FAIL cannot execute ${tool}" >&2
+  exit 1
+}
 
 # Fixture repositories only: never the caller's global or system git configuration.
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
@@ -146,7 +149,10 @@ g -C "${elsewhere}" switch -q -c claude/tool-11
 # Guard the fixture itself: w1's submodule must be its own checkout, not a path inside w1, and w3
 # must really be detached.
 [ "$(g -C "${w1}/product" rev-parse --show-toplevel)" = "${w1}/product" ] ||
-  { echo "FAIL fixture: w1/product is not a populated submodule checkout" >&2; exit 1; }
+  {
+    echo "FAIL fixture: w1/product is not a populated submodule checkout" >&2
+    exit 1
+  }
 if g -C "${w3}" symbolic-ref -q HEAD >/dev/null; then
   echo "FAIL fixture: w3 is not detached" >&2
   exit 1
@@ -223,15 +229,30 @@ g -C "${hub}" worktree lock --reason "claude agent agent-a13 (pid ${me} start ${
 # must be its own checkout, and a11 must still be registered and locked.
 hub_list="$(g -C "${hub}" worktree list --porcelain)"
 grep -qxF "locked claude agent agent-a1 (pid 9000002 start ${start_theirs})" <<<"${hub_list}" ||
-  { echo "FAIL fixture: git does not list a1's lock reason as written" >&2; exit 1; }
+  {
+    echo "FAIL fixture: git does not list a1's lock reason as written" >&2
+    exit 1
+  }
 [ "$(grep -c '^locked' <<<"${hub_list}")" = 15 ] ||
-  { echo "FAIL fixture: expected 15 locked worktrees in the hub repository" >&2; exit 1; }
+  {
+    echo "FAIL fixture: expected 15 locked worktrees in the hub repository" >&2
+    exit 1
+  }
 [ "$(g -C "${hub_wt}/agent-a1/product" rev-parse --show-toplevel)" = "${hub_wt}/agent-a1/product" ] ||
-  { echo "FAIL fixture: agent-a1/product is not a populated submodule checkout" >&2; exit 1; }
+  {
+    echo "FAIL fixture: agent-a1/product is not a populated submodule checkout" >&2
+    exit 1
+  }
 grep -qxF "worktree ${hub_wt}/agent-a11" <<<"${hub_list}" ||
-  { echo "FAIL fixture: agent-a11 is no longer registered" >&2; exit 1; }
+  {
+    echo "FAIL fixture: agent-a11 is no longer registered" >&2
+    exit 1
+  }
 [ "$(g -C "${hub_wt}/agent-a12" rev-parse --show-toplevel)" = "${hub}" ] ||
-  { echo "FAIL fixture: agent-a12 does not resolve to the main checkout around it" >&2; exit 1; }
+  {
+    echo "FAIL fixture: agent-a12 does not resolve to the main checkout around it" >&2
+    exit 1
+  }
 
 # ── Locks in another repository than the one asked from (monorepo#3825) ─────────────────────────
 # A lock lives in the registry of its worktree's repository. The hub's main checkout has populated
@@ -246,11 +267,20 @@ g -C "${hub_product}" worktree add -q -b claude/product-71 "${hub_product}/.clau
 g -C "${hub_product}" worktree lock --reason "claude agent sub-gone (pid 9000099 start ${start_theirs})" \
   "${hub_product}/.claude/worktrees/sub-gone"
 [ "$(g -C "${hub_product}" rev-parse --show-superproject-working-tree)" = "${hub}" ] ||
-  { echo "FAIL fixture: hub/product is not a submodule checkout of the hub" >&2; exit 1; }
+  {
+    echo "FAIL fixture: hub/product is not a submodule checkout of the hub" >&2
+    exit 1
+  }
 [ "$(g -C "${hub_product}" worktree list --porcelain | grep -c '^locked')" = 2 ] ||
-  { echo "FAIL fixture: expected 2 locked worktrees in the hub's product submodule" >&2; exit 1; }
+  {
+    echo "FAIL fixture: expected 2 locked worktrees in the hub's product submodule" >&2
+    exit 1
+  }
 [ "$(g -C "${hub}" worktree list --porcelain | grep -c '^locked')" = 15 ] ||
-  { echo "FAIL fixture: the product submodule's locks leaked into the hub's registry" >&2; exit 1; }
+  {
+    echo "FAIL fixture: the product submodule's locks leaked into the hub's registry" >&2
+    exit 1
+  }
 
 # A chain of ten repositories, each a populated submodule of the one before: deeper than the scan
 # follows downwards from its top, and with more superprojects than it follows upwards from its
@@ -269,7 +299,10 @@ chain_top="${chain}/deep"
 chain_mid="${chain_top}/sub/sub/sub/sub/sub"
 chain_bottom="${chain_mid}/sub/sub/sub/sub"
 [ "$(g -C "${chain_bottom}" rev-parse --show-toplevel)" = "${chain_bottom}" ] ||
-  { echo "FAIL fixture: the ten-level chain is not populated to its bottom" >&2; exit 1; }
+  {
+    echo "FAIL fixture: the ten-level chain is not populated to its bottom" >&2
+    exit 1
+  }
 # A checkout whose `.gitmodules` cannot be parsed: which submodules it has is unknown.
 broken="${sandbox}/broken"
 g init -q "${broken}"
@@ -279,7 +312,10 @@ broken_rc=0
 g config -f "${broken}/.gitmodules" --get-regexp '^submodule\..*\.path$' >/dev/null 2>&1 || broken_rc=$?
 # 0 would be a file git reads, and 1 a readable file that names no path: neither is the fixture.
 [ "${broken_rc}" -gt 1 ] ||
-  { echo "FAIL fixture: git reads the broken .gitmodules (exit ${broken_rc})" >&2; exit 1; }
+  {
+    echo "FAIL fixture: git reads the broken .gitmodules (exit ${broken_rc})" >&2
+    exit 1
+  }
 # A populated submodule at a path that holds a tab. Its repository registers a worktree elsewhere,
 # at a path without one, and a live session locked it: the lock row is ordinary, and it is the
 # registry's own path that no tab-separated table can carry.
@@ -295,8 +331,11 @@ g -C "${tabsub}/${tabsub_path}" worktree lock \
   --reason "claude agent tabsub (pid 9000002 start ${start_theirs})" "${sandbox}/tabsub-wt"
 tabsub_common="$(g -C "${tabsub}/${tabsub_path}" rev-parse --path-format=absolute --git-common-dir)"
 case "${tabsub_common}" in
-  *$'\t'*) ;;
-  *) echo "FAIL fixture: the tabbed submodule's git directory has no tab in its path" >&2; exit 1 ;;
+*$'\t'*) ;;
+*)
+  echo "FAIL fixture: the tabbed submodule's git directory has no tab in its path" >&2
+  exit 1
+  ;;
 esac
 # A populated submodule whose superproject has no `.gitmodules` in its working tree, as a sparse
 # checkout or an edit in progress leaves it. The index still holds the gitlink, and the submodule's
@@ -312,7 +351,10 @@ g -C "${nomodules}/product" worktree lock \
   --reason "claude agent nomodules (pid 9000002 start ${start_theirs})" "${sandbox}/nomodules-wt"
 rm "${nomodules}/.gitmodules"
 [ "$(g -C "${nomodules}" ls-files -s product | cut -d' ' -f1)" = 160000 ] ||
-  { echo "FAIL fixture: the index of the checkout without .gitmodules holds no gitlink" >&2; exit 1; }
+  {
+    echo "FAIL fixture: the index of the checkout without .gitmodules holds no gitlink" >&2
+    exit 1
+  }
 # A populated submodule at a path that holds a newline, named only by `.gitmodules` (its gitlink is
 # not staged). git writes the path escaped and reads it back as two lines unless asked for NULs.
 nlsub="${sandbox}/nlsub"
@@ -327,7 +369,10 @@ g -C "${nlsub}/${nlsub_path}" worktree add -q -b claude/product-92 "${sandbox}/n
 g -C "${nlsub}/${nlsub_path}" worktree lock \
   --reason "claude agent nlsub (pid 9000002 start ${start_theirs})" "${sandbox}/nlsub-wt"
 [ "$(g config -f "${nlsub}/.gitmodules" --get-regexp '^submodule\..*\.path$' | wc -l | tr -d ' ')" = 2 ] ||
-  { echo "FAIL fixture: git prints the newline path of .gitmodules on one line" >&2; exit 1; }
+  {
+    echo "FAIL fixture: git prints the newline path of .gitmodules on one line" >&2
+    exit 1
+  }
 # A repository whose own path holds a newline, with a worktree elsewhere that a live session
 # locked. git prints each of its paths on two lines, and the first line of each is the directory
 # above it, which is a repository too: read a line to a value, the checkout is that other one.
@@ -341,7 +386,10 @@ g -C "${nlrepo}" worktree add -q -b claude/nl-93 "${sandbox}/nlrepo-wt"
 g -C "${nlrepo}" worktree lock \
   --reason "claude agent nlrepo (pid 9000002 start ${start_theirs})" "${sandbox}/nlrepo-wt"
 [ "$(g -C "${nlrepo}" rev-parse --show-toplevel | wc -l | tr -d ' ')" = 2 ] ||
-  { echo "FAIL fixture: git prints the newline checkout's path on one line" >&2; exit 1; }
+  {
+    echo "FAIL fixture: git prints the newline checkout's path on one line" >&2
+    exit 1
+  }
 # Two checkouts whose `.gitmodules` names a path that leads out of them, by a step up and by a
 # symbolic link. Both lead to the checkout above whose submodule's registry holds a live lock: a
 # scan that followed either would be reading a repository that is no part of the one it stands in.
@@ -381,7 +429,10 @@ noindex="${sandbox}/noindex"
 locked_submodule "${noindex}" product claude/product-95 "${sandbox}/noindex-wt"
 rm "${noindex}/.gitmodules" "${noindex}/.git/index"
 [ -z "$(g -C "${noindex}" ls-files -s)" ] ||
-  { echo "FAIL fixture: git still lists entries for the checkout whose index was removed" >&2; exit 1; }
+  {
+    echo "FAIL fixture: git still lists entries for the checkout whose index was removed" >&2
+    exit 1
+  }
 # A submodule below a directory this user may not look into (the mode is set where it is asked).
 noperm="${sandbox}/noperm"
 locked_submodule "${noperm}" inner/product claude/product-96 "${sandbox}/noperm-wt"
@@ -443,7 +494,10 @@ g -C "${sibling_wt}/product" config remote.origin.url git@github.com:devantler-t
 g -C "${sibling_wt}/product" worktree add -q -b claude/product-113 "${sandbox}/sibling-product-wt"
 g -C "${sibling_wt}/product" worktree lock --reason "claude agent sibling (pid 9000002 start ${start_theirs})" "${sandbox}/sibling-product-wt"
 [ -d "${sibling}/.git/worktrees/sibling-wt/modules/product/worktrees" ] ||
-  { echo "FAIL fixture: the linked worktree's submodule repository is not below its registry entry" >&2; exit 1; }
+  {
+    echo "FAIL fixture: the linked worktree's submodule repository is not below its registry entry" >&2
+    exit 1
+  }
 # A step below a git directory's `modules` that is a symbolic link to a repository elsewhere.
 linkmod="${sandbox}/linkmod"
 g init -q "${linkmod}"
@@ -522,7 +576,10 @@ printf 'gitdir: %s\n' "${stranger}/.git" >"${lodge}/.claude/worktrees/agent-b1/p
 # the unrelated repository as though it were the submodule.
 for strayed in "${astray}/product" "${astray_link}/product" "${astray_bare}/product" "${lodge}/.claude/worktrees/agent-b1/product"; do
   [ "$(g -C "${strayed}" rev-parse --symbolic-full-name HEAD 2>/dev/null)" = refs/heads/claude/stranger-97 ] ||
-    { echo "FAIL fixture: git does not follow the .git entry of ${strayed} to the unrelated repository" >&2; exit 1; }
+    {
+      echo "FAIL fixture: git does not follow the .git entry of ${strayed} to the unrelated repository" >&2
+      exit 1
+    }
 done
 # ── What a holder's checkout owns, when its list of submodules is not the plain one (monorepo#3978) ──
 # Each is the one worktree of a repository of its own, locked by a live session and asked about
@@ -549,7 +606,10 @@ roster_bare="${sandbox}/roster-bare/.claude/worktrees/bare"
 g -C "${roster_bare}/product" checkout -q -b claude/product-101
 rm "${roster_bare}/.gitmodules"
 [ "$(g -C "${roster_bare}" ls-files -s product | cut -d' ' -f1)" = 160000 ] ||
-  { echo "FAIL fixture: the index of the worktree without .gitmodules holds no gitlink" >&2; exit 1; }
+  {
+    echo "FAIL fixture: the index of the worktree without .gitmodules holds no gitlink" >&2
+    exit 1
+  }
 # A second populated submodule at a path that holds a newline, named only by `.gitmodules`.
 roster_worktree newline
 roster_nl="${sandbox}/roster-newline/.claude/worktrees/newline"
@@ -566,7 +626,10 @@ g -C "${roster_staged}" -c advice.addEmbeddedRepo=false add "${nlsub_path}"
 g -C "${roster_staged}/${nlsub_path}" config remote.origin.url git@github.com:devantler-tech/product.git
 g -C "${roster_staged}/${nlsub_path}" checkout -q -b claude/product-103
 [ "$(g -C "${roster_staged}" ls-files -s -z | tr '\0' '\n' | grep -c '^160000 ')" = 2 ] ||
-  { echo "FAIL fixture: the index of the staged worktree does not hold both gitlinks" >&2; exit 1; }
+  {
+    echo "FAIL fixture: the index of the staged worktree does not hold both gitlinks" >&2
+    exit 1
+  }
 # A second populated submodule at a path that holds a tab: a record line would carry it as two fields.
 roster_worktree tabbed
 roster_tabbed="${sandbox}/roster-tabbed/.claude/worktrees/tabbed"
@@ -625,9 +688,15 @@ fi
 # of a main checkout keeps its git directory below the main checkout's, and a submodule of a
 # linked worktree below that worktree's own git directory.
 [ "$(g -C "${hub_product}" rev-parse --path-format=absolute --git-dir)" = "${hub}/.git/modules/product" ] ||
-  { echo "FAIL fixture: hub/product does not keep its git directory below the hub's" >&2; exit 1; }
+  {
+    echo "FAIL fixture: hub/product does not keep its git directory below the hub's" >&2
+    exit 1
+  }
 [ "$(g -C "${w1}/product" rev-parse --path-format=absolute --git-dir)" = "${main}/.git/worktrees/w1/modules/product" ] ||
-  { echo "FAIL fixture: w1/product does not keep its git directory below w1's own" >&2; exit 1; }
+  {
+    echo "FAIL fixture: w1/product does not keep its git directory below w1's own" >&2
+    exit 1
+  }
 
 # ── A locked worktree whose path holds a tab (monorepo#3825) ────────────────────────────────────
 # A third repository, so the row no table can carry is in sight only for the cases that ask it.
@@ -641,7 +710,10 @@ g -C "${tabs}" worktree lock --reason "claude agent agent-tab (pid 9000002 start
 g -C "${tabs}" worktree add -q -b claude/plain-80 "${tabs}/.claude/worktrees/plain"
 tabs_list="$(g -C "${tabs}" worktree list --porcelain)"
 grep -qxF "worktree ${tab_wt}" <<<"${tabs_list}" ||
-  { echo "FAIL fixture: git does not list the tabbed worktree path raw" >&2; exit 1; }
+  {
+    echo "FAIL fixture: git does not list the tabbed worktree path raw" >&2
+    exit 1
+  }
 
 # ── Shims ───────────────────────────────────────────────────────────────────────────────────────
 shims="${sandbox}/shims"

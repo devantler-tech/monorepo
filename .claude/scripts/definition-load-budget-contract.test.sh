@@ -59,7 +59,7 @@ fi
 
 [ -r "${overlay}" ] || fail "${overlay} exists but is unreadable — cannot evaluate the ceiling"
 
-overlay_bytes="$(wc -c < "${overlay}" | tr -d ' ')"
+overlay_bytes="$(wc -c <"${overlay}" | tr -d ' ')"
 
 # 0. Integrity, checked by CONTENT rather than by size. A size floor was the obvious choice here and
 # is wrong: SHRINKING is the goal, so any floor fires precisely when upstreaming succeeds. The
