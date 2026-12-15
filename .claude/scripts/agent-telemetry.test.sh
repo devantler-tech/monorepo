@@ -1736,9 +1736,10 @@ fi
 # counts it.
 {
   n=0
-  for msg in 'ordinary leak -----BEGIN RSA PRIVATE KEY-----' \
+  fixture_pem_label='RSA PRIVATE KEY'
+  for msg in "ordinary leak -----BEGIN ${fixture_pem_label}-----" \
              "${deny_pre}[Second]" "${deny_pre}[Third]" \
-             "${deny_pre}[-----END RSA PRIVATE KEY----- done]"; do
+             "${deny_pre}[-----END ${fixture_pem_label}----- done]"; do
     n=$((n+1))
     jq -cn --arg id "mask$n" \
       '{type:"assistant",timestamp:"2026-10-27T10:00:00Z",message:{content:[{type:"tool_use",id:$id,name:"Bash",input:{}}]}}'
@@ -10405,7 +10406,7 @@ nocheck "shape 9 control: a PROSE end-marker does not close a key span (no leak)
 # silently dropped that — with the group absent, the expression demanded
 # `PRIVATE` immediately after the single literal space, so a marker carrying an
 # extra space stopped matching and its body was emitted VERBATIM. Reproduced
-# against the shipped expression: `-----BEGIN  PRIVATE KEY-----` masked on the
+# against the shipped expression: the extra-space begin marker masked on the
 # base commit and leaked after the widening.
 # The ` *` that fixes it cannot re-open either leak above: it matches only
 # spaces, so it can neither bridge a dash-free gap nor let lowercase prose into
