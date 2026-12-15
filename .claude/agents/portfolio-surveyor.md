@@ -62,9 +62,7 @@ acts on it, not a human); return the digest and nothing else.
   is the reference shape; adapt its projected fields and fail-closed validation to the mandatory surface:
 
   ```sh
-  gh api graphql --paginate --slurp -f owner=<owner> -f name=<repo> \
-    -f query='query($owner:String!,$name:String!,$endCursor:String){repository(owner:$owner,name:$name){issues(states:OPEN,first:100,after:$endCursor){totalCount nodes{number issueType{name}} pageInfo{hasNextPage endCursor}}}}' |
-    jq -ce 'if (length>0 and
+  gh api graphql --paginate --slurp -f owner=<owner> -f name=<repo> -f query='query($owner:String!,$name:String!,$endCursor:String){repository(owner:$owner,name:$name){issues(states:OPEN,first:100,after:$endCursor){totalCount nodes{number issueType{name}} pageInfo{hasNextPage endCursor}}}}' | jq -ce 'if (length>0 and
       all(.[]; (((.errors==null) or
       (.errors==[])) and
       ((.data.repository.issues|type)=="object") and
@@ -771,8 +769,7 @@ public and private — no per-repo loop needed to enumerate):
      so run it as this forge-first pipeline, the only shape the guard admits (monorepo#3123):
 
      ```sh
-     gh api --paginate --slurp repos/devantler-tech/<repo>/pulls/<n>/commits |
-       jq -c '{repo:"<repo>",author:"<author>",head_ref:"<headRefName>",title:"<title>",head_oid:"<headRefOid>",files:<files_json>,
+     gh api --paginate --slurp repos/devantler-tech/<repo>/pulls/<n>/commits | jq -c '{repo:"<repo>",author:"<author>",head_ref:"<headRefName>",title:"<title>",head_oid:"<headRefOid>",files:<files_json>,
          skill_owners:<skill_owners_json-or-null>,
          commits:(add | map({sha,
           author_login:(.author.login // ""),
@@ -782,8 +779,7 @@ public and private — no per-repo loop needed to enumerate):
           committer_login:(.committer.login // ""),
           committer_name:.commit.committer.name,
           committer_email:.commit.committer.email,
-          committer_date:.commit.committer.date, message:.commit.message, verified:(.commit.verification.verified == true), parents:[.parents[].sha]}))}' |
-       <repo-root>/.claude/scripts/programmed-bot-review-exemption.sh --input -
+          committer_date:.commit.committer.date, message:.commit.message, verified:(.commit.verification.verified == true), parents:[.parents[].sha]}))}' | <repo-root>/.claude/scripts/programmed-bot-review-exemption.sh --input -
      ```
 
      Substitute each `<…>` as a JSON literal; a value containing `'` cannot be quoted, so
@@ -1400,9 +1396,7 @@ public and private — no per-repo loop needed to enumerate):
    issue's server-side dependency summary:
 
    ```sh
-   gh api graphql -F owner=<owner> -F name=<repo> -F number=<number> \
-     -f query='query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){number issueDependenciesSummary{blockedBy totalBlockedBy} subIssuesSummary{total completed} labels(first:100){totalCount nodes{name}}}}}' \
-     --jq 'if ((.data.repository.issue|type)!="object" or
+   gh api graphql -F owner=<owner> -F name=<repo> -F number=<number> -f query='query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){number issueDependenciesSummary{blockedBy totalBlockedBy} subIssuesSummary{total completed} labels(first:100){totalCount nodes{name}}}}}' --jq 'if ((.data.repository.issue|type)!="object" or
        (.data.repository.issue.number|type)!="number" or
        (.data.repository.issue.issueDependenciesSummary|type)!="object" or
        (.data.repository.issue.issueDependenciesSummary.blockedBy|type)!="number" or

@@ -130,8 +130,8 @@ correctly. This submodule is left fixed.
 again**: the stray `core.worktree = ../../../../applications/ksail` was back in the shared
 `.git/modules/applications/ksail/config` (with `extensions.worktreeConfig` still `true` — so the flag
 survived, but the stray value returned and was being inherited again). `templates/platform-tenant-template`
-was found broken again the **same day**. A green row in the table above is therefore a record of *a* fix,
-**not** a guarantee of current state.
+was found broken again the **same day**. A fixed row in the table above records a past repair.
+Recheck the worktree to establish its current state.
 
 ### The culprit: `git submodule update --init` (reproduced 2026-07-14)
 

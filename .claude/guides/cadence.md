@@ -299,9 +299,9 @@ reads it as a lane outage:
 | `agent-telemetry.sh --section drift`                                              | `MATCH`, with an `entries:` line | This check measures schedule drift. A missing record or pointer, or a moved entry, makes the lane `UNKNOWN` or `DRIFT` | `UNKNOWN`, with the entry named as missing or without a readable record                                                                    |
 | `agent-telemetry.sh --section dispatch` (off by default)                          | a count per entry                | a count is not a verdict                                                                                               | `<id>=0`, with the note that a zero does not show the entry did not run                                                                    |
 
-The drift check lists the schedules it can read. Its two stagger figures count the entries
-that exist and identify which entries they leave out. A switched-off entry also reports
-`UNKNOWN` when its record cannot be read.
+The drift check lists the schedules it can read. It reports both stagger figures as `UNKNOWN`
+when a named entry is missing, switched off, or lacks a readable record or pointer. The output
+identifies that entry.
 
 **Two properties of this schedule change how you plan a run.**
 ⚠️ **A sibling being mid-run is the NORMAL case — scan cross-lane on EVERY run, never at one special
