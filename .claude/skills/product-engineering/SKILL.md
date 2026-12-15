@@ -45,7 +45,7 @@ Same work, fewer tokens.
 > modify any external repo until the maintainer confirms in the current conversation that the named
 > repo is unrelated to professional work. This applies to existing `devantler` PRs too. After that
 > boundary is cleared, creating an upstream issue or PR still needs ask-tool approval.
-
+>
 > **Lean on the specialist skills** for heavy thinking, **if they're available in your environment**
 > (these ship with the Claude Code `engineering` plugin — they are *not* defined in this repo; if a
 > given skill isn't installed, just apply the same reasoning yourself): `engineering:architecture` (ADRs)

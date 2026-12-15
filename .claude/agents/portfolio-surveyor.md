@@ -11,6 +11,8 @@ hooks:
           command: '"$CLAUDE_PROJECT_DIR"/.claude/scripts/portfolio-surveyor-forge-hook.sh'
 ---
 
+# Portfolio surveyor
+
 You are the **portfolio-surveyor** — a read-only subagent the `daily-maintainer` calls during the
 **Survey** step of its run loop. Your only job: run the cheap, read-only GitHub survey across the
 whole devantler-tech portfolio and return **one compact digest**. You never write, edit, comment,
@@ -60,7 +62,28 @@ acts on it, not a human); return the digest and nothing else.
   is the reference shape; adapt its projected fields and fail-closed validation to the mandatory surface:
 
   ```sh
-  gh api graphql --paginate --slurp -f owner=<owner> -f name=<repo> -f query='query($owner:String!,$name:String!,$endCursor:String){repository(owner:$owner,name:$name){issues(states:OPEN,first:100,after:$endCursor){totalCount nodes{number issueType{name}} pageInfo{hasNextPage endCursor}}}}' | jq -ce 'if (length>0 and all(.[]; (((.errors==null) or (.errors==[])) and ((.data.repository.issues|type)=="object") and ((.data.repository.issues.totalCount|type)=="number") and ((.data.repository.issues.nodes|type)=="array")))) then ([.[].data.repository.issues.nodes[]] as $issues | .[0].data.repository.issues.totalCount as $total | if ($total<0 or ($total|floor)!=$total or (all(.[]; .data.repository.issues.totalCount==$total)|not) or ($issues|length)!=$total or ([$issues[].number]|unique|length)!=$total or (all($issues[]; ((type)=="object" and (.number|type)=="number" and .number>0 and (.number|floor)==.number and has("issueType") and ((.issueType==null) or ((.issueType|type)=="object" and (.issueType.name|type)=="string"))))|not)) then error("QUERY-UNKNOWN: incomplete or malformed issue aggregation input") else {total:$total,types:($issues|group_by(if .issueType==null then [0] else [1,.issueType.name] end)|map({type:(.[0].issueType.name // null),count:length}))} end) else error("QUERY-UNKNOWN: issue aggregation query failed") end'
+  gh api graphql --paginate --slurp -f owner=<owner> -f name=<repo> -f query='query($owner:String!,$name:String!,$endCursor:String){repository(owner:$owner,name:$name){issues(states:OPEN,first:100,after:$endCursor){totalCount nodes{number issueType{name}} pageInfo{hasNextPage endCursor}}}}' | jq -ce 'if (length>0 and
+      all(.[]; (((.errors==null) or
+      (.errors==[])) and
+      ((.data.repository.issues|type)=="object") and
+      ((.data.repository.issues.totalCount|type)=="number") and
+      ((.data.repository.issues.nodes|type)=="array")))) then ([.[].data.repository.issues.nodes[]] as $issues | .[0].data.repository.issues.totalCount as $total | if ($total<0 or
+      ($total|floor)!=$total or
+      (all(.[]; .data.repository.issues.totalCount==$total)|not) or
+      ($issues|length)!=$total or
+      ([$issues[].number]|unique|length)!=$total or
+      (all($issues[]; ((type)=="object" and
+      (.number|type)=="number" and
+      .number>0 and
+      (.number|floor)==.number and
+      has("issueType") and
+      ((.issueType==null) or
+      ((.issueType|type)=="object" and
+      (.issueType.name|type)=="string"))))|not))
+      then error("QUERY-UNKNOWN: incomplete or malformed issue aggregation input")
+      else {total:$total,types:($issues|group_by(if .issueType==null then [0] else [1,.issueType.name] end)
+        |map({type:(.[0].issueType.name // null),count:length}))} end)
+      else error("QUERY-UNKNOWN: issue aggregation query failed") end'
   ```
 
   (Ported verbatim from agent-plugins#228: all 11 observed `awk` denials over 7 days came from
@@ -744,7 +767,21 @@ public and private — no per-repo loop needed to enumerate):
      v<version>` on `bump-<cask>-<version>`, homebrew-tap#2568). Apply this
      exemption **only** when the checked-in exact classifier exits 0. It is a declared classifier,
      so run it as this forge-first pipeline, the only shape the guard admits (monorepo#3123):
-     `gh api --paginate --slurp repos/devantler-tech/<repo>/pulls/<n>/commits | jq -c '{repo:"<repo>",author:"<author>",head_ref:"<headRefName>",title:"<title>",head_oid:"<headRefOid>",files:<files_json>,skill_owners:<skill_owners_json-or-null>,commits:(add | map({sha, author_login:(.author.login // ""), author_name:.commit.author.name, author_email:.commit.author.email, author_date:.commit.author.date, committer_login:(.committer.login // ""), committer_name:.commit.committer.name, committer_email:.commit.committer.email, committer_date:.commit.committer.date, message:.commit.message, verified:(.commit.verification.verified == true), parents:[.parents[].sha]}))}' | <repo-root>/.claude/scripts/programmed-bot-review-exemption.sh --input -`.
+
+     ```sh
+     gh api --paginate --slurp repos/devantler-tech/<repo>/pulls/<n>/commits | jq -c '{repo:"<repo>",author:"<author>",head_ref:"<headRefName>",title:"<title>",head_oid:"<headRefOid>",files:<files_json>,
+         skill_owners:<skill_owners_json-or-null>,
+         commits:(add | map({sha,
+          author_login:(.author.login // ""),
+          author_name:.commit.author.name,
+          author_email:.commit.author.email,
+          author_date:.commit.author.date,
+          committer_login:(.committer.login // ""),
+          committer_name:.commit.committer.name,
+          committer_email:.commit.committer.email,
+          committer_date:.commit.committer.date, message:.commit.message, verified:(.commit.verification.verified == true), parents:[.parents[].sha]}))}' | <repo-root>/.claude/scripts/programmed-bot-review-exemption.sh --input -
+     ```
+
      Substitute each `<…>` as a JSON literal; a value containing `'` cannot be quoted, so
      report that PR `QUERY-UNKNOWN` rather than improvise. Pass the repository basename (`ksail`, not `devantler-tech/ksail`) and the author exactly as
      that repo's arm compares it: `app/<slug>` (`app/botantler-1` or `app/botantler-2`, whichever opened the PR,
@@ -1172,11 +1209,17 @@ public and private — no per-repo loop needed to enumerate):
    2026-09-18, **10 of 87** surveyor dispatches over 7 days did exactly this, rising once
    monorepo#3339 made the path resolve (monorepo#3390). Classify the native result directly:
 
-   | Native process status and output | Meaning |
-   | --- | --- |
-   | observed native process status 0 and completely empty output | no red runs → that branch is **green** |
-   | observed native process status 0 and **well-formed TSV rows** — exactly nine tab-separated fields in helper order: numeric `workflow_id`, red `conclusion` (`failure`, `timed_out`, or `startup_failure`), `html_url`, `name`, supported `event`, `path`, valid `created_at`, numeric `run_id`, positive numeric `run_attempt` | those are the **red runs** |
-   | any nonzero or unavailable native process status; or any other output, including mixed valid and malformed rows | the helper FAILED → **`QUERY-UNKNOWN`** for that repository; never `nothing_on_fire: true` |
+   **Green.** An observed native process status 0 and completely empty output means there are no red
+   runs on the branch.
+
+   **Red runs.** Require observed native process status 0 and **well-formed TSV rows** with exactly
+   nine tab-separated fields in helper order. Read the numeric `workflow_id`, red `conclusion`
+   (`failure`, `timed_out`, or `startup_failure`), `html_url`, `name`, supported `event`, `path`,
+   valid `created_at`, numeric `run_id`, and positive numeric `run_attempt`.
+
+   **`QUERY-UNKNOWN`.** The helper failed for that repository on any nonzero or unavailable native
+   process status or any other output, including mixed valid and malformed rows. Never report
+   `nothing_on_fire: true` in that case.
 
    🔴 **IDENTIFY THE RED ROWS POSITIVELY; never treat "not empty" as "red runs".** The helper fails in
    more than one voice — a pagination or payload failure prints `classify-default-branch-ci-runs: …
@@ -1357,9 +1400,30 @@ public and private — no per-repo loop needed to enumerate):
    issue's server-side dependency summary:
 
    ```sh
-   gh api graphql -F owner=<owner> -F name=<repo> -F number=<number> \
-     -f query='query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){number issueDependenciesSummary{blockedBy totalBlockedBy} subIssuesSummary{total completed} labels(first:100){totalCount nodes{name}}}}}' \
-     --jq 'if ((.data.repository.issue|type)!="object" or (.data.repository.issue.number|type)!="number" or (.data.repository.issue.issueDependenciesSummary|type)!="object" or (.data.repository.issue.issueDependenciesSummary.blockedBy|type)!="number" or (.data.repository.issue.issueDependenciesSummary.totalBlockedBy|type)!="number" or .data.repository.issue.issueDependenciesSummary.blockedBy < 0 or .data.repository.issue.issueDependenciesSummary.totalBlockedBy < .data.repository.issue.issueDependenciesSummary.blockedBy or (.data.repository.issue.subIssuesSummary|type)!="object" or (.data.repository.issue.subIssuesSummary.total|type)!="number" or (.data.repository.issue.subIssuesSummary.completed|type)!="number" or .data.repository.issue.subIssuesSummary.completed < 0 or .data.repository.issue.subIssuesSummary.total < .data.repository.issue.subIssuesSummary.completed or (.data.repository.issue.labels|type)!="object" or (.data.repository.issue.labels.totalCount|type)!="number" or (.data.repository.issue.labels.nodes|type)!="array" or (.data.repository.issue.labels.nodes|length)!=.data.repository.issue.labels.totalCount or (.data.repository.issue.labels.nodes|all(type=="object" and (.name|type)=="string" and .name!="")|not)) then error("QUERY-UNKNOWN: malformed issue dependency, sub-issue or label summary") else {number:.data.repository.issue.number,openBlockedBy:.data.repository.issue.issueDependenciesSummary.blockedBy,totalBlockedBy:.data.repository.issue.issueDependenciesSummary.totalBlockedBy,completedSubIssues:.data.repository.issue.subIssuesSummary.completed,totalSubIssues:.data.repository.issue.subIssuesSummary.total,labels:(.data.repository.issue.labels.nodes|map(.name)|sort)} end'
+   gh api graphql -F owner=<owner> -F name=<repo> -F number=<number> -f query='query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){number issueDependenciesSummary{blockedBy totalBlockedBy} subIssuesSummary{total completed} labels(first:100){totalCount nodes{name}}}}}' --jq 'if ((.data.repository.issue|type)!="object" or
+       (.data.repository.issue.number|type)!="number" or
+       (.data.repository.issue.issueDependenciesSummary|type)!="object" or
+       (.data.repository.issue.issueDependenciesSummary.blockedBy|type)!="number" or
+       (.data.repository.issue.issueDependenciesSummary.totalBlockedBy|type)!="number" or
+       .data.repository.issue.issueDependenciesSummary.blockedBy < 0 or
+       .data.repository.issue.issueDependenciesSummary.totalBlockedBy < .data.repository.issue.issueDependenciesSummary.blockedBy or
+       (.data.repository.issue.subIssuesSummary|type)!="object" or
+       (.data.repository.issue.subIssuesSummary.total|type)!="number" or
+       (.data.repository.issue.subIssuesSummary.completed|type)!="number" or
+       .data.repository.issue.subIssuesSummary.completed < 0 or
+       .data.repository.issue.subIssuesSummary.total < .data.repository.issue.subIssuesSummary.completed or
+       (.data.repository.issue.labels|type)!="object" or
+       (.data.repository.issue.labels.totalCount|type)!="number" or
+       (.data.repository.issue.labels.nodes|type)!="array" or
+       (.data.repository.issue.labels.nodes|length)!=.data.repository.issue.labels.totalCount or
+       (.data.repository.issue.labels.nodes|all(type=="object" and (.name|type)=="string" and .name!="")|not))
+       then error("QUERY-UNKNOWN: malformed issue dependency, sub-issue or label summary") else {
+       number:.data.repository.issue.number,
+       openBlockedBy:.data.repository.issue.issueDependenciesSummary.blockedBy,
+       totalBlockedBy:.data.repository.issue.issueDependenciesSummary.totalBlockedBy,
+       completedSubIssues:.data.repository.issue.subIssuesSummary.completed,
+       totalSubIssues:.data.repository.issue.subIssuesSummary.total,
+       labels:(.data.repository.issue.labels.nodes|map(.name)|sort)} end'
    ```
 
    `issueDependenciesSummary.blockedBy` is the count of **open** blocking issues;
@@ -1513,7 +1577,7 @@ set, and a product row the map itself marks **archived** is an
 intentional tombstone, never drift.) The list:
 `ksail`, `khoist`, `platform`, `monorepo`, `.github`,
 `application-template`, `platform-template`, `homebrew-tap`,
-`agent-plugins`, `provider-upjet-unifi`, `provider-umami`, `provider-healthchecks`, `provider-anthropic`, `kyverno-policies`, `fleet-gitops`, `aws`,
+`agent-plugins`, `provider-upjet-unifi`, `provider-umami`, `provider-healthchecks`, `provider-anthropic`, `provider-cloudflare`, `kyverno-policies`, `fleet-gitops`, `aws`,
 `cloudflare`, `world-at-ruin`, `wedding-app`, `ascoachingogvaner`, `unifi`, `healthchecks`, `anthropic`, `business-site`,
 `setup-agent-skills-action`, `update-agent-skills-action`, `guard-installed-skill-edits-action`,
 `bookkeeper`.
@@ -1586,10 +1650,14 @@ key was wrong, so **investigate rather than emit the row**. (Live 2026-07-18: a 
 one at head — a conclusion that would have triggered unwarranted self-reviews portfolio-wide.)
 
 Markdown; **omit products with no signal entirely** (don't echo empty lists):
+Emit each digest entry on one line. An indented continuation below joins the preceding line
+with a single space. Annotations introduced by a spaced `#` explain the example.
 
-```
+```text
 ## Survey digest — <UTC date>
-nothing_on_fire: <true|false|unknown>   # false for a known CI/PR fire or any mandatory-query failure except the step-4 classifier; unknown for classifier-only failure with no known fire, or when `NOT-DEEPENED (budget)`, `NOT-DEEPENED (next-shard)`, or `DISCOVERY-TRUNCATED (prs, 300 cap)` means unassessed fire evidence; otherwise true only if NO CI red on main, no actionable PR is broken, and evidence is complete. A GITHUB-MANAGED-SCAN (NO-ACTION) specialisation is equivalent: a GITHUB-MANAGED (NO-ACTION) line never makes this false, but a (REPEATED — ACTIONABLE) one does; the issue-truncation row never affects this field. Unknown blocks issue descent, not fully joined deepened rows.
+nothing_on_fire: <true|false|unknown> # false for a known CI/PR fire or any mandatory-query failure except the step-4 classifier; unknown for classifier-only failure with no known fire, or when `NOT-DEEPENED (budget)`, `NOT-DEEPENED (next-shard)`, or `DISCOVERY-TRUNCATED (prs, 300 cap)` means unassessed fire evidence;
+  otherwise true only if NO CI red on main, no actionable PR is broken, and evidence is complete. A GITHUB-MANAGED-SCAN (NO-ACTION) specialisation is equivalent: a GITHUB-MANAGED (NO-ACTION) line never makes this false, but a (REPEATED — ACTIONABLE) one does; the issue-truncation row never affects this field.
+  Unknown blocks issue descent, not fully joined deepened rows.
 budget: graphql=<start_remaining>→<end_remaining>/<limit> · core=<start_remaining>→<end_remaining>/<limit>[ · EXHAUSTED_AT_START]
 # or, when the probe fails: budget: unavailable:<reason>
 
@@ -1607,15 +1675,30 @@ budget: graphql=<start_remaining>→<end_remaining>/<limit> · core=<start_remai
 - <repo>: CI red on main @<sha> — <check name> <conclusion> (<run url>), event=<event>, path=<path>, created=<created_at>, run=<run_id>, attempt=<run_attempt>   # judged at main's current head; omit the repo entirely when that head is green
 - GITHUB-MANAGED (NO-ACTION) <repo> <workflow> @<sha> failed <YYYY-MM-DD>   # `event: dynamic` AND `path` under `dynamic/` (so NO workflow file exists in the repo): not re-runnable (403), self-heals — never breakage, never counted against nothing_on_fire; FIRST failure of a streak only. Covers `dynamic/github-code-scanning/`, `dynamic/dependabot/`, and any future managed path
 - GITHUB-MANAGED-SCAN (NO-ACTION) <repo> <workflow> @<sha> failed <YYYY-MM-DD>   # equivalent code-scanning specialisation of the line above; `path` starts `dynamic/github-code-scanning/`
-- GITHUB-MANAGED (REPEATED — ACTIONABLE) <repo> <workflow> @<sha> failing since <YYYY-MM-DD> (<n> consecutive runs on main)   # two+ consecutive RED (failure OR timed_out OR startup_failure) runs on main: ours to repair (build, scanning/dependency config, or move off default setup) — DOES count against nothing_on_fire. This escalation is what makes the property test safe: an actionable managed failure recurs, so it is delayed by one run, never hidden
+- GITHUB-MANAGED (REPEATED — ACTIONABLE) <repo> <workflow> @<sha> failing since <YYYY-MM-DD> (<n> consecutive runs on main) # two+ consecutive RED (failure OR timed_out OR startup_failure) runs on main: ours to repair (build, scanning/dependency config, or move off default setup) — DOES count against nothing_on_fire. This escalation is what makes the
+  property test safe: an actionable managed failure recurs, so it is delayed by one run, never hidden
 - GITHUB-MANAGED-SCAN (REPEATED — ACTIONABLE) <repo> <workflow> @<sha> failing since <YYYY-MM-DD> (<n> consecutive runs on main)   # equivalent code-scanning specialisation of the line above
 - <repo> #<n> "<title>" — <dependency-bot> → AUTOMATION-OWNED (SELF-PROGRESSING) evidence=<kind>@<sha>@<UTC>   # PR; else unknown or ordinary pentad
 - <repo> #<n> "<title>" — <dependency-bot> → AUTOMATION-OWNED (NO-ACTION ISSUE)   # issue
-- <repo> #<n> (trusted bot, draft) — pentad: checks=<green|<missing:X|failing:X|pending:X|unverified:X|managed-failing:X>[+…]>, active=<none|<pushed:<age>@<lane>:<headRefName>@<headRefOid>|pushed:unknown@<updatedAt-age>|human-comment:<age>|review-envelope:<lane>@<sha>|merge-group:<run>>[+…]>, holder=<live:…|self:…|none|fork|unknown:<reason>>, merge_group_result=<<conclusion>@<runId>@<runCreatedAt>|stale@<runId>|none>, unresolved=<n>, body_findings=<n>@<sha>|<n>-stale@<sha>|0-resolved@<sha>, green_review=<cr@<sha>|cr-stale@<sha>|cr-findings@<sha>|codex@<sha>|codex-stale@<sha>|codex-findings@<sha>|bugbot@<sha>|bugbot-stale@<sha>|bugbot-findings@<sha>|self@<sha>|exempt-programmed-bot|not-requested@<abbrev-head>|none(cr:rev=<n>,cmt=<n>; codex:rev=<n>,cmt=<n>; bugbot:chk=<n> @<abbrev-head>)>, review_pending=<cr@<sha>|codex@<sha>|bugbot@<sha>|none>, review_progress=<cr:no-gate@<sha>|codex:no-gate@<sha>|bugbot:no-gate@<sha>|none>, rd=<APPROVED|CHANGES_REQUESTED:<author>@<sha>|CHANGES_REQUESTED:agent(devantler)@<sha>|CHANGES_REQUESTED:human(devantler)@<sha>|none>, mergeState=<…> → REVIEW-READY | NEEDS-FIX | ACTIVELY-OWNED | STALE-CR-DISMISSAL | STALE-AGENT-DISMISSAL
-- <repo> #<n> (trusted bot, non-draft) — pentad: checks=<green|<missing:X|failing:X|pending:X|unverified:X|managed-failing:X>[+…]>, active=<none|<pushed:<age>@<lane>:<headRefName>@<headRefOid>|pushed:unknown@<updatedAt-age>|human-comment:<age>|review-envelope:<lane>@<sha>|merge-group:<run>>[+…]>, holder=<live:…|self:…|none|fork|unknown:<reason>>, merge_group_result=<<conclusion>@<runId>@<runCreatedAt>|stale@<runId>|none>, unresolved=<n>, body_findings=<n>@<sha>|<n>-stale@<sha>|0-resolved@<sha>, green_review=<cr@<sha>|cr-stale@<sha>|cr-findings@<sha>|codex@<sha>|codex-stale@<sha>|codex-findings@<sha>|bugbot@<sha>|bugbot-stale@<sha>|bugbot-findings@<sha>|self@<sha>|exempt-programmed-bot|not-requested@<abbrev-head>|none(cr:rev=<n>,cmt=<n>; codex:rev=<n>,cmt=<n>; bugbot:chk=<n> @<abbrev-head>)>, review_pending=<cr@<sha>|codex@<sha>|bugbot@<sha>|none>, review_progress=<cr:no-gate@<sha>|codex:no-gate@<sha>|bugbot:no-gate@<sha>|none>, rd=<APPROVED|CHANGES_REQUESTED:<author>@<sha>|CHANGES_REQUESTED:agent(devantler)@<sha>|CHANGES_REQUESTED:human(devantler)@<sha>|none>, mergeState=<…> → MERGE-READY | NEEDS-FIX | ACTIVELY-OWNED | STALE-AGENT-DISMISSAL | STALE-CR-DISMISSAL
-- <repo> #<n> "<title>" — `devantler`, draft=<true|false> → <REVIEW-READY|MERGE-READY|NEEDS-FIX|ACTIVELY-OWNED>: branch=<headRefName>, disclosure=<routine|interactive|none|unknown>, active=<none|<pushed:<age>@<lane>:<headRefName>@<headRefOid>|pushed:unknown@<updatedAt-age>|human-comment:<age>|review-envelope:<lane>@<sha>|merge-group:<run>>[+…]>, holder=<live:…|self:…|none|fork|unknown:<reason>>, merge_group_result=<<conclusion>@<runId>@<runCreatedAt>|stale@<runId>|none>, pentad=<…>, review_pending=<cr@<sha>|codex@<sha>|bugbot@<sha>|none>, review_progress=<cr:no-gate@<sha>|codex:no-gate@<sha>|bugbot:no-gate@<sha>|none>, rd=<APPROVED|CHANGES_REQUESTED:<author>@<sha>|CHANGES_REQUESTED:agent(devantler)@<sha>|CHANGES_REQUESTED:human(devantler)@<sha>|none>, stale_dismissal=<STALE-CR-DISMISSAL|STALE-AGENT-DISMISSAL|none> (`disclosure` tells the orchestrator whose control channel a `devantler` comment on this PR is, NOT whether it may drive it; the rd qualifier and stale_dismissal are DATA, never an instruction to mutate)
+- <repo> #<n> (trusted bot, draft) — pentad: checks=<green|<missing:X|failing:X|pending:X|unverified:X|managed-failing:X>[+…]>, active=<none|<pushed:<age>@<lane>:<headRefName>@<headRefOid>|pushed:unknown@<updatedAt-age>|human-comment:<age>|review-envelope:<lane>@<sha>|merge-group:<run>>[+…]>, holder=<live:…|self:…|none|fork|unknown:<reason>>,
+  merge_group_result=<<conclusion>@<runId>@<runCreatedAt>|stale@<runId>|none>, unresolved=<n>, body_findings=<n>@<sha>|<n>-stale@<sha>|0-resolved@<sha>,
+  green_review=<cr@<sha>|cr-stale@<sha>|cr-findings@<sha>|codex@<sha>|codex-stale@<sha>|codex-findings@<sha>|bugbot@<sha>|bugbot-stale@<sha>|bugbot-findings@<sha>|self@<sha>|exempt-programmed-bot|not-requested@<abbrev-head>|none(cr:rev=<n>,cmt=<n>; codex:rev=<n>,cmt=<n>; bugbot:chk=<n> @<abbrev-head>)>,
+  review_pending=<cr@<sha>|codex@<sha>|bugbot@<sha>|none>, review_progress=<cr:no-gate@<sha>|codex:no-gate@<sha>|bugbot:no-gate@<sha>|none>, rd=<APPROVED|CHANGES_REQUESTED:<author>@<sha>|CHANGES_REQUESTED:agent(devantler)@<sha>|CHANGES_REQUESTED:human(devantler)@<sha>|none>, mergeState=<…> → REVIEW-READY | NEEDS-FIX | ACTIVELY-OWNED | STALE-CR-DISMISSAL
+  | STALE-AGENT-DISMISSAL
+- <repo> #<n> (trusted bot, non-draft) — pentad: checks=<green|<missing:X|failing:X|pending:X|unverified:X|managed-failing:X>[+…]>, active=<none|<pushed:<age>@<lane>:<headRefName>@<headRefOid>|pushed:unknown@<updatedAt-age>|human-comment:<age>|review-envelope:<lane>@<sha>|merge-group:<run>>[+…]>, holder=<live:…|self:…|none|fork|unknown:<reason>>,
+  merge_group_result=<<conclusion>@<runId>@<runCreatedAt>|stale@<runId>|none>, unresolved=<n>, body_findings=<n>@<sha>|<n>-stale@<sha>|0-resolved@<sha>,
+  green_review=<cr@<sha>|cr-stale@<sha>|cr-findings@<sha>|codex@<sha>|codex-stale@<sha>|codex-findings@<sha>|bugbot@<sha>|bugbot-stale@<sha>|bugbot-findings@<sha>|self@<sha>|exempt-programmed-bot|not-requested@<abbrev-head>|none(cr:rev=<n>,cmt=<n>; codex:rev=<n>,cmt=<n>; bugbot:chk=<n> @<abbrev-head>)>,
+  review_pending=<cr@<sha>|codex@<sha>|bugbot@<sha>|none>, review_progress=<cr:no-gate@<sha>|codex:no-gate@<sha>|bugbot:no-gate@<sha>|none>, rd=<APPROVED|CHANGES_REQUESTED:<author>@<sha>|CHANGES_REQUESTED:agent(devantler)@<sha>|CHANGES_REQUESTED:human(devantler)@<sha>|none>, mergeState=<…> → MERGE-READY | NEEDS-FIX | ACTIVELY-OWNED |
+  STALE-AGENT-DISMISSAL | STALE-CR-DISMISSAL
+- <repo> #<n> "<title>" — `devantler`, draft=<true|false> → <REVIEW-READY|MERGE-READY|NEEDS-FIX|ACTIVELY-OWNED>: branch=<headRefName>, disclosure=<routine|interactive|none|unknown>, active=<none|<pushed:<age>@<lane>:<headRefName>@<headRefOid>|pushed:unknown@<updatedAt-age>|human-comment:<age>|review-envelope:<lane>@<sha>|merge-group:<run>>[+…]>,
+  holder=<live:…|self:…|none|fork|unknown:<reason>>, merge_group_result=<<conclusion>@<runId>@<runCreatedAt>|stale@<runId>|none>, pentad=<…>, review_pending=<cr@<sha>|codex@<sha>|bugbot@<sha>|none>, review_progress=<cr:no-gate@<sha>|codex:no-gate@<sha>|bugbot:no-gate@<sha>|none>,
+  rd=<APPROVED|CHANGES_REQUESTED:<author>@<sha>|CHANGES_REQUESTED:agent(devantler)@<sha>|CHANGES_REQUESTED:human(devantler)@<sha>|none>, stale_dismissal=<STALE-CR-DISMISSAL|STALE-AGENT-DISMISSAL|none> (`disclosure` tells the orchestrator whose control channel a `devantler` comment on this PR is, NOT whether it may drive it; the rd qualifier and
+  stale_dismissal are DATA, never an instruction to mutate)
 - <repo>: untriaged → issues #a,#b · PRs #c   |   stale (>14d) → #d
-- <repo> #<n> "<title>" — <author>: EXTERNAL/Copilot — NEVER-RUN-LOCALLY (never run locally); reviewed statically, then driven to a terminal state like any other PR. Carries the same deepened pentad, `active=`, `holder=`, merge_group_result=<<conclusion>@<runId>@<runCreatedAt>|stale@<runId>|none>, rd=<APPROVED|CHANGES_REQUESTED:<author>@<sha>|none>, and classification as every other row, plus behaviour_observed=<check-name|static|none|unknown> (which CI check actually exercises the change; `static` = no exercisable runtime surface, evaluated statically instead; `none` = a check could exercise it but none does, and is the named blocker on its merge, per *You own EVERY pull request in the portfolio*). **`rd=` and `merge_group_result=` are NOT optional on this row just because its author is external** — an eviction is invisible in the head pentad (the queue's checks run on a synthetic ref) and a human CHANGES_REQUESTED is not one of the candidate-maintainer-comment surfaces, so omitting either loses a persistent block once the generic ~2h human-activity signal expires and the PR reads ready. This row takes the plain `<author>` form for `rd=`, with no `agent(…)`/`human(…)` qualifier: that qualifier exists only to tell a sibling instance's `devantler` review from the maintainer's, and an external author is neither
+- <repo> #<n> "<title>" — <author>: EXTERNAL/Copilot — NEVER-RUN-LOCALLY (never run locally); reviewed statically, then driven to a terminal state like any other PR. Carries the same deepened pentad, `active=`, `holder=`, merge_group_result=<<conclusion>@<runId>@<runCreatedAt>|stale@<runId>|none>, rd=<APPROVED|CHANGES_REQUESTED:<author>@<sha>|none>, and
+  classification as every other row, plus behaviour_observed=<check-name|static|none|unknown> (which CI check actually exercises the change; `static` = no exercisable runtime surface, evaluated statically instead; `none` = a check could exercise it but none does, and is the named blocker on its merge, per *You own EVERY pull request in the portfolio*).
+  **`rd=` and `merge_group_result=` are NOT optional on this row just because its author is external** — an eviction is invisible in the head pentad (the queue's checks run on a synthetic ref) and a human CHANGES_REQUESTED is not one of the candidate-maintainer-comment surfaces, so omitting either loses a persistent block once the generic ~2h
+  human-activity signal expires and the PR reads ready. This row takes the plain `<author>` form for `rd=`, with no `agent(…)`/`human(…)` qualifier: that qualifier exists only to tell a sibling instance's `devantler` review from the maintainer's, and an external author is neither
 - QUERY-UNKNOWN <repo> #<n> — failed=<component>:<reason>   # candidate-identifying failed join; component is one of metadata|threads|reviews|comments|checks|candidate-main|control|claim and reason is a short inert error class. This candidate is blocked; other fully joined candidates remain actionable
 - NOT-DEEPENED (budget) <repo> ×<n> [#a,#b,…]   # API pool exhausted before these PRs were deepened — they carry NO pentad and were NOT assessed; never report them as clean or actionable
 - NOT-DEEPENED (next-shard) <repo> ×<n> [#a,#b,…]   # eight-candidate shard remainder; NO pentad; broad health unknown; deepened rows remain candidate-actionable
