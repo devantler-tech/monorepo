@@ -53,13 +53,23 @@ KUBECTL="${KUBECTL:-kubectl}"
 context=""
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage_die() { printf 'platform-live-health: %s\n' "$1" >&2; exit 2; }
+usage_die() {
+  printf 'platform-live-health: %s\n' "$1" >&2
+  exit 2
+}
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --context) [ $# -ge 2 ] || usage_die "--context needs a value"; context="$2"; shift 2 ;;
-    -h|--help) sed -n '2,48p' "$0"; exit 0 ;;
-    *) usage_die "unknown argument: $1" ;;
+  --context)
+    [ $# -ge 2 ] || usage_die "--context needs a value"
+    context="$2"
+    shift 2
+    ;;
+  -h | --help)
+    sed -n '2,48p' "$0"
+    exit 0
+    ;;
+  *) usage_die "unknown argument: $1" ;;
   esac
 done
 
@@ -89,7 +99,7 @@ read_json() {
   local name="$1"
   shift
   if ! "$KUBECTL" --context "$context" --request-timeout=20s get "$@" -o json \
-      >"$tmp/$name.json" 2>"$tmp/$name.err"; then
+    >"$tmp/$name.json" 2>"$tmp/$name.err"; then
     printf 'UNREADABLE %s: kubectl get failed\n' "$name" >>"$tmp/rows"
     unknown=$((unknown + 1))
     return 1
@@ -170,16 +180,16 @@ if read_json controllers deployments -n flux-system; then
       continue
     fi
     case "$state" in
-      missing) printf 'FAILING Deployment flux-system/%s reason=missing\n' "$controller" >>"$tmp/rows" ;;
-      "0 "*) printf 'FAILING Deployment flux-system/%s reason=scaled-to-zero\n' "$controller" >>"$tmp/rows" ;;
-      *" 0") printf 'FAILING Deployment flux-system/%s reason=unavailable\n' "$controller" >>"$tmp/rows" ;;
+    missing) printf 'FAILING Deployment flux-system/%s reason=missing\n' "$controller" >>"$tmp/rows" ;;
+    "0 "*) printf 'FAILING Deployment flux-system/%s reason=scaled-to-zero\n' "$controller" >>"$tmp/rows" ;;
+    *" 0") printf 'FAILING Deployment flux-system/%s reason=unavailable\n' "$controller" >>"$tmp/rows" ;;
     esac
   done
 fi
 
 now="${PLATFORM_HEALTH_NOW:-$(date -u +%s)}"
 case "$now" in
-  '' | *[!0-9]*) usage_die "PLATFORM_HEALTH_NOW must be a Unix timestamp, got '$now'" ;;
+'' | *[!0-9]*) usage_die "PLATFORM_HEALTH_NOW must be a Unix timestamp, got '$now'" ;;
 esac
 
 # 🔴 A waiting reason alone misses a crash loop for part of every cycle: the container is RUNNING

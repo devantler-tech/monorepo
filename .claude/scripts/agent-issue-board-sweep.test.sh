@@ -35,7 +35,10 @@ trap on_test_exit EXIT
 fail=0
 report() {
   local name="$1" ok="$2" detail="${3:-}"
-  if [ "$ok" = yes ]; then echo "PASS: $name"; else echo "FAIL: $name${detail:+ — $detail}"; fail=1; fi
+  if [ "$ok" = yes ]; then echo "PASS: $name"; else
+    echo "FAIL: $name${detail:+ — $detail}"
+    fail=1
+  fi
 }
 
 # A `gh` stub that answers the three calls the sweep makes and records its argv.
@@ -61,7 +64,7 @@ report() {
 #                       complete data), garbage (not JSON) or twodocs (the answer printed twice).
 mkstub_gh() {
   mkdir -p "$tmp/bin"
-  cat > "$tmp/bin/gh" <<'STUB'
+  cat >"$tmp/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "${GH_ARGV_LOG}"
 printf '%s\n' "$@" >> "${GH_ARGS_LOG}"
@@ -169,7 +172,7 @@ STUB
 # take that many seconds, so a deadline has something to cut off. BOARD_ADD_READS_STDIN makes it
 # drain its stdin, as a helper that prompts or pipes would.
 mkstub_board_add() {
-  cat > "$tmp/board-add-stub.sh" <<'STUB'
+  cat >"$tmp/board-add-stub.sh" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$1" >> "${BOARD_LOG}"
 [ -z "${BOARD_ADD_READS_STDIN:-}" ] || cat > /dev/null
@@ -195,7 +198,7 @@ mkstub_gh
 mkstub_board_add
 export GH_ARGV_LOG="$tmp/gh-argv" GH_ARGS_LOG="$tmp/gh-args" GH_RESULTS="$tmp/results" BOARD_LOG="$tmp/board-log"
 export GH_CALL_LOG="$tmp/gh-calls" GH_BULK_IDS="$tmp/bulk-ids" GH_BULK_SIZES="$tmp/bulk-sizes" GH_MEMBERSHIP="$tmp/membership"
-: > "$GH_MEMBERSHIP"
+: >"$GH_MEMBERSHIP"
 
 U1=https://github.com/devantler-tech/monorepo/issues/1
 U2=https://github.com/devantler-tech/platform/issues/2
@@ -215,11 +218,12 @@ created_at() {
 # board, so a case that says nothing about membership exercises the per-issue path as before.
 results() {
   local u n=0
-  : > "$GH_RESULTS"; : > "$GH_MEMBERSHIP"
+  : >"$GH_RESULTS"
+  : >"$GH_MEMBERSHIP"
   for u in "$@"; do
     n=$((n + 1))
-    printf '%s\t%s\t%s\n' "$(id_of "$u")" "$u" "$(created_at "$n")" >> "$GH_RESULTS"
-    printf '%s\t%s\tabsent\n' "$(id_of "$u")" "$u" >> "$GH_MEMBERSHIP"
+    printf '%s\t%s\t%s\n' "$(id_of "$u")" "$u" "$(created_at "$n")" >>"$GH_RESULTS"
+    printf '%s\t%s\tabsent\n' "$(id_of "$u")" "$u" >>"$GH_MEMBERSHIP"
   done
 }
 # membership <kind> <url>... — what the bulk read reports for those issues (kinds: see the gh stub).
@@ -228,23 +232,30 @@ membership() {
   shift
   for u in "$@"; do
     awk -F'\t' -v id="$(id_of "$u")" -v kind="$kind" 'BEGIN { OFS = "\t" } $1 == id { $3 = kind } { print }' \
-      "$GH_MEMBERSHIP" > "$GH_MEMBERSHIP.new"
-    cat "$GH_MEMBERSHIP.new" > "$GH_MEMBERSHIP"
+      "$GH_MEMBERSHIP" >"$GH_MEMBERSHIP.new"
+    cat "$GH_MEMBERSHIP.new" >"$GH_MEMBERSHIP"
   done
 }
 count_calls() { grep -c -x -- "$1" "$GH_CALL_LOG" || true; }
 
 # Run the sweep (arg $1 = script under test) with a fresh log; sets $rc and $out.
 run_sweep_without_author() {
-  local script="$1"; shift
-  : > "$BOARD_LOG"; : > "$GH_ARGV_LOG"; : > "$GH_ARGS_LOG"
-  : > "$GH_CALL_LOG"; : > "$GH_CALL_LOG.created"; : > "$GH_BULK_IDS"; : > "$GH_BULK_SIZES"
+  local script="$1"
+  shift
+  : >"$BOARD_LOG"
+  : >"$GH_ARGV_LOG"
+  : >"$GH_ARGS_LOG"
+  : >"$GH_CALL_LOG"
+  : >"$GH_CALL_LOG.created"
+  : >"$GH_BULK_IDS"
+  : >"$GH_BULK_SIZES"
   rc=0
   out="$(PATH="$tmp/bin:$PATH" "$script" --board-add "$tmp/board-add-stub.sh" --pace-seconds 0 "$@" 2>&1)" || rc=$?
 }
 
 run_sweep() {
-  local script="$1"; shift
+  local script="$1"
+  shift
   run_sweep_without_author "$script" --author app/agent-fixture "$@"
 }
 
@@ -291,7 +302,7 @@ report "discovery passes the explicit author as an exact argument" \
 report "discovery asks for exactly the node id, the url and the creation time" \
   "$([ "$(awk 'previous == "--json" { print; exit } { previous=$0 }' "$GH_ARGS_LOG")" = id,url,createdAt ] && echo yes || echo no)" "$argv"
 fields_copy="$tmp/sweep-fields-ablated.sh"
-sed 's| --json id,url,createdAt | --json id,createdAt |' "$sweep" > "$fields_copy"
+sed 's| --json id,url,createdAt | --json id,createdAt |' "$sweep" >"$fields_copy"
 chmod +x "$fields_copy"
 if cmp -s "$sweep" "$fields_copy"; then
   report "ablation: the requested-fields edit landed" no "the sed edit matched nothing"
@@ -307,7 +318,7 @@ report "an explicit user author is preserved and every issue reaches board-add" 
   "$([ "$rc" -eq 0 ] && [ "$(sort "$BOARD_LOG")" = "$want" ] && [ "$(awk 'previous == "--author" { print; exit } { previous=$0 }' "$GH_ARGS_LOG")" = fixture-maintainer ] && echo yes || echo no)" "rc=$rc $out"
 
 # 3. An EMPTY but SUCCESSFUL sweep is believed: exit 0, nothing handed to the helper.
-: > "$GH_RESULTS"
+: >"$GH_RESULTS"
 run_sweep "$sweep"
 report "empty successful sweep exits 0 with no board-add call" \
   "$([ "$rc" -eq 0 ] && [ ! -s "$BOARD_LOG" ] && echo yes || echo no)" "rc=$rc log=[$(cat "$BOARD_LOG")]"
@@ -336,7 +347,7 @@ unset GH_EXIT
 results "$U1" "$U2" "$U3"
 BOARD_ADD_FAIL_ON="$U2" run_sweep "$sweep"
 report "a board-add failure still boards the others" \
-  "$([ "$(wc -l < "$BOARD_LOG" | tr -d ' ')" = 3 ] && echo yes || echo no)" "log=[$(cat "$BOARD_LOG")]"
+  "$([ "$(wc -l <"$BOARD_LOG" | tr -d ' ')" = 3 ] && echo yes || echo no)" "log=[$(cat "$BOARD_LOG")]"
 report "a board-add failure makes the sweep exit 2" "$([ "$rc" -eq 2 ] && echo yes || echo no)" "rc=$rc"
 
 # 6. A private repository's issue is SKIPPED, not a failure — it is a maintainer decision.
@@ -355,7 +366,7 @@ for invalid_limit in 0 1001 0001 999999999999999999999999999999; do
     "$([ "$rc" -eq 1 ] && [ ! -s "$GH_ARGV_LOG" ] && [ ! -s "$BOARD_LOG" ] && echo yes || echo no)" "rc=$rc $out"
 done
 # Empty successful discovery separates acceptance of both endpoints from saturation handling.
-: > "$GH_RESULTS"
+: >"$GH_RESULTS"
 for valid_limit in 1 1000; do
   run_sweep "$sweep" --limit "$valid_limit"
   report "valid --limit $valid_limit reaches discovery" \
@@ -370,38 +381,39 @@ run_sweep "$sweep" --limit 2
 report "a page at the --limit cap is followed by the next page, and every issue is boarded once" \
   "$([ "$rc" -eq 0 ] && [ "$(sort "$BOARD_LOG")" = "$want" ] && grep -q 'discovered=3 ' <<<"$out" && echo yes || echo no)" "rc=$rc $out"
 report "each next page starts at the creation time the full page before it ended on" \
-  "$([ "$(tr '\n' ' ' < "$GH_CALL_LOG.created")" = "- >=2026-01-01T00:00:02+00:00 >=2026-01-01T00:00:03+00:00 " ] && echo yes || echo no)" "created=[$(tr '\n' ' ' < "$GH_CALL_LOG.created")]"
+  "$([ "$(tr '\n' ' ' <"$GH_CALL_LOG.created")" = "- >=2026-01-01T00:00:02+00:00 >=2026-01-01T00:00:03+00:00 " ] && echo yes || echo no)" "created=[$(tr '\n' ' ' <"$GH_CALL_LOG.created")]"
 # Control: a page BELOW the cap is the whole census, so no second search is made.
 run_sweep "$sweep" --limit 4
 report "control: a page below the cap ends discovery with one search" \
-  "$([ "$rc" -eq 0 ] && [ "$(count_calls search)" = 1 ] && [ "$(wc -l < "$BOARD_LOG" | tr -d ' ')" = 3 ] && echo yes || echo no)" "rc=$rc searches=$(count_calls search)"
+  "$([ "$rc" -eq 0 ] && [ "$(count_calls search)" = 1 ] && [ "$(wc -l <"$BOARD_LOG" | tr -d ' ')" = 3 ] && echo yes || echo no)" "rc=$rc searches=$(count_calls search)"
 # Ablation: the same script with the next page removed reads only the first page and stays silent
 # about the rest, which is the truncation this case exists to catch.
 pages_copy="$tmp/sweep-pages-ablated.sh"
 # shellcheck disable=SC2016 # The pattern names the script's own text, not an expansion.
-sed 's#^  \[ "$(printf .* -ge "$limit" \] || break$#  break#' "$sweep" > "$pages_copy"
+sed 's#^  \[ "$(printf .* -ge "$limit" \] || break$#  break#' "$sweep" >"$pages_copy"
 chmod +x "$pages_copy"
 if cmp -s "$sweep" "$pages_copy"; then
   report "ablation: the next-page edit landed" no "the sed edit matched nothing"
 else
   run_sweep "$pages_copy" --limit 2
   report "ablation: without the next page, the third issue is never boarded" \
-    "$([ "$(wc -l < "$BOARD_LOG" | tr -d ' ')" = 2 ] && ! grep -qxF "$U3" "$BOARD_LOG" && echo yes || echo no)" "log=[$(tr '\n' ' ' < "$BOARD_LOG")]"
+    "$([ "$(wc -l <"$BOARD_LOG" | tr -d ' ')" = 2 ] && ! grep -qxF "$U3" "$BOARD_LOG" && echo yes || echo no)" "log=[$(tr '\n' ' ' <"$BOARD_LOG")]"
 fi
 
 # 7c2. A full page whose issues were all created in one second cannot be advanced past: the next
 #      page would start where it did. That is TRUNCATED, and nothing is boarded.
-: > "$GH_RESULTS"; : > "$GH_MEMBERSHIP"
+: >"$GH_RESULTS"
+: >"$GH_MEMBERSHIP"
 for u in "$U1" "$U2" "$U3"; do
-  printf '%s\t%s\t2026-01-01T00:00:01Z\n' "$(id_of "$u")" "$u" >> "$GH_RESULTS"
-  printf '%s\t%s\tabsent\n' "$(id_of "$u")" "$u" >> "$GH_MEMBERSHIP"
+  printf '%s\t%s\t2026-01-01T00:00:01Z\n' "$(id_of "$u")" "$u" >>"$GH_RESULTS"
+  printf '%s\t%s\tabsent\n' "$(id_of "$u")" "$u" >>"$GH_MEMBERSHIP"
 done
 run_sweep "$sweep" --limit 2
 report "a full page created in one second fails closed as TRUNCATED and boards nothing" \
   "$([ "$rc" -eq 2 ] && grep -q 'TRUNCATED' <<<"$out" && [ ! -s "$BOARD_LOG" ] && echo yes || echo no)" "rc=$rc $out"
 # A full page that names no creation time cannot place the next page either.
-: > "$GH_RESULTS"
-for u in "$U1" "$U2" "$U3"; do printf '%s\t%s\n' "$(id_of "$u")" "$u" >> "$GH_RESULTS"; done
+: >"$GH_RESULTS"
+for u in "$U1" "$U2" "$U3"; do printf '%s\t%s\n' "$(id_of "$u")" "$u" >>"$GH_RESULTS"; done
 run_sweep "$sweep" --limit 2
 report "a full page without creation times fails closed and boards nothing" \
   "$([ "$rc" -eq 2 ] && grep -q 'carries no creation time' <<<"$out" && [ ! -s "$BOARD_LOG" ] && echo yes || echo no)" "rc=$rc $out"
@@ -420,7 +432,7 @@ report "a stderr notice is not passed to board-add as an issue" \
 results "$U1" "$U2" "$U3"
 run_sweep "$sweep" --max-mutations 2
 report "a batch bound stops after max-mutations issues" \
-  "$([ "$(wc -l < "$BOARD_LOG" | tr -d ' ')" = 2 ] && echo yes || echo no)" "log=[$(cat "$BOARD_LOG" | tr '\n' ' ')]"
+  "$([ "$(wc -l <"$BOARD_LOG" | tr -d ' ')" = 2 ] && echo yes || echo no)" "log=[$(cat "$BOARD_LOG" | tr '\n' ' ')]"
 report "the deferred remainder is reported, not failed" \
   "$([ "$rc" -eq 0 ] && grep -q 'deferred=1' <<<"$out" && grep -q 'failed=0' <<<"$out" && echo yes || echo no)" "rc=$rc $out"
 report "a deferral says the next run continues" \
@@ -428,7 +440,7 @@ report "a deferral says the next run continues" \
 # Control: a batch at least as large as the set defers nothing, so the bound cannot fire vacuously.
 run_sweep "$sweep" --max-mutations 3
 report "control: a batch covering the whole set defers nothing" \
-  "$([ "$rc" -eq 0 ] && [ "$(wc -l < "$BOARD_LOG" | tr -d ' ')" = 3 ] && grep -q 'deferred=0' <<<"$out" && echo yes || echo no)" "rc=$rc $out"
+  "$([ "$rc" -eq 0 ] && [ "$(wc -l <"$BOARD_LOG" | tr -d ' ')" = 3 ] && grep -q 'deferred=0' <<<"$out" && echo yes || echo no)" "rc=$rc $out"
 
 run_sweep "$sweep" --max-mutations 0
 report "a zero --max-mutations is a usage error" "$([ "$rc" -eq 1 ] && echo yes || echo no)" "rc=$rc"
@@ -464,7 +476,10 @@ BOARD_ADD_NOOP_ON="$(printf '%s\n%s\n%s' "$U1" "$U2" "$U3")" run_sweep "$sweep"
 report "control: status-untouched no-ops count zero writes" \
   "$([ "$rc" -eq 0 ] && grep -q 'wrote=0' <<<"$out" && echo yes || echo no)" "rc=$rc $out"
 report "a status-set backlog is still bounded by the batch" \
-  "$(BOARD_ADD_STATUS_SET_ON="$(printf '%s\n%s\n%s' "$U1" "$U2" "$U3")" run_sweep "$sweep" --max-mutations 2; grep -q 'wrote=2' <<<"$out" && grep -q 'deferred=1' <<<"$out" && echo yes || echo no)" "$out"
+  "$(
+    BOARD_ADD_STATUS_SET_ON="$(printf '%s\n%s\n%s' "$U1" "$U2" "$U3")" run_sweep "$sweep" --max-mutations 2
+    grep -q 'wrote=2' <<<"$out" && grep -q 'deferred=1' <<<"$out" && echo yes || echo no
+  )" "$out"
 
 # 7d5. A FAILURE is charged to the budget: board-add.sh can fail after a successful item-add or
 #      item-edit (a read-back that does not confirm), so treating failures as costless would let
@@ -473,7 +488,10 @@ BOARD_ADD_FAIL_ON="$(printf '%s\n%s\n%s' "$U1" "$U2" "$U3")" run_sweep "$sweep"
 report "a possibly-partial failure is charged to the write budget" \
   "$([ "$rc" -eq 2 ] && grep -q 'wrote=3' <<<"$out" && grep -q 'failed=3' <<<"$out" && echo yes || echo no)" "rc=$rc $out"
 report "repeated failures are bounded by the batch rather than hammering" \
-  "$(BOARD_ADD_FAIL_ON="$(printf '%s\n%s\n%s' "$U1" "$U2" "$U3")" run_sweep "$sweep" --max-mutations 1; grep -q 'failed=1' <<<"$out" && grep -q 'deferred=2' <<<"$out" && echo yes || echo no)" "$out"
+  "$(
+    BOARD_ADD_FAIL_ON="$(printf '%s\n%s\n%s' "$U1" "$U2" "$U3")" run_sweep "$sweep" --max-mutations 1
+    grep -q 'failed=1' <<<"$out" && grep -q 'deferred=2' <<<"$out" && echo yes || echo no
+  )" "$out"
 
 # 7e. Pacing is validated like every other numeric option.
 run_sweep "$sweep" --pace-seconds nope
@@ -487,13 +505,13 @@ def_pace="$(awk -F= '/^pace=[0-9]+$/{print $2; exit}' "$sweep")"
 def_batch="$(awk -F= '/^max_mutations=[0-9]+$/{print $2; exit}' "$sweep")"
 report "the script declares numeric pace and batch defaults" \
   "$([ -n "$def_pace" ] && [ -n "$def_batch" ] && echo yes || echo no)" "pace=[$def_pace] batch=[$def_batch]"
-sleep_budget=$(( def_pace * (def_batch - 1) ))
+sleep_budget=$((def_pace * (def_batch - 1)))
 report "a full batch's sleeping fits the 120 s call budget with margin" \
   "$([ "$sleep_budget" -le 90 ] && echo yes || echo no)" "${def_pace}s x ($def_batch - 1) = ${sleep_budget}s"
 # The ~500/hour budget is shared across BOTH machine-local lanes, each running this twice an hour
 # (one run from each of a lane's two engineer entries, monorepo#4116), and every write costs two
 # requests. Half the budget is the ceiling: the rest is for everything else those runs do.
-fleet_hourly=$(( 2 * 2 * def_batch * 2 ))
+fleet_hourly=$((2 * 2 * def_batch * 2))
 report "two lanes' hourly writes stay inside half the shared ~500 request budget" \
   "$([ "$fleet_hourly" -le 250 ] && echo yes || echo no)" "2 lanes x 2 runs x $def_batch writes x 2 requests = $fleet_hourly"
 
@@ -505,7 +523,7 @@ results "$U1" "$U2" "$U3"
 membership present "$U1" "$U2"
 run_sweep "$sweep"
 report "an issue the bulk read proves is on the board is not handed to board-add" \
-  "$([ "$rc" -eq 0 ] && [ "$(cat "$BOARD_LOG")" = "$U3" ] && echo yes || echo no)" "rc=$rc log=[$(tr '\n' ' ' < "$BOARD_LOG")]"
+  "$([ "$rc" -eq 0 ] && [ "$(cat "$BOARD_LOG")" = "$U3" ] && echo yes || echo no)" "rc=$rc log=[$(tr '\n' ' ' <"$BOARD_LOG")]"
 report "it is reported as already on the board" \
   "$(grep -qF "already on the board ${U1}" <<<"$out" && grep -qF "already on the board ${U2}" <<<"$out" && echo yes || echo no)" "$out"
 report "the issue that is missing still goes through board-add" \
@@ -513,7 +531,7 @@ report "the issue that is missing still goes through board-add" \
 report "the summary separates verified from boarded" \
   "$(grep -q 'discovered=3 verified=2 boarded=1 wrote=1 skipped=0 failed=0 deferred=0' <<<"$out" && echo yes || echo no)" "$out"
 report "one bulk read covers the three issues" \
-  "$([ "$(count_calls bulk)" = 1 ] && [ "$(count_calls project)" = 1 ] && [ "$(count_calls search)" = 1 ] && echo yes || echo no)" "calls=[$(tr '\n' ' ' < "$GH_CALL_LOG")]"
+  "$([ "$(count_calls bulk)" = 1 ] && [ "$(count_calls project)" = 1 ] && [ "$(count_calls search)" = 1 ] && echo yes || echo no)" "calls=[$(tr '\n' ' ' <"$GH_CALL_LOG")]"
 
 # 9b. PRESENCE IS THE ONLY THING THE BULK READ PROVES. Every other answer leaves the issue to
 #     board-add.sh, which does the complete, paginated, verified read. None may read as "on the
@@ -525,7 +543,7 @@ for kind in nostatus other private null wrongid wrongurl absent; do
   run_sweep "$sweep"
   report "a '${kind}' answer is not proof of membership: the issue is still checked on its own" \
     "$([ "$rc" -eq 0 ] && [ "$(cat "$BOARD_LOG")" = "$U2" ] && grep -q 'verified=2 boarded=1' <<<"$out" && echo yes || echo no)" \
-    "rc=$rc log=[$(tr '\n' ' ' < "$BOARD_LOG")] $out"
+    "rc=$rc log=[$(tr '\n' ' ' <"$BOARD_LOG")] $out"
 done
 # A private repository's issue that sits on the board is still the maintainer's decision: it is
 # reported SKIPPED by the helper, exactly as before, never counted as verified.
@@ -542,11 +560,16 @@ bulk_failure() { # bulk_failure <name> <VAR=value> — run the sweep with that f
   results "$U1" "$U2" "$U3"
   membership present "$U1" "$U2" "$U3"
   rc=0
-  : > "$BOARD_LOG"; : > "$GH_ARGV_LOG"; : > "$GH_ARGS_LOG"; : > "$GH_CALL_LOG"; : > "$GH_BULK_IDS"; : > "$GH_BULK_SIZES"
+  : >"$BOARD_LOG"
+  : >"$GH_ARGV_LOG"
+  : >"$GH_ARGS_LOG"
+  : >"$GH_CALL_LOG"
+  : >"$GH_BULK_IDS"
+  : >"$GH_BULK_SIZES"
   out="$(env "$injected" PATH="$tmp/bin:$PATH" "$sweep" --author app/agent-fixture --board-add "$tmp/board-add-stub.sh" --pace-seconds 0 2>&1)" || rc=$?
   report "${name}: every issue is checked on its own instead" \
     "$([ "$rc" -eq 0 ] && [ "$(sort "$BOARD_LOG")" = "$want" ] && grep -q 'verified=0 boarded=3' <<<"$out" && echo yes || echo no)" \
-    "rc=$rc log=[$(tr '\n' ' ' < "$BOARD_LOG")] $out"
+    "rc=$rc log=[$(tr '\n' ' ' <"$BOARD_LOG")] $out"
   report "${name}: the sweep says the bulk read did not hold" \
     "$(grep -q 'bulk membership read' <<<"$out" && echo yes || echo no)" "$out"
 }
@@ -576,24 +599,25 @@ membership present "$U1" "$U_FOREIGN"
 run_sweep "$sweep"
 report "an issue of another owner is never verified by the bulk read, even when it is on the board" \
   "$([ "$(cat "$BOARD_LOG")" = "$U_FOREIGN" ] && grep -q 'discovered=2 verified=1 boarded=1' <<<"$out" && echo yes || echo no)" \
-  "rc=$rc log=[$(tr '\n' ' ' < "$BOARD_LOG")] $(tail -n 1 <<<"$out")"
+  "rc=$rc log=[$(tr '\n' ' ' <"$BOARD_LOG")] $(tail -n 1 <<<"$out")"
 
 # 9d. NO SILENT TRUNCATION. 250 issues take three reads of at most 100, and every discovered id is
 #     asked about exactly once.
 many_issues() { # many_issues <count> <kind> — a discovery set of <count> issues, all of one kind
   local i
-  : > "$GH_RESULTS"; : > "$GH_MEMBERSHIP"
+  : >"$GH_RESULTS"
+  : >"$GH_MEMBERSHIP"
   for ((i = 1; i <= $1; i++)); do
-    printf 'I_bulk_%s\thttps://github.com/devantler-tech/bulk/issues/%s\t%s\n' "$i" "$i" "$(created_at "$i")" >> "$GH_RESULTS"
-    printf 'I_bulk_%s\thttps://github.com/devantler-tech/bulk/issues/%s\t%s\n' "$i" "$i" "$2" >> "$GH_MEMBERSHIP"
+    printf 'I_bulk_%s\thttps://github.com/devantler-tech/bulk/issues/%s\t%s\n' "$i" "$i" "$(created_at "$i")" >>"$GH_RESULTS"
+    printf 'I_bulk_%s\thttps://github.com/devantler-tech/bulk/issues/%s\t%s\n' "$i" "$i" "$2" >>"$GH_MEMBERSHIP"
   done
 }
 many_issues 250 present
 run_sweep "$sweep" --limit 1000
 report "250 issues are read in three requests of at most 100" \
-  "$([ "$(tr '\n' ' ' < "$GH_BULK_SIZES")" = "100 100 50 " ] && echo yes || echo no)" "sizes=[$(tr '\n' ' ' < "$GH_BULK_SIZES")]"
+  "$([ "$(tr '\n' ' ' <"$GH_BULK_SIZES")" = "100 100 50 " ] && echo yes || echo no)" "sizes=[$(tr '\n' ' ' <"$GH_BULK_SIZES")]"
 report "every discovered id is asked about exactly once" \
-  "$([ "$(sort "$GH_BULK_IDS")" = "$(cut -f1 "$GH_RESULTS" | sort)" ] && echo yes || echo no)" "asked=$(wc -l < "$GH_BULK_IDS" | tr -d ' ')"
+  "$([ "$(sort "$GH_BULK_IDS")" = "$(cut -f1 "$GH_RESULTS" | sort)" ] && echo yes || echo no)" "asked=$(wc -l <"$GH_BULK_IDS" | tr -d ' ')"
 report "all 250 are verified without one board-add call" \
   "$([ "$rc" -eq 0 ] && [ ! -s "$BOARD_LOG" ] && grep -q 'discovered=250 verified=250 boarded=0 wrote=0' <<<"$out" && echo yes || echo no)" "rc=$rc $(tail -n 1 <<<"$out")"
 # The issue in the LAST position of a full read and the FIRST of the next are where an off-by-one
@@ -602,8 +626,8 @@ many_issues 201 present
 membership absent https://github.com/devantler-tech/bulk/issues/100 https://github.com/devantler-tech/bulk/issues/101 https://github.com/devantler-tech/bulk/issues/201
 run_sweep "$sweep" --limit 1000
 report "the issues at a read boundary are neither dropped nor counted twice" \
-  "$([ "$rc" -eq 0 ] && [ "$(tr '\n' ' ' < "$BOARD_LOG")" = "https://github.com/devantler-tech/bulk/issues/100 https://github.com/devantler-tech/bulk/issues/101 https://github.com/devantler-tech/bulk/issues/201 " ] && grep -q 'discovered=201 verified=198 boarded=3' <<<"$out" && echo yes || echo no)" \
-  "rc=$rc log=[$(tr '\n' ' ' < "$BOARD_LOG")] $(tail -n 1 <<<"$out")"
+  "$([ "$rc" -eq 0 ] && [ "$(tr '\n' ' ' <"$BOARD_LOG")" = "https://github.com/devantler-tech/bulk/issues/100 https://github.com/devantler-tech/bulk/issues/101 https://github.com/devantler-tech/bulk/issues/201 " ] && grep -q 'discovered=201 verified=198 boarded=3' <<<"$out" && echo yes || echo no)" \
+  "rc=$rc log=[$(tr '\n' ' ' <"$BOARD_LOG")] $(tail -n 1 <<<"$out")"
 
 # 9e. THE MEASURED CASE: 778 issues, all already on the board. Before, that was 778 board-add calls
 #     of three remote reads each. Now it is one search, one board id and eight bulk reads.
@@ -612,8 +636,8 @@ SECONDS=0
 run_sweep "$sweep" --limit 1000
 fixture_seconds="$SECONDS"
 report "a 778-issue all-no-op pass makes ten remote calls and no board-add call" \
-  "$([ "$rc" -eq 0 ] && [ ! -s "$BOARD_LOG" ] && [ "$(wc -l < "$GH_CALL_LOG" | tr -d ' ')" = 10 ] && [ "$(count_calls bulk)" = 8 ] && echo yes || echo no)" \
-  "rc=$rc calls=$(wc -l < "$GH_CALL_LOG" | tr -d ' ') bulk=$(count_calls bulk) helper=$(wc -l < "$BOARD_LOG" | tr -d ' ')"
+  "$([ "$rc" -eq 0 ] && [ ! -s "$BOARD_LOG" ] && [ "$(wc -l <"$GH_CALL_LOG" | tr -d ' ')" = 10 ] && [ "$(count_calls bulk)" = 8 ] && echo yes || echo no)" \
+  "rc=$rc calls=$(wc -l <"$GH_CALL_LOG" | tr -d ' ') bulk=$(count_calls bulk) helper=$(wc -l <"$BOARD_LOG" | tr -d ' ')"
 report "it ends with the terminal summary" \
   "$(grep -q 'discovered=778 verified=778 boarded=0 wrote=0 skipped=0 failed=0 deferred=0' <<<"$out" && echo yes || echo no)" "$(tail -n 1 <<<"$out")"
 report "its local work fits the 120 s call budget many times over" \
@@ -624,17 +648,17 @@ report "its local work fits the 120 s call budget many times over" \
 many_issues 1205 present
 run_sweep "$sweep" --dry-run
 report "1205 issues are discovered by the default invocation, each exactly once" \
-  "$([ "$rc" -eq 0 ] && grep -q 'discovered=1205 verified=1205 ' <<<"$out" && [ "$(sort "$GH_BULK_IDS" | uniq -d | wc -l | tr -d ' ')" = 0 ] && [ "$(wc -l < "$GH_BULK_IDS" | tr -d ' ')" = 1205 ] && echo yes || echo no)" \
-  "rc=$rc asked=$(wc -l < "$GH_BULK_IDS" | tr -d ' ') $(tail -n 1 <<<"$out")"
+  "$([ "$rc" -eq 0 ] && grep -q 'discovered=1205 verified=1205 ' <<<"$out" && [ "$(sort "$GH_BULK_IDS" | uniq -d | wc -l | tr -d ' ')" = 0 ] && [ "$(wc -l <"$GH_BULK_IDS" | tr -d ' ')" = 1205 ] && echo yes || echo no)" \
+  "rc=$rc asked=$(wc -l <"$GH_BULK_IDS" | tr -d ' ') $(tail -n 1 <<<"$out")"
 report "the default invocation reads them in five pages of at most 300" \
-  "$([ "$(count_calls search)" = 5 ] && echo yes || echo no)" "searches=$(count_calls search) created=[$(tr '\n' ' ' < "$GH_CALL_LOG.created")]"
+  "$([ "$(count_calls search)" = 5 ] && echo yes || echo no)" "searches=$(count_calls search) created=[$(tr '\n' ' ' <"$GH_CALL_LOG.created")]"
 
 # 9e2. A discovery row the script cannot read stops the sweep: it never guesses which half is the URL.
-printf '%s\n' "$U1" > "$GH_RESULTS"
+printf '%s\n' "$U1" >"$GH_RESULTS"
 run_sweep "$sweep"
 report "a discovery row with no node id fails closed and boards nothing" \
   "$([ "$rc" -eq 2 ] && [ ! -s "$BOARD_LOG" ] && grep -q 'nothing swept' <<<"$out" && echo yes || echo no)" "rc=$rc $out"
-printf 'I_x\t%s\n' "https://github.com/devantler-tech/monorepo/pull/1" > "$GH_RESULTS"
+printf 'I_x\t%s\n' "https://github.com/devantler-tech/monorepo/pull/1" >"$GH_RESULTS"
 run_sweep "$sweep"
 report "a discovery row whose second field is not an issue URL fails closed" \
   "$([ "$rc" -eq 2 ] && [ ! -s "$BOARD_LOG" ] && [ "$(count_calls bulk)" = 0 ] && echo yes || echo no)" "rc=$rc $out"
@@ -668,7 +692,7 @@ done
 results "$U1" "$U2" "$U3"
 BOARD_ADD_SLEEP=9 run_sweep "$sweep" --deadline-seconds 8
 report "a deadline stops the per-issue work after the call in flight" \
-  "$([ "$rc" -eq 0 ] && [ "$(cat "$BOARD_LOG")" = "$U1" ] && echo yes || echo no)" "rc=$rc log=[$(tr '\n' ' ' < "$BOARD_LOG")]"
+  "$([ "$rc" -eq 0 ] && [ "$(cat "$BOARD_LOG")" = "$U1" ] && echo yes || echo no)" "rc=$rc log=[$(tr '\n' ' ' <"$BOARD_LOG")]"
 report "the unexamined issues are deferred and the summary is still printed" \
   "$(grep -q 'discovered=3 verified=0 boarded=1 wrote=1 skipped=0 failed=0 deferred=2' <<<"$out" && echo yes || echo no)" "$out"
 report "the checkpoint names the first issue not examined" \
@@ -718,7 +742,7 @@ report "control: a pass inside its deadline defers nothing and prints no checkpo
 results "$U1" "$U2" "$U3"
 run_sweep "$sweep" --resume-from "$U2"
 report "--resume-from starts the per-issue work at the checkpoint" \
-  "$([ "$rc" -eq 0 ] && [ "$(tr '\n' ' ' < "$BOARD_LOG")" = "$U2 $U3 " ] && echo yes || echo no)" "rc=$rc log=[$(tr '\n' ' ' < "$BOARD_LOG")]"
+  "$([ "$rc" -eq 0 ] && [ "$(tr '\n' ' ' <"$BOARD_LOG")" = "$U2 $U3 " ] && echo yes || echo no)" "rc=$rc log=[$(tr '\n' ' ' <"$BOARD_LOG")]"
 # They are counted on their own, never as budget deferrals: an earlier run handled them, and that
 # can mean it failed on one, so the report must send the caller back for one full pass.
 report "the issues before the checkpoint are counted apart from the budget deferrals" \
@@ -752,9 +776,12 @@ done
 #      lets that call finish, then stops with the checkpoint and the summary, and exits 2: its
 #      coverage is unknown. The helper call is long enough that the signal cannot arrive late.
 interrupt_sweep() { # interrupt_sweep <helper sleep> <pace> — runs the sweep, TERMs it once the helper ran once
-  : > "$BOARD_LOG"; : > "$GH_CALL_LOG"; : > "$GH_BULK_IDS"; : > "$GH_BULK_SIZES"
+  : >"$BOARD_LOG"
+  : >"$GH_CALL_LOG"
+  : >"$GH_BULK_IDS"
+  : >"$GH_BULK_SIZES"
   BOARD_ADD_SLEEP="$1" PATH="$tmp/bin:$PATH" "$sweep" --author app/agent-fixture --board-add "$tmp/board-add-stub.sh" \
-    --pace-seconds "$2" > "$tmp/interrupted.out" 2>&1 &
+    --pace-seconds "$2" >"$tmp/interrupted.out" 2>&1 &
   local pid=$! _
   for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
     [ -s "$BOARD_LOG" ] && break
@@ -768,7 +795,7 @@ interrupt_sweep() { # interrupt_sweep <helper sleep> <pace> — runs the sweep, 
 results "$U1" "$U2" "$U3"
 interrupt_sweep 6 0
 report "an interrupted run exits 2 after the call in flight" \
-  "$([ "$int_rc" -eq 2 ] && [ "$(cat "$BOARD_LOG")" = "$U1" ] && echo yes || echo no)" "rc=$int_rc log=[$(tr '\n' ' ' < "$BOARD_LOG")] $int_out"
+  "$([ "$int_rc" -eq 2 ] && [ "$(cat "$BOARD_LOG")" = "$U1" ] && echo yes || echo no)" "rc=$int_rc log=[$(tr '\n' ' ' <"$BOARD_LOG")] $int_out"
 report "an interrupted run still prints its checkpoint and counts" \
   "$(grep -q 'discovered=3 verified=0 boarded=1 wrote=1 skipped=0 failed=0 deferred=2' <<<"$int_out" && grep -qF "checkpoint=${U2}" <<<"$int_out" && echo yes || echo no)" "$int_out"
 # The same signal landing in the pause BETWEEN two writes must not be followed by the next write:
@@ -777,13 +804,16 @@ results "$U1" "$U2" "$U3"
 interrupt_sweep 0 4
 report "an interrupt during the pause between writes is not followed by another write" \
   "$([ "$int_rc" -eq 2 ] && [ "$(cat "$BOARD_LOG")" = "$U1" ] && grep -qF "checkpoint=${U2}" <<<"$int_out" && echo yes || echo no)" \
-  "rc=$int_rc log=[$(tr '\n' ' ' < "$BOARD_LOG")] $int_out"
+  "rc=$int_rc log=[$(tr '\n' ' ' <"$BOARD_LOG")] $int_out"
 # A dry run interrupted before it read any membership has examined nothing: it must not report
 # the unread issues as "would board" behind exit 0. The signal lands while discovery is running.
 results "$U1" "$U2" "$U3"
-: > "$BOARD_LOG"; : > "$GH_CALL_LOG"; : > "$GH_BULK_IDS"; : > "$GH_BULK_SIZES"
+: >"$BOARD_LOG"
+: >"$GH_CALL_LOG"
+: >"$GH_BULK_IDS"
+: >"$GH_BULK_SIZES"
 GH_SEARCH_SLEEP=3 PATH="$tmp/bin:$PATH" "$sweep" --author app/agent-fixture --board-add "$tmp/board-add-stub.sh" \
-  --dry-run > "$tmp/interrupted.out" 2>&1 &
+  --dry-run >"$tmp/interrupted.out" 2>&1 &
 dry_pid=$!
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
   [ -s "$GH_CALL_LOG" ] && break
@@ -794,18 +824,21 @@ int_rc=0
 wait "$dry_pid" || int_rc=$?
 int_out="$(cat "$tmp/interrupted.out")"
 report "an interrupted dry run exits 2 and reports no unread issue as would-board" \
-  "$([ "$int_rc" -eq 2 ] && ! grep -q 'would board' <<<"$int_out" && ! grep -q bulk "$GH_CALL_LOG" \
-    && grep -q 'discovered=3 verified=0 boarded=0 wrote=0 skipped=0 failed=0 deferred=3' <<<"$int_out" \
-    && grep -qF "stopped (interrupted) with 3 issue(s) not examined — continue with --resume-from ${U1}" <<<"$int_out" \
-    && echo yes || echo no)" "rc=$int_rc calls=[$(tr '\n' ' ' < "$GH_CALL_LOG")] $int_out"
+  "$([ "$int_rc" -eq 2 ] && ! grep -q 'would board' <<<"$int_out" && ! grep -q bulk "$GH_CALL_LOG" &&
+    grep -q 'discovered=3 verified=0 boarded=0 wrote=0 skipped=0 failed=0 deferred=3' <<<"$int_out" &&
+    grep -qF "stopped (interrupted) with 3 issue(s) not examined — continue with --resume-from ${U1}" <<<"$int_out" &&
+    echo yes || echo no)" "rc=$int_rc calls=[$(tr '\n' ' ' <"$GH_CALL_LOG")] $int_out"
 
 # An interrupt during the membership reads of a REAL run (monorepo#3820): the read in flight
 # finishes and its issues count, no further read starts, no helper call is made, and the first
 # unread issue is the checkpoint behind exit 2.
 many_issues 101 present
-: > "$BOARD_LOG"; : > "$GH_CALL_LOG"; : > "$GH_BULK_IDS"; : > "$GH_BULK_SIZES"
+: >"$BOARD_LOG"
+: >"$GH_CALL_LOG"
+: >"$GH_BULK_IDS"
+: >"$GH_BULK_SIZES"
 GH_BULK_SLEEP=4 PATH="$tmp/bin:$PATH" "$sweep" --author app/agent-fixture --board-add "$tmp/board-add-stub.sh" \
-  --limit 1000 --pace-seconds 0 > "$tmp/interrupted.out" 2>&1 &
+  --limit 1000 --pace-seconds 0 >"$tmp/interrupted.out" 2>&1 &
 read_pid=$!
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
   grep -q -x bulk "$GH_CALL_LOG" && break
@@ -816,10 +849,10 @@ int_rc=0
 wait "$read_pid" || int_rc=$?
 int_out="$(cat "$tmp/interrupted.out")"
 report "an interrupt during the membership reads of a real run stops the reads and calls no helper" \
-  "$([ "$int_rc" -eq 2 ] && [ ! -s "$BOARD_LOG" ] && [ "$(count_calls bulk)" = 1 ] \
-    && grep -q 'discovered=101 verified=100 boarded=0 wrote=0 skipped=0 failed=0 deferred=1' <<<"$int_out" \
-    && grep -qF "stopped (interrupted) with 1 issue(s) not examined — continue with --resume-from https://github.com/devantler-tech/bulk/issues/101" <<<"$int_out" \
-    && echo yes || echo no)" "rc=$int_rc bulk=$(count_calls bulk) $(tail -n 2 <<<"$int_out")"
+  "$([ "$int_rc" -eq 2 ] && [ ! -s "$BOARD_LOG" ] && [ "$(count_calls bulk)" = 1 ] &&
+    grep -q 'discovered=101 verified=100 boarded=0 wrote=0 skipped=0 failed=0 deferred=1' <<<"$int_out" &&
+    grep -qF "stopped (interrupted) with 1 issue(s) not examined — continue with --resume-from https://github.com/devantler-tech/bulk/issues/101" <<<"$int_out" &&
+    echo yes || echo no)" "rc=$int_rc bulk=$(count_calls bulk) $(tail -n 2 <<<"$int_out")"
 
 # 10e. THE HELPER CANNOT EAT THE REST OF THE LIST. The loop reads its rows from stdin; a helper that
 #      read stdin too would leave every later issue neither examined nor counted, behind exit 0.
@@ -827,7 +860,7 @@ results "$U1" "$U2" "$U3"
 BOARD_ADD_READS_STDIN=1 run_sweep "$sweep"
 report "a helper that reads its stdin still leaves every issue to the sweep" \
   "$([ "$rc" -eq 0 ] && [ "$(sort "$BOARD_LOG")" = "$want" ] && grep -q 'discovered=3 verified=0 boarded=3' <<<"$out" && echo yes || echo no)" \
-  "rc=$rc log=[$(tr '\n' ' ' < "$BOARD_LOG")] $out"
+  "rc=$rc log=[$(tr '\n' ' ' <"$BOARD_LOG")] $out"
 
 # 10d. THE DEFAULT DEADLINE MUST FIT THE CALL BUDGET, like the batch defaults above.
 def_deadline="$(awk -F= '/^deadline=[0-9]+$/{print $2; exit}' "$sweep")"
@@ -842,7 +875,7 @@ ablated="$tmp/sweep-ablated.sh"
 awk -v skip="$U3" '
   { print }
   /^  \[ -n "\$url" \] \|\| continue$/ && !done { printf "  [ \"$url\" = \"%s\" ] && continue\n", skip; done=1 }
-' "$sweep" > "$ablated"
+' "$sweep" >"$ablated"
 chmod +x "$ablated"
 grep -q "&& continue" "$ablated" || report "ablation edit landed" no "the awk insert did not apply"
 results "$U1" "$U2" "$U3"
@@ -858,7 +891,7 @@ report "a loop that drops a discovered issue ends UNKNOWN, not clean" \
   "$([ "$rc" -eq 2 ] && grep -q 'accounted for 2 of 3 discovered' <<<"$out" && echo yes || echo no)" "rc=$rc $out"
 # And the stdin guard is what keeps a stdin-reading helper from causing exactly that.
 stdin_copy="$tmp/sweep-stdin-ablated.sh"
-sed 's| 2>&1 </dev/null)"; then| 2>\&1)"; then|' "$sweep" > "$stdin_copy"
+sed 's| 2>&1 </dev/null)"; then| 2>\&1)"; then|' "$sweep" >"$stdin_copy"
 chmod +x "$stdin_copy"
 if cmp -s "$sweep" "$stdin_copy"; then
   report "ablation: the stdin guard edit landed" no "the sed edit matched nothing"
@@ -867,7 +900,7 @@ else
   BOARD_ADD_READS_STDIN=1 run_sweep "$stdin_copy"
   report "ablation: without the stdin guard a stdin-reading helper swallows the rest, and that is caught" \
     "$([ "$rc" -eq 2 ] && [ "$(cat "$BOARD_LOG")" = "$U1" ] && grep -q 'accounted for 1 of 3 discovered' <<<"$out" && echo yes || echo no)" \
-    "rc=$rc log=[$(tr '\n' ' ' < "$BOARD_LOG")] $out"
+    "rc=$rc log=[$(tr '\n' ' ' <"$BOARD_LOG")] $out"
 fi
 
 # 8b. ABLATION OF THE BULK PROOF. Each condition a node must meet is removed from a copy in turn, and
@@ -881,7 +914,7 @@ ablate_proof() { # ablate_proof <name> <literal> <replacement> <kind the conditi
     { i = index($0, ENVIRON["LITERAL"]) }
     i { $0 = substr($0, 1, i - 1) ENVIRON["REPLACEMENT"] substr($0, i + length(ENVIRON["LITERAL"])); hits++ }
     { print }
-    END { exit hits == 1 ? 0 : 1 }' "$sweep" > "$copy" || {
+    END { exit hits == 1 ? 0 : 1 }' "$sweep" >"$copy" || {
     report "ablation: ${name}" no "the literal did not match exactly once, so the result proves nothing"
     return 0
   }
@@ -892,7 +925,7 @@ ablate_proof() { # ablate_proof <name> <literal> <replacement> <kind the conditi
   run_sweep "$copy"
   report "ablation: ${name}" \
     "$([ ! -s "$BOARD_LOG" ] && grep -q 'verified=3' <<<"$out" && echo yes || echo no)" \
-    "the ablated copy still checked the issue on its own — rc=$rc log=[$(tr '\n' ' ' < "$BOARD_LOG")] $(tail -n 1 <<<"$out")"
+    "the ablated copy still checked the issue on its own — rc=$rc log=[$(tr '\n' ' ' <"$BOARD_LOG")] $(tail -n 1 <<<"$out")"
 }
 # shellcheck disable=SC2016
 {
@@ -913,14 +946,14 @@ LITERAL=' or (.data.nodes | length) != ($asked | length)' awk '
   { i = index($0, ENVIRON["LITERAL"]) }
   i { $0 = substr($0, 1, i - 1) substr($0, i + length(ENVIRON["LITERAL"])); hits++ }
   { print }
-  END { exit hits == 1 ? 0 : 1 }' "$sweep" > "$short_copy" || report "ablation: the length rule literal matched once" no
+  END { exit hits == 1 ? 0 : 1 }' "$sweep" >"$short_copy" || report "ablation: the length rule literal matched once" no
 chmod +x "$short_copy"
 results "$U1" "$U2" "$U3"
 membership present "$U1" "$U2" "$U3"
 GH_BULK_MODE=short run_sweep "$short_copy"
 report "ablation: without the length rule, a short answer is trusted for the nodes that arrived" \
   "$([ "$(cat "$BOARD_LOG")" = "$U3" ] && grep -q 'verified=2' <<<"$out" && echo yes || echo no)" \
-  "log=[$(tr '\n' ' ' < "$BOARD_LOG")] $(tail -n 1 <<<"$out")"
+  "log=[$(tr '\n' ' ' <"$BOARD_LOG")] $(tail -n 1 <<<"$out")"
 # The one-document rule is what refuses an answer that arrived twice. Without it the first copy is
 # read as if it were the whole answer.
 twodocs_copy="$tmp/sweep-twodocs-ablated.sh"
@@ -929,14 +962,17 @@ LITERAL='if length != 1 then error("no answer") else .[0] end' awk '
   { i = index($0, ENVIRON["LITERAL"]) }
   i { $0 = substr($0, 1, i - 1) ".[0]" substr($0, i + length(ENVIRON["LITERAL"])); hits++ }
   { print }
-  END { exit hits == 1 ? 0 : 1 }' "$sweep" > "$twodocs_copy" || report "ablation: the one-document rule literal matched once" no
+  END { exit hits == 1 ? 0 : 1 }' "$sweep" >"$twodocs_copy" || report "ablation: the one-document rule literal matched once" no
 chmod +x "$twodocs_copy"
 results "$U1" "$U2" "$U3"
 membership present "$U1" "$U2" "$U3"
 GH_BULK_MODE=twodocs run_sweep "$twodocs_copy"
 report "ablation: without the one-document rule, a doubled answer is trusted" \
   "$([ ! -s "$BOARD_LOG" ] && grep -q 'verified=3' <<<"$out" && echo yes || echo no)" \
-  "log=[$(tr '\n' ' ' < "$BOARD_LOG")] $(tail -n 1 <<<"$out")"
+  "log=[$(tr '\n' ' ' <"$BOARD_LOG")] $(tail -n 1 <<<"$out")"
 
 test_run_finished=1
-if [ "$fail" -eq 0 ]; then echo "agent-issue-board-sweep self-test: all cases passed"; else echo "agent-issue-board-sweep self-test: FAILED" >&2; exit 1; fi
+if [ "$fail" -eq 0 ]; then echo "agent-issue-board-sweep self-test: all cases passed"; else
+  echo "agent-issue-board-sweep self-test: FAILED" >&2
+  exit 1
+fi

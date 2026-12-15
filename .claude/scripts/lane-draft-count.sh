@@ -60,17 +60,36 @@ ORG=devantler-tech
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INSTANCES="${AGENT_INSTANCES_FILE:-$HERE/../plugin-consumption/agent-instances.json}"
 
-unknown() { echo "lane-draft-count: UNKNOWN — $*" >&2; echo "verdict=UNKNOWN"; exit 2; }
+unknown() {
+  echo "lane-draft-count: UNKNOWN — $*" >&2
+  echo "verdict=UNKNOWN"
+  exit 2
+}
 need_val() { [ $# -ge 2 ] && [ -n "$2" ] || unknown "$1 needs a value"; }
-is_count() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; }
+is_count() { case "$1" in '' | *[!0-9]*) return 1 ;; esac }
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --lane)      need_val "$@"; LANE="$2"; shift 2 ;;
-    --cap)       need_val "$@"; CAP="$2"; shift 2 ;;
-    --instances) need_val "$@"; INSTANCES="$2"; shift 2 ;;
-    -h|--help)   sed -n '2,53p' "$0"; exit 0 ;;
-    *)           unknown "unknown argument: $1" ;;
+  --lane)
+    need_val "$@"
+    LANE="$2"
+    shift 2
+    ;;
+  --cap)
+    need_val "$@"
+    CAP="$2"
+    shift 2
+    ;;
+  --instances)
+    need_val "$@"
+    INSTANCES="$2"
+    shift 2
+    ;;
+  -h | --help)
+    sed -n '2,53p' "$0"
+    exit 0
+    ;;
+  *) unknown "unknown argument: $1" ;;
   esac
 done
 
@@ -102,12 +121,15 @@ forge_read() { "$FORGE_READ" read "$@" 2>/dev/null; }
 read_drafts() {
   local repo pages endpoints=()
   for repo in $1; do endpoints+=("repos/$ORG/$repo/pulls?state=open&per_page=100"); done
-  if [ "${#endpoints[@]}" -eq 0 ]; then printf '[]'; return 0; fi
+  if [ "${#endpoints[@]}" -eq 0 ]; then
+    printf '[]'
+    return 0
+  fi
   pages=$(forge_read "${endpoints[@]}") || unknown "open pull requests are unreadable"
   # One line per repository, or the read is short: a missing line would drop that repository's
   # drafts from the count without a trace.
-  [ "$(printf '%s\n' "$pages" | jq -cs 'length' 2>/dev/null)" = "${#endpoints[@]}" ] \
-    || unknown "open pull requests were read for fewer repositories than were asked"
+  [ "$(printf '%s\n' "$pages" | jq -cs 'length' 2>/dev/null)" = "${#endpoints[@]}" ] ||
+    unknown "open pull requests were read for fewer repositories than were asked"
   printf '%s\n' "$pages" | jq -cse '
     select(all(.[]; type == "array" and length > 0 and all(.[]; type == "array")))
     | [.[][][] | select(.draft == true) | {
@@ -121,20 +143,21 @@ read_drafts() {
 # read_inventory — {expected, visible, repos:[{name, archived}]} for the organisation right now.
 read_inventory() {
   local pages totals pub priv repos
-  pages=$(forge_read "orgs/$ORG" "orgs/$ORG/repos?type=all&per_page=100") \
-    || unknown "organisation repository totals or listing are unreadable"
-  [ "$(printf '%s\n' "$pages" | jq -cs 'length' 2>/dev/null)" = 2 ] \
-    || unknown "organisation read is short"
+  pages=$(forge_read "orgs/$ORG" "orgs/$ORG/repos?type=all&per_page=100") ||
+    unknown "organisation repository totals or listing are unreadable"
+  [ "$(printf '%s\n' "$pages" | jq -cs 'length' 2>/dev/null)" = 2 ] ||
+    unknown "organisation read is short"
   # total_private_repos is null for a credential without org-owner visibility; is_count rejects it.
   totals=$(printf '%s\n' "$pages" | jq -rse '.[0] | select(type == "array" and length == 1) | .[0]
-    | (.public_repos // "x" | tostring) + " " + (.total_private_repos // "x" | tostring)') \
-    || unknown "organisation repository totals are malformed"
-  pub=${totals%% *}; priv=${totals##* }
+    | (.public_repos // "x" | tostring) + " " + (.total_private_repos // "x" | tostring)') ||
+    unknown "organisation repository totals are malformed"
+  pub=${totals%% *}
+  priv=${totals##* }
   is_count "$pub" && is_count "$priv" || unknown "the credential cannot see the organisation's private repository total"
   repos=$(printf '%s\n' "$pages" | jq -cse '.[1]
     | select(type == "array" and length > 0 and all(.[]; type == "array"))
-    | [.[][] | {name, archived: (.archived == true)}] | sort_by(.name)') \
-    || unknown "organisation repository listing is malformed"
+    | [.[][] | {name, archived: (.archived == true)}] | sort_by(.name)') ||
+    unknown "organisation repository listing is malformed"
   jq -nc --argjson e "$((pub + priv))" --argjson r "$repos" '{expected: $e, visible: ($r | length), repos: $r}'
 }
 
@@ -148,18 +171,33 @@ if [ -n "${LANE_DRAFTS_JSON:-}" ]; then
   inv2=$(jq -nc --arg e "${LANE_REPOS_EXPECTED_2:-${LANE_REPOS_EXPECTED:-}}" --arg v "${LANE_REPOS_VISIBLE_2:-${LANE_REPOS_VISIBLE:-}}" '{expected: $e, visible: $v}')
   inv3=$(jq -nc --arg e "${LANE_REPOS_EXPECTED_2:-${LANE_REPOS_EXPECTED:-}}" --arg v "${LANE_REPOS_VISIBLE_3:-${LANE_REPOS_VISIBLE_2:-${LANE_REPOS_VISIBLE:-}}}" '{expected: $e, visible: $v}')
 else
-  inv=$(read_inventory) || { echo "verdict=UNKNOWN"; exit 2; }
-  nodes=$(read_drafts "$(printf '%s' "$inv" | jq -r '.repos[] | select(.archived | not) | .name')") || { echo "verdict=UNKNOWN"; exit 2; }
-  inv2=$(read_inventory) || { echo "verdict=UNKNOWN"; exit 2; }
-  nodes2=$(read_drafts "$(printf '%s' "$inv2" | jq -r '.repos[] | select(.archived | not) | .name')") || { echo "verdict=UNKNOWN"; exit 2; }
+  inv=$(read_inventory) || {
+    echo "verdict=UNKNOWN"
+    exit 2
+  }
+  nodes=$(read_drafts "$(printf '%s' "$inv" | jq -r '.repos[] | select(.archived | not) | .name')") || {
+    echo "verdict=UNKNOWN"
+    exit 2
+  }
+  inv2=$(read_inventory) || {
+    echo "verdict=UNKNOWN"
+    exit 2
+  }
+  nodes2=$(read_drafts "$(printf '%s' "$inv2" | jq -r '.repos[] | select(.archived | not) | .name')") || {
+    echo "verdict=UNKNOWN"
+    exit 2
+  }
   # A third inventory AFTER the last scan closes the remaining window: a repository created,
   # transferred in or unarchived during that scan would otherwise be missing from both draft
   # reads while both inventories still described the old set.
-  inv3=$(read_inventory) || { echo "verdict=UNKNOWN"; exit 2; }
+  inv3=$(read_inventory) || {
+    echo "verdict=UNKNOWN"
+    exit 2
+  }
 fi
 
-jq -en --argjson a "$inv" --argjson b "$inv2" --argjson c "${inv3:-$inv2}" '$a == $b and $b == $c' >/dev/null \
-  || unknown "the organisation's repositories changed while the drafts were being read"
+jq -en --argjson a "$inv" --argjson b "$inv2" --argjson c "${inv3:-$inv2}" '$a == $b and $b == $c' >/dev/null ||
+  unknown "the organisation's repositories changed while the drafts were being read"
 repos_expected=$(printf '%s' "$inv" | jq -r '.expected')
 repos_visible=$(printf '%s' "$inv" | jq -r '.visible')
 is_count "$repos_expected" && is_count "$repos_visible" || unknown "repository coverage is not a number"
@@ -167,8 +205,8 @@ is_count "$repos_expected" && is_count "$repos_visible" || unknown "repository c
 
 total=$(printf '%s' "$nodes" | jq 'length')
 [ "$(printf '%s' "$nodes" | jq '[.[].id] | unique | length')" -eq "$total" ] || unknown "a draft appears twice in one read"
-jq -en --argjson a "$nodes" --argjson b "$nodes2" '$a == $b' >/dev/null \
-  || unknown "two full reads disagree on the open drafts — one opened, closed, converted or was renamed while being read"
+jq -en --argjson a "$nodes" --argjson b "$nodes2" '$a == $b' >/dev/null ||
+  unknown "two full reads disagree on the open drafts — one opened, closed, converted or was renamed while being read"
 
 counted=$(jq -nc --argjson n "$nodes" --argjson l "$lanes" '
   [$l[] as $lane | {ns: $lane.ns, n: ([$n[] | select(.isCrossRepository != true

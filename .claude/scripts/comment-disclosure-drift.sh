@@ -83,47 +83,47 @@ die() {
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --input)
-      [ $# -ge 2 ] || die "--input needs a value"
-      input="$2"
-      shift 2
-      ;;
-    --repo)
-      [ $# -ge 2 ] || die "--repo needs a value"
-      repo="$2"
-      shift 2
-      ;;
-    --issue | --pr)
-      # GitHub exposes pull-request conversation comments on the issues
-      # endpoint, so both flags read that path. --pr additionally sweeps the
-      # pull request's REVIEW bodies (monorepo#3457).
-      [ $# -ge 2 ] || die "$1 needs a value"
-      [ -z "$issue" ] || die "--issue/--pr may be given only once"
-      issue="$2"
-      [ "$1" = "--pr" ] && include_reviews=1
-      shift 2
-      ;;
-    --since)
-      [ $# -ge 2 ] || die "--since needs a value"
-      since="$2"
-      shift 2
-      ;;
-    --author)
-      [ $# -ge 2 ] || die "--author needs a value"
-      author="$2"
-      shift 2
-      ;;
-    --all)
-      pass_through+=(--all)
-      shift
-      ;;
-    -h | --help)
-      sed -n '3,30p' "${BASH_SOURCE[0]}"
-      exit 0
-      ;;
-    *)
-      die "unknown argument: $1"
-      ;;
+  --input)
+    [ $# -ge 2 ] || die "--input needs a value"
+    input="$2"
+    shift 2
+    ;;
+  --repo)
+    [ $# -ge 2 ] || die "--repo needs a value"
+    repo="$2"
+    shift 2
+    ;;
+  --issue | --pr)
+    # GitHub exposes pull-request conversation comments on the issues
+    # endpoint, so both flags read that path. --pr additionally sweeps the
+    # pull request's REVIEW bodies (monorepo#3457).
+    [ $# -ge 2 ] || die "$1 needs a value"
+    [ -z "$issue" ] || die "--issue/--pr may be given only once"
+    issue="$2"
+    [ "$1" = "--pr" ] && include_reviews=1
+    shift 2
+    ;;
+  --since)
+    [ $# -ge 2 ] || die "--since needs a value"
+    since="$2"
+    shift 2
+    ;;
+  --author)
+    [ $# -ge 2 ] || die "--author needs a value"
+    author="$2"
+    shift 2
+    ;;
+  --all)
+    pass_through+=(--all)
+    shift
+    ;;
+  -h | --help)
+    sed -n '3,30p' "${BASH_SOURCE[0]}"
+    exit 0
+    ;;
+  *)
+    die "unknown argument: $1"
+    ;;
   esac
 done
 
@@ -140,13 +140,13 @@ if [ -z "$input" ]; then
   [ -n "$repo" ] || die "either --input, --repo plus --issue, or --repo plus --since is required"
   [ -n "$issue" ] || [ -n "$since" ] || die "--repo also needs --issue (or --pr, or --since)"
   case "$repo" in
-    */*) : ;;
-    *) die "--repo must be <owner>/<repo>, got: $repo" ;;
+  */*) : ;;
+  *) die "--repo must be <owner>/<repo>, got: $repo" ;;
   esac
   if [ -n "$issue" ]; then
     case "$issue" in
-      '' | *[!0-9]*) die "--issue must be a number, got: $issue" ;;
-      *) : ;;
+    '' | *[!0-9]*) die "--issue must be a number, got: $issue" ;;
+    *) : ;;
     esac
   fi
   # A cheap shape check, NOT a safety property -- measured 2026-08-11: GitHub
@@ -160,8 +160,8 @@ if [ -z "$input" ]; then
   # arithmetic, so the caller computes the instant, not this script.
   if [ -n "$since" ]; then
     case "$since" in
-      [0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]:[0-6][0-9]Z) : ;;
-      *) die "--since must be an ISO-8601 UTC instant like 2026-08-10T00:00:00Z, got: $since" ;;
+    [0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]:[0-6][0-9]Z) : ;;
+    *) die "--since must be an ISO-8601 UTC instant like 2026-08-10T00:00:00Z, got: $since" ;;
     esac
   fi
 fi
@@ -292,7 +292,7 @@ fetch_payload() {
         | map(if type == "object" and has("user") and .user == null
                  and ((.author? // "") | length == 0)
               then .user = {"login": "ghost"} else . end)' \
-        "$raw_pages" >"$out" 2>/dev/null; then
+    "$raw_pages" >"$out" 2>/dev/null; then
     rm -f -- "$raw_pages"
     die "could not flatten the paginated response for ${label}"
   fi
@@ -398,8 +398,8 @@ classify_review_surface() {
 drop_empty_reviews() {
   local file="$1" label="$2" window="${3:-}"
   if ! jq --arg since "$window" \
-      '[.[] | select(.body != "") | select($since == "" or ((.submitted_at // "") >= $since))]' \
-      "$file" >"${file}.bodies" 2>/dev/null ||
+    '[.[] | select(.body != "") | select($since == "" or ((.submitted_at // "") >= $since))]' \
+    "$file" >"${file}.bodies" 2>/dev/null ||
     ! mv -- "${file}.bodies" "$file"; then
     rm -f -- "${file}.bodies"
     die "could not filter empty review bodies for ${label}"
@@ -462,7 +462,7 @@ if [ -n "$since" ]; then
     # A record without a number or an updated time cannot be placed in the window, and
     # skipping it would leave its reviews unread while the sweep reported clean.
     if ! jq -e 'type == "array" and all(.[]; type == "object" and (.number | type == "number") and (.updated_at | type == "string"))' \
-        "$review_page" >/dev/null 2>&1; then
+      "$review_page" >/dev/null 2>&1; then
       die "response listing the pull requests of ${repo} is not an array of pull requests"
     fi
     jq -r --arg since "$since" '.[] | select(.updated_at >= $since) | .number' "$review_page" >>"$review_numbers"

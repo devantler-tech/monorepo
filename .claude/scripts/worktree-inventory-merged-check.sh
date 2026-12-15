@@ -155,27 +155,38 @@ BOT_RANGE=10
 # An `untracked` entry listing more files than this is not compared file by file.
 FILE_MAX=200
 
-die() { printf 'worktree-inventory-merged-check: %s\n' "$1" >&2; exit 2; }
+die() {
+  printf 'worktree-inventory-merged-check: %s\n' "$1" >&2
+  exit 2
+}
 
 USAGE="usage: worktree-inventory-merged-check.sh <worktree-root> [--content-reference <checkout>] < inventory-output"
 case "${1:-}" in
-  -h|--help) sed -n '2,/^set -euo pipefail$/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'; exit 0 ;;
-  -*) die "unknown option: $1" ;;
+-h | --help)
+  sed -n '2,/^set -euo pipefail$/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'
+  exit 0
+  ;;
+-*) die "unknown option: $1" ;;
 esac
 REFERENCE=''
 case $# in
-  1) ;;
-  3) [ "$2" = --content-reference ] || die "$USAGE"
-     [ -d "$3" ] || die "not a directory: $3"
-     REFERENCE=$(cd "$3" 2>/dev/null && /bin/pwd -P) || die "cannot resolve the reference checkout" ;;
-  *) die "$USAGE" ;;
+1) ;;
+3)
+  [ "$2" = --content-reference ] || die "$USAGE"
+  [ -d "$3" ] || die "not a directory: $3"
+  REFERENCE=$(cd "$3" 2>/dev/null && /bin/pwd -P) || die "cannot resolve the reference checkout"
+  ;;
+*) die "$USAGE" ;;
 esac
 [ -d "$1" ] || die "not a directory: $1"
 ROOT=$(cd "$1" 2>/dev/null && /bin/pwd -P) || die "cannot resolve the worktree root"
 command -v gh >/dev/null 2>&1 || die "gh is required"
 command -v jq >/dev/null 2>&1 || die "jq is required"
 CACHE_FILE=$(mktemp) || die "cannot create a temporary file"
-PATCH_DIR=$(mktemp -d) || { rm -f "$CACHE_FILE"; die "cannot create a temporary directory"; }
+PATCH_DIR=$(mktemp -d) || {
+  rm -f "$CACHE_FILE"
+  die "cannot create a temporary directory"
+}
 merged_check_finished=0
 # bash 3.2 can report a set -u abort as exit 0 once an EXIT trap runs, so require completion.
 # shellcheck disable=SC2329 # Invoked indirectly by the EXIT trap.
@@ -188,21 +199,46 @@ on_exit() {
 }
 trap on_exit EXIT
 
-n_merged=0; n_ancestor=0; n_bot=0; n_otherbase=0; n_open=0; n_closed=0; n_other=0; n_nopr=0; n_absent=0; n_notchecked=0
-unknown=0; other_rows=0; saw_checked=0; bad_input=0
-rows_tip=0; t_merged=0; t_ancestor=0; t_bot=0; t_settled=0; t_unsettled=0; t_skipped=0
+n_merged=0
+n_ancestor=0
+n_bot=0
+n_otherbase=0
+n_open=0
+n_closed=0
+n_other=0
+n_nopr=0
+n_absent=0
+n_notchecked=0
+unknown=0
+other_rows=0
+saw_checked=0
+bad_input=0
+rows_tip=0
+t_merged=0
+t_ancestor=0
+t_bot=0
+t_settled=0
+t_unsettled=0
+t_skipped=0
 # The entry the following TIP rows belong to: its state is one of `none` (no entry yet),
 # `skip` (another class: its tips are counted only), `unknown` (the entry got an UNKNOWN
 # row, which already covers its tips), `outside` (not a devantler-tech repository) or `ok`.
-cur_state=none; cur_label=''; cur_path=''; cur_gdir=''; cur_repo=''; cur_head=''
-cur_other=0; cur_tips=0; missing_tips=0
+cur_state=none
+cur_label=''
+cur_path=''
+cur_gdir=''
+cur_repo=''
+cur_head=''
+cur_other=0
+cur_tips=0
+missing_tips=0
 
 row() { # worktree submodule verdict sha repo pr other-local
   printf 'MERGE-CHECK\t%s\t%s\t%s\thead=%s\trepo=%s\tpr=%s\tother_local=%s\n' "$1" "$2" "$3" "$4" "$5" "$6" "$7"
 }
 
 unknown_row() { # worktree submodule why
-  unknown=$((unknown+1))
+  unknown=$((unknown + 1))
   printf 'UNKNOWN\t%s\t%s\t%s\n' "$1" "$2" "$3"
 }
 
@@ -218,16 +254,17 @@ origin_repo() {
   [ "$top" = "$real" ] || return 1
   url=$(git -C "$1" config --local --get remote.origin.url 2>/dev/null) || return 1
   case "$url" in
-    git@github.com:*)       rest=${url#git@github.com:} ;;
-    ssh://git@github.com/*) rest=${url#ssh://git@github.com/} ;;
-    https://github.com/*)   rest=${url#https://github.com/} ;;
-    *) return 0 ;;
+  git@github.com:*) rest=${url#git@github.com:} ;;
+  ssh://git@github.com/*) rest=${url#ssh://git@github.com/} ;;
+  https://github.com/*) rest=${url#https://github.com/} ;;
+  *) return 0 ;;
   esac
-  rest=${rest%/}; rest=${rest%.git}
+  rest=${rest%/}
+  rest=${rest%.git}
   case "$rest" in
-    */*/*|/*|*/|'') return 0 ;;
-    */*) ;;
-    *) return 0 ;;
+  */*/* | /* | */ | '') return 0 ;;
+  */*) ;;
+  *) return 0 ;;
   esac
   case "$rest" in *[!A-Za-z0-9._/-]*) return 0 ;; esac
   printf '%s\n' "$rest"
@@ -240,7 +277,7 @@ origin_repo() {
 # <sha> as its head, which the caller has already ruled out.
 is_ancestor() {
   local name=$1 sha=$2 head=$3 json answer
-  case "$name" in ''|.|..|*/*) return 2 ;; esac
+  case "$name" in '' | . | .. | */*) return 2 ;; esac
   json=$(gh api --hostname github.com "repos/$OWNER/$name/compare/$sha...$head" 2>/dev/null) || return 2
   answer=$(printf '%s' "$json" | jq -r --arg sha "$sha" '
     if (type != "object") or ((.merge_base_commit.sha | type) != "string")
@@ -312,36 +349,43 @@ lookup() {
   # A pull request merged into the default branch contains the commit, at another head.
   # Whether the commit is in the history that merged is a second read; until one of them
   # proves it, the verdict stays `other-head`.
-  case "$answer" in 'ancestor? '[0-9]*' '[0-9]*|'ancestor-bot? '[0-9]*' '[0-9]*)
+  case "$answer" in 'ancestor? '[0-9]*' '[0-9]* | 'ancestor-bot? '[0-9]*' '[0-9]*)
     local first=${answer#*\? } list pair n h is unsure=0 fallback=other-head
     # What a bot made on GitHub is known whatever the comparisons below say.
     case "$answer" in ancestor-bot*) fallback=github-bot ;; esac
-    list=${first#* }; first=${first%% *}
-    case "$first" in ''|*[!0-9]*) return 1 ;; esac
+    list=${first#* }
+    first=${first%% *}
+    case "$first" in '' | *[!0-9]*) return 1 ;; esac
     answer="$fallback $first"
     while [ -n "$list" ]; do
       pair=${list%%,*}
       case "$list" in *,*) list=${list#*,} ;; *) list='' ;; esac
-      n=${pair%%:*}; h=${pair#*:}
-      case "$n" in ''|*[!0-9]*) return 1 ;; esac
+      n=${pair%%:*}
+      h=${pair#*:}
+      case "$n" in '' | *[!0-9]*) return 1 ;; esac
       [ ${#h} -eq 40 ] || return 1
       case "$h" in *[!0-9a-f]*) return 1 ;; esac
-      is=0; is_ancestor "$name" "$sha" "$h" || is=$?
+      is=0
+      is_ancestor "$name" "$sha" "$h" || is=$?
       case "$is" in
-        0) answer="merged-ancestor $n"; break ;;
-        1) ;;
-        # An unreadable comparison settles nothing, and a later pull request may still prove it.
-        *) unsure=1 ;;
+      0)
+        answer="merged-ancestor $n"
+        break
+        ;;
+      1) ;;
+      # An unreadable comparison settles nothing, and a later pull request may still prove it.
+      *) unsure=1 ;;
       esac
     done
     # Nothing proved it, and one comparison could not be read: `other-head` would be a guess.
-    case "$answer" in other-head\ *) [ "$unsure" = 0 ] || return 1 ;; esac ;;
+    case "$answer" in other-head\ *) [ "$unsure" = 0 ] || return 1 ;; esac
+    ;;
   esac
   case "$answer" in
-    'merged-ancestor '[0-9]*) ;;
-    'merged '[0-9]*|'merged-other-base '[0-9]*|'open '[0-9]*|'closed '[0-9]*|'other-head '[0-9]*|'no-pr -'|'not-on-github -') ;;
-    'github-bot '[0-9]*|'github-bot -') ;;
-    *) return 1 ;;
+  'merged-ancestor '[0-9]*) ;;
+  'merged '[0-9]* | 'merged-other-base '[0-9]* | 'open '[0-9]* | 'closed '[0-9]* | 'other-head '[0-9]* | 'no-pr -' | 'not-on-github -') ;;
+  'github-bot '[0-9]* | 'github-bot -') ;;
+  *) return 1 ;;
   esac
   case "${answer#* }" in *[!0-9-]*) return 1 ;; esac
   printf '%s\n' "$answer"
@@ -371,16 +415,16 @@ ref_held() {
 
 count_verdict() {
   case "$1" in
-    merged)        n_merged=$((n_merged+1)) ;;
-    merged-ancestor) n_ancestor=$((n_ancestor+1)) ;;
-    github-bot)    n_bot=$((n_bot+1)) ;;
-    merged-other-base) n_otherbase=$((n_otherbase+1)) ;;
-    open)          n_open=$((n_open+1)) ;;
-    closed)        n_closed=$((n_closed+1)) ;;
-    other-head)    n_other=$((n_other+1)) ;;
-    no-pr)         n_nopr=$((n_nopr+1)) ;;
-    not-on-github) n_absent=$((n_absent+1)) ;;
-    not-checked)   n_notchecked=$((n_notchecked+1)) ;;
+  merged) n_merged=$((n_merged + 1)) ;;
+  merged-ancestor) n_ancestor=$((n_ancestor + 1)) ;;
+  github-bot) n_bot=$((n_bot + 1)) ;;
+  merged-other-base) n_otherbase=$((n_otherbase + 1)) ;;
+  open) n_open=$((n_open + 1)) ;;
+  closed) n_closed=$((n_closed + 1)) ;;
+  other-head) n_other=$((n_other + 1)) ;;
+  no-pr) n_nopr=$((n_nopr + 1)) ;;
+  not-on-github) n_absent=$((n_absent + 1)) ;;
+  not-checked) n_notchecked=$((n_notchecked + 1)) ;;
   esac
 }
 
@@ -388,9 +432,18 @@ count_verdict() {
 # The rows are data: every component must be a real directory below the root, because a
 # symbolic link could lead to a repository outside it.
 locate() {
-  DIR=''; WHY=''
-  case "$1" in ''|*/*|.|..) WHY="not a worktree name"; return 1 ;; esac
-  case "$2" in ''|/*) WHY="the path does not stay inside the worktree"; return 1 ;; esac
+  DIR=''
+  WHY=''
+  case "$1" in '' | */* | . | ..)
+    WHY="not a worktree name"
+    return 1
+    ;;
+  esac
+  case "$2" in '' | /*)
+    WHY="the path does not stay inside the worktree"
+    return 1
+    ;;
+  esac
   walk "$ROOT" "$1/$2"
 }
 
@@ -398,21 +451,41 @@ locate() {
 # WHY set.
 walk() {
   local cur=$1 rest=$2 comp
-  DIR=''; WHY=''
-  case "$2" in ''|/*) WHY="the path does not stay inside the worktree"; return 1 ;; esac
+  DIR=''
+  WHY=''
+  case "$2" in '' | /*)
+    WHY="the path does not stay inside the worktree"
+    return 1
+    ;;
+  esac
   while [ -n "$rest" ]; do
     comp=${rest%%/*}
     case "$rest" in */*) rest=${rest#*/} ;; *) rest='' ;; esac
     case "$comp" in
-      '') continue ;;
-      .|..) WHY="the path does not stay inside the worktree"; return 1 ;;
+    '') continue ;;
+    . | ..)
+      WHY="the path does not stay inside the worktree"
+      return 1
+      ;;
     esac
     cur="$cur/$comp"
-    if [ -L "$cur" ]; then WHY="a path component is a symbolic link"; return 1; fi
-    if [ ! -d "$cur" ]; then WHY="no repository at that path under this root"; return 1; fi
+    if [ -L "$cur" ]; then
+      WHY="a path component is a symbolic link"
+      return 1
+    fi
+    if [ ! -d "$cur" ]; then
+      WHY="no repository at that path under this root"
+      return 1
+    fi
   done
-  if [ -L "$cur/.git" ]; then WHY="a path component is a symbolic link"; return 1; fi
-  if [ ! -e "$cur/.git" ]; then WHY="no repository at that path under this root"; return 1; fi
+  if [ -L "$cur/.git" ]; then
+    WHY="a path component is a symbolic link"
+    return 1
+  fi
+  if [ ! -e "$cur/.git" ]; then
+    WHY="no repository at that path under this root"
+    return 1
+  fi
   DIR=$cur
 }
 
@@ -423,10 +496,17 @@ walk() {
 # the id, and `patch-id --verbatim` keeps whitespace in it: two changes that differ only in
 # indentation are different changes.
 DIFF_OPTS=(--no-ext-diff --no-textconv --no-renames --no-color --binary --full-index)
-c_reached=0; c_same=0; c_empty=0; c_clean=0; c_differs=0; c_noref=0
+c_reached=0
+c_same=0
+c_empty=0
+c_clean=0
+c_differs=0
+c_noref=0
 # The current entry's reference: `unset` until first needed, then `none` (the checkout has
 # no copy of this repository there), `fail` (it has one that cannot be read) or `ok`.
-cur_refstate='unset'; cur_base=''; cur_alt=''
+cur_refstate='unset'
+cur_base=''
+cur_alt=''
 
 # gitc — git on the entry's repository, also reading the reference's objects. The
 # reference's default branch is usually newer than anything the entry has fetched.
@@ -434,10 +514,15 @@ gitc() { GIT_ALTERNATE_OBJECT_DIRECTORIES="$cur_alt" git --git-dir="$cur_gdir" "
 
 resolve_reference() {
   local rdir rrepo head objs
-  cur_refstate=none; cur_base=''; cur_alt=''
+  cur_refstate=none
+  cur_base=''
+  cur_alt=''
   walk "$REFERENCE" "$cur_path" || return 0
   rdir=$DIR
-  rrepo=$(origin_repo "$rdir") || { cur_refstate=fail; return 0; }
+  rrepo=$(origin_repo "$rdir") || {
+    cur_refstate=fail
+    return 0
+  }
   [ "$rrepo" = "$cur_repo" ] || return 0
   cur_refstate=fail
   head=$(git -C "$rdir" symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null) || return 0
@@ -446,9 +531,10 @@ resolve_reference() {
   objs=$(git -C "$rdir" rev-parse --path-format=absolute --git-path objects 2>/dev/null) || return 0
   # The object directories are passed as a colon-separated list.
   case "$objs" in /*) ;; *) return 0 ;; esac
-  case "$objs" in *:*|*'"'*) return 0 ;; esac
+  case "$objs" in *:* | *'"'*) return 0 ;; esac
   [ -d "$objs" ] || return 0
-  cur_alt=$objs; cur_refstate=ok
+  cur_alt=$objs
+  cur_refstate=ok
 }
 
 # default_branch_ids <fork-point> -> prints the file holding `<patch-id> <commit>` for every
@@ -457,8 +543,11 @@ resolve_reference() {
 default_branch_ids() {
   local f="$PATCH_DIR/$1-$cur_base"
   if [ ! -f "$f" ]; then
-    gitc log --no-show-signature --first-parent --diff-merges=first-parent -p "${DIFF_OPTS[@]}" --format='commit %H' "$1..$cur_base" 2>/dev/null \
-      | git patch-id --verbatim > "$f.tmp" 2>/dev/null || { rm -f "$f.tmp"; return 1; }
+    gitc log --no-show-signature --first-parent --diff-merges=first-parent -p "${DIFF_OPTS[@]}" --format='commit %H' "$1..$cur_base" 2>/dev/null |
+      git patch-id --verbatim >"$f.tmp" 2>/dev/null || {
+      rm -f "$f.tmp"
+      return 1
+    }
     mv "$f.tmp" "$f" || return 1
   fi
   printf '%s\n' "$f"
@@ -466,12 +555,12 @@ default_branch_ids() {
 
 content_row() { # worktree submodule verdict sha base same-as
   case "$3" in
-    reached)      c_reached=$((c_reached+1)) ;;
-    same-change)  c_same=$((c_same+1)) ;;
-    no-change)    c_empty=$((c_empty+1)) ;;
-    clean-merge)  c_clean=$((c_clean+1)) ;;
-    differs)      c_differs=$((c_differs+1)) ;;
-    no-reference) c_noref=$((c_noref+1)) ;;
+  reached) c_reached=$((c_reached + 1)) ;;
+  same-change) c_same=$((c_same + 1)) ;;
+  no-change) c_empty=$((c_empty + 1)) ;;
+  clean-merge) c_clean=$((c_clean + 1)) ;;
+  differs) c_differs=$((c_differs + 1)) ;;
+  no-reference) c_noref=$((c_noref + 1)) ;;
   esac
   printf 'CONTENT-CHECK\t%s\t%s\t%s\tcommit=%s\tbase=%s\tsame_as=%s\n' "$1" "$2" "$3" "$4" "$5" "$6"
 }
@@ -486,34 +575,39 @@ content_row() { # worktree submodule verdict sha base same-as
 clean_merge() {
   local line p1 p2 rest tree objs scratch auto rc p hit
   line=$(gitc rev-list --no-walk --parents "$1" 2>/dev/null) || return 2
-  p1=''; p2=''; rest=''
+  p1=''
+  p2=''
+  rest=''
   read -r _ p1 p2 rest <<<"$line" || return 2
   [ -n "$p2" ] && [ -z "$rest" ] || return 1
   tree=$(gitc rev-parse --verify --quiet "$1^{tree}" 2>/dev/null) || return 2
-  rc=0; gitc config --get-regexp '^merge\..*\.driver$' >/dev/null 2>&1 || rc=$?
+  rc=0
+  gitc config --get-regexp '^merge\..*\.driver$' >/dev/null 2>&1 || rc=$?
   case "$rc" in 0) return 1 ;; 1) ;; *) return 2 ;; esac
-  rc=0; gitc merge-base "$p1" "$p2" >/dev/null 2>&1 || rc=$?
+  rc=0
+  gitc merge-base "$p1" "$p2" >/dev/null 2>&1 || rc=$?
   case "$rc" in 0) ;; 1) return 1 ;; *) return 2 ;; esac
   objs=$(git --git-dir="$cur_gdir" rev-parse --path-format=absolute --git-path objects 2>/dev/null) || return 2
   case "$objs" in /*) ;; *) return 2 ;; esac
-  case "$objs" in *:*|*'"'*) return 2 ;; esac
+  case "$objs" in *:* | *'"'*) return 2 ;; esac
   scratch="$PATCH_DIR/merge-objects"
   mkdir -p "$scratch" || return 2
   rc=0
   auto=$(GIT_OBJECT_DIRECTORY="$scratch" GIT_ALTERNATE_OBJECT_DIRECTORIES="$objs${cur_alt:+:$cur_alt}" \
     git --git-dir="$cur_gdir" -c merge.renormalize=false merge-tree --write-tree --no-messages "$p1" "$p2" 2>/dev/null) || rc=$?
   case "$rc" in
-    0) ;;
-    # The two parents conflict: whoever made the merge resolved it by hand.
-    1) return 1 ;;
-    *) return 2 ;;
+  0) ;;
+  # The two parents conflict: whoever made the merge resolved it by hand.
+  1) return 1 ;;
+  *) return 2 ;;
   esac
   [ "$auto" = "$tree" ] || return 1
   for p in "$p1" "$p2"; do
-    rc=0; gitc merge-base --is-ancestor "$p" "$cur_base" 2>/dev/null || rc=$?
+    rc=0
+    gitc merge-base --is-ancestor "$p" "$cur_base" 2>/dev/null || rc=$?
     case "$rc" in 0) continue ;; 1) ;; *) return 2 ;; esac
     hit=$(cached_lookup "$cur_repo" "$p") || return 2
-    case "${hit% *}" in merged|merged-ancestor) ;; *) return 1 ;; esac
+    case "${hit% *}" in merged | merged-ancestor) ;; *) return 1 ;; esac
   done
   return 0
 }
@@ -523,9 +617,9 @@ differs_or_clean_merge() {
   local rc=0
   clean_merge "$1" || rc=$?
   case "$rc" in
-    0) content_row "$cur_label" "$cur_path" clean-merge "$1" "$cur_base" - ;;
-    1) content_row "$cur_label" "$cur_path" differs "$1" "$cur_base" - ;;
-    *) unknown_row "$cur_label" "$cur_path" "cannot read a merge commit's parents" ;;
+  0) content_row "$cur_label" "$cur_path" clean-merge "$1" "$cur_base" - ;;
+  1) content_row "$cur_label" "$cur_path" differs "$1" "$cur_base" - ;;
+  *) unknown_row "$cur_label" "$cur_path" "cannot read a merge commit's parents" ;;
   esac
 }
 
@@ -533,48 +627,102 @@ differs_or_clean_merge() {
 content_check() {
   local sha=$2 rc fork tree_a tree_b pid ids same
   [ -n "$REFERENCE" ] || return 0
-  case "$1" in other-head|no-pr|not-on-github|closed|merged-other-base) ;; *) return 0 ;; esac
+  case "$1" in other-head | no-pr | not-on-github | closed | merged-other-base) ;; *) return 0 ;; esac
   [ "$cur_refstate" != unset ] || resolve_reference
   case "$cur_refstate" in
-    none) content_row "$cur_label" "$cur_path" no-reference "$sha" - -; return 0 ;;
-    ok) ;;
-    *) unknown_row "$cur_label" "$cur_path" "cannot read the default branch in the reference checkout"; return 0 ;;
+  none)
+    content_row "$cur_label" "$cur_path" no-reference "$sha" - -
+    return 0
+    ;;
+  ok) ;;
+  *)
+    unknown_row "$cur_label" "$cur_path" "cannot read the default branch in the reference checkout"
+    return 0
+    ;;
   esac
-  rc=0; gitc merge-base --is-ancestor "$sha" "$cur_base" 2>/dev/null || rc=$?
+  rc=0
+  gitc merge-base --is-ancestor "$sha" "$cur_base" 2>/dev/null || rc=$?
   case "$rc" in
-    0) content_row "$cur_label" "$cur_path" reached "$sha" "$cur_base" -; return 0 ;;
-    1) ;;
-    *) unknown_row "$cur_label" "$cur_path" "cannot compare a commit with the default branch"; return 0 ;;
+  0)
+    content_row "$cur_label" "$cur_path" reached "$sha" "$cur_base" -
+    return 0
+    ;;
+  1) ;;
+  *)
+    unknown_row "$cur_label" "$cur_path" "cannot compare a commit with the default branch"
+    return 0
+    ;;
   esac
-  rc=0; fork=$(gitc merge-base "$cur_base" "$sha" 2>/dev/null) || rc=$?
+  rc=0
+  fork=$(gitc merge-base "$cur_base" "$sha" 2>/dev/null) || rc=$?
   case "$rc" in
-    0) ;;
-    # No shared history with the default branch at all.
-    1) content_row "$cur_label" "$cur_path" differs "$sha" "$cur_base" -; return 0 ;;
-    *) unknown_row "$cur_label" "$cur_path" "cannot compare a commit with the default branch"; return 0 ;;
+  0) ;;
+  # No shared history with the default branch at all.
+  1)
+    content_row "$cur_label" "$cur_path" differs "$sha" "$cur_base" -
+    return 0
+    ;;
+  *)
+    unknown_row "$cur_label" "$cur_path" "cannot compare a commit with the default branch"
+    return 0
+    ;;
   esac
-  tree_a=$(gitc rev-parse --verify --quiet "$fork^{tree}" 2>/dev/null) \
-    || { unknown_row "$cur_label" "$cur_path" "cannot compare a commit with the default branch"; return 0; }
-  tree_b=$(gitc rev-parse --verify --quiet "$sha^{tree}" 2>/dev/null) \
-    || { unknown_row "$cur_label" "$cur_path" "cannot compare a commit with the default branch"; return 0; }
-  if [ "$tree_a" = "$tree_b" ]; then content_row "$cur_label" "$cur_path" no-change "$sha" "$cur_base" -; return 0; fi
-  pid=$(gitc diff "${DIFF_OPTS[@]}" "$fork" "$sha" 2>/dev/null | git patch-id --verbatim 2>/dev/null) \
-    || { unknown_row "$cur_label" "$cur_path" "cannot compare a commit with the default branch"; return 0; }
+  tree_a=$(gitc rev-parse --verify --quiet "$fork^{tree}" 2>/dev/null) ||
+    {
+      unknown_row "$cur_label" "$cur_path" "cannot compare a commit with the default branch"
+      return 0
+    }
+  tree_b=$(gitc rev-parse --verify --quiet "$sha^{tree}" 2>/dev/null) ||
+    {
+      unknown_row "$cur_label" "$cur_path" "cannot compare a commit with the default branch"
+      return 0
+    }
+  if [ "$tree_a" = "$tree_b" ]; then
+    content_row "$cur_label" "$cur_path" no-change "$sha" "$cur_base" -
+    return 0
+  fi
+  pid=$(gitc diff "${DIFF_OPTS[@]}" "$fork" "$sha" 2>/dev/null | git patch-id --verbatim 2>/dev/null) ||
+    {
+      unknown_row "$cur_label" "$cur_path" "cannot compare a commit with the default branch"
+      return 0
+    }
   pid=${pid%% *}
   # The files differ, so an empty or malformed id is a failed read, never "no change".
-  [ ${#pid} -eq 40 ] || { unknown_row "$cur_label" "$cur_path" "cannot compare a commit with the default branch"; return 0; }
-  case "$pid" in *[!0-9a-f]*) unknown_row "$cur_label" "$cur_path" "cannot compare a commit with the default branch"; return 0 ;; esac
-  ids=$(default_branch_ids "$fork") \
-    || { unknown_row "$cur_label" "$cur_path" "cannot read the default branch's commits in the reference checkout"; return 0; }
-  same=$(awk -v p="$pid" '$1 == p && !done { print $2; done = 1 }' "$ids") \
-    || { unknown_row "$cur_label" "$cur_path" "cannot compare a commit with the default branch"; return 0; }
-  if [ -z "$same" ]; then differs_or_clean_merge "$sha"; return 0; fi
-  [ ${#same} -eq 40 ] || { unknown_row "$cur_label" "$cur_path" "cannot compare a commit with the default branch"; return 0; }
+  [ ${#pid} -eq 40 ] || {
+    unknown_row "$cur_label" "$cur_path" "cannot compare a commit with the default branch"
+    return 0
+  }
+  case "$pid" in *[!0-9a-f]*)
+    unknown_row "$cur_label" "$cur_path" "cannot compare a commit with the default branch"
+    return 0
+    ;;
+  esac
+  ids=$(default_branch_ids "$fork") ||
+    {
+      unknown_row "$cur_label" "$cur_path" "cannot read the default branch's commits in the reference checkout"
+      return 0
+    }
+  same=$(awk -v p="$pid" '$1 == p && !done { print $2; done = 1 }' "$ids") ||
+    {
+      unknown_row "$cur_label" "$cur_path" "cannot compare a commit with the default branch"
+      return 0
+    }
+  if [ -z "$same" ]; then
+    differs_or_clean_merge "$sha"
+    return 0
+  fi
+  [ ${#same} -eq 40 ] || {
+    unknown_row "$cur_label" "$cur_path" "cannot compare a commit with the default branch"
+    return 0
+  }
   content_row "$cur_label" "$cur_path" same-change "$sha" "$cur_base" "$same"
 }
 
 # --- untracked files (--content-reference) -------------------------------------------------
-f_same=0; f_ignores=0; f_differs=0; f_noref=0
+f_same=0
+f_ignores=0
+f_differs=0
+f_noref=0
 
 # untracked_files <dir> <count> — writes the entry's untracked paths, NUL-separated, to
 # $PATCH_DIR/untracked.z. Non-zero unless the working tree holds exactly <count> untracked
@@ -582,15 +730,15 @@ f_same=0; f_ignores=0; f_differs=0; f_noref=0
 untracked_files() {
   local dir=$1 want=$2 rec count=0 f="$PATCH_DIR/untracked.z"
   git -C "$dir" -c core.fsmonitor=false -c core.untrackedCache=false status --porcelain -z --untracked-files=all \
-    > "$f.status" 2> "$f.err" || return 1
+    >"$f.status" 2>"$f.err" || return 1
   # A warning means git could not read something: the list may be short.
   [ ! -s "$f.err" ] || return 1
-  : > "$f" || return 1
+  : >"$f" || return 1
   while IFS= read -r -d '' rec; do
     case "$rec" in '?? '?*) ;; *) return 1 ;; esac
-    printf '%s\0' "${rec#'?? '}" >> "$f" || return 1
-    count=$((count+1))
-  done < "$f.status"
+    printf '%s\0' "${rec#'?? '}" >>"$f" || return 1
+    count=$((count + 1))
+  done <"$f.status"
   [ "$count" = "$want" ]
 }
 
@@ -600,7 +748,11 @@ untracked_files() {
 # git directory, so the recount above covers them); anything else on the line is a change.
 own_clean_worktree() {
   local dir=$1 line=$2 rel inner real top common ig inner_status
-  case "$line" in '?? '?*/) rel=${line#'?? '}; rel=${rel%/} ;; *) return 1 ;; esac
+  case "$line" in '?? '?*/)
+    rel=${line#'?? '}
+    rel=${rel%/}
+    ;;
+  *) return 1 ;; esac
   inner="$dir/$rel"
   [ -e "$inner/.git" ] || return 1
   real=$(cd "$inner" 2>/dev/null && /bin/pwd -P) || return 1
@@ -618,10 +770,10 @@ own_clean_worktree() {
 
 file_row() { # verdict files same default-ignores base
   case "$1" in
-    same-as-default) f_same=$((f_same+1)) ;;
-    default-ignores) f_ignores=$((f_ignores+1)) ;;
-    differs)         f_differs=$((f_differs+1)) ;;
-    no-reference)    f_noref=$((f_noref+1)) ;;
+  same-as-default) f_same=$((f_same + 1)) ;;
+  default-ignores) f_ignores=$((f_ignores + 1)) ;;
+  differs) f_differs=$((f_differs + 1)) ;;
+  no-reference) f_noref=$((f_noref + 1)) ;;
   esac
   printf 'FILE-CHECK\t%s\t%s\t%s\tfiles=%s\tsame=%s\tdefault_ignores=%s\tbase=%s\n' "$cur_label" "$cur_path" "$1" "$2" "$3" "$4" "$5"
 }
@@ -634,18 +786,18 @@ default_rules() {
   [ ! -f "$d/built" ] || return 0
   rm -rf "$d" || return 1
   mkdir -p "$d" || return 1
-  git init -q "$cur_rules" > /dev/null 2>&1 || return 1
+  git init -q "$cur_rules" >/dev/null 2>&1 || return 1
   # A template can ship rules of its own.
   rm -f "$cur_rules/.git/info/exclude" || return 1
-  gitc ls-tree -r -z --format='%(objectmode) %(objecttype) %(objectname) %(path)' "$cur_base" > "$d/list" 2> /dev/null || return 1
+  gitc ls-tree -r -z --format='%(objectmode) %(objecttype) %(objectname) %(path)' "$cur_base" >"$d/list" 2>/dev/null || return 1
   while IFS=' ' read -r -d '' mode type oid p; do
-    case "$p" in .gitignore|*/.gitignore) ;; *) continue ;; esac
+    case "$p" in .gitignore | */.gitignore) ;; *) continue ;; esac
     # A symbolic link is not read as a rule file.
-    case "$mode $type" in '100644 blob'|'100755 blob') ;; *) continue ;; esac
+    case "$mode $type" in '100644 blob' | '100755 blob') ;; *) continue ;; esac
     case "$p" in */*) mkdir -p "$cur_rules/${p%/*}" || return 1 ;; esac
-    gitc cat-file blob "$oid" > "$cur_rules/$p" 2> /dev/null || return 1
-  done < "$d/list"
-  : > "$d/built" || return 1
+    gitc cat-file blob "$oid" >"$cur_rules/$p" 2>/dev/null || return 1
+  done <"$d/list"
+  : >"$d/built" || return 1
 }
 
 # default_ignored <list> -> prints how many of the NUL-separated paths in <list> the default
@@ -655,10 +807,10 @@ default_ignored() {
   default_rules || return 1
   # 0: at least one path is covered. 1: none is. Anything else is a failed read.
   git -C "$cur_rules" -c core.excludesFile=/dev/null -c core.ignoreCase=false -c core.fsmonitor=false \
-    check-ignore -z --stdin < "$1" > "$1.out" 2> "$1.err" || rc=$?
-  case "$rc" in 0|1) ;; *) return 1 ;; esac
+    check-ignore -z --stdin <"$1" >"$1.out" 2>"$1.err" || rc=$?
+  case "$rc" in 0 | 1) ;; *) return 1 ;; esac
   [ ! -s "$1.err" ] || return 1
-  while IFS= read -r -d '' rec; do count=$((count+1)); done < "$1.out"
+  while IFS= read -r -d '' rec; do count=$((count + 1)); done <"$1.out"
   printf '%s\n' "$count"
 }
 
@@ -668,60 +820,98 @@ file_check() {
   local dir=$1 n=$2 same=0 ign=0 absent=0 p entry mine
   resolve_reference
   case "$cur_refstate" in
-    none) file_row no-reference "$n" 0 0 -; return 0 ;;
-    ok) ;;
-    *) unknown_row "$cur_label" "$cur_path" "cannot read the default branch in the reference checkout"; return 1 ;;
+  none)
+    file_row no-reference "$n" 0 0 -
+    return 0
+    ;;
+  ok) ;;
+  *)
+    unknown_row "$cur_label" "$cur_path" "cannot read the default branch in the reference checkout"
+    return 1
+    ;;
   esac
-  if [ "$n" -gt "$FILE_MAX" ]; then file_row differs "$n" 0 0 "$cur_base"; return 0; fi
-  : > "$PATCH_DIR/absent.z" || { unknown_row "$cur_label" "$cur_path" "cannot write a temporary file"; return 1; }
+  if [ "$n" -gt "$FILE_MAX" ]; then
+    file_row differs "$n" 0 0 "$cur_base"
+    return 0
+  fi
+  : >"$PATCH_DIR/absent.z" || {
+    unknown_row "$cur_label" "$cur_path" "cannot write a temporary file"
+    return 1
+  }
   while IFS= read -r -d '' p; do
     # git lists an untracked directory it does not descend into with a trailing slash.
     case "$p" in */) continue ;; esac
     if [ -L "$dir/$p" ] || [ ! -f "$dir/$p" ]; then continue; fi
     # The path is data: it is matched literally, never as a pattern.
-    entry=$(GIT_LITERAL_PATHSPECS=1 gitc ls-tree --format='%(objectmode) %(objecttype) %(objectname)' "$cur_base" -- "$p" 2>/dev/null) \
-      || { unknown_row "$cur_label" "$cur_path" "cannot read a file of the default branch"; return 1; }
+    entry=$(GIT_LITERAL_PATHSPECS=1 gitc ls-tree --format='%(objectmode) %(objecttype) %(objectname)' "$cur_base" -- "$p" 2>/dev/null) ||
+      {
+        unknown_row "$cur_label" "$cur_path" "cannot read a file of the default branch"
+        return 1
+      }
     # No file there at all: only then can a rule of the default branch speak for it.
     if [ -z "$entry" ]; then
-      printf '%s\0' "$p" >> "$PATCH_DIR/absent.z" \
-        || { unknown_row "$cur_label" "$cur_path" "cannot write a temporary file"; return 1; }
-      absent=$((absent+1)); continue
+      printf '%s\0' "$p" >>"$PATCH_DIR/absent.z" ||
+        {
+          unknown_row "$cur_label" "$cur_path" "cannot write a temporary file"
+          return 1
+        }
+      absent=$((absent + 1))
+      continue
     fi
-    case "$entry" in '100644 blob '*|'100755 blob '*) ;; *) continue ;; esac
-    mine=$(git hash-object --no-filters -- "$dir/$p" 2>/dev/null) \
-      || { unknown_row "$cur_label" "$cur_path" "cannot read an untracked file"; return 1; }
-    [ ${#mine} -ge 40 ] || { unknown_row "$cur_label" "$cur_path" "cannot read an untracked file"; return 1; }
+    case "$entry" in '100644 blob '* | '100755 blob '*) ;; *) continue ;; esac
+    mine=$(git hash-object --no-filters -- "$dir/$p" 2>/dev/null) ||
+      {
+        unknown_row "$cur_label" "$cur_path" "cannot read an untracked file"
+        return 1
+      }
+    [ ${#mine} -ge 40 ] || {
+      unknown_row "$cur_label" "$cur_path" "cannot read an untracked file"
+      return 1
+    }
     [ "${entry##* }" = "$mine" ] || continue
-    same=$((same+1))
-  done < "$PATCH_DIR/untracked.z"
+    same=$((same + 1))
+  done <"$PATCH_DIR/untracked.z"
   if [ "$absent" -gt 0 ]; then
-    ign=$(default_ignored "$PATCH_DIR/absent.z") \
-      || { unknown_row "$cur_label" "$cur_path" "cannot read the ignore rules of the default branch"; return 1; }
-    case "$ign" in ''|*[!0-9]*) unknown_row "$cur_label" "$cur_path" "cannot read the ignore rules of the default branch"; return 1 ;; esac
-    [ "$ign" -le "$absent" ] \
-      || { unknown_row "$cur_label" "$cur_path" "cannot read the ignore rules of the default branch"; return 1; }
+    ign=$(default_ignored "$PATCH_DIR/absent.z") ||
+      {
+        unknown_row "$cur_label" "$cur_path" "cannot read the ignore rules of the default branch"
+        return 1
+      }
+    case "$ign" in '' | *[!0-9]*)
+      unknown_row "$cur_label" "$cur_path" "cannot read the ignore rules of the default branch"
+      return 1
+      ;;
+    esac
+    [ "$ign" -le "$absent" ] ||
+      {
+        unknown_row "$cur_label" "$cur_path" "cannot read the ignore rules of the default branch"
+        return 1
+      }
   fi
-  if [ "$same" = "$n" ]; then file_row same-as-default "$n" "$same" 0 "$cur_base"
-  elif [ "$ign" -gt 0 ] && [ $((same+ign)) = "$n" ]; then file_row default-ignores "$n" "$same" "$ign" "$cur_base"
+  if [ "$same" = "$n" ]; then
+    file_row same-as-default "$n" "$same" 0 "$cur_base"
+  elif [ "$ign" -gt 0 ] && [ $((same + ign)) = "$n" ]; then
+    file_row default-ignores "$n" "$same" "$ign" "$cur_base"
   else file_row differs "$n" "$same" "$ign" "$cur_base"; fi
 }
 
 # close_entry — an entry that holds commits away from HEAD must have named at least one tip
 # when the inventory was asked for them; none means its TIP rows were lost on the way here.
 close_entry() {
-  case "$cur_state" in ok|outside|unknown|skip)
-    if [ "$cur_other" -gt 0 ] && [ "$cur_tips" -eq 0 ]; then missing_tips=$((missing_tips+1)); fi ;;
+  case "$cur_state" in ok | outside | unknown | skip)
+    if [ "$cur_other" -gt 0 ] && [ "$cur_tips" -eq 0 ]; then missing_tips=$((missing_tips + 1)); fi
+    ;;
   esac
 }
 
 # tip_row <label> <path> <verdict> <sha> <kind> <ref> <repo> <pr> <commits>
 tip_row() {
   case "$3" in
-    merged)     t_merged=$((t_merged+1)) ;;
-    merged-ancestor) t_ancestor=$((t_ancestor+1)) ;;
-    github-bot) t_bot=$((t_bot+1)) ;;
-    pushed-ref) t_settled=$((t_settled+1)) ;;
-    *)          t_unsettled=$((t_unsettled+1)) ;;
+  merged) t_merged=$((t_merged + 1)) ;;
+  merged-ancestor) t_ancestor=$((t_ancestor + 1)) ;;
+  github-bot) t_bot=$((t_bot + 1)) ;;
+  pushed-ref) t_settled=$((t_settled + 1)) ;;
+  *) t_unsettled=$((t_unsettled + 1)) ;;
   esac
   printf 'TIP-CHECK\t%s\t%s\t%s\ttip=%s\tkind=%s\tref=%s\trepo=%s\tpr=%s\tcommits=%s\n' "$1" "$2" "$3" "$4" "$5" "$6" "$7" "$8" "$9"
 }
@@ -732,40 +922,96 @@ check_tip() {
   IFS=$'\t' read -r _ t_label t_path tipf kindf reff comf t_rest <<EOF_TIP
 $1
 EOF_TIP
-  rows_tip=$((rows_tip+1))
+  rows_tip=$((rows_tip + 1))
   # A TIP row belongs to the ENTRY row right before it; anywhere else it describes nothing.
-  if [ "$cur_state" = none ] || [ "$t_label" != "$cur_label" ] || [ "$t_path" != "$cur_path" ] \
-     || [ -n "$t_rest" ] || [ "$cur_other" -eq 0 ]; then bad_input=1; return 0; fi
-  cur_tips=$((cur_tips+1))
-  sha=${tipf#tip=}; kind=${kindf#kind=}; ref=${reff#ref=}; n=${comf#commits=}
-  case "$tipf$kindf$reff$comf" in "tip=${sha}kind=${kind}ref=${ref}commits=${n}") ;; *) bad_input=1; return 0 ;; esac
-  [ ${#sha} -eq 40 ] || { bad_input=1; return 0; }
-  case "$sha" in *[!0-9a-f]*) bad_input=1; return 0 ;; esac
-  case "$kind" in branch|stash|ref|reflog) ;; *) bad_input=1; return 0 ;; esac
-  case "$n" in ''|0*|*[!0-9]*) bad_input=1; return 0 ;; esac
-  [ -n "$ref" ] || { bad_input=1; return 0; }
+  if [ "$cur_state" = none ] || [ "$t_label" != "$cur_label" ] || [ "$t_path" != "$cur_path" ] ||
+    [ -n "$t_rest" ] || [ "$cur_other" -eq 0 ]; then
+    bad_input=1
+    return 0
+  fi
+  cur_tips=$((cur_tips + 1))
+  sha=${tipf#tip=}
+  kind=${kindf#kind=}
+  ref=${reff#ref=}
+  n=${comf#commits=}
+  case "$tipf$kindf$reff$comf" in "tip=${sha}kind=${kind}ref=${ref}commits=${n}") ;; *)
+    bad_input=1
+    return 0
+    ;;
+  esac
+  [ ${#sha} -eq 40 ] || {
+    bad_input=1
+    return 0
+  }
+  case "$sha" in *[!0-9a-f]*)
+    bad_input=1
+    return 0
+    ;;
+  esac
+  case "$kind" in branch | stash | ref | reflog) ;; *)
+    bad_input=1
+    return 0
+    ;;
+  esac
+  case "$n" in '' | 0* | *[!0-9]*)
+    bad_input=1
+    return 0
+    ;;
+  esac
+  [ -n "$ref" ] || {
+    bad_input=1
+    return 0
+  }
   case "$cur_state" in
-    skip)    t_skipped=$((t_skipped+1)); return 0 ;;
-    unknown) return 0 ;;
+  skip)
+    t_skipped=$((t_skipped + 1))
+    return 0
+    ;;
+  unknown) return 0 ;;
   esac
   # The entry's counts were re-read above; this ties the row to the commit it names.
-  now=$(git --git-dir="$cur_gdir" rev-list --count "$sha" --not --remotes "$cur_head" 2>/dev/null) \
-    || { unknown_row "$cur_label" "$cur_path" "cannot re-read a commit it holds away from HEAD"; return 0; }
-  [ "$now" = "$n" ] || { unknown_row "$cur_label" "$cur_path" "a commit it holds away from HEAD changed since the inventory"; return 0; }
-  if [ "$kind" = stash ]; then tip_row "$cur_label" "$cur_path" stash "$sha" "$kind" "$ref" - - "$n"; return 0; fi
-  if [ "$cur_state" = outside ]; then tip_row "$cur_label" "$cur_path" not-checked "$sha" "$kind" "$ref" - - "$n"; return 0; fi
+  now=$(git --git-dir="$cur_gdir" rev-list --count "$sha" --not --remotes "$cur_head" 2>/dev/null) ||
+    {
+      unknown_row "$cur_label" "$cur_path" "cannot re-read a commit it holds away from HEAD"
+      return 0
+    }
+  [ "$now" = "$n" ] || {
+    unknown_row "$cur_label" "$cur_path" "a commit it holds away from HEAD changed since the inventory"
+    return 0
+  }
+  if [ "$kind" = stash ]; then
+    tip_row "$cur_label" "$cur_path" stash "$sha" "$kind" "$ref" - - "$n"
+    return 0
+  fi
+  if [ "$cur_state" = outside ]; then
+    tip_row "$cur_label" "$cur_path" not-checked "$sha" "$kind" "$ref" - - "$n"
+    return 0
+  fi
   if [ "$kind" = ref ]; then
-    held=0; ref_held "${cur_repo#*/}" "$ref" "$sha" || held=$?
+    held=0
+    ref_held "${cur_repo#*/}" "$ref" "$sha" || held=$?
     case "$held" in
-      0) tip_row "$cur_label" "$cur_path" pushed-ref "$sha" "$kind" "$ref" "$cur_repo" - "$n"; return 0 ;;
-      1) ;;
-      *) unknown_row "$cur_label" "$cur_path" "the ref lookup failed for a commit held away from HEAD"; return 0 ;;
+    0)
+      tip_row "$cur_label" "$cur_path" pushed-ref "$sha" "$kind" "$ref" "$cur_repo" - "$n"
+      return 0
+      ;;
+    1) ;;
+    *)
+      unknown_row "$cur_label" "$cur_path" "the ref lookup failed for a commit held away from HEAD"
+      return 0
+      ;;
     esac
   fi
-  hit=$(cached_lookup "$cur_repo" "$sha") \
-    || { unknown_row "$cur_label" "$cur_path" "the pull request lookup failed for a commit held away from HEAD"; return 0; }
-  hit=$(bot_range "$cur_repo" "$sha" "$hit" "$n" "$cur_head") \
-    || { unknown_row "$cur_label" "$cur_path" "the pull request lookup failed for a commit held away from HEAD"; return 0; }
+  hit=$(cached_lookup "$cur_repo" "$sha") ||
+    {
+      unknown_row "$cur_label" "$cur_path" "the pull request lookup failed for a commit held away from HEAD"
+      return 0
+    }
+  hit=$(bot_range "$cur_repo" "$sha" "$hit" "$n" "$cur_head") ||
+    {
+      unknown_row "$cur_label" "$cur_path" "the pull request lookup failed for a commit held away from HEAD"
+      return 0
+    }
   tip_row "$cur_label" "$cur_path" "${hit% *}" "$sha" "$kind" "$ref" "$cur_repo" "${hit#* }" "$n"
   content_check "${hit% *}" "$sha"
 }
@@ -777,7 +1023,7 @@ cached_lookup() {
   hit=$(awk -F'\t' -v k="$key" '$1 == k && !done { print $2; done = 1 }' "$CACHE_FILE") || return 1
   if [ -z "$hit" ]; then
     hit=$(lookup "${1#*/}" "$2") || return 1
-    printf '%s\t%s\n' "$key" "$hit" >> "$CACHE_FILE" || return 1
+    printf '%s\t%s\n' "$key" "$hit" >>"$CACHE_FILE" || return 1
   fi
   printf '%s\n' "$hit"
 }
@@ -789,10 +1035,20 @@ cached_lookup() {
 # without the rule. Non-zero when one of them cannot be read.
 bot_range() {
   local repo=$1 sha=$2 hit=$3 n=$4 demoted list c other
-  case "$hit" in 'github-bot '*) ;; *) printf '%s\n' "$hit"; return 0 ;; esac
-  [ "$n" -gt 1 ] || { printf '%s\n' "$hit"; return 0; }
+  case "$hit" in 'github-bot '*) ;; *)
+    printf '%s\n' "$hit"
+    return 0
+    ;;
+  esac
+  [ "$n" -gt 1 ] || {
+    printf '%s\n' "$hit"
+    return 0
+  }
   case "${hit#* }" in -) demoted='no-pr -' ;; *) demoted="other-head ${hit#* }" ;; esac
-  [ "$n" -le "$BOT_RANGE" ] || { printf '%s\n' "$demoted"; return 0; }
+  [ "$n" -le "$BOT_RANGE" ] || {
+    printf '%s\n' "$demoted"
+    return 0
+  }
   list=$(git --git-dir="$cur_gdir" rev-list "$sha" --not --remotes ${5:+"$5"} 2>/dev/null) || return 1
   # The walk must be the very commits the row counted.
   [ "$(printf '%s\n' "$list" | grep -c .)" = "$n" ] || return 1
@@ -801,8 +1057,11 @@ bot_range() {
     [ ${#c} -eq 40 ] || return 1
     other=$(cached_lookup "$repo" "$c") || return 1
     case "${other% *}" in
-      github-bot|merged|merged-ancestor) ;;
-      *) printf '%s\n' "$demoted"; return 0 ;;
+    github-bot | merged | merged-ancestor) ;;
+    *)
+      printf '%s\n' "$demoted"
+      return 0
+      ;;
     esac
   done
   printf '%s\n' "$hit"
@@ -812,112 +1071,231 @@ bot_range() {
 checked_field() {
   local v
   v=$(printf '%s\n' "$1" | tr '\t' '\n' | awk -F= -v k="$2" '$1 == k { print $2 }')
-  case "$v" in ''|*[!0-9]*) return 1 ;; esac
+  case "$v" in '' | *[!0-9]*) return 1 ;; esac
   printf '%s\n' "$v"
 }
 
-rows_entry=0; rows_unpushed=0; rows_local=0; checked_line=''
+rows_entry=0
+rows_unpushed=0
+rows_local=0
+checked_line=''
 # `|| [ -n "$line" ]`: a last row with no trailing newline is still a row.
 while IFS= read -r line || [ -n "$line" ]; do
   [ -n "$line" ] || continue
   # Nothing may follow the inventory's closing line: rows after it were never counted by it.
-  if [ "$saw_checked" != 0 ]; then bad_input=1; continue; fi
+  if [ "$saw_checked" != 0 ]; then
+    bad_input=1
+    continue
+  fi
   # Split on single tabs. `read` alone would drop a leading tab and shift every field.
-  case "$line" in $'\t'*|*$'\t\t'*) bad_input=1; continue ;; esac
+  case "$line" in $'\t'* | *$'\t\t'*)
+    bad_input=1
+    continue
+    ;;
+  esac
   IFS=$'\t' read -r kind label path class _idle headf unpf locf _modf untf _rest <<EOF_ROW
 $line
 EOF_ROW
   case "$kind" in
-    CHECKED) close_entry; cur_state=none; saw_checked=1; checked_line=$line; continue ;;
-    TIP) check_tip "$line"; continue ;;
-    SKIP) continue ;;
-    UNREADABLE) bad_input=1; continue ;;
-    ENTRY) ;;
-    *) bad_input=1; continue ;;
+  CHECKED)
+    close_entry
+    cur_state=none
+    saw_checked=1
+    checked_line=$line
+    continue
+    ;;
+  TIP)
+    check_tip "$line"
+    continue
+    ;;
+  SKIP) continue ;;
+  UNREADABLE)
+    bad_input=1
+    continue
+    ;;
+  ENTRY) ;;
+  *)
+    bad_input=1
+    continue
+    ;;
   esac
-  rows_entry=$((rows_entry+1))
+  rows_entry=$((rows_entry + 1))
   close_entry
-  cur_state=skip; cur_label=$label; cur_path=$path; cur_gdir=''; cur_repo=''; cur_head=''
-  cur_other=0; cur_tips=0
-  cur_refstate='unset'; cur_base=''; cur_alt=''
+  cur_state=skip
+  cur_label=$label
+  cur_path=$path
+  cur_gdir=''
+  cur_repo=''
+  cur_head=''
+  cur_other=0
+  cur_tips=0
+  cur_refstate='unset'
+  cur_base=''
+  cur_alt=''
   # Every class can hold commits away from HEAD, so every row's counts place its TIP rows.
-  e_unp=${unpf#unpushed=}; e_loc=${locf#local_only=}
-  case "$e_unp" in 0?*) e_unp=x ;; esac; case "$e_loc" in 0?*) e_loc=x ;; esac
-  case "$e_unp$e_loc" in ''|*[!0-9]*) ;; *) [ -z "$e_unp" ] || [ -z "$e_loc" ] || [ "$e_loc" -lt "$e_unp" ] || cur_other=$((e_loc - e_unp)) ;; esac
+  e_unp=${unpf#unpushed=}
+  e_loc=${locf#local_only=}
+  case "$e_unp" in 0?*) e_unp=x ;; esac
+  case "$e_loc" in 0?*) e_loc=x ;; esac
+  case "$e_unp$e_loc" in '' | *[!0-9]*) ;; *) [ -z "$e_unp" ] || [ -z "$e_loc" ] || [ "$e_loc" -lt "$e_unp" ] || cur_other=$((e_loc - e_unp)) ;; esac
   case "$class" in
-    unpushed)   rows_unpushed=$((rows_unpushed+1)) ;;
-    local-only) rows_local=$((rows_local+1)) ;;
-    # Without a reference there is nothing to compare its files with: it is counted only.
-    untracked)  other_rows=$((other_rows+1)); [ -n "$REFERENCE" ] || continue ;;
-    modified|nested|ignored|clean) other_rows=$((other_rows+1)); continue ;;
-    *) bad_input=1; continue ;;
+  unpushed) rows_unpushed=$((rows_unpushed + 1)) ;;
+  local-only) rows_local=$((rows_local + 1)) ;;
+  # Without a reference there is nothing to compare its files with: it is counted only.
+  untracked)
+    other_rows=$((other_rows + 1))
+    [ -n "$REFERENCE" ] || continue
+    ;;
+  modified | nested | ignored | clean)
+    other_rows=$((other_rows + 1))
+    continue
+    ;;
+  *)
+    bad_input=1
+    continue
+    ;;
   esac
   cur_state=unknown
   sha=${headf#head=}
-  if [ "$sha" = "$headf" ] || [ ${#sha} -ne 40 ]; then unknown_row "$label" "$path" "the row carries no full head commit"; continue; fi
-  case "$sha" in *[!0-9a-f]*) unknown_row "$label" "$path" "the row carries no full head commit"; continue ;; esac
-  unp=${unpf#unpushed=}; loc=${locf#local_only=}
-  case "$unpf$locf" in "unpushed=${unp}local_only=${loc}") ;; *) unknown_row "$label" "$path" "the row carries no commit counts"; continue ;; esac
+  if [ "$sha" = "$headf" ] || [ ${#sha} -ne 40 ]; then
+    unknown_row "$label" "$path" "the row carries no full head commit"
+    continue
+  fi
+  case "$sha" in *[!0-9a-f]*)
+    unknown_row "$label" "$path" "the row carries no full head commit"
+    continue
+    ;;
+  esac
+  unp=${unpf#unpushed=}
+  loc=${locf#local_only=}
+  case "$unpf$locf" in "unpushed=${unp}local_only=${loc}") ;; *)
+    unknown_row "$label" "$path" "the row carries no commit counts"
+    continue
+    ;;
+  esac
   # A leading zero would be read as octal by the arithmetic below.
-  case "$unp" in 0?*) unp=x ;; esac; case "$loc" in 0?*) loc=x ;; esac
-  case "$unp$loc" in ''|*[!0-9]*) unknown_row "$label" "$path" "the row carries no commit counts"; continue ;; esac
-  [ -n "$unp" ] && [ -n "$loc" ] && [ "$loc" -ge "$unp" ] \
-    || { unknown_row "$label" "$path" "the row carries no commit counts"; continue; }
+  case "$unp" in 0?*) unp=x ;; esac
+  case "$loc" in 0?*) loc=x ;; esac
+  case "$unp$loc" in '' | *[!0-9]*)
+    unknown_row "$label" "$path" "the row carries no commit counts"
+    continue
+    ;;
+  esac
+  [ -n "$unp" ] && [ -n "$loc" ] && [ "$loc" -ge "$unp" ] ||
+    {
+      unknown_row "$label" "$path" "the row carries no commit counts"
+      continue
+    }
   # Commits held away from HEAD (other branches, stashes, the reflog): no verdict covers them.
   other=$((loc - unp))
   unt=0
   if [ "$class" = untracked ]; then
     unt=${untf#untracked=}
     case "$untf" in "untracked=${unt}") ;; *) unt='' ;; esac
-    case "$unt" in ''|0*|*[!0-9]*) unknown_row "$label" "$path" "the row carries no untracked file count"; continue ;; esac
+    case "$unt" in '' | 0* | *[!0-9]*)
+      unknown_row "$label" "$path" "the row carries no untracked file count"
+      continue
+      ;;
+    esac
   fi
-  locate "$label" "$path" || { unknown_row "$label" "$path" "$WHY"; continue; }
-  repo=$(origin_repo "$DIR") || { unknown_row "$label" "$path" "cannot read its origin"; continue; }
+  locate "$label" "$path" || {
+    unknown_row "$label" "$path" "$WHY"
+    continue
+  }
+  repo=$(origin_repo "$DIR") || {
+    unknown_row "$label" "$path" "cannot read its origin"
+    continue
+  }
   # A saved or stale inventory names a commit the repository has since moved away from.
-  now=$(git -C "$DIR" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null) \
-    || { unknown_row "$label" "$path" "cannot read its HEAD"; continue; }
-  [ "$now" = "$sha" ] || { unknown_row "$label" "$path" "its HEAD moved since the inventory"; continue; }
+  now=$(git -C "$DIR" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null) ||
+    {
+      unknown_row "$label" "$path" "cannot read its HEAD"
+      continue
+    }
+  [ "$now" = "$sha" ] || {
+    unknown_row "$label" "$path" "its HEAD moved since the inventory"
+    continue
+  }
   # HEAD can stand still while the entry changes: a new local branch, a stash, an edit.
   # Re-read what the row claims; any difference means the row no longer describes it.
-  g_dir=$(git -C "$DIR" rev-parse --absolute-git-dir 2>/dev/null) \
-    || { unknown_row "$label" "$path" "cannot find its git directory"; continue; }
-  unp_now=$(git --git-dir="$g_dir" rev-list --count "$sha" --not --remotes 2>/dev/null) \
-    || { unknown_row "$label" "$path" "cannot recount its commits"; continue; }
-  loc_now=$(git --git-dir="$g_dir" rev-list --count --all --reflog --not --remotes 2>/dev/null) \
-    || { unknown_row "$label" "$path" "cannot recount its commits"; continue; }
+  g_dir=$(git -C "$DIR" rev-parse --absolute-git-dir 2>/dev/null) ||
+    {
+      unknown_row "$label" "$path" "cannot find its git directory"
+      continue
+    }
+  unp_now=$(git --git-dir="$g_dir" rev-list --count "$sha" --not --remotes 2>/dev/null) ||
+    {
+      unknown_row "$label" "$path" "cannot recount its commits"
+      continue
+    }
+  loc_now=$(git --git-dir="$g_dir" rev-list --count --all --reflog --not --remotes 2>/dev/null) ||
+    {
+      unknown_row "$label" "$path" "cannot recount its commits"
+      continue
+    }
   if [ "$class" = untracked ]; then
     # Its untracked files are what the row describes; anything else in its status is a change.
-    untracked_files "$DIR" "$unt" || { unknown_row "$label" "$path" "it changed since the inventory"; continue; }
+    untracked_files "$DIR" "$unt" || {
+      unknown_row "$label" "$path" "it changed since the inventory"
+      continue
+    }
     dirty=''
   else
-    dirty=$(git -C "$DIR" -c core.fsmonitor=false status --porcelain --untracked-files=all 2>&1) \
-      || { unknown_row "$label" "$path" "cannot read its status"; continue; }
+    dirty=$(git -C "$DIR" -c core.fsmonitor=false status --porcelain --untracked-files=all 2>&1) ||
+      {
+        unknown_row "$label" "$path" "cannot read its status"
+        continue
+      }
     if [ -n "$dirty" ]; then
       dirty=$(while IFS= read -r line; do
-                own_clean_worktree "$DIR" "$line" || printf '%s\n' "$line"
-              done <<< "$dirty")
+        own_clean_worktree "$DIR" "$line" || printf '%s\n' "$line"
+      done <<<"$dirty")
     fi
   fi
-  [ "$unp_now" = "$unp" ] && [ "$loc_now" = "$loc" ] && [ -z "$dirty" ] \
-    || { unknown_row "$label" "$path" "it changed since the inventory"; continue; }
-  cur_gdir=$g_dir; cur_repo=$repo; cur_head=$sha
+  [ "$unp_now" = "$unp" ] && [ "$loc_now" = "$loc" ] && [ -z "$dirty" ] ||
+    {
+      unknown_row "$label" "$path" "it changed since the inventory"
+      continue
+    }
+  cur_gdir=$g_dir
+  cur_repo=$repo
+  cur_head=$sha
   if [ "$class" = untracked ]; then
     file_check "$DIR" "$unt" || continue
     # No commit at all: the FILE-CHECK row is the whole answer.
-    if [ "$loc" -eq 0 ]; then cur_state=ok; continue; fi
+    if [ "$loc" -eq 0 ]; then
+      cur_state=ok
+      continue
+    fi
   fi
   case "$repo" in
-    "$OWNER"/*) ;;
-    *) cur_state=outside; count_verdict not-checked; row "$label" "$path" not-checked "$sha" - - "$other"; continue ;;
+  "$OWNER"/*) ;;
+  *)
+    cur_state=outside
+    count_verdict not-checked
+    row "$label" "$path" not-checked "$sha" - - "$other"
+    continue
+    ;;
   esac
   cur_state=ok
   # HEAD is pushed: there is nothing to look up for it, only for the tips that follow.
   if [ "$class" = local-only ] || [ "$unp" -eq 0 ]; then
-    count_verdict not-checked; row "$label" "$path" not-checked "$sha" - - "$other"; continue
+    count_verdict not-checked
+    row "$label" "$path" not-checked "$sha" - - "$other"
+    continue
   fi
-  hit=$(cached_lookup "$repo" "$sha") || { cur_state=unknown; unknown_row "$label" "$path" "the pull request lookup failed"; continue; }
-  hit=$(bot_range "$repo" "$sha" "$hit" "$unp") || { cur_state=unknown; unknown_row "$label" "$path" "the pull request lookup failed"; continue; }
-  verdict=${hit% *}; pr=${hit#* }
+  hit=$(cached_lookup "$repo" "$sha") || {
+    cur_state=unknown
+    unknown_row "$label" "$path" "the pull request lookup failed"
+    continue
+  }
+  hit=$(bot_range "$repo" "$sha" "$hit" "$unp") || {
+    cur_state=unknown
+    unknown_row "$label" "$path" "the pull request lookup failed"
+    continue
+  }
+  verdict=${hit% *}
+  pr=${hit#* }
   count_verdict "$verdict"
   row "$label" "$path" "$verdict" "$sha" "$repo" "$pr" "$other"
   content_check "$verdict" "$sha"
@@ -927,7 +1305,8 @@ close_entry
 # The tip totals are printed only when the inventory was asked for tips.
 tip_totals=''
 case "$checked_line" in *$'\t'tips=*)
-  tip_totals=$'\t'"tips=$rows_tip"$'\t'"tips_merged=$t_merged"$'\t'"tips_merged_ancestor=$t_ancestor"$'\t'"tips_github_bot=$t_bot"$'\t'"tips_pushed_ref=$t_settled"$'\t'"tips_unsettled=$t_unsettled"$'\t'"tips_other_classes=$t_skipped" ;;
+  tip_totals=$'\t'"tips=$rows_tip"$'\t'"tips_merged=$t_merged"$'\t'"tips_merged_ancestor=$t_ancestor"$'\t'"tips_github_bot=$t_bot"$'\t'"tips_pushed_ref=$t_settled"$'\t'"tips_unsettled=$t_unsettled"$'\t'"tips_other_classes=$t_skipped"
+  ;;
 esac
 # The content totals are printed only when a reference checkout was given.
 [ -z "$REFERENCE" ] || tip_totals="$tip_totals"$'\t'"content_reached=$c_reached"$'\t'"content_same_change=$c_same"$'\t'"content_no_change=$c_empty"$'\t'"content_clean_merge=$c_clean"$'\t'"content_differs=$c_differs"$'\t'"content_no_reference=$c_noref"$'\t'"files_same_as_default=$f_same"$'\t'"files_default_ignores=$f_ignores"$'\t'"files_differ=$f_differs"$'\t'"files_no_reference=$f_noref"
@@ -946,16 +1325,17 @@ c_bad=$(checked_field "$checked_line" unreadable) || no_totals
 c_young=$(checked_field "$checked_line" below_min_idle) || no_totals
 [ "$c_wt" -gt 0 ] || die "the inventory found no worktree: wrong root, not an empty result"
 [ "$c_bad" -eq 0 ] || die "the inventory reports unreadable entries: it is incomplete"
-[ "$c_entries" -eq "$rows_entry" ] && [ "$c_unp" -eq "$rows_unpushed" ] && [ "$c_loc" -eq "$rows_local" ] \
-  || die "the rows read do not match the inventory's own totals: it is incomplete"
+[ "$c_entries" -eq "$rows_entry" ] && [ "$c_unp" -eq "$rows_unpushed" ] && [ "$c_loc" -eq "$rows_local" ] ||
+  die "the rows read do not match the inventory's own totals: it is incomplete"
 # Entries the inventory left out for being too recently used were never checked here.
 # With --tips the inventory counts its TIP rows; without it, none may appear at all.
 case "$checked_line" in
-  *$'\t'tips=*)
-    c_tips=$(checked_field "$checked_line" tips) || no_totals
-    [ "$c_tips" -eq "$rows_tip" ] || die "the TIP rows read do not match the inventory's own total: it is incomplete"
-    [ "$missing_tips" -eq 0 ] || die "an entry holds commits away from HEAD but names none of them: the inventory is incomplete" ;;
-  *) [ "$rows_tip" -eq 0 ] || die "TIP rows without the inventory's tips total: it is incomplete" ;;
+*$'\t'tips=*)
+  c_tips=$(checked_field "$checked_line" tips) || no_totals
+  [ "$c_tips" -eq "$rows_tip" ] || die "the TIP rows read do not match the inventory's own total: it is incomplete"
+  [ "$missing_tips" -eq 0 ] || die "an entry holds commits away from HEAD but names none of them: the inventory is incomplete"
+  ;;
+*) [ "$rows_tip" -eq 0 ] || die "TIP rows without the inventory's tips total: it is incomplete" ;;
 esac
 [ "$c_young" -eq 0 ] || printf 'NOTE\tthe inventory left out %s entries below its --min-idle-days\n' "$c_young"
 merged_check_finished=1

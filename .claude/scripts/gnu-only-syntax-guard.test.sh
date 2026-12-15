@@ -47,8 +47,8 @@ expect_finding() {
   run "$4"
   [[ $rc -eq 1 ]] || fail "$1: expected exit 1, got $rc (out: $out; err: $err)"
   case "$out" in
-    *"$4:$3: $2: "*) ;;
-    *) fail "$1: expected '$2' at line $3, got: $out" ;;
+  *"$4:$3: $2: "*) ;;
+  *) fail "$1: expected '$2' at line $3, got: $out" ;;
   esac
   ok
 }
@@ -358,8 +358,8 @@ done
 run
 [[ $rc -eq 0 ]] || fail "the repository's bash scripts have GNU-only findings: $out"
 case "$out" in
-  *"gnu-only-syntax-guard: OK — "[1-9]*" bash script(s) scanned"*) ;;
-  *) fail "the repository scan did not report a positive script count: $out" ;;
+*"gnu-only-syntax-guard: OK — "[1-9]*" bash script(s) scanned"*) ;;
+*) fail "the repository scan did not report a positive script count: $out" ;;
 esac
 ok
 

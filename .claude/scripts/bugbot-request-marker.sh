@@ -97,25 +97,28 @@ die() {
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --input | --repo | --pr | --head | --author)
-      [ $# -ge 2 ] || die "$1 needs a value"
-      case "$1" in
-        --input) input="$2" ;;
-        --repo) repo="$2" ;;
-        --pr) pr="$2" ;;
-        --head) head="$2" ;;
-        --author) author="$2"; author_given=1 ;;
-      esac
-      shift 2
+  --input | --repo | --pr | --head | --author)
+    [ $# -ge 2 ] || die "$1 needs a value"
+    case "$1" in
+    --input) input="$2" ;;
+    --repo) repo="$2" ;;
+    --pr) pr="$2" ;;
+    --head) head="$2" ;;
+    --author)
+      author="$2"
+      author_given=1
       ;;
-    -h | --help)
-      # The header ends where the code starts, so its length is never a number to keep in step.
-      sed -n '3,/^set -Eeuo pipefail$/p' "${BASH_SOURCE[0]}" | sed '$d'
-      exit 0
-      ;;
-    *)
-      die "unknown argument: $1"
-      ;;
+    esac
+    shift 2
+    ;;
+  -h | --help)
+    # The header ends where the code starts, so its length is never a number to keep in step.
+    sed -n '3,/^set -Eeuo pipefail$/p' "${BASH_SOURCE[0]}" | sed '$d'
+    exit 0
+    ;;
+  *)
+    die "unknown argument: $1"
+    ;;
   esac
 done
 

@@ -46,32 +46,61 @@ INSTANCES="${AGENT_INSTANCES_FILE:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # loop forever under `set +e`). Error messages name the OPTION only — a malformed
 # invocation could carry a credential in the bad value.
 need_val() {
-  [ $# -ge 2 ] || { echo "$1 requires a value" >&2; exit 2; }
+  [ $# -ge 2 ] || {
+    echo "$1 requires a value" >&2
+    exit 2
+  }
 }
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --window-days) need_val "$@"; WINDOW_DAYS="$2"; shift 2 ;;
-    --section)     need_val "$@"; SECTION="$2";     shift 2 ;;
-    --instances)   need_val "$@"; INSTANCES="$2";   shift 2 ;;
-    -h|--help)     sed -n '2,38p' "$0"; exit 0 ;;
-    *) echo "unknown argument (value not echoed)" >&2; exit 2 ;;
+  --window-days)
+    need_val "$@"
+    WINDOW_DAYS="$2"
+    shift 2
+    ;;
+  --section)
+    need_val "$@"
+    SECTION="$2"
+    shift 2
+    ;;
+  --instances)
+    need_val "$@"
+    INSTANCES="$2"
+    shift 2
+    ;;
+  -h | --help)
+    sed -n '2,38p' "$0"
+    exit 0
+    ;;
+  *)
+    echo "unknown argument (value not echoed)" >&2
+    exit 2
+    ;;
   esac
 done
 
-case "$WINDOW_DAYS" in ''|*[!0-9]*) echo "--window-days must be an integer" >&2; exit 2 ;; esac
+case "$WINDOW_DAYS" in '' | *[!0-9]*)
+  echo "--window-days must be an integer" >&2
+  exit 2
+  ;;
+esac
 # Validate against the REAL section names — a misspelling must fail fast, never
 # print a banner-only report and exit 0 (a scheduled run would look successful
 # while producing no metrics; this exact failure shipped once in the telemetry
 # miner and is not being repeated here).
 case "$SECTION" in
-  wip|throughput|starts|age|mix|all) : ;;
-  *) echo "--section must be one of: wip throughput starts age mix all" >&2; exit 2 ;;
+wip | throughput | starts | age | mix | all) : ;;
+*)
+  echo "--section must be one of: wip throughput starts age mix all" >&2
+  exit 2
+  ;;
 esac
 
 NOW_UTC="${FLOW_NOW_UTC:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
 if ! jq -en --arg n "$NOW_UTC" '$n|fromdateiso8601' >/dev/null 2>&1; then
-  echo "FLOW_NOW_UTC is not ISO-8601 (value not echoed)" >&2; exit 2
+  echo "FLOW_NOW_UTC is not ISO-8601 (value not echoed)" >&2
+  exit 2
 fi
 # All timestamp math happens in jq (fromdateiso8601) — deliberately, so the
 # script needs no GNU-vs-BSD date(1) flags and runs identically on both CI legs.
@@ -153,8 +182,8 @@ resolve_wip_limits() {
       | if all(test("^.+=[0-9]+$")) then
           map(capture("^(?<k>.+)=(?<v>[0-9]+)$") | {key:.k, value:(.v|tonumber)})
           | from_entries
-        else error("malformed") end' 2>/dev/null) \
-      || limits_json=""
+        else error("malformed") end' 2>/dev/null) ||
+      limits_json=""
     limits_error="FLOW_WIP_LIMITS is malformed (expected '<Status>=N;<Status>=N')"
   else
     limits_source="the board guide's confirmed ceilings"
@@ -164,19 +193,19 @@ resolve_wip_limits() {
 }
 
 load_board_items() {
-    # REST Projects v2, deliberately: `q=is:open` filters server-side and the
-    # core REST budget is uncontended, where the GraphQL-backed
-    # `gh project item-list` walks EVERY board item (~4,300, 43 paginated calls)
-    # on the 5,000/hr GraphQL budget all agent sessions share — the first live
-    # run of this script died on exactly that. Field ids are resolved per run
-    # (cheap calls), never hard-coded. `set -o pipefail` because without it a
-    # failed item request feeds empty output into `jq -s .`, which happily
-    # returns `[]` with exit 0 — a silent empty scorecard instead of a loud
-    # UNMEASURED section.
-    # per_page=100 covers the documented 50-field project cap, and an empty id
-    # is rejected explicitly — a field pushed past the page would otherwise
-    # yield an empty id that "succeeds" into a malformed items query.
-    load_array FLOW_ITEMS_JSON bash -c '
+  # REST Projects v2, deliberately: `q=is:open` filters server-side and the
+  # core REST budget is uncontended, where the GraphQL-backed
+  # `gh project item-list` walks EVERY board item (~4,300, 43 paginated calls)
+  # on the 5,000/hr GraphQL budget all agent sessions share — the first live
+  # run of this script died on exactly that. Field ids are resolved per run
+  # (cheap calls), never hard-coded. `set -o pipefail` because without it a
+  # failed item request feeds empty output into `jq -s .`, which happily
+  # returns `[]` with exit 0 — a silent empty scorecard instead of a loud
+  # UNMEASURED section.
+  # per_page=100 covers the documented 50-field project cap, and an empty id
+  # is rejected explicitly — a field pushed past the page would otherwise
+  # yield an empty id that "succeeds" into a malformed items query.
+  load_array FLOW_ITEMS_JSON bash -c '
       set -o pipefail
       fid_status=$(gh api "orgs/devantler-tech/projectsV2/5/fields?per_page=100" \
         --jq ".[] | select(.name==\"Status\") | .id") && [ -n "$fid_status" ] || exit 1
@@ -306,13 +335,19 @@ fetch_status_events() {
       body="$body i$i: repository(owner:\"devantler-tech\",name:\"$repo\"){issue(number:$number){number repository{name} timelineItems(last:50,itemTypes:[PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]){totalCount nodes{... on ProjectV2ItemStatusChangedEvent{createdAt status previousStatus project{number}}}}}}"
     done
     [ "$i" -gt 0 ] || break
-    page=$(gh api graphql -f query="query{$body}" 2>/dev/null) || { rm -f "$out"; return 1; }
+    page=$(gh api graphql -f query="query{$body}" 2>/dev/null) || {
+      rm -f "$out"
+      return 1
+    }
     printf '%s' "$page" | jq -c '.data | to_entries[] | .value.issue | {
         id: (.repository.name + "#" + (.number | tostring)),
         truncated: (.timelineItems.totalCount > (.timelineItems.nodes | length)),
         events: [.timelineItems.nodes[] | select(.project.number == 5)
-                 | {at: .createdAt, from: .previousStatus, to: .status}]}' >> "$out" ||
-      { rm -f "$out"; return 1; }
+                 | {at: .createdAt, from: .previousStatus, to: .status}]}' >>"$out" ||
+      {
+        rm -f "$out"
+        return 1
+      }
     [ "$i" -eq 40 ] || break
   done
   jq -s . "$out"
@@ -461,7 +496,10 @@ if want age; then
       fi
       printf "%s\n" "$out"
       sleep 2
-    done | jq -s .') || { age_read_status=$?; substantive=""; }
+    done | jq -s .') || {
+    age_read_status=$?
+    substantive=""
+  }
   if ! printf '%s' "$substantive" | is_array; then
     section_failed age "open-substantive-issue query returned no JSON array"
     [ "$age_read_status" -ne 2 ] || DISCOVERY_UNKNOWN=1

@@ -389,23 +389,23 @@ for broken in 'stack-map-heading' 'stack-map-rows' 'trusted-authors'; do
   # Each break must be refused for its own reason, before any gh call: a bare '^UNKNOWN ' would
   # also pass on a missing tool or an unreadable contract file.
   case "${broken}" in
-    stack-map-heading)
-      sed 's/^## Stack map$/## Stack list/' "${tree}/AGENTS.md" >"${tmp}/agents.md"
-      want="^UNKNOWN AGENTS.md has no 'Stack map' section to check against$"
-      ;;
-    stack-map-rows)
-      # The heading stays, but the section holds only whitespace: still nothing to check against.
-      awk '
+  stack-map-heading)
+    sed 's/^## Stack map$/## Stack list/' "${tree}/AGENTS.md" >"${tmp}/agents.md"
+    want="^UNKNOWN AGENTS.md has no 'Stack map' section to check against$"
+    ;;
+  stack-map-rows)
+    # The heading stays, but the section holds only whitespace: still nothing to check against.
+    awk '
         /^## Stack map$/ { print; print ""; printf " \t \n"; print ""; skip = 1; next }
         skip && /^## / { skip = 0 }
         !skip { print }
       ' "${tree}/AGENTS.md" >"${tmp}/agents.md"
-      want="^UNKNOWN AGENTS.md has no 'Stack map' section to check against$"
-      ;;
-    trusted-authors)
-      sed 's/Trusted authors, exact login match only/Trusted authors/' "${tree}/AGENTS.md" >"${tmp}/agents.md"
-      want='^UNKNOWN cannot read the trusted authors from the AGENTS.md trust gate$'
-      ;;
+    want="^UNKNOWN AGENTS.md has no 'Stack map' section to check against$"
+    ;;
+  trusted-authors)
+    sed 's/Trusted authors, exact login match only/Trusted authors/' "${tree}/AGENTS.md" >"${tmp}/agents.md"
+    want='^UNKNOWN cannot read the trusted authors from the AGENTS.md trust gate$'
+    ;;
   esac
   cp "${tree}/AGENTS.md" "${tmp}/agents.saved"
   cp "${tmp}/agents.md" "${tree}/AGENTS.md"
@@ -544,8 +544,8 @@ flat="$(tr '\n' ' ' <"${guide}" | tr -s ' ')"
 for phrase in '[`repo-delete-guard.sh`](../scripts/repo-delete-guard.sh)' 'never a bare `gh repo delete`' \
   'never with `gh repo create`' '`deploy/repositories/<name>.yaml`'; do
   case "${flat}" in
-    *"${phrase}"*) pass "contract: github-artifacts.md says ${phrase}" ;;
-    *) fail "contract: github-artifacts.md must say ${phrase}" ;;
+  *"${phrase}"*) pass "contract: github-artifacts.md says ${phrase}" ;;
+  *) fail "contract: github-artifacts.md must say ${phrase}" ;;
   esac
 done
 

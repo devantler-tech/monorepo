@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-inputs: .claude/scripts/test-fixture-lib.shlib
 # test-inputs: .claude/guides/** .claude/guides/cadence.md .claude/scripts/board-archive.sh
 # test-inputs: .claude/scripts/board-archive.test.sh .claude/scripts/disk-preflight.sh
 # test-inputs: .claude/scripts/disk-preflight.test.sh .claude/scripts/graphql-availability.sh
@@ -16,24 +17,15 @@ set -euo pipefail
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 SCRIPT="$SCRIPT_DIR/claude-task-live-runs.sh"
-[ -f "$SCRIPT" ] || { echo "FAIL: script not found at $SCRIPT" >&2; exit 1; }
-command -v jq >/dev/null 2>&1 || { echo "FAIL: jq is required" >&2; exit 1; }
+# shellcheck source=.claude/scripts/test-fixture-lib.shlib
+source "$SCRIPT_DIR/test-fixture-lib.shlib" || exit 2
+test_require_script_for_jq "$SCRIPT"
 
 FIX=$(mktemp -d)
 test_run_completed=0
-# bash 3.2 can report a set -u abort as exit 0 once an EXIT trap runs, so require completion.
-# shellcheck disable=SC2329 # Invoked indirectly by the EXIT trap.
-on_exit() {
-  local status=$?
-  rm -rf "$FIX"
-  if [ "${test_run_completed}" != 1 ]; then
-    echo "claude-task-live-runs.test.sh: aborted before finishing; reporting failure rather than a clean pass" >&2
-    [ "${status}" != 0 ] || status=1
-    exit "${status}"
-  fi
-}
-trap on_exit EXIT
-pass=0; fail=0
+trap 'test_fixture_exit "$?" "$FIX" "$test_run_completed" claude-task-live-runs.test.sh' EXIT
+pass=0
+fail=0
 
 BIN='/Users/someone/Library/Application Support/Claude/claude-code/2.1.288/48d54124d3c3/claude.app/Contents/MacOS/claude'
 WRAPPER="/Applications/Claude.app/Contents/Helpers/disclaimer --pgroup -- $BIN"
@@ -46,7 +38,7 @@ transcript() {
   local slug
   slug=$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '-')
   mkdir -p "$PROJECTS/$slug"
-  printf '%s\n' "$3" > "$PROJECTS/$slug/$2.jsonl"
+  printf '%s\n' "$3" >"$PROJECTS/$slug/$2.jsonl"
 }
 
 enqueue() { jq -cn --arg content "$1" '{type: "queue-operation", operation: "enqueue", content: $content}'; }
@@ -88,7 +80,7 @@ transcript /work/stale llll "$(enqueue 'an earlier interactive session')"
 touch -t 202601010000 "$PROJECTS/-work-stale/llll.jsonl"
 NOW=$(date +%s)
 
-cat > "$FIX/cwd.tsv" <<EOF
+cat >"$FIX/cwd.tsv" <<EOF
 100	/work/engineer-a
 200	/work/engineer-b
 300	/work/improver
@@ -109,37 +101,47 @@ EOF
 
 # snapshot <file> <"pid ppid etime kind">... — kind is `session`, `wrapper` or any other command.
 snapshot() {
-  local out=$1 row pid parent elapsed kind; shift
-  : > "$out"
+  local out=$1 row pid parent elapsed kind
+  shift
+  : >"$out"
   for row in "$@"; do
     read -r pid parent elapsed kind <<EOF2
 $row
 EOF2
     case "$kind" in
-      session) printf '%5s %5s %8s %s --output-format stream-json\n' "$pid" "$parent" "$elapsed" "$BIN" ;;
-      wrapper) printf '%5s %5s %8s %s --output-format stream-json\n' "$pid" "$parent" "$elapsed" "$WRAPPER" ;;
-      *) printf '%5s %5s %8s %s\n' "$pid" "$parent" "$elapsed" "$kind" ;;
-    esac >> "$out"
+    session) printf '%5s %5s %8s %s --output-format stream-json\n' "$pid" "$parent" "$elapsed" "$BIN" ;;
+    wrapper) printf '%5s %5s %8s %s --output-format stream-json\n' "$pid" "$parent" "$elapsed" "$WRAPPER" ;;
+    *) printf '%5s %5s %8s %s\n' "$pid" "$parent" "$elapsed" "$kind" ;;
+    esac >>"$out"
   done
 }
 
 # check <name> <expected exit> <expected stdout pattern, or -> <snapshot rows...>
 # The caller's own session is always pid 100, reached from the shell 110 the script "runs" in.
 check() {
-  local name=$1 want=$2 pattern=$3 out rc=0; shift 3
+  local name=$1 want=$2 pattern=$3 out rc=0
+  shift 3
   snapshot "$FIX/ps.txt" "$@"
   out=$(bash "$SCRIPT" --task "${T_TASK:-daily-ai-assistant}" --projects "$PROJECTS" --self-pid 110 \
     --ps-file "$FIX/ps.txt" --cwd-file "$FIX/cwd.tsv" --now-epoch "$NOW" 2>/dev/null) || rc=$?
   if [ "$rc" -ne "$want" ]; then
-    echo "FAIL: $name -- exit $rc, want $want"; printf '%s\n' "$out" | sed 's/^/    /'; fail=$((fail + 1)); return
+    echo "FAIL: $name -- exit $rc, want $want"
+    printf '%s\n' "$out" | sed 's/^/    /'
+    fail=$((fail + 1))
+    return
   fi
   if [ "$pattern" != "-" ] && ! grep -Eq -- "$pattern" <<<"$out"; then
-    echo "FAIL: $name -- output lacks /$pattern/"; printf '%s\n' "$out" | sed 's/^/    /'; fail=$((fail + 1)); return
+    echo "FAIL: $name -- output lacks /$pattern/"
+    printf '%s\n' "$out" | sed 's/^/    /'
+    fail=$((fail + 1))
+    return
   fi
   pass=$((pass + 1))
 }
 
-SELF='99 1 20:00 wrapper' ; OWN='100 99 20:00 session' ; SHELL_ROW='110 100 00:01 /bin/zsh -c x'
+SELF='99 1 20:00 wrapper'
+OWN='100 99 20:00 session'
+SHELL_ROW='110 100 00:01 /bin/zsh -c x'
 
 check "own session alone is clean" 0 '^CHECKED sessions=1 other=0 own=100 task=daily-ai-assistant live=0$' \
   "$SELF" "$OWN" "$SHELL_ROW"
@@ -214,25 +216,37 @@ T_TASK=agentic-engineer check "an id that is a prefix of a live task's id does n
 
 # expect_exit <name> <expected exit> <args...>
 expect_exit() {
-  local name=$1 want=$2 rc=0; shift 2
+  local name=$1 want=$2 rc=0
+  shift 2
   bash "$SCRIPT" "$@" >/dev/null 2>&1 || rc=$?
-  if [ "$rc" -eq "$want" ]; then pass=$((pass + 1)); else echo "FAIL: $name -- exit $rc, want $want"; fail=$((fail + 1)); fi
+  if [ "$rc" -eq "$want" ]; then pass=$((pass + 1)); else
+    echo "FAIL: $name -- exit $rc, want $want"
+    fail=$((fail + 1))
+  fi
 }
 
 # expect_refusal <name> <expected stderr text> <args...> — exit 2 for the stated reason: any other
 # UNKNOWN (an unreadable snapshot, a missing tool) also exits 2 and must not pass as this refusal.
 expect_refusal() {
-  local name=$1 reason=$2 rc=0 err; shift 2
+  local name=$1 reason=$2 rc=0 err
+  shift 2
   err=$(bash "$SCRIPT" "$@" 2>&1 >/dev/null) || rc=$?
-  if [ "$rc" -ne 2 ]; then echo "FAIL: $name -- exit $rc, want 2"; fail=$((fail + 1)); return; fi
+  if [ "$rc" -ne 2 ]; then
+    echo "FAIL: $name -- exit $rc, want 2"
+    fail=$((fail + 1))
+    return
+  fi
   if ! grep -Fq -- "$reason" <<<"$err"; then
-    echo "FAIL: $name -- refused, but not for: $reason"; printf '%s\n' "$err" | sed 's/^/    /'; fail=$((fail + 1)); return
+    echo "FAIL: $name -- refused, but not for: $reason"
+    printf '%s\n' "$err" | sed 's/^/    /'
+    fail=$((fail + 1))
+    return
   fi
   pass=$((pass + 1))
 }
 
 snapshot "$FIX/ok.txt" "$SELF" "$OWN" "$SHELL_ROW"
-: > "$FIX/empty.txt"
+: >"$FIX/empty.txt"
 COMMON=(--projects "$PROJECTS" --self-pid 110 --cwd-file "$FIX/cwd.tsv")
 expect_exit "control: the shared arguments pass" 0 --task daily-ai-assistant --ps-file "$FIX/ok.txt" "${COMMON[@]}"
 expect_exit "a missing task is a usage error" 2 --ps-file "$FIX/ok.txt" "${COMMON[@]}"
@@ -253,17 +267,21 @@ expect_exit "a self pid that is not a number is refused" 2 --task daily-ai-assis
   --projects "$PROJECTS" --self-pid abc --cwd-file "$FIX/cwd.tsv"
 expect_exit "an unknown argument is refused" 2 --task daily-ai-assistant --frobnicate
 
-
 # Contract: the cadence guide states the method at its point of use (monorepo#3536). The section is
 # extracted first and must be non-empty, because an empty extraction passes every substring check.
 GUIDE="$SCRIPT_DIR/../guides/cadence.md"
 rule=$(awk '/^\*\*Whether another run of your own task is live/ { on = 1 } on && /^$/ { exit } on' "$GUIDE")
 if [ -z "$rule" ]; then
-  echo "FAIL: contract -- the same-task rule was not found in the cadence guide"; fail=$((fail + 1))
+  echo "FAIL: contract -- the same-task rule was not found in the cadence guide"
+  fail=$((fail + 1))
 else
   for needle in 'claude-task-live-runs.sh --task' 'separated by commas' 'stand-down' 're-read a pull request' 'Exit `2` is UNKNOWN' 'never as exit `0`'; do
-    if grep -Fq -- "$needle" <<<"$rule"; then pass=$((pass + 1))
-    else echo "FAIL: contract -- the cadence guide rule lacks: $needle"; fail=$((fail + 1)); fi
+    if grep -Fq -- "$needle" <<<"$rule"; then
+      pass=$((pass + 1))
+    else
+      echo "FAIL: contract -- the cadence guide rule lacks: $needle"
+      fail=$((fail + 1))
+    fi
   done
 fi
 

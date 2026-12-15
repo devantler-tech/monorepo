@@ -22,7 +22,10 @@ on_exit() {
   fi
 }
 trap on_exit EXIT
-fail() { echo "review-lane-health test: $*" >&2; exit 1; }
+fail() {
+  echo "review-lane-health test: $*" >&2
+  exit 1
+}
 
 now=1790000000 # 2026-09-21T14:13:20Z
 # Every run names a cache directory inside $tmp and leaves the sweep cache off, so no case reads the
@@ -36,10 +39,19 @@ run() {
   set -e
 }
 expect() { # <label> <rc> <line fragment>
-  [ "$rc" -eq "$2" ] || { cat "$tmp/out" "$tmp/err" >&2; fail "$1: rc=$rc, want $2"; }
-  grep -qF -- "$3" "$tmp/out" || { cat "$tmp/out" >&2; fail "$1: missing '$3'"; }
+  [ "$rc" -eq "$2" ] || {
+    cat "$tmp/out" "$tmp/err" >&2
+    fail "$1: rc=$rc, want $2"
+  }
+  grep -qF -- "$3" "$tmp/out" || {
+    cat "$tmp/out" >&2
+    fail "$1: missing '$3'"
+  }
 }
-events() { printf '%b' "$1" >"$tmp/events"; run --events "$tmp/events"; }
+events() {
+  printf '%b' "$1" >"$tmp/events"
+  run --events "$tmp/events"
+}
 
 events 'cr\t2026-09-21T10:00:00Z\tfail\trate-limit\ncr\t2026-09-21T11:00:00Z\tok\t-\n'
 expect "review after a refusal" 0 "cr=OK last-review 2026-09-21T11:00:00Z"
@@ -86,7 +98,10 @@ expect "fresh error" 0 "bugbot=LIMITED error at 2026-09-21T13:00:00Z"
 events 'cr\t2026-09-21T11:00:00Z\tok\t-\ncr\t2026-09-21T12:00:00Z\tdeclined\tplatform#3476\ncr\t2026-09-21T12:30:00Z\tdeclined\tplatform#3476\n'
 expect "declined keeps the lane OK" 0 "cr=OK last-review 2026-09-21T11:00:00Z"
 grep -qxF "CR-DECLINED platform#3476 at 2026-09-21T12:30:00Z — PR-scoped learning; advance this PR to the next lane (MAINTAINER-ONLY removal)" "$tmp/out" ||
-  { cat "$tmp/out" >&2; fail "a declined request must be reported once, at its newest time"; }
+  {
+    cat "$tmp/out" >&2
+    fail "a declined request must be reported once, at its newest time"
+  }
 [ "$(grep -c '^CR-DECLINED' "$tmp/out")" -eq 1 ] || fail "one CR-DECLINED line per pull request"
 
 # Collection against a stub gh: one PR carrying the real artifact shapes, plus decoys that must not
@@ -309,7 +324,10 @@ sweep
 [ $((n * 10)) -le "$first_calls" ] ||
   fail "a second call within the lifetime made $n gh calls, more than 10% of $first_calls"
 cmp -s "$tmp/out" "$tmp/live-out" ||
-  { diff "$tmp/live-out" "$tmp/out" >&2; fail "a reused sweep must print the live sweep's verdicts"; }
+  {
+    diff "$tmp/live-out" "$tmp/out" >&2
+    fail "a reused sweep must print the live sweep's verdicts"
+  }
 grep -qF "reusing the sweep" "$tmp/err" || fail "a reused sweep must be announced"
 
 # An older concurrent collector writes its original cache key. It must not evict
@@ -356,7 +374,10 @@ printf '%s%s\ncr\t2026-09-21T13:59:00Z\tok\t-\n' "$head_line" "$now" >"$tmp/plan
 rm -f "$cached"
 ln -s "$tmp/planted" "$cached"
 FAIL_ON=reviews sweep
-[ "$rc" -eq 2 ] || { cat "$tmp/out" >&2; fail "a symlinked cache must not be read: a failed sweep stays UNKNOWN, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" >&2
+  fail "a symlinked cache must not be read: a failed sweep stays UNKNOWN, got $rc"
+}
 rm -f "$cached"
 
 # The file name carries --since, which moves daily: storing a sweep drops stored sweeps and leftover
@@ -403,14 +424,18 @@ reads() {
   if [ $# -ge 3 ]; then grep -cxF "$1 $2 $3" "$GH_LOG" || true; else grep -c "^$*" "$GH_LOG" || true; fi
 }
 same_as_cold() { # <label> — the verdicts of a first sweep that read everything in full
-  cmp -s "$tmp/out" "$tmp/cold-out" || { diff "$tmp/cold-out" "$tmp/out" >&2; fail "$1: verdicts changed"; }
+  cmp -s "$tmp/out" "$tmp/cold-out" || {
+    diff "$tmp/cold-out" "$tmp/out" >&2
+    fail "$1: verdicts changed"
+  }
 }
 entry_for() { grep -lxF "url $1" "$tmp/cond/http-v1"/* 2>/dev/null | head -n 1; }
 pull=repos/o/r/pulls/7 comments="repos/o/r/issues/7/comments?per_page=100&page=1"
 
 fresh
 if [ "$rc" -ne 1 ] || [ "$(reads 200)" -ne 4 ] || [ "$(reads "200 full")" -ne 4 ]; then
-  cat "$GH_LOG" >&2; fail "a first sweep reads all four in full (rc=$rc)"
+  cat "$GH_LOG" >&2
+  fail "a first sweep reads all four in full (rc=$rc)"
 fi
 cmp -s "$tmp/out" "$tmp/live-out" || fail "a sweep through the conditional cache must give the verdicts of one without it"
 cp "$tmp/out" "$tmp/cold-out"
@@ -422,17 +447,24 @@ cp "$tmp/out" "$tmp/cold-out"
 # A 304 replays the kept body, and is not charged.
 fresh
 if [ "$rc" -ne 1 ] || [ "$(reads "304 conditional")" -ne 4 ] || [ "$(reads 200)" -ne 0 ]; then
-  cat "$GH_LOG" >&2; fail "an unchanged sweep must be answered 304 for every read (rc=$rc)"
+  cat "$GH_LOG" >&2
+  fail "an unchanged sweep must be answered 304 for every read (rc=$rc)"
 fi
 same_as_cold "replayed sweep"
 grep -qF "4 REST reads, 4 answered 304 Not Modified" "$tmp/err" || fail "the replayed reads must be counted on stderr"
 
 # A 200 replaces the kept body, and the next 304 replays the new one.
 EXTRA=1 fresh
-[ "$(reads 200 conditional "$comments")" -eq 1 ] && [ "$(reads 304)" -eq 3 ] || { cat "$GH_LOG" >&2; fail "a changed list is read again"; }
+[ "$(reads 200 conditional "$comments")" -eq 1 ] && [ "$(reads 304)" -eq 3 ] || {
+  cat "$GH_LOG" >&2
+  fail "a changed list is read again"
+}
 expect "changed list" 1 "codex=DOWN usage-limit since 2026-09-21T13:30:00Z last-review 2026-09-21T11:45:00Z — MAINTAINER-ONLY"
 EXTRA=1 fresh
-[ "$(reads 304)" -eq 4 ] || { cat "$GH_LOG" >&2; fail "the refreshed read must be kept"; }
+[ "$(reads 304)" -eq 4 ] || {
+  cat "$GH_LOG" >&2
+  fail "the refreshed read must be kept"
+}
 expect "replayed refresh" 1 "codex=DOWN usage-limit since 2026-09-21T13:30:00Z"
 fresh
 same_as_cold "list changed back"
@@ -445,13 +477,16 @@ corrupt() { # <label> <sed program or "rm"/"truncate"/"foreign"> — damage the 
   e="$(entry_for "$pull")"
   [ -n "$e" ] || fail "$1: no kept read of $pull"
   case "$2" in
-    rm) rm -f "$e" ;;
-    truncate) head -c "$(($(wc -c <"$e") - 3))" "$e" >"$tmp/entry" && mv "$tmp/entry" "$e" ;;
-    foreign) cp "$(entry_for "$comments")" "$e" ;;
-    *) sed "$2" "$e" >"$tmp/entry" && mv "$tmp/entry" "$e" ;;
+  rm) rm -f "$e" ;;
+  truncate) head -c "$(($(wc -c <"$e") - 3))" "$e" >"$tmp/entry" && mv "$tmp/entry" "$e" ;;
+  foreign) cp "$(entry_for "$comments")" "$e" ;;
+  *) sed "$2" "$e" >"$tmp/entry" && mv "$tmp/entry" "$e" ;;
   esac
   fresh
-  [ "$(reads 200 full "$pull")" -eq 1 ] && [ "$(reads 304)" -eq 3 ] || { cat "$GH_LOG" >&2; fail "$1: must be read in full"; }
+  [ "$(reads 200 full "$pull")" -eq 1 ] && [ "$(reads 304)" -eq 3 ] || {
+    cat "$GH_LOG" >&2
+    fail "$1: must be read in full"
+  }
   same_as_cold "$1"
 }
 corrupt "missing entry" rm
@@ -474,7 +509,10 @@ grep -q '^LANE-HEALTH' "$tmp/out" && fail "a failed read must print no verdict f
 # A 304 that is not gh's exact signal (GH_DEBUG output, a new gh notice) is never replayed: it is
 # read again in full, so it can neither pass on a kept body nor make every later sweep UNKNOWN.
 NOISY_304=1 fresh
-[ "$(reads "304 conditional")" -eq 4 ] && [ "$(reads "200 full")" -eq 4 ] || { cat "$GH_LOG" >&2; fail "a 304 that is not gh's exact signal must be read again in full"; }
+[ "$(reads "304 conditional")" -eq 4 ] && [ "$(reads "200 full")" -eq 4 ] || {
+  cat "$GH_LOG" >&2
+  fail "a 304 that is not gh's exact signal must be read again in full"
+}
 same_as_cold "304 without gh's exact signal"
 grep -qF "4 answers of 304 were not gh's exact signal" "$tmp/err" || fail "unconfirmed 304s must be counted on stderr"
 ROGUE_304=1 fresh --cache-dir "$tmp/cond-empty"
@@ -487,30 +525,45 @@ ROGUE_304=1 fresh
 fresh
 # A 304 that names another tag confirms nothing: each read is repeated in full.
 OTHER_TAG_304=1 fresh
-[ "$(reads "304 conditional")" -eq 4 ] && [ "$(reads "200 full")" -eq 4 ] || { cat "$GH_LOG" >&2; fail "a 304 for another tag must be read again in full"; }
+[ "$(reads "304 conditional")" -eq 4 ] && [ "$(reads "200 full")" -eq 4 ] || {
+  cat "$GH_LOG" >&2
+  fail "a 304 for another tag must be read again in full"
+}
 same_as_cold "304 for another tag"
 
 # Lists are read 100 a page. With 105 comments the stub's real ones end on page 2, so the verdicts
 # match only when page 2 is read.
 PAD=95 fresh --cache-dir "$tmp/cond-pages"
-[ "$(reads 200 full "repos/o/r/issues/7/comments?per_page=100&page=2")" -eq 1 ] || { cat "$GH_LOG" >&2; fail "page 2 must be read"; }
+[ "$(reads 200 full "repos/o/r/issues/7/comments?per_page=100&page=2")" -eq 1 ] || {
+  cat "$GH_LOG" >&2
+  fail "page 2 must be read"
+}
 same_as_cold "two pages"
 # A page shorter than asked for that still links a next one is followed too.
 PAGE_SIZE=50 PAD=95 fresh --cache-dir "$tmp/cond-short"
-[ "$(reads 200 full "repos/o/r/issues/7/comments?per_page=100&page=3")" -eq 1 ] || { cat "$GH_LOG" >&2; fail "a linked next page must be read"; }
+[ "$(reads 200 full "repos/o/r/issues/7/comments?per_page=100&page=3")" -eq 1 ] || {
+  cat "$GH_LOG" >&2
+  fail "a linked next page must be read"
+}
 same_as_cold "linked short pages"
 # A list that never ends stops at 100 pages as UNKNOWN: a cut-off list is never a complete read.
 ENDLESS=1 fresh --cache-dir "$tmp/cond-endless"
 if [ "$rc" -ne 2 ] || ! grep -qF "UNKNOWN — cannot read r#7 comments" "$tmp/err"; then fail "an endless list must be UNKNOWN, got $rc"; fi
 [ "$(reads 200 full "repos/o/r/issues/7/comments?per_page=100&page=100")" -eq 1 ] &&
   [ "$(reads 200 full "repos/o/r/issues/7/comments?per_page=100&page=101")" -eq 0 ] ||
-  { tail -3 "$GH_LOG" >&2; fail "an endless list must be read to page 100 and no further"; }
+  {
+    tail -3 "$GH_LOG" >&2
+    fail "an endless list must be read to page 100 and no further"
+  }
 # Exactly 100 comments: page 2 is empty and nothing links it. A comment added later lands on page 2
 # while page 1 is answered 304 with its old links, so a full page must always read the next one.
 NO_LINK=1 PAD=90 fresh --cache-dir "$tmp/cond-full"
 same_as_cold "one full page"
 EXTRA=1 NO_LINK=1 PAD=90 fresh --cache-dir "$tmp/cond-full"
-[ "$(reads 304 conditional "$comments")" -eq 1 ] || { cat "$GH_LOG" >&2; fail "the unchanged full page must be answered 304"; }
+[ "$(reads 304 conditional "$comments")" -eq 1 ] || {
+  cat "$GH_LOG" >&2
+  fail "the unchanged full page must be answered 304"
+}
 expect "comment after a full page" 1 "codex=DOWN usage-limit since 2026-09-21T13:30:00Z"
 
 # Kept reads are pruned by last use: one no sweep used for two days goes, the ones in use stay.
@@ -601,7 +654,10 @@ cp "$tmp/out" "$tmp/serial-out"
 serial_events="$tmp/serial/o.2026-09-14.60.v3.events"
 mkdir "$tmp/overlap"
 MULTI_STATE="$tmp/overlap" MULTI_BARRIER=1 multi --jobs 4 --cache-dir "$tmp/parallel"
-[ "$rc" -eq 1 ] || { cat "$tmp/err" >&2; fail "parallel multi-PR sweep failed: $rc"; }
+[ "$rc" -eq 1 ] || {
+  cat "$tmp/err" >&2
+  fail "parallel multi-PR sweep failed: $rc"
+}
 cmp -s "$tmp/serial-out" "$tmp/out" || fail 'parallel verdicts differ from serial'
 cmp -s "$serial_events" "$tmp/parallel/o.2026-09-14.60.v3.events" || fail 'parallel events differ from serial'
 grep -qF '30 REST reads, 0 answered 304' "$tmp/err" || fail 'parallel pagination/counters lost reads'
@@ -659,9 +715,9 @@ PATH="$tmp/multi-bin:$PATH" REVIEW_ABORT_REACHED="$state/reached" TMPDIR="$state
 # Observe deletion attempts on both sides of trap installation. Bash 3.2 unwinds
 # local bindings before running EXIT after an errexit abort, unlike explicit exit.
 for abort_at in early bound; do
-state="$tmp/worker-$abort_at-abort"
-mkdir -p "$state/temp" "$state/bin"
-cat >"$state/bin/rm" <<'RM'
+  state="$tmp/worker-$abort_at-abort"
+  mkdir -p "$state/temp" "$state/bin"
+  cat >"$state/bin/rm" <<'RM'
 #!/usr/bin/env bash
 for arg in "$@"; do
   if [ -n "${REVIEW_FORBIDDEN_RM:-}" ] && [ "$arg" = "$REVIEW_FORBIDDEN_RM" ]; then
@@ -670,8 +726,8 @@ for arg in "$@"; do
 done
 exec /bin/rm "$@"
 RM
-chmod +x "$state/bin/rm"
-awk -v where="$abort_at" '
+  chmod +x "$state/bin/rm"
+  awk -v where="$abort_at" '
   { print }
   (where == "early" && /^collect_worker\(\) \{$/) ||
   (where == "bound" && /^  install_cleanup$/) {
@@ -684,17 +740,17 @@ awk -v where="$abort_at" '
   }
   END { if (seen != 1) exit 1 }
 ' "$checker" >"$state/checker" || fail "$abort_at worker injection did not bind exactly once"
-rc=0
-PATH="$state/bin:$tmp/multi-bin:$PATH" REVIEW_ABORT_REACHED="$state/reached" \
-  REVIEW_PARENT_DELETE_ATTEMPT="$state/parent-delete-attempt" TMPDIR="$state/temp" \
-  bash "$state/checker" --org o --since 2026-09-14 --now "$now" --jobs 4 --cache-dir "$state/cache" \
-  >"$state/out" 2>"$state/err" || rc=$?
-[ -f "$state/reached" ] || fail "$abort_at worker abort fixture did not run"
-[ ! -f "$state/parent-delete-attempt" ] || fail "$abort_at worker tried to delete parent scratch"
-[ "$rc" -eq 2 ] || fail "$abort_at worker abort must report UNKNOWN, got $rc"
-[ ! -s "$state/out" ] || fail "$abort_at worker abort published a verdict"
-[ ! -f "$state/cache/o.2026-09-14.60.v3.events" ] || fail "$abort_at worker abort cached a sweep"
-[ -z "$(find "$state/temp" -mindepth 1 -maxdepth 1)" ] || fail "$abort_at worker abort left scratch behind"
+  rc=0
+  PATH="$state/bin:$tmp/multi-bin:$PATH" REVIEW_ABORT_REACHED="$state/reached" \
+    REVIEW_PARENT_DELETE_ATTEMPT="$state/parent-delete-attempt" TMPDIR="$state/temp" \
+    bash "$state/checker" --org o --since 2026-09-14 --now "$now" --jobs 4 --cache-dir "$state/cache" \
+    >"$state/out" 2>"$state/err" || rc=$?
+  [ -f "$state/reached" ] || fail "$abort_at worker abort fixture did not run"
+  [ ! -f "$state/parent-delete-attempt" ] || fail "$abort_at worker tried to delete parent scratch"
+  [ "$rc" -eq 2 ] || fail "$abort_at worker abort must report UNKNOWN, got $rc"
+  [ ! -s "$state/out" ] || fail "$abort_at worker abort published a verdict"
+  [ ! -f "$state/cache/o.2026-09-14.60.v3.events" ] || fail "$abort_at worker abort cached a sweep"
+  [ -z "$(find "$state/temp" -mindepth 1 -maxdepth 1)" ] || fail "$abort_at worker abort left scratch behind"
 done
 
 # Interrupt the parent while its own collectors are active. It must join them before

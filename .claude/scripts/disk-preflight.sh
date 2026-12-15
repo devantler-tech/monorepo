@@ -33,12 +33,15 @@ on_exit() {
 }
 trap on_exit EXIT
 
-unknown() { printf '%s: UNKNOWN — %s\n' "$prog" "$1" >&2; exit 2; }
+unknown() {
+  printf '%s: UNKNOWN — %s\n' "$prog" "$1" >&2
+  exit 2
+}
 
 [ "$#" -le 2 ] || unknown "usage: disk-preflight.sh [min_free_gb] [path]"
 threshold=${1:-${DISK_PREFLIGHT_MIN_FREE_GB:-20}}
 case "$threshold" in
-  '' | *[!0-9]*) unknown "min_free_gb must be a whole number of GB, got '$threshold'" ;;
+'' | *[!0-9]*) unknown "min_free_gb must be a whole number of GB, got '$threshold'" ;;
 esac
 # Bound the digits before any arithmetic, and read them as decimal: `08` is otherwise an
 # octal parse error, and a value past int64 wraps silently (build-cache-reclaim.sh).
@@ -48,8 +51,8 @@ threshold=$((10#$threshold))
 if [ "$#" -ge 2 ]; then
   target=$2
 else
-  script_dir=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P) \
-    || unknown "cannot resolve the script directory"
+  script_dir=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P) ||
+    unknown "cannot resolve the script directory"
   target="$script_dir/../.."
 fi
 [ -d "$target" ] || unknown "not a directory: $target"

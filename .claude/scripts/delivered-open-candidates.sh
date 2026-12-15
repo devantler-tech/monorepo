@@ -46,7 +46,10 @@
 set -uo pipefail
 
 script_dir="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || exit 2
-command -v go >/dev/null 2>&1 || { echo "UNKNOWN Go is required for local body-reference parsing" >&2; exit 2; }
+command -v go >/dev/null 2>&1 || {
+  echo "UNKNOWN Go is required for local body-reference parsing" >&2
+  exit 2
+}
 # shellcheck source=go-helper-build.sh
 . "$script_dir/go-helper-build.sh" || exit 2
 
@@ -65,7 +68,11 @@ progress() {
   fi
 }
 # Preserve completed verdicts while rejecting an incomplete or unreadable observation.
-unknown() { echo "delivered-open-candidates: UNKNOWN — $*" >&2; progress; exit 2; }
+unknown() {
+  echo "delivered-open-candidates: UNKNOWN — $*" >&2
+  progress
+  exit 2
+}
 # Stop before overspending and print a shell-quoted command for the remaining selection.
 defer() {
   echo "delivered-open-candidates: DEFERRED — $*; retry after the search allowance recovers" >&2
@@ -74,7 +81,7 @@ defer() {
   printf ' %q' "$0" >&2
   if [ "$listed_issues" = 1 ]; then
     local i
-    for ((i=completed; i<${#issues[@]}; i++)); do printf ' --issue %q' "${issues[$i]}" >&2; done
+    for ((i = completed; i < ${#issues[@]}; i++)); do printf ' --issue %q' "${issues[$i]}" >&2; done
   else
     printf ' %q' "${original_args[@]}" >&2
   fi
@@ -86,19 +93,25 @@ usage() { unknown "usage: --issue <owner/repo>#<n> ... | --oldest <N> [--type <I
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --issue)
-      [ $# -ge 2 ] || usage
-      [[ "$2" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[1-9][0-9]*$ ]] || unknown "--issue must be <owner/repo>#<n>, got '$2'"
-      issues+=("$2"); shift 2 ;;
-    --oldest)
-      [ $# -ge 2 ] || usage
-      [[ "$2" =~ ^[1-9][0-9]*$ ]] && [ "$2" -le 100 ] || unknown "--oldest must be 1..100, got '$2'"
-      oldest="$2"; shift 2 ;;
-    --type)
-      [ $# -ge 2 ] || usage
-      [[ "$2" =~ ^[A-Za-z]+$ ]] || unknown "--type must be an Issue Type name, got '$2'"
-      type="$2"; shift 2 ;;
-    *) usage ;;
+  --issue)
+    [ $# -ge 2 ] || usage
+    [[ "$2" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[1-9][0-9]*$ ]] || unknown "--issue must be <owner/repo>#<n>, got '$2'"
+    issues+=("$2")
+    shift 2
+    ;;
+  --oldest)
+    [ $# -ge 2 ] || usage
+    [[ "$2" =~ ^[1-9][0-9]*$ ]] && [ "$2" -le 100 ] || unknown "--oldest must be 1..100, got '$2'"
+    oldest="$2"
+    shift 2
+    ;;
+  --type)
+    [ $# -ge 2 ] || usage
+    [[ "$2" =~ ^[A-Za-z]+$ ]] || unknown "--type must be an Issue Type name, got '$2'"
+    type="$2"
+    shift 2
+    ;;
+  *) usage ;;
   esac
 done
 if [ -n "$oldest" ]; then
@@ -126,8 +139,8 @@ search_read() {
   budget=$((budget - 1))
   if ! search_result=$(gh_ api -X GET search/issues "$@" 2>&1); then
     case "$search_result" in
-      *"rate limit"*|*"rate-limit"*|*"HTTP 429"*) defer "forge refused a search for rate reasons" ;;
-      *) unknown "${ref:-issue list}: search read failed" ;;
+    *"rate limit"* | *"rate-limit"* | *"HTTP 429"*) defer "forge refused a search for rate reasons" ;;
+    *) unknown "${ref:-issue list}: search read failed" ;;
     esac
   fi
 }
@@ -142,7 +155,7 @@ if [ -n "$oldest" ]; then
   total=$(jq -r '.total_count' <<<"$search")
   incomplete=$(jq -r '.incomplete_results' <<<"$search")
   [ "$incomplete" = "false" ] || unknown "issue search reported incomplete results"
-  want=$(( total < oldest ? total : oldest ))
+  want=$((total < oldest ? total : oldest))
   got=$(grep -c . <<<"$listed" || true)
   [ "$got" -eq "$want" ] || unknown "issue search returned $got of $want issues"
   if [ "$total" = 0 ]; then
@@ -182,8 +195,16 @@ found=0
 for ref in "${issues[@]}"; do
   # Avoid reading an issue's timeline when its mandatory mention search cannot be served.
   [ "$budget" -gt 0 ] || defer "invocation search budget reached"
-  owner=${ref%%/*}; rest=${ref#*/}; name=${rest%%#*}; number=${ref##*#}
-  after=""; nodes="[]"; seen=0; total=""; state=""; subs=""
+  owner=${ref%%/*}
+  rest=${ref#*/}
+  name=${rest%%#*}
+  number=${ref##*#}
+  after=""
+  nodes="[]"
+  seen=0
+  total=""
+  state=""
+  subs=""
   while :; do
     args=(api graphql -f query="$query" -f owner="$owner" -f name="$name" -F number="$number")
     [ -z "$after" ] || args+=(-f after="$after")
@@ -242,9 +263,14 @@ for ref in "${issues[@]}"; do
   ' <<<"$nodes") || unknown "$ref: could not classify its references"
   read -r merged open closing <<<"$counts"
 
-  if [ "$open" -gt 0 ] || [ "$merged" -eq 0 ]; then verdict=NOT-CANDIDATE
-  elif [ "$merged" -eq 1 ]; then verdict=CANDIDATE-SINGLE; found=1
-  else verdict=CANDIDATE-MULTI; found=1
+  if [ "$open" -gt 0 ] || [ "$merged" -eq 0 ]; then
+    verdict=NOT-CANDIDATE
+  elif [ "$merged" -eq 1 ]; then
+    verdict=CANDIDATE-SINGLE
+    found=1
+  else
+    verdict=CANDIDATE-MULTI
+    found=1
   fi
   echo "$verdict $ref state=$state merged=$merged open=$open closing=$closing subissues=$subs"
   completed=$((completed + 1))

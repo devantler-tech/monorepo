@@ -62,8 +62,18 @@ run_ok="$(run 1 "${ci}" push 7 completed success)"
 run_nojob_red="$(run 2 "${rel}" push 3 completed failure)"
 run_startup="$(run 3 .github/workflows/scan.yaml push 1 completed startup_failure)"
 run_busy="$(run 1 "${ci}" push 8 in_progress null)"
-checks() { local n="$1"; shift; local IFS=,; printf '{"total_count":%s,"check_runs":[%s]}' "${n}" "$*"; }
-runs() { local n="$1"; shift; local IFS=,; printf '{"total_count":%s,"workflow_runs":[%s]}' "${n}" "$*"; }
+checks() {
+  local n="$1"
+  shift
+  local IFS=,
+  printf '{"total_count":%s,"check_runs":[%s]}' "${n}" "$*"
+}
+runs() {
+  local n="$1"
+  shift
+  local IFS=,
+  printf '{"total_count":%s,"workflow_runs":[%s]}' "${n}" "$*"
+}
 
 fixture() { # fixture <name> <head|-> <checks|-> <runs|->  ("-" leaves the file out: a failed read)
   local d="${tmp}/fx/$1"
@@ -174,7 +184,10 @@ printf '[]\n' >"${tmp}/fx/empty-repo/branches.json"
 cases=0
 failures=0
 pass() { echo "ok   $1"; }
-flunk() { echo "FAIL $1" >&2; failures=$((failures + 1)); }
+flunk() {
+  echo "FAIL $1" >&2
+  failures=$((failures + 1))
+}
 probe_in() { # probe_in <fixture> [args…] — the tool's stdout; its exit status in ${rc}
   local fx="$1"
   shift
@@ -186,7 +199,8 @@ probe_in() { # probe_in <fixture> [args…] — the tool's stdout; its exit stat
 expect() { # expect <fixture> <want-rc> <want-substring> — against --repo devantler-tech/monorepo
   cases=$((cases + 1))
   probe_in "$1" --repo devantler-tech/monorepo
-  if [ "${rc}" = "$2" ] && [[ "${got}" == *"$3"* ]]; then pass "$1"
+  if [ "${rc}" = "$2" ] && [[ "${got}" == *"$3"* ]]; then
+    pass "$1"
   else flunk "$1: rc=${rc} (want $2), output: ${got} (want: $3)"; fi
 }
 
@@ -240,7 +254,8 @@ expect empty-repo 0 'RUNG0 devantler-tech/monorepo EMPTY'
 # Two repositories print one line each, in order.
 cases=$((cases + 1))
 probe_in green --repo devantler-tech/a --repo devantler-tech/b
-if [ "${rc}" = 0 ] && [ "$(grep -c ' OK$' <<<"${got}")" = 2 ]; then pass "two repositories, one line each"
+if [ "${rc}" = 0 ] && [ "$(grep -c ' OK$' <<<"${got}")" = 2 ]; then
+  pass "two repositories, one line each"
 else flunk "two repositories: rc=${rc} output: ${got}"; fi
 
 # The workflow-run read is the one that catches a failed zero-job workflow: prove it is made at the head.
@@ -300,7 +315,8 @@ if grep -qx 'repos/devantler-tech/beta/commits/trunk' "${log}" && [ "$(grep -c '
 else flunk "org default branches: $(tr '\n' ' ' <"${log}") / ${got}"; fi
 expect_org org-truncated 2 'UNKNOWN truncated repos fetched=3 total=4' 'RUNG0 '
 cases=$((cases + 1))
-if ! grep -q '^repos/' "${log}"; then pass "org: an unproven list probes no repository"
+if ! grep -q '^repos/' "${log}"; then
+  pass "org: an unproven list probes no repository"
 else flunk "org: truncated list still probed: $(tr '\n' ' ' <"${log}")"; fi
 expect_org org-private-count-hidden 2 'UNKNOWN malformed org-count' 'RUNG0 '
 expect_org org-unreadable 2 'UNKNOWN read-failed org' 'RUNG0 '
@@ -321,7 +337,8 @@ for args in "" "--repo" "--repo someone-else/monorepo" "--repo devantler-tech/..
   : >"${log}"
   # shellcheck disable=SC2086 # the cases are word lists on purpose
   probe_in green ${args}
-  if [ "${rc}" = 2 ] && [ ! -s "${log}" ]; then pass "usage error: '${args}'"
+  if [ "${rc}" = 2 ] && [ ! -s "${log}" ]; then
+    pass "usage error: '${args}'"
   else flunk "usage error '${args}': rc=${rc}, forge reads: $(wc -l <"${log}")"; fi
 done
 
@@ -331,32 +348,36 @@ done
 pacing=$(awk '/^### Weekly pacing \(Claude lane\)/ { on = 1; next } on && /^### / { exit } on' "${here}/../guides/cadence.md" |
   tr '\n' ' ' | tr -s ' ')
 cases=$((cases + 1))
-if [ -n "${pacing}" ]; then pass "contract: the weekly pacing section was found"
+if [ -n "${pacing}" ]; then
+  pass "contract: the weekly pacing section was found"
 else flunk "contract: the weekly pacing section was not found in the cadence guide"; fi
 # shellcheck disable=SC2016 # the backticks are literal guide text, not expansions
 for needle in '`agentic-engineer-2` is ahead when `percentUsed` is more than 5 points' \
   '`daily-ai-assistant` is ahead when `percentUsed` is more than 15 points'; do
   cases=$((cases + 1))
-  if [ -n "${pacing}" ] && grep -Fq -- "${needle}" <<<"${pacing}"; then pass "contract: pacing states ${needle}"
+  if [ -n "${pacing}" ] && grep -Fq -- "${needle}" <<<"${pacing}"; then
+    pass "contract: pacing states ${needle}"
   else flunk "contract: the pacing section lacks: ${needle}"; fi
 done
 cases=$((cases + 1))
 # shellcheck disable=SC2016 # the backticks are literal guide text, not expansions
 summary=$(grep -F 'read `get_usage` first' "${here}/../../AGENTS.md" || true)
 if grep -Fq 'agentic-engineer-2' <<<"${summary}" && grep -Fq 'daily-ai-assistant' <<<"${summary}" &&
-  ! grep -Fq 'never reads it' <<<"${summary}"; then pass "contract: the AGENTS.md summary paces both entries"
+  ! grep -Fq 'never reads it' <<<"${summary}"; then
+  pass "contract: the AGENTS.md summary paces both entries"
 else flunk "contract: the AGENTS.md summary does not pace both entries: ${summary}"; fi
-
 
 # Contract: both Codex engineer entries are paced by one reading command (monorepo#4718). The command
 # is cut out of the guide and run against fixture session logs, so the prose and the proof cannot drift.
 codex_pacing=$(awk '/^### Weekly pacing \(Codex lane\)/ { on = 1; next } on && /^### / { exit } on' "${here}/../guides/cadence.md")
 awk '/^```bash$/ { on = 1; next } /^```$/ { on = 0 } on' <<<"${codex_pacing}" >"${tmp}/codex-week.sh"
 cases=$((cases + 1))
-if [ -s "${tmp}/codex-week.sh" ] && bash -n "${tmp}/codex-week.sh"; then pass "contract: the Codex reading command was found"
+if [ -s "${tmp}/codex-week.sh" ] && bash -n "${tmp}/codex-week.sh"; then
+  pass "contract: the Codex reading command was found"
 else flunk "contract: the Codex reading command was not found in the cadence guide"; fi
 cases=$((cases + 1))
-if grep -Fq "Codex engineers pace first" "${here}/../../AGENTS.md"; then pass "contract: the AGENTS.md summary paces the Codex lane"
+if grep -Fq "Codex engineers pace first" "${here}/../../AGENTS.md"; then
+  pass "contract: the AGENTS.md summary paces the Codex lane"
 else flunk "contract: the AGENTS.md summary does not pace the Codex lane"; fi
 codex_folded=$(tr '\n' ' ' <<<"${codex_pacing}" | tr -s ' ')
 # What each verdict makes the run do is the rule itself, so each one is pinned whole.
@@ -367,7 +388,8 @@ for needle in '**`AHEAD`** means usage is more than 2 points above the elapsed s
   '**`ON-PACE`** records `weekly_pace=normal used=<used> elapsed=<share>` and the run works as usual.' \
   '**No line, or a failed command**, is UNKNOWN. Record `weekly_pace=UNKNOWN` and run as usual. An unreadable reading never pauses the lane.'; do
   cases=$((cases + 1))
-  if grep -Fq -- "${needle}" <<<"${codex_folded}"; then pass "contract: Codex pacing states ${needle}"
+  if grep -Fq -- "${needle}" <<<"${codex_folded}"; then
+    pass "contract: Codex pacing states ${needle}"
   else flunk "contract: the Codex section lacks: ${needle}"; fi
 done
 
@@ -384,7 +406,8 @@ expect_codex() {
   mkdir -p "${home}/sessions/2026/11/28"
   cat >"${home}/sessions/2026/11/28/rollout-a.jsonl"
   out=$(CODEX_HOME="${home}" bash "${tmp}/codex-week.sh" 2>&1) || out="failed: ${out}"
-  if [ -s "${tmp}/codex-week.sh" ] && { { [ -n "$2" ] && [[ "${out}" == *"$2"* ]]; } || { [ -z "$2" ] && [ -z "${out}" ]; }; }; then pass "codex pacing: $1"
+  if [ -s "${tmp}/codex-week.sh" ] && { { [ -n "$2" ] && [[ "${out}" == *"$2"* ]]; } || { [ -z "$2" ] && [ -z "${out}" ]; }; }; then
+    pass "codex pacing: $1"
   else flunk "codex pacing: $1: got '${out}', want '$2'"; fi
 }
 half=302400

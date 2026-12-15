@@ -23,7 +23,10 @@ on_exit() {
   fi
 }
 trap on_exit EXIT
-fail() { echo "silent-scheduled-workflows test: $*" >&2; exit 1; }
+fail() {
+  echo "silent-scheduled-workflows test: $*" >&2
+  exit 1
+}
 
 now=1790000000 # 2026-09-21T13:33:20Z
 iso() { date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
@@ -140,9 +143,9 @@ put() { printf '%s' "$2" >"$fix/$(printf '%s' "$1" | tr '/?&=' '____').json"; }
 # MISSING (a malformed node with no `file` key at all).
 node_json() {
   case "$1" in
-    ABSENT) echo '{"file":null}' ;;
-    MISSING) echo '{}' ;;
-    *) jq -nc --arg t "$1" '{file: {object: {isTruncated: false, text: $t}}}' ;;
+  ABSENT) echo '{"file":null}' ;;
+  MISSING) echo '{}' ;;
+  *) jq -nc --arg t "$1" '{file: {object: {isTruncated: false, text: $t}}}' ;;
   esac
 }
 # One page of a file's history as the GraphQL query returns it. As GitHub does (measured on monorepo
@@ -188,7 +191,8 @@ runs() { # <repo> <id> <page> <event:epoch>...
   local repo="$1" id="$2" page="$3" rows="" e t
   shift 3
   for r in "$@"; do
-    e="${r%%:*}"; t="${r#*:}"
+    e="${r%%:*}"
+    t="${r#*:}"
     rows="${rows:+$rows,}{\"event\":\"$e\",\"created_at\":\"$(iso "$t")\"}"
   done
   local total="${RUNS_TOTAL:-$(((page - 1) * 100 + $#))}" # every page of one listing reports the same total
@@ -249,12 +253,26 @@ runs o/a 10 1 "workflow_dispatch:$((now - 40 * d))"
 workflow_file o/a .github/workflows/moved.yaml "$daily" NONE
 runs o/a 11 1 "workflow_dispatch:$((now - 40 * d))"
 
-run() { set +e; PATH="$bin:$PATH" FIXTURES="$fix" "$checker" "$@" --now "$now" >"$tmp/out" 2>"$tmp/err"; rc=$?; set -e; }
-has() { grep -qxF -- "$1" "$tmp/out" || { cat "$tmp/out" "$tmp/err" >&2; fail "$2"; }; }
-lacks() { ! grep -qF -- "$1" "$tmp/out" || { cat "$tmp/out" >&2; fail "$2"; }; }
+run() {
+  set +e
+  PATH="$bin:$PATH" FIXTURES="$fix" "$checker" "$@" --now "$now" >"$tmp/out" 2>"$tmp/err"
+  rc=$?
+  set -e
+}
+has() { grep -qxF -- "$1" "$tmp/out" || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "$2"
+}; }
+lacks() { ! grep -qF -- "$1" "$tmp/out" || {
+  cat "$tmp/out" >&2
+  fail "$2"
+}; }
 
 REQUEST_LOG="$tmp/log" run --repo o/a
-[ "$rc" -eq 1 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "silent schedules must exit 1, got $rc"; }
+[ "$rc" -eq 1 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "silent schedules must exit 1, got $rc"
+}
 has "SILENT-WORKFLOW o/a .github/workflows/stale.yaml — no scheduled run in the last 97h (its cron fires at least every 1d)" \
   "a daily schedule silent for 40 days must be reported"
 lacks "dispatch.yaml" "a dispatch-only workflow's silence must never be reported"
@@ -275,12 +293,21 @@ has "CHECKED 7 scheduled workflow(s) across 1 repositor(ies)" "the summary must 
 grep -q '^graphql oid=' "$tmp/log" || fail "the history walk must have been exercised"
 grep -q '/contents/.*?ref=' "$tmp/log" || fail "the content reads must have been exercised"
 [ "$(grep -oE '(ref|oid)=[0-9a-f]+' "$tmp/log" | sed 's/^[a-z]*=//' | sort -u)" = "$pin" ] ||
-  { cat "$tmp/log" >&2; fail "every content and history read must be pinned to the resolved head"; }
+  {
+    cat "$tmp/log" >&2
+    fail "every content and history read must be pinned to the resolved head"
+  }
 [ "$(grep -c 'git/ref/heads/main' "$tmp/log")" -eq 2 ] ||
-  { cat "$tmp/log" >&2; fail "the head must be resolved once per repository, and once more to confirm a silence"; }
+  {
+    cat "$tmp/log" >&2
+    fail "the head must be resolved once per repository, and once more to confirm a silence"
+  }
 # A schedule that ran inside the window needs no history: only a missing run is walked.
 ! grep -qE '^graphql oid=[0-9a-f]+ path=\.github/workflows/(daily|monthly)\.yaml$' "$tmp/log" ||
-  { cat "$tmp/log" >&2; fail "a schedule with a run inside the window must not have its history walked"; }
+  {
+    cat "$tmp/log" >&2
+    fail "a schedule with a run inside the window must not have its history walked"
+  }
 
 # A failed run-list read is UNKNOWN — never "silent", never clean.
 FAIL_ON="workflows/3/runs" run --repo o/a
@@ -304,7 +331,10 @@ put "repos/o/b/actions/workflows?per_page=100" '{"total_count":1,"workflows":[
   {"id":9,"state":"active","path":".github/workflows/daily.yaml","created_at":"yesterday"}]}'
 workflow_file o/b .github/workflows/daily.yaml "$daily"
 run --repo o/b
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "an unparseable timestamp must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "an unparseable timestamp must exit 2, got $rc"
+}
 
 # A healthy repository exits 0.
 put "repos/o/c" '{"default_branch":"main"}'
@@ -313,7 +343,10 @@ put "repos/o/c/actions/workflows?per_page=100" "{\"total_count\":1,\"workflows\"
 workflow_file o/c .github/workflows/daily.yaml "$daily"
 runs o/c 1 1 "schedule:$((now - 3 * h))"
 run --repo o/c
-[ "$rc" -eq 0 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a healthy repository must exit 0, got $rc"; }
+[ "$rc" -eq 0 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a healthy repository must exit 0, got $rc"
+}
 has "CHECKED 1 scheduled workflow(s) across 1 repositor(ies)" "healthy summary"
 
 # Only a February-ONLY day-29 schedule skips years: 31 January fires every year, and `29 2,3`
@@ -349,7 +382,10 @@ workflow_file o/d .github/workflows/feb1and29.yaml 'on:
     - cron: "0 0 1,29 2 *"'
 runs o/d 3 1 "schedule:$((now - 4 * 366 * d))"
 run --repo o/d
-[ "$rc" -eq 1 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "annual schedules silent for four years must be reported, got $rc"; }
+[ "$rc" -eq 1 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "annual schedules silent for four years must be reported, got $rc"
+}
 grep -qF "annual.yaml" "$tmp/out" || fail "a 31 January schedule silent for four years must be reported, even after an unrelated edit"
 grep -qF "febmar.yaml" "$tmp/out" || fail "a 29 Feb/March schedule silent for four years must be reported"
 grep -qF "feb1and29.yaml" "$tmp/out" || fail "a 1 and 29 February schedule silent for four years must be reported"
@@ -366,7 +402,10 @@ workflow_file o/h .github/workflows/febmon.yaml 'on:
 runs o/h 1 1 "schedule:$((now - 4 * 366 * d))"
 workflow_file o/h .github/workflows/forked.yaml "$daily"
 run --repo o/h
-[ "$rc" -eq 1 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a February-Mondays schedule silent for four years must be reported, got $rc"; }
+[ "$rc" -eq 1 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a February-Mondays schedule silent for four years must be reported, got $rc"
+}
 grep -qF "febmon.yaml" "$tmp/out" || fail "a restricted weekday must not get the leap-year gap"
 lacks "forked.yaml" "a fork-disabled workflow is a policy, not a finding"
 
@@ -378,7 +417,10 @@ workflow_file o/i .github/workflows/daily.yaml "$daily"
 put "repos/o/i/actions/workflows/1/runs?per_page=100&page=1" \
   "{\"total_count\":5,\"workflow_runs\":[{\"event\":\"push\",\"created_at\":\"$(iso $((now - 40 * d)))\"}]}"
 run --repo o/i
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a short non-empty run page must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a short non-empty run page must exit 2, got $rc"
+}
 
 # A malformed history payload must not grant the new-file grace.
 put "repos/o/j" '{"default_branch":"main"}'
@@ -388,22 +430,34 @@ workflow_file o/j .github/workflows/daily.yaml "$daily"
 history o/j .github/workflows/daily.yaml MISSING
 runs o/j 1 1 "schedule:$((now - 40 * d))"
 run --repo o/j
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a malformed history payload must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a malformed history payload must exit 2, got $rc"
+}
 has "QUERY-UNKNOWN o/j .github/workflows/daily.yaml — file history at the pinned head unreadable" \
   "a malformed history payload must be named"
 # …nor may a malformed version INSIDE the window read as "file absent there", the removal grace.
 history o/j .github/workflows/daily.yaml "$daily" MISSING
 run --repo o/j
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a malformed in-window version must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a malformed in-window version must exit 2, got $rc"
+}
 has "QUERY-UNKNOWN o/j .github/workflows/daily.yaml — file history at the pinned head unreadable" \
   "a malformed in-window version must be named"
 # …and neither may a missing commit object (the head unknown to GraphQL) or a failed history read.
 put "graphql/o/j/.github/workflows/daily.yaml" '{"data":{"repository":{"object":null}}}'
 run --repo o/j
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a missing commit object must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a missing commit object must exit 2, got $rc"
+}
 history o/j .github/workflows/daily.yaml "$daily"
 FAIL_ON="graphql?path=.github/workflows/daily.yaml" run --repo o/j
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a failed history read must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a failed history read must exit 2, got $rc"
+}
 has "QUERY-UNKNOWN o/j .github/workflows/daily.yaml — file history at the pinned head unreadable" \
   "a failed history read must be named"
 
@@ -416,14 +470,20 @@ workflow_file o/k .github/workflows/range.yaml 'on:
     - cron: "0 0 * 1-12 *"'
 runs o/k 1 1 "schedule:$((now - 40 * d))"
 run --repo o/k
-[ "$rc" -eq 1 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a daily schedule spelled with a month range must be judged daily, got $rc"; }
+[ "$rc" -eq 1 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a daily schedule spelled with a month range must be judged daily, got $rc"
+}
 
 # A cron that can never fire (31 February) is UNKNOWN, not a years-long grace.
 workflow_file o/k .github/workflows/range.yaml 'on:
   schedule:
     - cron: "0 0 31 2 *"'
 run --repo o/k
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a never-firing cron must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a never-firing cron must exit 2, got $rc"
+}
 has "QUERY-UNKNOWN o/k .github/workflows/range.yaml — schedule '0 0 31 2 *' unparseable or never fires" \
   "a never-firing cron must be named"
 
@@ -446,7 +506,10 @@ put "repos/o/n/actions/workflows?per_page=100" "{\"total_count\":1,\"workflows\"
 workflow_file o/n .github/workflows/daily.yaml "$daily" 'on: [unclosed'
 runs o/n 1 1 "schedule:$((now - 40 * d))"
 run --repo o/n
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "an unparseable window-start version must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "an unparseable window-start version must exit 2, got $rc"
+}
 has "QUERY-UNKNOWN o/n .github/workflows/daily.yaml — file at the window start unparseable" \
   "an unparseable window-start version must be named"
 
@@ -454,14 +517,20 @@ has "QUERY-UNKNOWN o/n .github/workflows/daily.yaml — file at the window start
 workflow_file o/n .github/workflows/daily.yaml "$daily"
 history o/n .github/workflows/daily.yaml ''
 run --repo o/n
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "an empty window-start body must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "an empty window-start body must exit 2, got $rc"
+}
 
 # A run record whose event is not a string is malformed data: UNKNOWN, never a silence verdict.
 put "repos/o/n/actions/workflows/1/runs?per_page=100&page=1" \
   "{\"total_count\":1,\"workflow_runs\":[{\"event\":5,\"created_at\":\"$(iso $((now - 40 * d)))\"}]}"
 workflow_file o/n .github/workflows/daily.yaml "$daily"
 run --repo o/n
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a malformed run record must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a malformed run record must exit 2, got $rc"
+}
 has "QUERY-UNKNOWN o/n .github/workflows/daily.yaml — run list read failed" "a malformed run record must be named"
 
 # Two annual lines (1 January + 1 July) fire every six months: 13 months of silence is a stop.
@@ -474,7 +543,10 @@ workflow_file o/r .github/workflows/halfyear.yaml 'on:
     - cron: "0 0 1 7 *"'
 runs o/r 1 1 "schedule:$((now - 400 * d))"
 run --repo o/r
-[ "$rc" -eq 1 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a six-monthly union silent for 400 days must be reported, got $rc"; }
+[ "$rc" -eq 1 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a six-monthly union silent for 400 days must be reported, got $rc"
+}
 
 # An unrecognised workflow state is never assumed active: UNKNOWN.
 put "repos/o/s" '{"default_branch":"main"}'
@@ -483,7 +555,10 @@ put "repos/o/s/actions/workflows?per_page=100" "{\"total_count\":1,\"workflows\"
 workflow_file o/s .github/workflows/daily.yaml "$daily"
 runs o/s 1 1 "schedule:$((now - 40 * d))"
 run --repo o/s
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "an unknown workflow state must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "an unknown workflow state must exit 2, got $rc"
+}
 has "QUERY-UNKNOWN o/s .github/workflows/daily.yaml — unrecognised workflow state 'disabled_someday'" "an unknown state must be named"
 
 # A file the directory lists but whose content 404s (e.g. a token without contents access) is
@@ -493,18 +568,27 @@ put "repos/o/t/actions/workflows?per_page=100" "{\"total_count\":1,\"workflows\"
   {\"id\":1,\"state\":\"active\",\"path\":\".github/workflows/hidden.yaml\",\"created_at\":\"$old\"}]}"
 put "repos/o/t/contents/.github/workflows?ref=$pin" '[{"type":"file","path":".github/workflows/hidden.yaml"}]'
 run --repo o/t
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a listed but unreadable file must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a listed but unreadable file must exit 2, got $rc"
+}
 has "QUERY-UNKNOWN o/t .github/workflows/hidden.yaml — workflow file read failed" "a listed but unreadable file must be named"
 put "repos/o/t/contents/.github/workflows?ref=$pin" '{"message":"Not Found"}'
 run --repo o/t
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "an unreadable workflow directory must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "an unreadable workflow directory must exit 2, got $rc"
+}
 has "QUERY-UNKNOWN o/t .github/workflows/hidden.yaml — workflow directory on the default branch unreadable" \
   "an unreadable workflow directory must be named"
 
 # A malformed directory entry would make every listed file look removed: the listing is UNKNOWN.
 put "repos/o/t/contents/.github/workflows?ref=$pin" '[{"type":"file","path":null}]'
 run --repo o/t
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a malformed directory entry must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a malformed directory entry must exit 2, got $rc"
+}
 has "QUERY-UNKNOWN o/t .github/workflows/hidden.yaml — workflow directory on the default branch unreadable" \
   "a malformed directory entry must make the directory unreadable"
 
@@ -514,7 +598,10 @@ put "repos/o/u/actions/workflows?per_page=100" "{\"total_count\":1,\"workflows\"
   {\"id\":1,\"state\":\"deleted\",\"path\":\".github/workflows/gone.yaml\",\"created_at\":\"$old\"}]}"
 put "repos/o/u/contents/.github/workflows?ref=$pin" '[]'
 run --repo o/u
-[ "$rc" -eq 0 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a deleted workflow must be skipped, got $rc"; }
+[ "$rc" -eq 0 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a deleted workflow must be skipped, got $rc"
+}
 
 # A timestamp with trailing garbage must not parse as its valid-looking prefix: UNKNOWN.
 put "repos/o/v" '{"default_branch":"main"}'
@@ -522,14 +609,20 @@ put "repos/o/v/actions/workflows?per_page=100" '{"total_count":1,"workflows":[
   {"id":1,"state":"active","path":".github/workflows/daily.yaml","created_at":"2026-09-21T00:00:00garbage"}]}'
 workflow_file o/v .github/workflows/daily.yaml "$daily"
 run --repo o/v
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a malformed timestamp must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a malformed timestamp must exit 2, got $rc"
+}
 
 # An out-of-range UTC offset is malformed, not a 100-hour shift: UNKNOWN.
 runs o/v 1 1 "schedule:$((now - 3 * h))"
 put "repos/o/v/actions/workflows?per_page=100" '{"total_count":1,"workflows":[
   {"id":1,"state":"active","path":".github/workflows/daily.yaml","created_at":"2026-01-01T00:00:00.000+99:99"}]}'
 run --repo o/v
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "an out-of-range offset must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "an out-of-range offset must exit 2, got $rc"
+}
 
 # The trap is installed before any work, so even a failing `date` during start-up is UNKNOWN.
 printf '#!/usr/bin/env bash\nexit 1\n' >"$bin/date"
@@ -539,7 +632,10 @@ PATH="$bin:$PATH" FIXTURES="$fix" "$checker" --repo o/c --now "$now" >"$tmp/out"
 rc=$?
 set -e
 rm -f "$bin/date"
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a start-up date failure must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a start-up date failure must exit 2, got $rc"
+}
 
 # A temporary-file failure is UNKNOWN, never exit 1 (a finding).
 printf '#!/usr/bin/env bash\nexit 1\n' >"$bin/mktemp"
@@ -549,19 +645,28 @@ PATH="$bin:$PATH" FIXTURES="$fix" "$checker" --repo o/c --now "$now" >"$tmp/out"
 rc=$?
 set -e
 rm -f "$bin/mktemp"
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a mktemp failure must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a mktemp failure must exit 2, got $rc"
+}
 
 # An impossible calendar date (31 February) is malformed, not 3 March: UNKNOWN.
 put "repos/o/v/actions/workflows?per_page=100" '{"total_count":1,"workflows":[
   {"id":1,"state":"active","path":".github/workflows/daily.yaml","created_at":"2026-02-31T00:00:00Z"}]}'
 run --repo o/v
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "an impossible calendar date must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "an impossible calendar date must exit 2, got $rc"
+}
 
 # A path holding a backslash would be escaped by @tsv and then never match the listing: UNKNOWN.
 put "repos/o/v/actions/workflows?per_page=100" "{\"total_count\":1,\"workflows\":[
   {\"id\":1,\"state\":\"active\",\"path\":\".github/workflows/a\\\\\\\\b.yaml\",\"created_at\":\"$old\"}]}"
 run --repo o/v
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a backslash in a workflow path must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a backslash in a workflow path must exit 2, got $rc"
+}
 has "QUERY-UNKNOWN o/v — workflow list holds a malformed record" "a backslash path must be a malformed record"
 
 # Workflow paths are allowlisted, not blocklisted: a carriage return (or any character outside
@@ -569,7 +674,10 @@ has "QUERY-UNKNOWN o/v — workflow list holds a malformed record" "a backslash 
 put "repos/o/v/actions/workflows?per_page=100" "{\"total_count\":1,\"workflows\":[
   {\"id\":1,\"state\":\"active\",\"path\":\".github/workflows/a\\rb.yaml\",\"created_at\":\"$old\"}]}"
 run --repo o/v
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a carriage return in a workflow path must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a carriage return in a workflow path must exit 2, got $rc"
+}
 
 # `*/1` in the day-of-month field is star-derived, so the weekday alone decides: `*/1 * MON` is weekly,
 # and a Monday schedule last seen 5 days ago is not silent.
@@ -581,20 +689,29 @@ workflow_file o/x .github/workflows/weekly.yaml 'on:
     - cron: "0 0 */1 * MON"'
 runs o/x 1 1 "schedule:$((now - 5 * d))"
 run --repo o/x
-[ "$rc" -eq 0 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a star-derived day-of-month must leave the weekday in control, got $rc"; }
+[ "$rc" -eq 0 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a star-derived day-of-month must leave the weekday in control, got $rc"
+}
 
 # A malformed envelope (an object where the array belongs) is UNKNOWN, never "no workflows".
 put "repos/o/y" '{"default_branch":"main"}'
 put "repos/o/y/actions/workflows?per_page=100" '{"total_count":0,"workflows":{}}'
 run --repo o/y
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a malformed workflow-list envelope must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a malformed workflow-list envelope must exit 2, got $rc"
+}
 # …and a malformed run-page envelope is UNKNOWN, never "no runs, so silent".
 put "repos/o/y/actions/workflows?per_page=100" "{\"total_count\":1,\"workflows\":[
   {\"id\":1,\"state\":\"active\",\"path\":\".github/workflows/daily.yaml\",\"created_at\":\"$old\"}]}"
 workflow_file o/y .github/workflows/daily.yaml "$daily"
 put "repos/o/y/actions/workflows/1/runs?per_page=100&page=1" '{"total_count":0,"workflow_runs":{}}'
 run --repo o/y
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a malformed run-page envelope must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a malformed run-page envelope must exit 2, got $rc"
+}
 
 # A directory listing at the Contents API's 1,000-entry cap may be truncated: absence proves nothing.
 put "repos/o/w" '{"default_branch":"main"}'
@@ -602,7 +719,10 @@ put "repos/o/w/actions/workflows?per_page=100" "{\"total_count\":1,\"workflows\"
   {\"id\":1,\"state\":\"active\",\"path\":\".github/workflows/zz.yaml\",\"created_at\":\"$old\"}]}"
 jq -n '[range(0; 1000) | {type: "file", path: ".github/workflows/w\(.).yaml"}]' >"$fix/$(printf '%s' "repos/o/w/contents/.github/workflows?ref=$pin" | tr '/?&=' '____').json"
 run --repo o/w
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a capped directory listing must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a capped directory listing must exit 2, got $rc"
+}
 
 # An empty run page is the end only when total_count says so; a short payload is UNKNOWN.
 put "repos/o/g" '{"default_branch":"main"}'
@@ -611,14 +731,20 @@ put "repos/o/g/actions/workflows?per_page=100" "{\"total_count\":1,\"workflows\"
 workflow_file o/g .github/workflows/daily.yaml "$daily"
 put "repos/o/g/actions/workflows/1/runs?per_page=100&page=1" '{"total_count":5,"workflow_runs":[]}'
 run --repo o/g
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a short run page must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a short run page must exit 2, got $rc"
+}
 has "QUERY-UNKNOWN o/g .github/workflows/daily.yaml — run list read failed" "a short run page must be named"
 
 # A listing that succeeds but is short of its own total_count is UNKNOWN, never an empty repository.
 put "repos/o/e" '{"default_branch":"main"}'
 put "repos/o/e/actions/workflows?per_page=100" '{"total_count":3,"workflows":[]}'
 run --repo o/e
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a short workflow listing must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a short workflow listing must exit 2, got $rc"
+}
 has "QUERY-UNKNOWN o/e — workflow list incomplete (0 of 3)" "a short listing must be named"
 
 # A path with a URL metacharacter is percent-encoded, so the request reaches the file.
@@ -630,7 +756,10 @@ put "repos/o/f/actions/workflows?per_page=100" "{\"total_count\":1,\"workflows\"
 workflow_file o/f .github/workflows/a%23b.yaml "$daily"
 runs o/f 1 1 "schedule:$((now - 40 * d))"
 run --repo o/f
-[ "$rc" -eq 1 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "an encoded path must be read and judged, got $rc"; }
+[ "$rc" -eq 1 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "an encoded path must be read and judged, got $rc"
+}
 
 # An abort mid-scan (here a `set -u` expansion of an unset name, injected through a stub `yq`)
 # must surface as UNKNOWN, never as the cleanup trap's successful status.
@@ -648,9 +777,15 @@ PATH="$bin:$PATH" FIXTURES="$fix" bash "$abort_checker" --repo o/c --now "$now" 
 rc=$?
 set -e
 rm -f "$bin/yq"
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "an aborted scan must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "an aborted scan must exit 2, got $rc"
+}
 grep -qF 'deliberately_unset_for_abort_test' "$tmp/err" ||
-  { cat "$tmp/out" "$tmp/err" >&2; fail "the scan must have aborted at the injected expansion, not earlier"; }
+  {
+    cat "$tmp/out" "$tmp/err" >&2
+    fail "the scan must have aborted at the injected expansion, not earlier"
+  }
 
 # Repository o/p — a schedule is judged only when it has run CONTINUOUSLY since the window start
 # (monorepo#3671). Every workflow here last ran 40 days ago and its window-start version equals today's.
@@ -680,7 +815,10 @@ jobs: {a: {}}"
 workflow_file o/p .github/workflows/restored.yaml "$daily" ABSENT "$daily"
 for id in 1 2 3 4 5; do runs o/p "$id" 1 "schedule:$((now - 40 * d))"; done
 run --repo o/p
-[ "$rc" -eq 1 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "only the continuously scheduled workflow is silent, got $rc"; }
+[ "$rc" -eq 1 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "only the continuously scheduled workflow is silent, got $rc"
+}
 lacks "readded.yaml" "a schedule removed and re-added inside the window is not yet due"
 lacks "recreated.yaml" "a workflow file deleted and re-created inside the window is not yet due"
 lacks "bounced.yaml" "a schedule changed and changed back inside the window is not yet due"
@@ -698,28 +836,55 @@ silent_edited="SILENT-WORKFLOW o/p ${edited} — no scheduled run in the last 97
 row() { printf '%s\t%s\t%s\n' "$1" "$2" "$3"; }
 # A sweep records every workflow it finds disabled, by hand or by GitHub, and nothing else.
 run --repo o/a --state-file "$state"
-[ "$rc" -eq 1 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "recording sightings must not change the verdict, got $rc"; }
+[ "$rc" -eq 1 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "recording sightings must not change the verdict, got $rc"
+}
 has "SILENT-WORKFLOW o/a .github/workflows/inactive.yaml — schedule disabled by GitHub for repository inactivity" \
   "a workflow GitHub disabled is still reported while it is disabled"
-{ row o/a .github/workflows/inactive.yaml "$now"; row o/a .github/workflows/off.yaml "$now"; } >"$tmp/want"
-cmp -s "$tmp/want" "$state" || { cat "$state" >&2; fail "exactly the two disabled workflows must be recorded"; }
+{
+  row o/a .github/workflows/inactive.yaml "$now"
+  row o/a .github/workflows/off.yaml "$now"
+} >"$tmp/want"
+cmp -s "$tmp/want" "$state" || {
+  cat "$state" >&2
+  fail "exactly the two disabled workflows must be recorded"
+}
 # A later sighting replaces the earlier one, other rows are kept, and a row too old to matter is dropped.
-{ row o/a .github/workflows/off.yaml "$((now - 5 * d))"; row o/x .github/workflows/kept.yaml "$((now - 3 * d))"
-  row o/x .github/workflows/ancient.yaml "$((now - 6000 * d))"; } >"$state"
+{
+  row o/a .github/workflows/off.yaml "$((now - 5 * d))"
+  row o/x .github/workflows/kept.yaml "$((now - 3 * d))"
+  row o/x .github/workflows/ancient.yaml "$((now - 6000 * d))"
+} >"$state"
 run --repo o/a --state-file "$state"
-{ row o/a .github/workflows/inactive.yaml "$now"; row o/a .github/workflows/off.yaml "$now"
-  row o/x .github/workflows/kept.yaml "$((now - 3 * d))"; } >"$tmp/want"
-cmp -s "$tmp/want" "$state" || { cat "$state" >&2; fail "sightings must merge to the newest per workflow and drop expired rows"; }
+{
+  row o/a .github/workflows/inactive.yaml "$now"
+  row o/a .github/workflows/off.yaml "$now"
+  row o/x .github/workflows/kept.yaml "$((now - 3 * d))"
+} >"$tmp/want"
+cmp -s "$tmp/want" "$state" || {
+  cat "$state" >&2
+  fail "sightings must merge to the newest per workflow and drop expired rows"
+}
 # Seen disabled 10 hours ago and active now: switched back on inside the window, so not yet due.
 row o/p "$edited" "$((now - 10 * h))" >"$state"
 run --repo o/p --state-file "$state"
-[ "$rc" -eq 0 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a workflow re-enabled inside the window must not be reported, got $rc"; }
+[ "$rc" -eq 0 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a workflow re-enabled inside the window must not be reported, got $rc"
+}
 lacks "edited.yaml" "a workflow re-enabled inside the window is not yet due"
 has "CHECKED 5 scheduled workflow(s) across 1 repositor(ies)" "a graced workflow is still counted as examined"
-row o/p "$edited" "$((now - 10 * h))" | cmp -s - "$state" || { cat "$state" >&2; fail "a sighting must survive a sweep that adds none"; }
+row o/p "$edited" "$((now - 10 * h))" | cmp -s - "$state" || {
+  cat "$state" >&2
+  fail "a sighting must survive a sweep that adds none"
+}
 # The sighting excuses a silence, never an unread run list: a failed read stays UNKNOWN.
 FAIL_ON="actions/workflows/4/runs" run --repo o/p --state-file "$state"
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a failed run read must exit 2 even with a recent sighting, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a failed run read must exit 2 even with a recent sighting, got $rc"
+}
 has "QUERY-UNKNOWN o/p ${edited} — run list read failed" "a recent sighting must not hide a failed run read"
 # The control: the same sweep with no state reports it, so the sighting is what granted the grace.
 run --repo o/p
@@ -728,16 +893,28 @@ has "$silent_edited" "without a sighting the workflow is judged on its run histo
 for age in $((97 * h)) $((30 * d)); do
   row o/p "$edited" "$((now - age))" >"$state"
   run --repo o/p --state-file "$state"
-  [ "$rc" -eq 1 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a sighting ${age}s old must not grant the grace, got $rc"; }
+  [ "$rc" -eq 1 ] || {
+    cat "$tmp/out" "$tmp/err" >&2
+    fail "a sighting ${age}s old must not grant the grace, got $rc"
+  }
   has "$silent_edited" "a sighting outside the window must not grant the grace"
 done
 row o/p "$edited" "$((now - 97 * h + 1))" >"$state"
 run --repo o/p --state-file "$state"
-[ "$rc" -eq 0 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a sighting one second inside the window grants the grace, got $rc"; }
+[ "$rc" -eq 0 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a sighting one second inside the window grants the grace, got $rc"
+}
 # A sighting of another repository's workflow, or of another file, is not this workflow's.
-{ row o/q "$edited" "$((now - h))"; row o/p .github/workflows/other.yaml "$((now - h))"; } >"$state"
+{
+  row o/q "$edited" "$((now - h))"
+  row o/p .github/workflows/other.yaml "$((now - h))"
+} >"$state"
 run --repo o/p --state-file "$state"
-[ "$rc" -eq 1 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "another workflow's sighting must not grant the grace, got $rc"; }
+[ "$rc" -eq 1 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "another workflow's sighting must not grant the grace, got $rc"
+}
 has "$silent_edited" "a sighting is matched on the repository and the path together"
 # A state file that does not validate is UNKNOWN, grants nothing, and is left exactly as found.
 # That includes a sighting dated after the sweep, which would otherwise grant a grace that never ends,
@@ -745,10 +922,16 @@ has "$silent_edited" "a sighting is matched on the repository and the path toget
 for bad in "o/p	${edited}" "o/p	${edited}	soon" "o/p	../../etc/passwd	$((now - h))" "o p	${edited}	$((now - h))" \
   "o/x	${edited}	$((now + 400 * d))" "o/x	${edited}	99999999999999999999999" "o/x	${edited}	$((now - h))\0000junk"; do
   # shellcheck disable=SC2059 # the row is the format, so the NUL escape is written as a byte
-  { row o/p "$edited" "$((now - h))"; printf "${bad}\n"; } >"$state"
+  {
+    row o/p "$edited" "$((now - h))"
+    printf "${bad}\n"
+  } >"$state"
   cp "$state" "$tmp/before"
   run --repo o/p --state-file "$state"
-  [ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a malformed state row '$bad' must exit 2, got $rc"; }
+  [ "$rc" -eq 2 ] || {
+    cat "$tmp/out" "$tmp/err" >&2
+    fail "a malformed state row '$bad' must exit 2, got $rc"
+  }
   has "QUERY-UNKNOWN — state file unreadable or malformed; scanned without it" "a malformed state file must be named"
   has "$silent_edited" "a malformed state file must not grant the valid row's grace either"
   cmp -s "$tmp/before" "$state" || fail "a malformed state file must not be rewritten"
@@ -763,7 +946,10 @@ for was in disabled_manually disabled_inactivity; do
   workflow_file o/r .github/workflows/daily.yaml "$daily"
   runs o/r 1 1 "schedule:$((now - 40 * d))"
   run --repo o/r --state-file "$state"
-  row o/r .github/workflows/daily.yaml "$now" | cmp -s - "$state" || { cat "$state" >&2; fail "a ${was} workflow must be recorded"; }
+  row o/r .github/workflows/daily.yaml "$now" | cmp -s - "$state" || {
+    cat "$state" >&2
+    fail "a ${was} workflow must be recorded"
+  }
   put "repos/o/r/actions/workflows?per_page=100" "{\"total_count\":1,\"workflows\":[
     {\"id\":1,\"state\":\"active\",\"path\":\".github/workflows/daily.yaml\",\"created_at\":\"$old\"}]}"
   run --repo o/r --repo o/p --state-file "$state"
@@ -776,13 +962,19 @@ done
 # A state path that is not a file is the same.
 mkdir "$tmp/statedir"
 run --repo o/p --state-file "$tmp/statedir"
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a state path that is a directory must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a state path that is a directory must exit 2, got $rc"
+}
 has "QUERY-UNKNOWN — state file unreadable or malformed; scanned without it" "an unreadable state file must be named"
 has "$silent_edited" "an unreadable state file must not hide a silence"
 # A state file that cannot be written is UNKNOWN: the sightings this sweep made would be lost.
 : >"$tmp/plainfile"
 run --repo o/a --state-file "$tmp/plainfile/seen.tsv"
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "an unwritable state file must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "an unwritable state file must exit 2, got $rc"
+}
 has "QUERY-UNKNOWN — state file could not be written" "an unwritable state file must be named"
 # No --state-file writes nothing, and an empty path is a usage error.
 rm -rf "$tmp/state"
@@ -793,13 +985,19 @@ run --repo o/a --state-file ""
 # Only a PROVEN difference grants the grace: an unparseable version inside the window is UNKNOWN…
 workflow_file o/p .github/workflows/edited.yaml "$daily" "$daily" 'on: [unclosed'
 run --repo o/p
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "an unparseable in-window version must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "an unparseable in-window version must exit 2, got $rc"
+}
 has "QUERY-UNKNOWN o/p .github/workflows/edited.yaml — file version inside the window unparseable" \
   "an unparseable in-window version must be named"
 # …unless another version inside the window proves the schedule restarted there anyway.
 workflow_file o/p .github/workflows/edited.yaml "$daily" "$daily" 'on: [unclosed' "$dispatch"
 run --repo o/p
-[ "$rc" -eq 0 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a proven restart inside the window grants the grace, got $rc"; }
+[ "$rc" -eq 0 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a proven restart inside the window grants the grace, got $rc"
+}
 
 # Repository o/q — the history walk pages through the window, and is bounded and complete or UNKNOWN.
 put "repos/o/q" '{"default_branch":"main"}'
@@ -816,7 +1014,10 @@ put "graphql/o/q/.github/workflows/early.yaml&after=c1" "$(history_json "$daily"
 put "graphql/o/q/.github/workflows/late.yaml" "$(history_json "$daily" 2 c1 "$daily")"
 put "graphql/o/q/.github/workflows/late.yaml&after=c1" "$(history_json "$daily" 2 - "$daily")"
 run --repo o/q
-[ "$rc" -eq 1 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a paged window must be walked to its end, got $rc"; }
+[ "$rc" -eq 1 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a paged window must be walked to its end, got $rc"
+}
 lacks "early.yaml" "a removal on the second page of the window must be found"
 has "SILENT-WORKFLOW o/q .github/workflows/late.yaml — no scheduled run in the last 97h (its cron fires at least every 1d)" \
   "a schedule unchanged across a paged window must be judged"
@@ -824,20 +1025,29 @@ has "SILENT-WORKFLOW o/q .github/workflows/late.yaml — no scheduled run in the
 put "graphql/o/q/.github/workflows/late.yaml" "$(history_json "$daily" 999 c "$daily")"
 put "graphql/o/q/.github/workflows/late.yaml&after=c" "$(history_json "$daily" 999 c "$daily")"
 run --repo o/q
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a walk past its bound must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a walk past its bound must exit 2, got $rc"
+}
 has "QUERY-UNKNOWN o/q .github/workflows/late.yaml — file history inside the window exceeds 300 commits" \
   "a walk past its bound must be named"
 # A last page whose versions fall short of the total is a partial payload: UNKNOWN.
 put "graphql/o/q/.github/workflows/late.yaml" "$(history_json "$daily" 3 - "$daily")"
 run --repo o/q
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a short history must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a short history must exit 2, got $rc"
+}
 has "QUERY-UNKNOWN o/q .github/workflows/late.yaml — file history inside the window incomplete (1 of 3)" \
   "a short history must be named"
 # A truncated text is not the file: UNKNOWN, never a difference.
 put "graphql/o/q/.github/workflows/late.yaml" "$(history_json "$daily" - - "$daily" |
   jq -c '.data.repository.object.window.nodes[0].file.object.isTruncated = true')"
 run --repo o/q
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a truncated version must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a truncated version must exit 2, got $rc"
+}
 has "QUERY-UNKNOWN o/q .github/workflows/late.yaml — file history at the pinned head unreadable" \
   "a truncated version must be named"
 # GitHub answers an absent version with a NOT_FOUND error and gh exits 1 (the ABSENT fixtures above).
@@ -857,23 +1067,35 @@ for bad in '.errors[0].type = "FORBIDDEN"' \
   '.errors = {}'; do
   put "graphql/o/q/.github/workflows/late.yaml" "$(jq -c "$bad" <<<"$absent_reply")"
   run --repo o/q
-  [ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a GraphQL reply edited by '$bad' must exit 2, got $rc"; }
+  [ "$rc" -eq 2 ] || {
+    cat "$tmp/out" "$tmp/err" >&2
+    fail "a GraphQL reply edited by '$bad' must exit 2, got $rc"
+  }
   has "QUERY-UNKNOWN o/q .github/workflows/late.yaml — file history at the pinned head unreadable" \
     "a GraphQL reply edited by '$bad' must be named"
 done
 put "graphql/o/q/.github/workflows/late.yaml" '<html>Bad Gateway</html>'
 run --repo o/q
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a non-JSON history reply must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a non-JSON history reply must exit 2, got $rc"
+}
 # A failed request whose reply is well formed but carries no error to explain the failure is UNKNOWN.
 put "graphql/o/q/.github/workflows/late.yaml" "$(history_json "$daily" - - "$daily")"
 GRAPHQL_EXIT1=1 run --repo o/q
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a failed request with an error-free reply must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a failed request with an error-free reply must exit 2, got $rc"
+}
 has "QUERY-UNKNOWN o/q .github/workflows/late.yaml — file history at the pinned head unreadable" \
   "a failed request with an error-free reply must be named"
 # …while the tolerated answer is read as what it is: the file removed inside the window, not yet due.
 put "graphql/o/q/.github/workflows/late.yaml" "$absent_reply"
 run --repo o/q
-[ "$rc" -eq 0 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "GitHub's NOT_FOUND for a removed version grants the grace, got $rc"; }
+[ "$rc" -eq 0 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "GitHub's NOT_FOUND for a removed version grants the grace, got $rc"
+}
 
 # Repository o/r2 — the head every read is pinned to must resolve, or the repository is UNKNOWN.
 put "repos/o/r2" '{"default_branch":"main"}'
@@ -882,7 +1104,10 @@ put "repos/o/r2/actions/workflows?per_page=100" "{\"total_count\":1,\"workflows\
 workflow_file o/r2 .github/workflows/daily.yaml "$daily"
 runs o/r2 1 1 "schedule:$((now - 3 * h))"
 FAIL_ON="git/ref/heads/main" run --repo o/r2
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "an unresolvable head must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "an unresolvable head must exit 2, got $rc"
+}
 has "QUERY-UNKNOWN o/r2 — default branch head unresolvable" "an unresolvable head must be named"
 has "CHECKED 0 scheduled workflow(s) across 0 repositor(ies)" "a repository never pinned is never counted as read"
 for reply in '{"ref":"refs/heads/main","object":{"type":"commit","sha":"c0ffee"}}' \
@@ -891,7 +1116,10 @@ for reply in '{"ref":"refs/heads/main","object":{"type":"commit","sha":"c0ffee"}
   '{"ref":"refs/heads/main","object":{"type":"commit","sha":null}}'; do
   put "repos/o/r2/git/ref/heads/main" "$reply"
   run --repo o/r2
-  [ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a malformed head ($reply) must exit 2, got $rc"; }
+  [ "$rc" -eq 2 ] || {
+    cat "$tmp/out" "$tmp/err" >&2
+    fail "a malformed head ($reply) must exit 2, got $rc"
+  }
   has "QUERY-UNKNOWN o/r2 — default branch head unresolvable" "a malformed head must be named"
 done
 # A schedule that ran inside the window is healthy without its history: even an unreadable history
@@ -899,7 +1127,10 @@ done
 rm -f "$fix/$(printf '%s' "repos/o/r2/git/ref/heads/main" | tr '/?&=' '____').json"
 history o/r2 .github/workflows/daily.yaml MISSING
 run --repo o/r2
-[ "$rc" -eq 0 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a schedule that ran inside the window must not need its history, got $rc"; }
+[ "$rc" -eq 0 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a schedule that ran inside the window must not need its history, got $rc"
+}
 has "CHECKED 1 scheduled workflow(s) across 1 repositor(ies)" "the healthy schedule is still examined"
 
 # Repository o/z — the default branch moves while it is scanned (monorepo#3672). At the first head the
@@ -917,37 +1148,58 @@ put "repos/o/z/contents/.github/workflows/daily.yaml?ref=$pin2" "$dispatch"
 head_sequence o/z "$pin" "$pin2"
 rm -f "$tmp/log"
 REQUEST_LOG="$tmp/log" run --repo o/z
-[ "$rc" -eq 0 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a schedule removed mid-scan must not be reported, got $rc"; }
+[ "$rc" -eq 0 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a schedule removed mid-scan must not be reported, got $rc"
+}
 lacks "daily.yaml" "a schedule removed mid-scan must not be reported"
 has "CHECKED 0 scheduled workflow(s) across 1 repositor(ies)" "the re-judgement at the new head is what counts"
 grep -qxF "repos/o/z/contents/.github/workflows/daily.yaml?ref=$pin2" "$tmp/log" ||
-  { cat "$tmp/log" >&2; fail "the file must be re-read at the new head"; }
+  {
+    cat "$tmp/log" >&2
+    fail "the file must be re-read at the new head"
+  }
 # The workflow FILE deleted mid-scan: absent from the new head's directory, so nothing is reported.
 head_sequence o/z "$pin" "$pin3"
 run --repo o/z
-[ "$rc" -eq 0 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a workflow deleted mid-scan must not be reported, got $rc"; }
+[ "$rc" -eq 0 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a workflow deleted mid-scan must not be reported, got $rc"
+}
 lacks "daily.yaml" "a workflow deleted mid-scan must not be reported"
 # The branch moved but the schedule did not: the silence is confirmed at the new head and reported.
 put "repos/o/z/contents/.github/workflows/daily.yaml?ref=$pin2" "$daily"
 head_sequence o/z "$pin" "$pin2"
 rm -f "$tmp/log"
 REQUEST_LOG="$tmp/log" run --repo o/z
-[ "$rc" -eq 1 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a silence that survives the move must be reported, got $rc"; }
+[ "$rc" -eq 1 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a silence that survives the move must be reported, got $rc"
+}
 has "SILENT-WORKFLOW o/z .github/workflows/daily.yaml — no scheduled run in the last 97h (its cron fires at least every 1d)" \
   "a silence confirmed at the new head must be reported"
 # The re-judgement walks the history at the NEW head, not the one the first scan was pinned to.
 grep -qxF "graphql oid=$pin2 path=.github/workflows/daily.yaml" "$tmp/log" ||
-  { cat "$tmp/log" >&2; fail "the history must be walked again at the new head"; }
+  {
+    cat "$tmp/log" >&2
+    fail "the history must be walked again at the new head"
+  }
 # A branch that keeps moving, or a head that cannot be re-read, leaves the silence UNKNOWN.
 head_sequence o/z "$pin" "$pin2" "$pin3"
 run --repo o/z
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a branch that keeps moving must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a branch that keeps moving must exit 2, got $rc"
+}
 has "QUERY-UNKNOWN o/z .github/workflows/daily.yaml — silence not confirmed: default branch moved again while it was re-judged" \
   "a branch that keeps moving must be named"
 lacks "SILENT-WORKFLOW" "an unconfirmed silence is never reported"
 head_sequence o/z "$pin" FAIL
 run --repo o/z
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a head that cannot be re-read must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a head that cannot be re-read must exit 2, got $rc"
+}
 has "QUERY-UNKNOWN o/z .github/workflows/daily.yaml — silence not confirmed: default branch head unresolvable before reporting" \
   "a head that cannot be re-read must be named"
 
@@ -960,16 +1212,25 @@ put "repos/o/empty" '{"default_branch":"main"}'
 put "repos/o/empty/actions/workflows?per_page=100" '{"total_count":0,"workflows":[]}'
 put_error "repos/o/empty/git/ref/heads/main" "$empty_reply"
 run --repo o/empty
-[ "$rc" -eq 0 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "an empty repository alone must exit 0, got $rc"; }
+[ "$rc" -eq 0 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "an empty repository alone must exit 0, got $rc"
+}
 has "EMPTY-REPOSITORY o/empty — no commits, so no schedule to judge" "an empty repository must be named"
 lacks "QUERY-UNKNOWN" "an empty repository is not an unknown"
 has "CHECKED 0 scheduled workflow(s) across 0 repositor(ies); skipped 1 empty repositor(ies)" \
   "the closing line counts empty repositories apart from the ones read"
 # Beside a healthy repository the sweep stays clean, and the healthy one is still counted as read.
 run --repo o/empty --repo o/q
-[ "$rc" -eq 0 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "an empty repository beside a healthy one must exit 0, got $rc"; }
+[ "$rc" -eq 0 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "an empty repository beside a healthy one must exit 0, got $rc"
+}
 grep -qF -- "across 1 repositor(ies); skipped 1 empty repositor(ies)" "$tmp/out" ||
-  { cat "$tmp/out" "$tmp/err" >&2; fail "a read repository and an empty one are counted apart"; }
+  {
+    cat "$tmp/out" "$tmp/err" >&2
+    fail "a read repository and an empty one are counted apart"
+  }
 # Only that exact answer counts. Any other refusal of the head read stays UNKNOWN: a missing ref,
 # a server error, a body that is not the empty-repository answer, or one that is not JSON at all.
 for reply in '{"message":"Not Found","status":"404"}' \
@@ -981,7 +1242,10 @@ for reply in '{"message":"Not Found","status":"404"}' \
   ''; do
   put_error "repos/o/empty/git/ref/heads/main" "$reply"
   run --repo o/empty
-  [ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a refused head read ($reply) must exit 2, got $rc"; }
+  [ "$rc" -eq 2 ] || {
+    cat "$tmp/out" "$tmp/err" >&2
+    fail "a refused head read ($reply) must exit 2, got $rc"
+  }
   has "QUERY-UNKNOWN o/empty — default branch head unresolvable" "a refused head read ($reply) must be named"
   lacks "EMPTY-REPOSITORY" "a refused head read ($reply) is never an empty repository"
 done
@@ -990,14 +1254,20 @@ put_error "repos/o/empty/git/ref/heads/main" "$empty_reply"
 put "repos/o/empty/actions/workflows?per_page=100" "{\"total_count\":1,\"workflows\":[
   {\"id\":1,\"state\":\"active\",\"path\":\".github/workflows/daily.yaml\",\"created_at\":\"$old\"}]}"
 run --repo o/empty
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "an empty answer beside a listed workflow must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "an empty answer beside a listed workflow must exit 2, got $rc"
+}
 lacks "EMPTY-REPOSITORY" "a repository that lists a workflow is never skipped as empty"
 # A head read that succeeds on the second look (a first commit just landed) is not empty either.
 put "repos/o/empty/actions/workflows?per_page=100" '{"total_count":0,"workflows":[]}'
 drop_error "repos/o/empty/git/ref/heads/main"
 head_sequence o/empty FAIL "$pin"
 run --repo o/empty
-[ "$rc" -eq 2 ] || { cat "$tmp/out" "$tmp/err" >&2; fail "a head that resolves on the second read must exit 2, got $rc"; }
+[ "$rc" -eq 2 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a head that resolves on the second read must exit 2, got $rc"
+}
 lacks "EMPTY-REPOSITORY" "a head that resolves on the second read is never an empty repository"
 
 # Usage errors are UNKNOWN.

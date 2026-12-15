@@ -21,7 +21,10 @@ helper="${script_dir}/consumer-census.sh"
 
 failures=0
 pass() { printf 'ok   %s\n' "$1"; }
-fail() { printf 'FAIL %s\n' "$1"; failures=$((failures + 1)); }
+fail() {
+  printf 'FAIL %s\n' "$1"
+  failures=$((failures + 1))
+}
 
 work=$(mktemp -d)
 # Bash 3.2 hands an EXIT trap $? = 0 after a `set -u` abort, so a successful rm could turn a crash
@@ -49,13 +52,13 @@ make_sub() {
   local name="$1" file="$2" old="$3" new="${4:-}"
   g init -q --bare "$work/origins/$name.git"
   g clone -q "$work/origins/$name.git" "$work/root/$name" 2>/dev/null
-  printf '%s\n' "$old" > "$work/root/$name/$file"
+  printf '%s\n' "$old" >"$work/root/$name/$file"
   g -C "$work/root/$name" add "$file"
   g -C "$work/root/$name" commit -q -m init
   g -C "$work/root/$name" push -q origin HEAD:main
   if [ -n "$new" ]; then
     g clone -q "$work/origins/$name.git" "$work/other-$name" 2>/dev/null
-    printf '%s\n' "$new" > "$work/other-$name/$file"
+    printf '%s\n' "$new" >"$work/other-$name/$file"
     g -C "$work/other-$name" commit -q -a -m newer
     g -C "$work/other-$name" push -q origin HEAD:main
   fi
@@ -68,7 +71,7 @@ make_sub bystander README.md 'nothing shared here'
 mkdir -p "$work/root/empty"
 make_sub unreachable ci.yaml 'uses: devantler-tech/.github/.github/workflows/shared.yaml@v1'
 g -C "$work/root/unreachable" remote set-url origin "$work/origins/missing.git"
-cat > "$work/root/.gitmodules" <<'EOF'
+cat >"$work/root/.gitmodules" <<'EOF'
 [submodule "consumer"]
 	path = consumer
 	url = git@github.com:fixture-org/consumer.git
@@ -91,7 +94,7 @@ symbol='.github/workflows/shared.yaml'
 # the fetch at a local bare repository.
 g init -q --bare "$work/origins/monorepo.git"
 g clone -q "$work/origins/monorepo.git" "$work/other-monorepo" 2>/dev/null
-printf '## Monorepo-only contract section\n' > "$work/other-monorepo/AGENTS.md"
+printf '## Monorepo-only contract section\n' >"$work/other-monorepo/AGENTS.md"
 g -C "$work/other-monorepo" add AGENTS.md
 g -C "$work/other-monorepo" update-index --add --cacheinfo "160000,$(g -C "$work/other-consumer" rev-parse HEAD),consumer"
 g -C "$work/other-monorepo" commit -q -m init
@@ -104,8 +107,8 @@ mono_symbol='Monorepo-only contract section'
 # a third word `fork` marks the repository as a fork. Any
 # repository not listed is not archived. Every call is logged, so the test needs no network.
 mkdir -p "$work/bin"
-: > "$work/gh-state"
-cat > "$work/bin/gh" <<'EOF'
+: >"$work/gh-state"
+cat >"$work/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "${GH_STUB_LOG:?}"
 [ "$1" = api ] || exit 9
@@ -156,12 +159,12 @@ fi
 
 # --- a tree the control cannot read is UNKNOWN, not zero ----------------------------------------
 make_sub binary data.bin 'placeholder'
-printf '\000\001\002' > "$work/other-bin"
+printf '\000\001\002' >"$work/other-bin"
 g clone -q "$work/origins/binary.git" "$work/other-binary" 2>/dev/null
 cp "$work/other-bin" "$work/other-binary/data.bin"
 g -C "$work/other-binary" commit -q -a -m binary-only
 g -C "$work/other-binary" push -q origin HEAD:main
-printf '[submodule "binary"]\n\tpath = binary\n\turl = git@github.com:fixture-org/binary.git\n' >> "$work/root/.gitmodules"
+printf '[submodule "binary"]\n\tpath = binary\n\turl = git@github.com:fixture-org/binary.git\n' >>"$work/root/.gitmodules"
 run --only binary "$symbol"
 if [ "$rc" -eq 2 ] && has "$(printf 'UNKNOWN\tbinary\tcontrol query found no text')"; then
   pass "failed control: a tree with no searchable text is UNKNOWN"
@@ -200,8 +203,8 @@ fi
 
 # --- the monorepo itself is a row (monorepo#4917) ----------------------------------------------
 run "$mono_symbol"
-if has "$(printf 'HIT\t.\tAGENTS.md:1\t## Monorepo-only contract section')" \
-  && has "$(printf 'SUMMARY\thits=1\trepos-with-hits=1\t')"; then
+if has "$(printf 'HIT\t.\tAGENTS.md:1\t## Monorepo-only contract section')" &&
+  has "$(printf 'SUMMARY\thits=1\trepos-with-hits=1\t')"; then
   pass "monorepo row: a symbol only the monorepo uses is a HIT with file:line"
 else
   fail "monorepo row: rc=$rc out=$(cat "$work/out")"
@@ -212,8 +215,8 @@ else
   fail "fixture: the root working tree holds AGENTS.md, so the fetch is not proven"
 fi
 run --only . "$mono_symbol"
-if [ "$rc" -eq 0 ] && has "$(printf 'HIT\t.\tAGENTS.md:1')" && ! has "$(printf '\tconsumer\t')" \
-  && has "$(printf 'SUMMARY\thits=1\trepos-with-hits=1\tnone=0\tarchived=0\tunknown=0')"; then
+if [ "$rc" -eq 0 ] && has "$(printf 'HIT\t.\tAGENTS.md:1')" && ! has "$(printf '\tconsumer\t')" &&
+  has "$(printf 'SUMMARY\thits=1\trepos-with-hits=1\tnone=0\tarchived=0\tunknown=0')"; then
   pass "monorepo row: --only . searches the monorepo alone"
 else
   fail "monorepo row --only .: rc=$rc out=$(cat "$work/out")"
@@ -229,8 +232,8 @@ fi
 g -C "$work/root" config --unset "url.$work/origins/monorepo.git.insteadOf"
 g -C "$work/root" config "url.$work/origins/missing-monorepo.git.insteadOf" git@github.com:fixture-org/monorepo.git
 run --only . "$mono_symbol"
-if [ "$rc" -eq 2 ] && has "$(printf 'UNKNOWN\t.\t')" && ! has 'HIT' \
-  && has "$(printf 'SUMMARY\thits=0\trepos-with-hits=0\tnone=0\tarchived=0\tunknown=1')"; then
+if [ "$rc" -eq 2 ] && has "$(printf 'UNKNOWN\t.\t')" && ! has 'HIT' &&
+  has "$(printf 'SUMMARY\thits=0\trepos-with-hits=0\tnone=0\tarchived=0\tunknown=1')"; then
   pass "monorepo row: a failed fetch is UNKNOWN and exit 2, never zero consumers or a stale hit"
 else
   fail "monorepo row failed fetch: rc=$rc out=$(cat "$work/out")"
@@ -239,34 +242,34 @@ g -C "$work/root" config --unset "url.$work/origins/missing-monorepo.git.instead
 g -C "$work/root" config "url.$work/origins/monorepo.git.insteadOf" git@github.com:fixture-org/monorepo.git
 
 # An unreadable archive state for the monorepo is UNKNOWN, read from its configured GitHub URL.
-printf 'fixture-org/monorepo error\n' > "$work/gh-state"
+printf 'fixture-org/monorepo error\n' >"$work/gh-state"
 run --only . "$mono_symbol"
 if [ "$rc" -eq 2 ] && has "$(printf 'UNKNOWN\t.\tarchive state of fixture-org/monorepo could not be read')" && ! has 'HIT'; then
   pass "monorepo row: an unreadable archive state is UNKNOWN"
 else
   fail "monorepo row archive state: rc=$rc out=$(cat "$work/out")"
 fi
-: > "$work/gh-state"
+: >"$work/gh-state"
 
 # A fork as origin makes the monorepo row UNKNOWN, although its fetched tip holds the symbol:
 # a fork can be behind the monorepo without saying so (monorepo#4917).
-printf 'fixture-org/monorepo false fork\n' > "$work/gh-state"
+printf 'fixture-org/monorepo false fork\n' >"$work/gh-state"
 run --only . "$mono_symbol"
-if [ "$rc" -eq 2 ] && has "$(printf 'UNKNOWN\t.\tfixture-org/monorepo is a fork')" && ! has 'HIT' \
-  && has "$(printf 'SUMMARY\thits=0\trepos-with-hits=0\tnone=0\tarchived=0\tunknown=1')"; then
+if [ "$rc" -eq 2 ] && has "$(printf 'UNKNOWN\t.\tfixture-org/monorepo is a fork')" && ! has 'HIT' &&
+  has "$(printf 'SUMMARY\thits=0\trepos-with-hits=0\tnone=0\tarchived=0\tunknown=1')"; then
   pass "monorepo row: a fork as origin is UNKNOWN and exit 2, never zero consumers or a hit"
 else
   fail "monorepo row fork: rc=$rc out=$(cat "$work/out")"
 fi
 # The rule is for the monorepo row only: a submodule that is itself a fork is searched as usual.
-printf 'fixture-org/consumer false fork\n' > "$work/gh-state"
+printf 'fixture-org/consumer false fork\n' >"$work/gh-state"
 run --only consumer "$symbol"
 if [ "$rc" -eq 0 ] && has "$(printf 'HIT\tconsumer\tworkflow.yaml:1')"; then
   pass "fork rule: a forked submodule is still searched"
 else
   fail "fork rule on a submodule: rc=$rc out=$(cat "$work/out")"
 fi
-: > "$work/gh-state"
+: >"$work/gh-state"
 
 # --- --no-fetch searches what was already fetched -----------------------------------------------
 run --no-fetch --only consumer "$symbol"
@@ -277,11 +280,11 @@ else
 fi
 
 # --- archived repositories are outside the census; an unreadable state is UNKNOWN ---------------
-printf 'fixture-org/consumer true\n' > "$work/gh-state"
-: > "$work/gh-calls"
+printf 'fixture-org/consumer true\n' >"$work/gh-state"
+: >"$work/gh-calls"
 run --only consumer "$symbol"
-if [ "$rc" -eq 0 ] && has "$(printf 'ARCHIVED\tconsumer\tfixture-org/consumer')" && ! has 'HIT' \
-  && has "$(printf 'SUMMARY\thits=0\trepos-with-hits=0\tnone=0\tarchived=1\tunknown=0')"; then
+if [ "$rc" -eq 0 ] && has "$(printf 'ARCHIVED\tconsumer\tfixture-org/consumer')" && ! has 'HIT' &&
+  has "$(printf 'SUMMARY\thits=0\trepos-with-hits=0\tnone=0\tarchived=1\tunknown=0')"; then
   pass "archived: reported ARCHIVED and not searched, even though it uses the symbol"
 else
   fail "archived: rc=$rc out=$(cat "$work/out")"
@@ -292,7 +295,7 @@ else
   fail "archived: unexpected gh calls: $(cat "$work/gh-calls")"
 fi
 
-printf 'fixture-org/consumer false\n' > "$work/gh-state"
+printf 'fixture-org/consumer false\n' >"$work/gh-state"
 run --only consumer "$symbol"
 if [ "$rc" -eq 0 ] && has "$(printf 'HIT\tconsumer\t')" && ! has 'ARCHIVED'; then
   pass "not archived: searched as usual"
@@ -300,16 +303,16 @@ else
   fail "not archived: rc=$rc out=$(cat "$work/out")"
 fi
 
-printf 'fixture-org/consumer error\n' > "$work/gh-state"
+printf 'fixture-org/consumer error\n' >"$work/gh-state"
 run --only consumer "$symbol"
 if [ "$rc" -eq 2 ] && has "$(printf 'UNKNOWN\tconsumer\tarchive state of fixture-org/consumer could not be read')" && ! has 'HIT'; then
   pass "unreadable archive state (403): UNKNOWN and exit 2, never assumed not archived"
 else
   fail "unreadable archive state: rc=$rc out=$(cat "$work/out")"
 fi
-: > "$work/gh-state"
+: >"$work/gh-state"
 
-printf '[submodule "elsewhere"]\n\tpath = elsewhere\n\turl = https://gitlab.example.invalid/x/y.git\n' >> "$work/root/.gitmodules"
+printf '[submodule "elsewhere"]\n\tpath = elsewhere\n\turl = https://gitlab.example.invalid/x/y.git\n' >>"$work/root/.gitmodules"
 run --only elsewhere "$symbol"
 if [ "$rc" -eq 2 ] && has "$(printf 'UNKNOWN\telsewhere\tarchive state unknown: not a GitHub submodule URL')"; then
   pass "non-GitHub URL: archive state cannot be read, so UNKNOWN"

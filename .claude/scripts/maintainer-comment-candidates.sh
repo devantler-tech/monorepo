@@ -59,20 +59,20 @@ die() {
 input=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --input)
-      [ $# -ge 2 ] || die "--input needs a value"
-      [ -z "${input}" ] || die "--input may be given only once"
-      input="$2"
-      shift 2
-      ;;
-    -h | --help)
-      sed -n '3,33p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
-      candidates_finished=1
-      exit 0
-      ;;
-    *)
-      die "unknown argument: $1 (the only form is --input <file>|-)"
-      ;;
+  --input)
+    [ $# -ge 2 ] || die "--input needs a value"
+    [ -z "${input}" ] || die "--input may be given only once"
+    input="$2"
+    shift 2
+    ;;
+  -h | --help)
+    sed -n '3,33p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    candidates_finished=1
+    exit 0
+    ;;
+  *)
+    die "unknown argument: $1 (the only form is --input <file>|-)"
+    ;;
   esac
 done
 [ -n "${input}" ] || die "need --input <file>|-"

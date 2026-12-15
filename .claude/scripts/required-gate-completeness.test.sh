@@ -280,7 +280,10 @@ omitted_fixture list-omits-unfinished-run "${rules_build_only}" \
 omitted_fixture names-nothing-to-read "${rules_check_and_workflow}" \
   "{\"total_count\":2,\"check_runs\":[$(job_in 300 1 Build completed 999),$(job_in 100 2 scan completed 15368 \
     https://github.com/someone-else/monorepo/actions/runs/100/job/2)]}" "300=${ci_run}" "100=${scan_run}"
-many_jobs="$(for i in $(seq 1 31); do job_in "$((1000 + i))" "${i}" "job${i}"; echo; done | paste -s -d , -)"
+many_jobs="$(for i in $(seq 1 31); do
+  job_in "$((1000 + i))" "${i}" "job${i}"
+  echo
+done | paste -s -d , -)"
 omitted_fixture too-many-omitted "${rules_build_only}" "{\"total_count\":31,\"check_runs\":[${many_jobs}]}"
 # The positive control: a list that holds every run its check-runs name is complete, so a required
 # workflow absent from it is MISSING and nothing more is read.
@@ -651,7 +654,7 @@ if cmp -s "${aborting}" "${aborting_no_backstop}"; then
   failures=$((failures + 1))
 fi
 no_required_url="$(ablate no-required-url 's/ and \(\.workflow_url \/\/ "" \| contains\("\/actions\/required_workflows\/"\)\)//')"
-no_value_guard="$(ablate no-value-guard 's/\[ "\$#" -ge 2 \] \|\| usage; //g')"
+no_value_guard="$(ablate no-value-guard 's/\[ "\$#" -ge 2 \] \|\| usage(?:; |(?=\n))//g')"
 # monorepo#4434: judging the list alone, and keeping a run read by its id from any commit.
 list_only="$(ablate list-only 's/\(\[\$w\[\]\.workflow_runs\[\]\] \+ \$extra\) as \$wf/[\$w[].workflow_runs[]] as \$wf/')"
 any_head="$(ablate any-head 's/then \(if \.head_sha == \$head then \$kept \+ \[\.\] else \$kept end\)/then \$kept + [.]/')"

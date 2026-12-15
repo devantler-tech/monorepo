@@ -368,7 +368,7 @@ printf '%s\n' \
 chmod +x "$fake_stat_bin/stat"
 late_replacement="$tmp/late-replaced-clone"
 out="$(REAL_STAT="$(command -v stat)" FAKE_STAT_STATE="$stat_state" \
-  FAKE_STAT_DEST="$late_replacement" PATH="$fake_stat_bin:$fake_bin:$PATH" \
+FAKE_STAT_DEST="$late_replacement" PATH="$fake_stat_bin:$fake_bin:$PATH" \
   "$helper" example/repo "$late_replacement" 2>&1)" && rc=0 || rc=$?
 report "cleanup cannot delete a destination replaced after its identity read" \
   "$([[ $rc -ne 0 && -f "$late_replacement/sentinel" ]] && echo yes || echo no)"

@@ -29,7 +29,10 @@ set -euo pipefail
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 SCRIPT="$SCRIPT_DIR/prod-kube-context.sh"
-[ -f "$SCRIPT" ] || { echo "FAIL: script not found at $SCRIPT" >&2; exit 1; }
+[ -f "$SCRIPT" ] || {
+  echo "FAIL: script not found at $SCRIPT" >&2
+  exit 1
+}
 
 TMP=$(mktemp -d)
 completed=0
@@ -47,20 +50,27 @@ trap on_exit EXIT
 
 fails=0
 asserts=0
-note_fail() { echo "FAIL: $1" >&2; fails=$(( fails + 1 )); }
+note_fail() {
+  echo "FAIL: $1" >&2
+  fails=$((fails + 1))
+}
 
 # payload <file> <json>
-payload() { printf '%s\n' "$2" >"$TMP/$1"; printf '%s' "$TMP/$1"; }
+payload() {
+  printf '%s\n' "$2" >"$TMP/$1"
+  printf '%s' "$TMP/$1"
+}
 
 # run_case <name> <input-file> <want-rc> <want-stdout>
 # want-stdout of "" asserts stdout is EMPTY -- a fail-closed path must never emit a context name a
 # caller could go on to use.
 run_case() {
   local name=$1 input=$2 want_rc=$3 want_out=$4
-  asserts=$(( asserts + 1 ))
+  asserts=$((asserts + 1))
   local out rc
   set +e
-  out=$("$SCRIPT" --input "$input" 2>"$TMP/err.$asserts"); rc=$?
+  out=$("$SCRIPT" --input "$input" 2>"$TMP/err.$asserts")
+  rc=$?
   set -e
   if [ "$rc" != "$want_rc" ]; then
     note_fail "$name: exit $rc, want $want_rc (stderr: $(tr '\n' ' ' <"$TMP/err.$asserts"))"
@@ -139,9 +149,10 @@ run_case "two oidc candidates fail closed" "$(payload ambig_oidc '{
 # ---------------------------------------------------------------------------
 run_case "malformed json fails closed" "$(payload bad 'not json at all')" 2 ""
 
-asserts=$(( asserts + 1 ))
+asserts=$((asserts + 1))
 set +e
-out=$("$SCRIPT" --input "$TMP/definitely-absent" 2>/dev/null); rc=$?
+out=$("$SCRIPT" --input "$TMP/definitely-absent" 2>/dev/null)
+rc=$?
 set -e
 [ "$rc" = "2" ] && [ -z "$out" ] || note_fail "missing input file: exit $rc out '$out', want exit 2 and empty stdout"
 
@@ -160,14 +171,15 @@ run_case "NEGATIVE CONTROL: disambiguated fixture succeeds" "$(payload disambig 
 # ---------------------------------------------------------------------------
 # 7. --cluster is honoured, so the resolver is not hard-wired to one cluster name.
 # ---------------------------------------------------------------------------
-asserts=$(( asserts + 1 ))
+asserts=$((asserts + 1))
 set +e
 out=$("$SCRIPT" --input "$(payload multi '{
   "contexts":[
     {"name":"oidc@prod","context":{"cluster":"prod","user":"oidc-prod"}},
     {"name":"oidc@staging","context":{"cluster":"staging","user":"oidc-staging"}}
   ]
-}')" --cluster staging 2>/dev/null); rc=$?
+}')" --cluster staging 2>/dev/null)
+rc=$?
 set -e
 [ "$rc" = "0" ] && [ "$out" = "oidc@staging" ] || note_fail "--cluster staging: exit $rc out '$out', want 0 and oidc@staging"
 

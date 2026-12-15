@@ -66,22 +66,22 @@ go_helper_build() (
   fi
   [ -z "$output" ] || printf '%s\n' "$output" >&2
   case "$rc" in
-    124|137) retry=1 ;;
-    *)
-      # Preserve the memory launcher's existing narrowly identified permission
-      # recovery (#4479), including its explicit-cache and path-boundary controls.
-      # Even discovery of the default cache identity has a deadline.
-      if [ -z "${GOCACHE:-}" ] &&
-         default_cache=$("$timer" --kill-after="$kill_seconds" "$first_seconds" go env GOCACHE 2>/dev/null) &&
-         [[ "$default_cache" == /* && "$default_cache" != *$'\n'* ]] &&
-         printf '%s\n' "$output" | GO_HELPER_DEFAULT_CACHE="$default_cache" awk '
+  124 | 137) retry=1 ;;
+  *)
+    # Preserve the memory launcher's existing narrowly identified permission
+    # recovery (#4479), including its explicit-cache and path-boundary controls.
+    # Even discovery of the default cache identity has a deadline.
+    if [ -z "${GOCACHE:-}" ] &&
+      default_cache=$("$timer" --kill-after="$kill_seconds" "$first_seconds" go env GOCACHE 2>/dev/null) &&
+      [[ "$default_cache" == /* && "$default_cache" != *$'\n'* ]] &&
+      printf '%s\n' "$output" | GO_HELPER_DEFAULT_CACHE="$default_cache" awk '
            (index($0, ENVIRON["GO_HELPER_DEFAULT_CACHE"] "/") ||
             index($0, ENVIRON["GO_HELPER_DEFAULT_CACHE"] ":")) &&
            /operation not permitted|permission denied/ { found = 1 }
            END { exit !found }'; then
-        retry=1
-      fi
-      ;;
+      retry=1
+    fi
+    ;;
   esac
   if [ "$retry" -ne 1 ]; then
     finished=1
@@ -117,7 +117,10 @@ go_helper_build() (
 # compilation. Each invocation owns its temporary executable.
 go_helper_run() (
   set -uo pipefail
-  [ "$#" -ge 2 ] || { echo 'go-helper-build: expected module and package' >&2; return 2; }
+  [ "$#" -ge 2 ] || {
+    echo 'go-helper-build: expected module and package' >&2
+    return 2
+  }
   local module=$1 package=$2 binary='' rc=0 finished=0
   shift 2
   binary=$(mktemp /tmp/go-helper-run.XXXXXX) || return 2

@@ -44,7 +44,10 @@ trap cleanup EXIT
 
 fails=0
 pass() { echo "  ok   $1"; }
-fail() { echo "  FAIL $1" >&2; fails=$((fails + 1)); }
+fail() {
+  echo "  FAIL $1" >&2
+  fails=$((fails + 1))
+}
 
 echo "shell: $("$BASH" --version | head -1)"
 echo "BASH_VERSION=${BASH_VERSION:-unknown}"
@@ -57,7 +60,7 @@ echo
 # ---------------------------------------------------------------------------
 
 # The naive shape, exactly as it appears across the script tree.
-cat > "$tmp/naive.sh" <<'EOF'
+cat >"$tmp/naive.sh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 tmp="$(mktemp -d)"
@@ -71,7 +74,7 @@ esac
 EOF
 
 # The canonical shape: the completion sentinel `ci-job-wiring.sh` uses.
-cat > "$tmp/canonical.sh" <<'EOF'
+cat >"$tmp/canonical.sh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 tmp="$(mktemp -d)"
@@ -120,7 +123,7 @@ fi
 echo
 
 # The census excludes scripts without errexit only while that shape preserves aborts.
-sed 's/^set -euo pipefail$/set -uo pipefail/' "$tmp/naive.sh" > "$tmp/no-errexit.sh"
+sed 's/^set -euo pipefail$/set -uo pipefail/' "$tmp/naive.sh" >"$tmp/no-errexit.sh"
 chmod +x "$tmp/no-errexit.sh"
 if ! grep -qx 'set -uo pipefail' "$tmp/no-errexit.sh"; then
   fail "no-errexit control did not remove errexit"
@@ -133,7 +136,7 @@ fi
 # Control: the same abort with NO trap at all must be non-zero on every bash.
 # If this ever reported 0, the fixture would not be aborting and every result
 # above and below it would be vacuous.
-cat > "$tmp/notrap.sh" <<'EOF'
+cat >"$tmp/notrap.sh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 tmp="$(mktemp -d)"
@@ -164,7 +167,8 @@ fi
 # The sentinel must not break the statuses that already worked, or scripts
 # converted to this shape would start lying in the other direction.
 for arm in "clean 0" "seterr 1" "code 3"; do
-  name="${arm%% *}"; want="${arm##* }"
+  name="${arm%% *}"
+  want="${arm##* }"
   got="$(status_of "$tmp/canonical.sh" "$name")"
   if [ "$got" = "$want" ]; then
     pass "${name} arm still exits ${want}"
@@ -195,7 +199,7 @@ echo
 echo "ablation (sentinel removed, trap kept):"
 if [ "$naive_unbound" -eq 0 ]; then
   sed 's|.*# ABLATE-HERE|  if false; then|' \
-    "$tmp/canonical.sh" > "$tmp/ablated.sh"
+    "$tmp/canonical.sh" >"$tmp/ablated.sh"
   chmod +x "$tmp/ablated.sh"
   if ! grep -q 'if false; then' "$tmp/ablated.sh"; then
     fail "ablation did not apply — the edit matched nothing, so the result below proves nothing"
@@ -229,10 +233,10 @@ repo_root="$(cd "$script_dir/../.." && pwd)"
 mkdir -p "$tmp/converted/projects" "$tmp/converted/backups" \
   "$tmp/converted/plugins/marketplaces/devantler-plugins"
 git init -q "$tmp/converted/lockrepo"
-printf 'memory line\n' > "$tmp/converted/memory.md"
-printf 'replacement line\n' > "$tmp/converted/replacement.md"
+printf 'memory line\n' >"$tmp/converted/memory.md"
+printf 'replacement line\n' >"$tmp/converted/replacement.md"
 printf '{"scheduledTasks":[{"id":"alpha","enabled":true,"lastRunAt":1,"createdAt":0,"cronExpression":"0 * * * *"}]}\n' \
-  > "$tmp/converted/store.json"
+  >"$tmp/converted/store.json"
 
 # <script>|<arguments that reach the trap>|<optional backstop text or exit:status>
 converted_scripts="
@@ -392,10 +396,10 @@ excepted_scripts='submodule-init.sh|The --sync handler is installed after Git/su
 worktree-claim.sh:2|origin_redirects is a process-substitution probe whose caller requires its final checked marker; an abort without the marker is refused independently of exit status. The generic harness cannot reach this nested Git probe.
 branch-op-lock.test.sh:2|This subshell deliberately installs a marker-writing trap to test preservation of the caller trap; the enclosing test checks the marker rather than trusting subshell exit status.
 branch-op-lock.test.sh:3|This subshell deliberately installs an ancestor marker trap to test that an inner shell leaves it dormant; the enclosing test checks marker timing rather than trusting subshell exit status.'
-printf '%s\n' "$converted_scripts" > "$tmp/injected"
+printf '%s\n' "$converted_scripts" >"$tmp/injected"
 # The second handler is exercised by the lifted spend fixture below, after the first-trap loop.
-printf '%s\n' 'agent-role-delivery-contract.test.sh:2|Lifted spend handler injected below.' >> "$tmp/injected"
-printf '%s\n' "$excepted_scripts" > "$tmp/exceptions"
+printf '%s\n' 'agent-role-delivery-contract.test.sh:2|Lifted spend handler injected below.' >>"$tmp/injected"
+printf '%s\n' "$excepted_scripts" >"$tmp/exceptions"
 go -C "$script_dir/cleanup-trap-census-go" test ./...
 go -C "$script_dir/cleanup-trap-census-go" build -o "$tmp/census" .
 "$tmp/census" --root "$repo_root" --covered "$tmp/injected" --exceptions "$tmp/exceptions"
@@ -420,14 +424,17 @@ while IFS='|' read -r name args backstop; do
   mkdir "$run_dir"
   copy="$run_dir/$name"
   ln -s "$script_dir"/*.sh "$script_dir"/*.shlib "$run_dir/"
-  [ -L "$copy" ] || { fail "${name}: fixture link missing"; continue; }
+  [ -L "$copy" ] || {
+    fail "${name}: fixture link missing"
+    continue
+  }
   rm "$copy"
   {
     head -n "$trap_line" "$src"
     # shellcheck disable=SC2016 # Written literally into the copy, expanded when it runs.
     printf '%s\n' 'printf reached > "$CLEANUP_TRAP_TEST_REACHED"' ': "${CLEANUP_TRAP_TEST_UNSET_VAR}"'
     tail -n "+$((trap_line + 1))" "$src"
-  } > "$copy"
+  } >"$copy"
   chmod +x "$copy"
   reached="$tmp/converted/$name.reached"
   rm -f "$reached"
@@ -442,20 +449,20 @@ while IFS='|' read -r name args backstop; do
     fail "${name}: a \`set -u\` abort after the trap line reported a CLEAN PASS"
   elif [ "$naive_unbound" -eq 0 ]; then
     case "$backstop" in
-      exit:*)
-        if [ "$rc" != "${backstop#exit:}" ]; then
-          fail "${name}: abort exited ${rc}, expected its explicit backstop status ${backstop#exit:}"
-        else
-          pass "${name}: the reached abort reports its explicit backstop status ${rc}"
-        fi
-        ;;
-      *)
-        if ! grep -Fq -- "${backstop:-aborted before}" <<<"$err"; then
-          fail "${name}: exit ${rc}, but not through the sentinel on a bash that masks the abort: ${err}"
-        else
-          pass "${name}: the abort reports failure (exit ${rc})"
-        fi
-        ;;
+    exit:*)
+      if [ "$rc" != "${backstop#exit:}" ]; then
+        fail "${name}: abort exited ${rc}, expected its explicit backstop status ${backstop#exit:}"
+      else
+        pass "${name}: the reached abort reports its explicit backstop status ${rc}"
+      fi
+      ;;
+    *)
+      if ! grep -Fq -- "${backstop:-aborted before}" <<<"$err"; then
+        fail "${name}: exit ${rc}, but not through the sentinel on a bash that masks the abort: ${err}"
+      else
+        pass "${name}: the abort reports failure (exit ${rc})"
+      fi
+      ;;
     esac
   else
     pass "${name}: the abort reports failure (exit ${rc})"
@@ -482,7 +489,7 @@ else
     # shellcheck disable=SC2016 # Written literally into the fixture, expanded when it runs.
     printf '%s\n' '  printf reached > "$CLEANUP_TRAP_TEST_REACHED"' '  : "${CLEANUP_TRAP_TEST_UNSET_VAR}"' \
       '  spend_cases_finished=1' ')' 'echo "all assertions passed"'
-  } > "$nested"
+  } >"$nested"
   chmod +x "$nested"
   reached="$tmp/nested-spend.reached"
   rm -f "$reached"

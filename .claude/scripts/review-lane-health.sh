@@ -67,20 +67,53 @@ set -euo pipefail
 
 org="devantler-tech" since="" limit=60 stale_hours=72 now="" events_file=""
 cache_seconds=900 cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/review-lane-health" refresh=0 jobs=4
-usage() { sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() {
+  sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' >&2
+  exit 2
+}
 while [ $# -gt 0 ]; do
   case "$1" in
-    --org) org="${2:-}"; shift 2 || usage ;;
-    --since) since="${2:-}"; shift 2 || usage ;;
-    --limit) limit="${2:-}"; shift 2 || usage ;;
-    --stale-hours) stale_hours="${2:-}"; shift 2 || usage ;;
-    --now) now="${2:-}"; shift 2 || usage ;;
-    --events) events_file="${2:-}"; shift 2 || usage ;;
-    --cache-seconds) cache_seconds="${2:-}"; shift 2 || usage ;;
-    --cache-dir) cache_dir="${2:-}"; shift 2 || usage ;;
-    --refresh) refresh=1; shift ;;
-    --jobs) jobs="${2:-}"; shift 2 || usage ;;
-    *) usage ;;
+  --org)
+    org="${2:-}"
+    shift 2 || usage
+    ;;
+  --since)
+    since="${2:-}"
+    shift 2 || usage
+    ;;
+  --limit)
+    limit="${2:-}"
+    shift 2 || usage
+    ;;
+  --stale-hours)
+    stale_hours="${2:-}"
+    shift 2 || usage
+    ;;
+  --now)
+    now="${2:-}"
+    shift 2 || usage
+    ;;
+  --events)
+    events_file="${2:-}"
+    shift 2 || usage
+    ;;
+  --cache-seconds)
+    cache_seconds="${2:-}"
+    shift 2 || usage
+    ;;
+  --cache-dir)
+    cache_dir="${2:-}"
+    shift 2 || usage
+    ;;
+  --refresh)
+    refresh=1
+    shift
+    ;;
+  --jobs)
+    jobs="${2:-}"
+    shift 2 || usage
+    ;;
+  *) usage ;;
   esac
 done
 [[ "$limit" =~ ^[0-9]+$ && "$stale_hours" =~ ^[0-9]+$ && "$cache_seconds" =~ ^[0-9]+$ ]] || usage
@@ -88,7 +121,10 @@ done
 [ -n "$cache_dir" ] || usage
 [ -z "$now" ] && now="$(date -u +%s)"
 [[ "$now" =~ ^[0-9]+$ ]] || usage
-command -v jq >/dev/null || { echo "review-lane-health: jq is required — UNKNOWN" >&2; exit 2; }
+command -v jq >/dev/null || {
+  echo "review-lane-health: jq is required — UNKNOWN" >&2
+  exit 2
+}
 
 tmp="$(mktemp -d)"
 # Bash 3.2 reports a `set -u` abort to an EXIT trap as status 0, and the trap's own successful
@@ -118,7 +154,10 @@ install_cleanup() {
 }
 install_cleanup
 
-unknown() { echo "review-lane-health: UNKNOWN — $*" >&2; exit 2; }
+unknown() {
+  echo "review-lane-health: UNKNOWN — $*" >&2
+  exit 2
+}
 
 # Conditional reads (monorepo#3973). An entry is one file named by a checksum of its URL: a version
 # line, `url`, `etag`, `next` (whether its response linked a next page), `sum` (cksum of the body),
@@ -196,7 +235,10 @@ http_take() {
     # rm first: mv onto a symlink to a directory would move the body into the link's target.
     { printf '%s\nurl %s\netag %s\nnext %s\nsum %s\n' "$http_magic" "$1" "$tag" "$http_next" \
       "$(checksum <"$2")" && cat "$2"; } >"$part" && rm -f "$3" && mv -f "$part" "$3" ||
-      { rm -f "$part"; exit 1; }
+      {
+        rm -f "$part"
+        exit 1
+      }
   ) 2>/dev/null || http_unstored=$((http_unstored + 1))
 }
 
@@ -473,11 +515,15 @@ else
         umask 077
         mkdir -p "$cache_dir" && part="$(mktemp "$cache_dir/.part.XXXXXX")" || exit 1
         { printf '%s%s\n' "$cache_head" "$now" && cat "$tmp/events"; } >"$part" &&
-          mv -f "$part" "$cache_file" || { rm -f "$part"; exit 1; }
+          mv -f "$part" "$cache_file" || {
+          rm -f "$part"
+          exit 1
+        }
         # The name carries --since, which moves every day: drop what yesterday left behind.
         find "$cache_dir" -maxdepth 1 -type f \( -name '*.events' -o -name '.part.*' \) -mtime +1 \
           -exec rm -f {} + || true
-      ) 2>/dev/null; then :
+      ) 2>/dev/null; then
+        :
       else
         echo "review-lane-health: could not store the sweep in $cache_dir; the next call sweeps again" >&2
       fi
@@ -514,7 +560,8 @@ for lane in cr codex bugbot; do
   if [ "$cause" = error ] && [ -n "$ul" ]; then
     fail_epoch="$(to_epoch "$fail")" || unknown "unparseable time $fail"
     ul_epoch="$(to_epoch "$ul")" || unknown "unparseable time $ul"
-    gap=$((fail_epoch - ul_epoch)); [ "$gap" -lt 0 ] && gap=$((-gap))
+    gap=$((fail_epoch - ul_epoch))
+    [ "$gap" -lt 0 ] && gap=$((-gap))
     [ "$gap" -le 900 ] && cause=usage-limit
   fi
   fresh=0

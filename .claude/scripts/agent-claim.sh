@@ -91,7 +91,10 @@ DEFAULT_REMOTE="origin"
 DEFAULT_LEASE_HOURS=2
 REF_PREFIX="refs/heads/agent-claim"
 
-fail() { echo "agent-claim: $*" >&2; exit 2; }
+fail() {
+  echo "agent-claim: $*" >&2
+  exit 2
+}
 
 usage() {
   sed -n '/^# Usage:/,/^# Exit codes:/p' "$0" | sed 's/^# \{0,1\}//' | sed '$d'
@@ -234,10 +237,10 @@ require_pr_head_for_takeover() {
   local issue="$1" claim_tip="${2-}" live read_rc=0
   live="$(remote_pull_head "$issue" "$claim_tip")" || read_rc=$?
   case "$read_rc" in
-    0) ;;
-    3) fail "UNKNOWN — ${REMOTE} shows no pull-request head for any number, so #${issue} cannot be shown to be an issue; refusing takeover" ;;
-    4) fail "UNKNOWN — the refs ${REMOTE} listed do not show the claim tip ${claim_tip} that was just read, so the listing cannot show #${issue} is an issue either; refusing takeover" ;;
-    *) fail "UNKNOWN — could not list the refs of ${REMOTE}; refusing takeover" ;;
+  0) ;;
+  3) fail "UNKNOWN — ${REMOTE} shows no pull-request head for any number, so #${issue} cannot be shown to be an issue; refusing takeover" ;;
+  4) fail "UNKNOWN — the refs ${REMOTE} listed do not show the claim tip ${claim_tip} that was just read, so the listing cannot show #${issue} is an issue either; refusing takeover" ;;
+  *) fail "UNKNOWN — could not list the refs of ${REMOTE}; refusing takeover" ;;
   esac
   if [[ -z "$live" ]]; then
     [[ -z "$PR_HEAD" ]] ||
@@ -319,8 +322,8 @@ claim_is_stale() {
   local ts now age_hours
   ts="$(tip_committer_unix "$issue" "$tip")" || return 2
   now="$(date -u +%s)"
-  age_hours=$(( (now - ts) / 3600 ))
-  (( age_hours >= LEASE_HOURS ))
+  age_hours=$(((now - ts) / 3600))
+  ((age_hours >= LEASE_HOURS))
 }
 
 cmd_is_stale() {
@@ -337,8 +340,8 @@ cmd_is_stale() {
   local ts now age_hours
   ts="$(tip_committer_unix "$issue" "$tip")" || fail "could not read committer date for tip $tip"
   now="$(date -u +%s)"
-  age_hours=$(( (now - ts) / 3600 ))
-  if (( age_hours >= LEASE_HOURS )); then
+  age_hours=$(((now - ts) / 3600))
+  if ((age_hours >= LEASE_HOURS)); then
     echo "agent-claim: STALE — tip $tip age=${age_hours}h lease=${LEASE_HOURS}h"
     exit 0
   fi
@@ -374,7 +377,7 @@ cmd_retire() {
   err_file="$(mktemp "${TMPDIR:-/tmp}/agent-claim-retire.XXXXXX")" ||
     fail "could not create private stderr capture for retire"
   if ! git_c push --quiet --force-with-lease="refs/heads/${branch}:${expected}" \
-       "$REMOTE" ":${branch}" 2>"$err_file"; then
+    "$REMOTE" ":${branch}" 2>"$err_file"; then
     local err remaining
     err="$(<"$err_file")"
     rm -f "$err_file"
@@ -409,7 +412,7 @@ new_claim_commit() {
   claim_time="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
   if ! sha="$(GIT_AUTHOR_DATE="$claim_time" GIT_COMMITTER_DATE="$claim_time" \
     git_c_no_replace commit-tree -S "${parent}^{tree}" -p "$parent" \
-      -m "chore: agent-claim #${issue} nonce=${nonce}${record:+ ${record}}")"; then
+    -m "chore: agent-claim #${issue} nonce=${nonce}${record:+ ${record}}")"; then
     fail "could not sign the claim candidate; refusing any remote mutation"
   fi
   [[ "$sha" =~ ^[0-9a-f]{40}$ ]] ||
@@ -501,10 +504,10 @@ cmd_acquire() {
       # past the lease. Refuse takeover of a live claim.
       local stale_rc=0
       claim_is_stale "$issue" || stale_rc=$?
-      if (( stale_rc == 2 )); then
+      if ((stale_rc == 2)); then
         fail "UNKNOWN — could not verify the lease for ${branch}; refusing takeover"
       fi
-      if (( stale_rc != 0 )); then
+      if ((stale_rc != 0)); then
         echo "agent-claim: REFUSED takeover — claim is still within the ${LEASE_HOURS}h lease (tip $existing)" >&2
         exit 1
       fi
@@ -549,8 +552,8 @@ cmd_acquire() {
     # Pin deletion to the observed tip: a rival renewal or reacquisition must
     # fail closed, while a signing failure must leave the old tip untouched.
     git_c push --quiet --force-with-lease="refs/heads/${branch}:${existing}" \
-      "$REMOTE" ":${branch}" \
-      || fail "could not delete stale ${branch} before takeover (tip moved since the staleness check — another lane reacquired it; stand down)"
+      "$REMOTE" ":${branch}" ||
+      fail "could not delete stale ${branch} before takeover (tip moved since the staleness check — another lane reacquired it; stand down)"
   fi
 
   # Push WITHOUT force. Capture status ourselves — never through a pipe
@@ -696,13 +699,13 @@ api_state() {
 api_require_pr_head_for_takeover() {
   local issue="$1"
   case "$API_SUBJECT" in
-    issue)
-      [[ -z "$PR_HEAD" ]] ||
-        fail "--pr-head was given, but #${issue} is not a pull request in ${REPO}"
-      return 0
-      ;;
-    pull) ;;
-    *) fail "UNKNOWN — GitHub did not say whether #${issue} in ${REPO} is an issue or a pull request; refusing takeover" ;;
+  issue)
+    [[ -z "$PR_HEAD" ]] ||
+      fail "--pr-head was given, but #${issue} is not a pull request in ${REPO}"
+    return 0
+    ;;
+  pull) ;;
+  *) fail "UNKNOWN — GitHub did not say whether #${issue} in ${REPO} is an issue or a pull request; refusing takeover" ;;
   esac
   [[ -n "$PR_HEAD" ]] ||
     fail "#${issue} is a pull request: re-read its findings and checks at its current head, then pass --pr-head <full-sha> with --takeover"
@@ -746,11 +749,11 @@ api_new_claim_commit() {
       end' <<<"$answer" 2>/dev/null)" ||
     fail "UNKNOWN — the claim candidate read back is not a commit; nothing was published"
   case "$verdict" in
-    ok) printf '%s\n' "$sha" ;;
-    differs) fail "the claim candidate read back is not the commit that was asked for; nothing was published" ;;
-    unverified) fail "GitHub did not sign and verify the claim candidate (this transport needs a GitHub App token); nothing was published" ;;
-    clock) fail "the claim candidate's committer date is more than ${API_CLOCK_SECONDS}s from this host's clock, so its lease could not be judged; nothing was published" ;;
-    *) fail "UNKNOWN — the claim candidate could not be judged; nothing was published" ;;
+  ok) printf '%s\n' "$sha" ;;
+  differs) fail "the claim candidate read back is not the commit that was asked for; nothing was published" ;;
+  unverified) fail "GitHub did not sign and verify the claim candidate (this transport needs a GitHub App token); nothing was published" ;;
+  clock) fail "the claim candidate's committer date is more than ${API_CLOCK_SECONDS}s from this host's clock, so its lease could not be judged; nothing was published" ;;
+  *) fail "UNKNOWN — the claim candidate could not be judged; nothing was published" ;;
   esac
 }
 
@@ -817,7 +820,7 @@ api_expect() {
   for ((attempt = 1; attempt <= API_SETTLE_READS; attempt++)); do
     [[ "$attempt" -eq 1 ]] || sleep "$API_SETTLE_SECONDS"
     api_state "$issue" || return 2
-    if [[ "$API_TIP" == "$expected" || ( -n "$expected" && "$API_TIP" == "$expected"* ) ]]; then
+    if [[ "$API_TIP" == "$expected" || (-n "$expected" && "$API_TIP" == "$expected"*) ]]; then
       return 0
     fi
   done
@@ -847,7 +850,7 @@ api_cmd_acquire() {
   if [[ -n "$existing" ]]; then
     # The lease clock is the commit the swap below is pinned to, read in the
     # same answer, so no other tip's age can be judged in its place.
-    if (( ($(date -u +%s) - API_TIP_UNIX) / 3600 < LEASE_HOURS )); then
+    if ((($(date -u +%s) - API_TIP_UNIX) / 3600 < LEASE_HOURS)); then
       echo "agent-claim: REFUSED takeover — claim is still within the ${LEASE_HOURS}h lease (tip $existing)" >&2
       exit 1
     fi
@@ -920,12 +923,12 @@ api_cmd_verify() {
   [[ "$expected" =~ ^[0-9a-f]{7,40}$ ]] || fail "expected-sha looks invalid: '$expected'"
   api_expect "$issue" "$expected" || expect_rc=$?
   case "$expect_rc" in
-    0) printf '%s\n' "$API_TIP" ;;
-    1)
-      echo "agent-claim: LOST — tip ${API_TIP:-absent} is not yours (expected $expected)" >&2
-      exit 1
-      ;;
-    *) fail "UNKNOWN — could not verify $(claim_branch "$issue") in ${REPO}; retain $expected and retry" ;;
+  0) printf '%s\n' "$API_TIP" ;;
+  1)
+    echo "agent-claim: LOST — tip ${API_TIP:-absent} is not yours (expected $expected)" >&2
+    exit 1
+    ;;
+  *) fail "UNKNOWN — could not verify $(claim_branch "$issue") in ${REPO}; retain $expected and retry" ;;
   esac
 }
 
@@ -949,8 +952,8 @@ api_cmd_is_stale() {
     echo "agent-claim: no claim tip — nothing to judge stale" >&2
     exit 1
   fi
-  age_hours=$(( ($(date -u +%s) - API_TIP_UNIX) / 3600 ))
-  if (( age_hours >= LEASE_HOURS )); then
+  age_hours=$((($(date -u +%s) - API_TIP_UNIX) / 3600))
+  if ((age_hours >= LEASE_HOURS)); then
     echo "agent-claim: STALE — tip $API_TIP age=${age_hours}h lease=${LEASE_HOURS}h"
     return 0
   fi
@@ -971,17 +974,17 @@ api_cmd_retire() {
   api_move_ref "$issue" "$expected" "$ZERO_SHA" false || moved=1
   api_settle "$issue" "" "$expected" "$moved"
   case "$API_SETTLED" in
-    there) echo "agent-claim: retired ${branch} ($([[ "$moved" -eq 0 ]] && echo "was $expected" || echo "already absent"))" ;;
-    taken)
-      if [[ "$moved" -ne 0 ]]; then
-        echo "agent-claim: LOST — cannot retire ${branch}; tip $API_TIP is not the acquired tip $expected" >&2
-        exit 1
-      fi
-      # GitHub has just confirmed that the ref is at another tip, so the acquired
-      # sha is not on it: better proof that it is gone than an absent read.
-      echo "agent-claim: retired ${branch} (was $expected; another holder has claimed it since)"
-      ;;
-    *) fail "UNKNOWN — retire of ${branch} could not be confirmed; retain $expected and retry" ;;
+  there) echo "agent-claim: retired ${branch} ($([[ "$moved" -eq 0 ]] && echo "was $expected" || echo "already absent"))" ;;
+  taken)
+    if [[ "$moved" -ne 0 ]]; then
+      echo "agent-claim: LOST — cannot retire ${branch}; tip $API_TIP is not the acquired tip $expected" >&2
+      exit 1
+    fi
+    # GitHub has just confirmed that the ref is at another tip, so the acquired
+    # sha is not on it: better proof that it is gone than an absent read.
+    echo "agent-claim: retired ${branch} (was $expected; another holder has claimed it since)"
+    ;;
+  *) fail "UNKNOWN — retire of ${branch} could not be confirmed; retain $expected and retry" ;;
   esac
 }
 
@@ -1005,35 +1008,69 @@ EXPECTED_SHA=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    acquire|renew|verify|tip|retire|is-stale)
-      [[ -z "$COMMAND" ]] || fail "command already set to '$COMMAND'"
-      COMMAND="$1"; shift
-      ;;
-    --remote) REMOTE="${2-}"; REMOTE_GIVEN=1; shift 2 || fail "--remote needs a value" ;;
-    --repo-dir) REPO_DIR="${2-}"; REPO_DIR_GIVEN=1; shift 2 || fail "--repo-dir needs a value" ;;
-    --transport) TRANSPORT="${2-}"; shift 2 || fail "--transport needs a value" ;;
-    --repo) REPO="${2-}"; REPO_GIVEN=1; shift 2 || fail "--repo needs a value" ;;
-    --lease-hours) LEASE_HOURS="${2-}"; shift 2 || fail "--lease-hours needs a value" ;;
-    --takeover) TAKEOVER=1; shift ;;
-    --pr-head) PR_HEAD="${2-}"; PR_HEAD_GIVEN=1; shift 2 || fail "--pr-head needs a value" ;;
-    -h|--help) usage; exit 0 ;;
-    -*) fail "unknown flag '$1'" ;;
-    *)
-      if [[ -z "$ISSUE" ]]; then
-        ISSUE="$1"; shift
-      elif [[ ( "$COMMAND" == "renew" || "$COMMAND" == "verify" || "$COMMAND" == "retire" ) && -z "$EXPECTED_SHA" ]]; then
-        EXPECTED_SHA="$1"; shift
-      else
-        fail "unexpected argument '$1'"
-      fi
-      ;;
+  acquire | renew | verify | tip | retire | is-stale)
+    [[ -z "$COMMAND" ]] || fail "command already set to '$COMMAND'"
+    COMMAND="$1"
+    shift
+    ;;
+  --remote)
+    REMOTE="${2-}"
+    REMOTE_GIVEN=1
+    shift 2 || fail "--remote needs a value"
+    ;;
+  --repo-dir)
+    REPO_DIR="${2-}"
+    REPO_DIR_GIVEN=1
+    shift 2 || fail "--repo-dir needs a value"
+    ;;
+  --transport)
+    TRANSPORT="${2-}"
+    shift 2 || fail "--transport needs a value"
+    ;;
+  --repo)
+    REPO="${2-}"
+    REPO_GIVEN=1
+    shift 2 || fail "--repo needs a value"
+    ;;
+  --lease-hours)
+    LEASE_HOURS="${2-}"
+    shift 2 || fail "--lease-hours needs a value"
+    ;;
+  --takeover)
+    TAKEOVER=1
+    shift
+    ;;
+  --pr-head)
+    PR_HEAD="${2-}"
+    PR_HEAD_GIVEN=1
+    shift 2 || fail "--pr-head needs a value"
+    ;;
+  -h | --help)
+    usage
+    exit 0
+    ;;
+  -*) fail "unknown flag '$1'" ;;
+  *)
+    if [[ -z "$ISSUE" ]]; then
+      ISSUE="$1"
+      shift
+    elif [[ ("$COMMAND" == "renew" || "$COMMAND" == "verify" || "$COMMAND" == "retire") && -z "$EXPECTED_SHA" ]]; then
+      EXPECTED_SHA="$1"
+      shift
+    else
+      fail "unexpected argument '$1'"
+    fi
+    ;;
   esac
 done
 
-[[ -n "$COMMAND" ]] || { usage >&2; exit 2; }
+[[ -n "$COMMAND" ]] || {
+  usage >&2
+  exit 2
+}
 [[ -n "$ISSUE" ]] || fail "issue number required"
 [[ "$LEASE_HOURS" =~ ^[0-9]+$ ]] || fail "--lease-hours must be an integer"
-(( LEASE_HOURS >= DEFAULT_LEASE_HOURS )) ||
+((LEASE_HOURS >= DEFAULT_LEASE_HOURS)) ||
   fail "--lease-hours must be at least ${DEFAULT_LEASE_HOURS}; production takeover cannot shorten the safety lease"
 if [[ "$PR_HEAD_GIVEN" -eq 1 ]]; then
   [[ "$COMMAND" == "acquire" && "$TAKEOVER" -eq 1 ]] ||
@@ -1043,61 +1080,61 @@ if [[ "$PR_HEAD_GIVEN" -eq 1 ]]; then
     fail "--pr-head must be the pull request's full head SHA (got '$PR_HEAD')"
 fi
 case "$TRANSPORT" in
-  git)
-    [[ "$REPO_GIVEN" -eq 0 ]] ||
-      fail "--repo only applies to --transport api; the git transport takes --repo-dir and --remote"
-    validate_repo_dir
-    ;;
-  api)
-    # Trap 10: the repository is always named. A directory or a remote could
-    # resolve to a parent repository, so neither may stand in for the name.
-    [[ "$REPO_DIR_GIVEN" -eq 0 && "$REMOTE_GIVEN" -eq 0 ]] ||
-      fail "--transport api names its repository with --repo <owner>/<repo>; --repo-dir and --remote do not apply"
-    [[ "$REPO" =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$ && "${REPO#*/}" != "." && "${REPO#*/}" != ".." ]] ||
-      fail "--transport api needs --repo <owner>/<repo> (got '$REPO')"
-    command -v gh >/dev/null 2>&1 || fail "--transport api needs gh"
-    command -v jq >/dev/null 2>&1 || fail "--transport api needs jq"
-    ;;
-  *) fail "--transport must be git or api (got '$TRANSPORT')" ;;
+git)
+  [[ "$REPO_GIVEN" -eq 0 ]] ||
+    fail "--repo only applies to --transport api; the git transport takes --repo-dir and --remote"
+  validate_repo_dir
+  ;;
+api)
+  # Trap 10: the repository is always named. A directory or a remote could
+  # resolve to a parent repository, so neither may stand in for the name.
+  [[ "$REPO_DIR_GIVEN" -eq 0 && "$REMOTE_GIVEN" -eq 0 ]] ||
+    fail "--transport api names its repository with --repo <owner>/<repo>; --repo-dir and --remote do not apply"
+  [[ "$REPO" =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$ && "${REPO#*/}" != "." && "${REPO#*/}" != ".." ]] ||
+    fail "--transport api needs --repo <owner>/<repo> (got '$REPO')"
+  command -v gh >/dev/null 2>&1 || fail "--transport api needs gh"
+  command -v jq >/dev/null 2>&1 || fail "--transport api needs jq"
+  ;;
+*) fail "--transport must be git or api (got '$TRANSPORT')" ;;
 esac
 
 if [[ "$TRANSPORT" == "api" ]]; then
   case "$COMMAND" in
-    acquire) api_cmd_acquire "$ISSUE" ;;
-    renew)
-      [[ -n "$EXPECTED_SHA" ]] || fail "renew requires <acquired-sha>"
-      api_cmd_renew "$ISSUE" "$EXPECTED_SHA"
-      ;;
-    verify)
-      [[ -n "$EXPECTED_SHA" ]] || fail "verify requires <expected-sha>"
-      api_cmd_verify "$ISSUE" "$EXPECTED_SHA"
-      ;;
-    tip) api_cmd_tip "$ISSUE" ;;
-    retire)
-      [[ -n "$EXPECTED_SHA" ]] || fail "retire requires <acquired-sha>"
-      api_cmd_retire "$ISSUE" "$EXPECTED_SHA"
-      ;;
-    is-stale) api_cmd_is_stale "$ISSUE" ;;
-    *) fail "unknown command '$COMMAND'" ;;
+  acquire) api_cmd_acquire "$ISSUE" ;;
+  renew)
+    [[ -n "$EXPECTED_SHA" ]] || fail "renew requires <acquired-sha>"
+    api_cmd_renew "$ISSUE" "$EXPECTED_SHA"
+    ;;
+  verify)
+    [[ -n "$EXPECTED_SHA" ]] || fail "verify requires <expected-sha>"
+    api_cmd_verify "$ISSUE" "$EXPECTED_SHA"
+    ;;
+  tip) api_cmd_tip "$ISSUE" ;;
+  retire)
+    [[ -n "$EXPECTED_SHA" ]] || fail "retire requires <acquired-sha>"
+    api_cmd_retire "$ISSUE" "$EXPECTED_SHA"
+    ;;
+  is-stale) api_cmd_is_stale "$ISSUE" ;;
+  *) fail "unknown command '$COMMAND'" ;;
   esac
   exit 0
 fi
 
 case "$COMMAND" in
-  acquire) cmd_acquire "$ISSUE" ;;
-  renew)
-    [[ -n "$EXPECTED_SHA" ]] || fail "renew requires <acquired-sha>"
-    cmd_renew "$ISSUE" "$EXPECTED_SHA"
-    ;;
-  verify)
-    [[ -n "$EXPECTED_SHA" ]] || fail "verify requires <expected-sha>"
-    cmd_verify "$ISSUE" "$EXPECTED_SHA"
-    ;;
-  tip) cmd_tip "$ISSUE" ;;
-  retire)
-    [[ -n "$EXPECTED_SHA" ]] || fail "retire requires <acquired-sha>"
-    cmd_retire "$ISSUE" "$EXPECTED_SHA"
-    ;;
-  is-stale) cmd_is_stale "$ISSUE" ;;
-  *) fail "unknown command '$COMMAND'" ;;
+acquire) cmd_acquire "$ISSUE" ;;
+renew)
+  [[ -n "$EXPECTED_SHA" ]] || fail "renew requires <acquired-sha>"
+  cmd_renew "$ISSUE" "$EXPECTED_SHA"
+  ;;
+verify)
+  [[ -n "$EXPECTED_SHA" ]] || fail "verify requires <expected-sha>"
+  cmd_verify "$ISSUE" "$EXPECTED_SHA"
+  ;;
+tip) cmd_tip "$ISSUE" ;;
+retire)
+  [[ -n "$EXPECTED_SHA" ]] || fail "retire requires <acquired-sha>"
+  cmd_retire "$ISSUE" "$EXPECTED_SHA"
+  ;;
+is-stale) cmd_is_stale "$ISSUE" ;;
+*) fail "unknown command '$COMMAND'" ;;
 esac

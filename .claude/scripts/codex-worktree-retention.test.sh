@@ -23,7 +23,10 @@ fail() {
 }
 ok() { printf 'ok: %s\n' "$*"; }
 
-tmp=$(mktemp -d) || { echo 'cannot create a temp dir' >&2; exit 2; }
+tmp=$(mktemp -d) || {
+  echo 'cannot create a temp dir' >&2
+  exit 2
+}
 tests_finished=0
 # shellcheck disable=SC2329 # Invoked indirectly by the EXIT trap.
 cleanup() {
@@ -51,7 +54,7 @@ stamp=$(date -v-30d +%Y%m%d%H%M 2>/dev/null || date -d '30 days ago' +%Y%m%d%H%M
 age() { find "$1" -exec touch -h -t "$stamp" {} + 2>/dev/null; }
 
 # Stub lsof: prints `n<path>` for every line of $bin/open, or fails when $bin/lsof-fail exists.
-cat > "${bin}/lsof" <<EOF
+cat >"${bin}/lsof" <<EOF
 #!/bin/sh
 [ -e '${bin}/lsof-fail' ] && exit 1
 printf 'p1\nn/dev/null\n'
@@ -60,7 +63,7 @@ exit 0
 EOF
 # Stub gh: answers `pr list ... --head <branch>` with 1 for branches listed in $bin/prs, 0
 # otherwise, or fails when $bin/gh-fail exists.
-cat > "${bin}/gh" <<EOF
+cat >"${bin}/gh" <<EOF
 #!/bin/sh
 [ -e '${bin}/gh-fail' ] && exit 1
 branch=''
@@ -78,7 +81,7 @@ run() {
 remote="${tmp}/remote.git"
 git init -q --bare -b main "$remote" || exit 2
 seed="${tmp}/seed"
-git init -q -b main "$seed" && printf 'readme\n' > "$seed/README" && git -C "$seed" add README &&
+git init -q -b main "$seed" && printf 'readme\n' >"$seed/README" && git -C "$seed" add README &&
   git -C "$seed" commit -q -m init &&
   git -C "$seed" remote add origin "$remote" && git -C "$seed" push -q origin main || exit 2
 git -C "$seed" remote set-url origin "https://github.com/devantler-tech/fixture.git" || exit 2
@@ -96,29 +99,29 @@ dirty="${root}/dirty"       # an uncommitted change: kept
 ahead="${root}/ahead"       # a commit no remote has: kept
 open_pr="${root}/open-pr"   # on the branch of an open pull request: kept
 codex_noise="${root}/noise" # only Codex's own .codex/ tool folder untracked: removed
-side="${root}/side"           # unpushed work on a branch that is not checked out: kept
-stashed="${root}/stashed"     # work only in a stash: kept
-hidden="${root}/hidden"       # an untracked file hidden by status.showUntrackedFiles=no: kept
-assumed="${root}/assumed"     # an edit hidden by assume-unchanged: kept
-locked="${root}/locked"       # a linked worktree protected by git worktree lock: kept
-anchor="${root}/anchor"       # a clean clone whose repository holds a worktree in another folder: kept
-borrower="${root}/borrower"   # that linked worktree, with a commit no remote has: kept
+side="${root}/side"         # unpushed work on a branch that is not checked out: kept
+stashed="${root}/stashed"   # work only in a stash: kept
+hidden="${root}/hidden"     # an untracked file hidden by status.showUntrackedFiles=no: kept
+assumed="${root}/assumed"   # an edit hidden by assume-unchanged: kept
+locked="${root}/locked"     # a linked worktree protected by git worktree lock: kept
+anchor="${root}/anchor"     # a clean clone whose repository holds a worktree in another folder: kept
+borrower="${root}/borrower" # that linked worktree, with a commit no remote has: kept
 mkdir -p "$idle/sub" "$young" "$held" || exit 2
-printf 'x\n' > "$idle/sub/file"
-printf 'x\n' > "$young/old" && printf 'x\n' > "$held/file"
+printf 'x\n' >"$idle/sub/file"
+printf 'x\n' >"$young/old" && printf 'x\n' >"$held/file"
 clone_into "$clean" && clone_into "$dirty" && clone_into "$ahead" && clone_into "$open_pr" &&
   clone_into "$codex_noise" || exit 2
-printf 'change\n' > "$dirty/repo/new-file"
+printf 'change\n' >"$dirty/repo/new-file"
 git -C "$ahead/repo" commit -q --allow-empty -m local || exit 2
 git -C "$open_pr/repo" switch -q -c codex/feature-1 || exit 2
 git -C "$open_pr/repo" update-ref refs/remotes/origin/codex/feature-1 HEAD || exit 2
-mkdir -p "$codex_noise/repo/.codex" && printf 'x\n' > "$codex_noise/repo/.codex/state"
+mkdir -p "$codex_noise/repo/.codex" && printf 'x\n' >"$codex_noise/repo/.codex/state"
 clone_into "$side" && clone_into "$stashed" && clone_into "$hidden" && clone_into "$assumed" || exit 2
 git -C "$side/repo" switch -q -c side && git -C "$side/repo" commit -q --allow-empty -m side &&
   git -C "$side/repo" switch -q main || exit 2
-printf 'edit\n' >> "$stashed/repo/README" && git -C "$stashed/repo" stash -q || exit 2
-git -C "$hidden/repo" config status.showUntrackedFiles no && printf 'x\n' > "$hidden/repo/authored" || exit 2
-git -C "$assumed/repo" update-index --assume-unchanged README && printf 'edit\n' >> "$assumed/repo/README" || exit 2
+printf 'edit\n' >>"$stashed/repo/README" && git -C "$stashed/repo" stash -q || exit 2
+git -C "$hidden/repo" config status.showUntrackedFiles no && printf 'x\n' >"$hidden/repo/authored" || exit 2
+git -C "$assumed/repo" update-index --assume-unchanged README && printf 'edit\n' >>"$assumed/repo/README" || exit 2
 lock_repo="${tmp}/lock-main"
 git clone -q "$remote" "$lock_repo" && mkdir -p "$locked" &&
   git -C "$lock_repo" worktree add -q --detach "$locked/repo" main &&
@@ -126,12 +129,12 @@ git clone -q "$remote" "$lock_repo" && mkdir -p "$locked" &&
 clone_into "$anchor" && mkdir -p "$borrower" &&
   git -C "$anchor/repo" worktree add -q --detach "$borrower/repo" main &&
   git -C "$borrower/repo" commit -q --allow-empty -m borrowed || exit 2
-printf 'codex/feature-1\n' > "${bin}/prs"
-printf '%s\n' "$held" > "${bin}/open"
+printf 'codex/feature-1\n' >"${bin}/prs"
+printf '%s\n' "$held" >"${bin}/open"
 kept_work_dirs="$dirty $ahead $open_pr $side $stashed $hidden $assumed $locked $anchor $borrower"
 # shellcheck disable=SC2086 # A fixed list of paths without spaces.
 for d in "$idle" "$young" "$held" "$clean" "$codex_noise" $kept_work_dirs; do age "$d"; done
-printf 'x\n' > "$young/new"
+printf 'x\n' >"$young/new"
 
 # 1. A dry run reports exactly the removable folders and deletes nothing.
 out=$(run dry-run)
@@ -161,7 +164,7 @@ out=$(run dry-run)
 grep -qF "would remove ${clean} " <<<"$out" || fail "2: a first dry run made the clean clone look recent: $out"
 
 # 3. A failed open-file list removes nothing and is UNKNOWN.
-: > "${bin}/lsof-fail"
+: >"${bin}/lsof-fail"
 out=$(run apply)
 rc=$?
 rm -f "${bin}/lsof-fail"
@@ -169,7 +172,7 @@ rm -f "${bin}/lsof-fail"
 [ -d "$idle" ] && [ -d "$clean" ] || fail '3: a folder was removed although the open-file list failed'
 
 # 4. A failed pull-request lookup keeps the folder whose branch it could not check, and is UNKNOWN.
-: > "${bin}/gh-fail"
+: >"${bin}/gh-fail"
 out=$(run dry-run)
 rc=$?
 rm -f "${bin}/gh-fail"
@@ -178,9 +181,9 @@ grep -qF "UNKNOWN: a checkout under ${open_pr} could not be judged; kept" <<<"$o
   fail "4: the folder with an unchecked branch was not kept as UNKNOWN: $out"
 
 # 5. Usage errors: a too-short age, a bad mode, and a root that is a symbolic link.
-run apply 6 > /dev/null
+run apply 6 >/dev/null
 [ $? -eq 2 ] || fail '5: an age below 7 days was not refused'
-run remove > /dev/null
+run remove >/dev/null
 [ $? -eq 2 ] || fail '5: an unknown mode was not refused'
 linked="${tmp}/linked-home"
 mkdir -p "$linked" && ln -s "$root" "${linked}/worktrees"
@@ -191,7 +194,7 @@ out=$(CODEX_WORKTREE_RETENTION_HOME="$linked" CODEX_WORKTREE_RETENTION_LSOF="${b
 
 # 6. A task folder that is a symbolic link is never followed or removed.
 target="${tmp}/elsewhere"
-mkdir -p "$target" && printf 'x\n' > "$target/file" && age "$target"
+mkdir -p "$target" && printf 'x\n' >"$target/file" && age "$target"
 ln -s "$target" "${root}/link"
 touch -h -t "$stamp" "${root}/link"
 
@@ -231,9 +234,12 @@ for t in /bin/* /usr/bin/*; do
   [ "${t##*/}" = gh ] || ln -sf "$t" "${tools}/${t##*/}"
 done
 for t in git bash; do ln -sf "$(command -v "$t")" "${tools}/${t}"; done
-(PATH=$tools; command -v gh > /dev/null 2>&1) && fail '9: the fixture PATH still holds gh'
+(
+  PATH=$tools
+  command -v gh >/dev/null 2>&1
+) && fail '9: the fixture PATH still holds gh'
 copy="${tmp}/retention-copy.sh"
-sed -e "s#/opt/homebrew/bin/gh#${tmp}/brew/gh#" -e "s#/usr/local/bin/gh#${tmp}/local/gh#" "$impl" > "$copy"
+sed -e "s#/opt/homebrew/bin/gh#${tmp}/brew/gh#" -e "s#/usr/local/bin/gh#${tmp}/local/gh#" "$impl" >"$copy"
 grep -qF "${tmp}/brew/gh ${tmp}/local/gh" "$copy" || fail '9: the fallback folders were not swapped'
 home9="${tmp}/home9"
 run9() {
@@ -271,8 +277,8 @@ out=$(run9 PATH="${tmp}/pathgh:${tools}")
 [ $? -eq 0 ] && [ ! -e "${home9}/worktrees/branch" ] || fail "9: gh on PATH was not used: $out"
 # The found gh is really asked: an open pull request on the branch still keeps the folder.
 cp "${bin}/gh" "${tmp}/brew/gh"
-cp "${bin}/prs" "${tmp}/prs.saved" 2>/dev/null || : > "${tmp}/prs.saved"
-printf 'main\n' > "${bin}/prs"
+cp "${bin}/prs" "${tmp}/prs.saved" 2>/dev/null || : >"${tmp}/prs.saved"
+printf 'main\n' >"${bin}/prs"
 fixture9
 out=$(run9)
 [ $? -eq 0 ] && [ -d "${home9}/worktrees/branch" ] || fail "9: an open pull request did not keep the folder: $out"

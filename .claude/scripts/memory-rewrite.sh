@@ -64,22 +64,49 @@ fail_content() {
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --file) file="${2-}"; shift 2 || fail_usage "--file needs a path" ;;
-    --from) from="${2-}"; shift 2 || fail_usage "--from needs a path" ;;
-    --stdin) stdin=1; shift ;;
-    --keep-through) keep_through="${2-}"; shift 2 || fail_usage "--keep-through needs a line number" ;;
-    --suffix) suffix="${2-}"; shift 2 || fail_usage "--suffix needs a path" ;;
-    --allow-shrink) allow_shrink=1; shift ;;
-    --max-shrink-pct) max_shrink_pct="${2-}"; shift 2 || fail_usage "--max-shrink-pct needs an integer" ;;
-    --backup-dir) backup_dir="${2-}"; shift 2 || fail_usage "--backup-dir needs a path" ;;
-    --expected-sha256)
-      [[ -z "$expected_digest" ]] || fail_usage "--expected-sha256 must not be repeated"
-      expected_digest="${2-}"
-      [[ "$expected_digest" =~ ^[a-f0-9]{64}$ ]] || fail_usage "--expected-sha256 needs 64 lowercase hex characters"
-      shift 2
-      ;;
-    -h|--help) usage; exit 0 ;;
-    *) fail_usage "unknown argument '$1'" ;;
+  --file)
+    file="${2-}"
+    shift 2 || fail_usage "--file needs a path"
+    ;;
+  --from)
+    from="${2-}"
+    shift 2 || fail_usage "--from needs a path"
+    ;;
+  --stdin)
+    stdin=1
+    shift
+    ;;
+  --keep-through)
+    keep_through="${2-}"
+    shift 2 || fail_usage "--keep-through needs a line number"
+    ;;
+  --suffix)
+    suffix="${2-}"
+    shift 2 || fail_usage "--suffix needs a path"
+    ;;
+  --allow-shrink)
+    allow_shrink=1
+    shift
+    ;;
+  --max-shrink-pct)
+    max_shrink_pct="${2-}"
+    shift 2 || fail_usage "--max-shrink-pct needs an integer"
+    ;;
+  --backup-dir)
+    backup_dir="${2-}"
+    shift 2 || fail_usage "--backup-dir needs a path"
+    ;;
+  --expected-sha256)
+    [[ -z "$expected_digest" ]] || fail_usage "--expected-sha256 must not be repeated"
+    expected_digest="${2-}"
+    [[ "$expected_digest" =~ ^[a-f0-9]{64}$ ]] || fail_usage "--expected-sha256 needs 64 lowercase hex characters"
+    shift 2
+    ;;
+  -h | --help)
+    usage
+    exit 0
+    ;;
+  *) fail_usage "unknown argument '$1'" ;;
   esac
 done
 
@@ -134,7 +161,7 @@ if [[ -n "$from" ]]; then
   [[ -f "$from" ]] || fail_usage "--from file not found: $from"
   cp "$from" "$new_path"
 elif [[ "$stdin" -eq 1 ]]; then
-  cat > "$new_path"
+  cat >"$new_path"
 else
   # Assemble: lines 1..N of the target + suffix. Bound must be a positive integer —
   # this is the empty-grep failure mode made explicit.
@@ -156,18 +183,18 @@ else
   fi
   [[ -n "$suffix" ]] || fail_usage "--keep-through requires --suffix"
   [[ -f "$suffix" ]] || fail_usage "--suffix file not found: $suffix"
-  target_lines="$(wc -l < "$file" | tr -d '[:space:]')"
+  target_lines="$(wc -l <"$file" | tr -d '[:space:]')"
   if [[ "$keep_through" -gt "$target_lines" ]]; then
     fail_usage "--keep-through $keep_through exceeds file line count $target_lines"
   fi
   {
     sed -n "1,${keep_through}p" "$file"
     cat "$suffix"
-  } > "$new_path"
+  } >"$new_path"
 fi
 
-old_bytes="$(wc -c < "$file" | tr -d '[:space:]')"
-new_bytes="$(wc -c < "$new_path" | tr -d '[:space:]')"
+old_bytes="$(wc -c <"$file" | tr -d '[:space:]')"
+new_bytes="$(wc -c <"$new_path" | tr -d '[:space:]')"
 
 if [[ "$new_bytes" -eq 0 ]]; then
   fail_content "refused empty rebuild of $file (new content is 0 bytes); target untouched"
@@ -175,7 +202,7 @@ fi
 
 if [[ "$allow_shrink" -eq 0 ]]; then
   # Keep at least (100 - max_shrink_pct)% of the original size.
-  min_bytes=$(( old_bytes * (100 - max_shrink_pct) / 100 ))
+  min_bytes=$((old_bytes * (100 - max_shrink_pct) / 100))
   # Always require at least 1 byte when old was non-empty (covered above).
   if [[ "$old_bytes" -gt 0 && "$new_bytes" -lt "$min_bytes" ]]; then
     fail_content "refused drastic shrink of $file: new=${new_bytes}B old=${old_bytes}B (below $((100 - max_shrink_pct))% keep); re-run with --allow-shrink if intentional"

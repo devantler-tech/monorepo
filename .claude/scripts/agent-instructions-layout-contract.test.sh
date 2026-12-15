@@ -45,8 +45,8 @@ trap cleanup EXIT
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 contract_text="${repo_root}/.claude/scripts/contract-text.sh"
 
-ROOT_BUDGET_BYTES=29696   # 29 KiB: leaves room under Codex's 32 KiB for a nested AGENTS.md
-CODEX_DOC_MAX_BYTES=32768 # Codex `project_doc_max_bytes` default
+ROOT_BUDGET_BYTES=29696     # 29 KiB: leaves room under Codex's 32 KiB for a nested AGENTS.md
+CODEX_DOC_MAX_BYTES=32768   # Codex `project_doc_max_bytes` default
 REQUIRED_HEADROOM_BYTES=500 # Keep a usable editing margin below both limits (#3986).
 CLAUDE_SHIM=$'# Claude Code instructions\n\n@AGENTS.md'
 
@@ -82,7 +82,10 @@ anchors() {
   awk '
     /^[[:space:]]*```/ { fence = !fence; next }
     !fence && /^#{1,6} / { sub(/^#+ /, ""); print }
-  ' "$1" | while IFS= read -r heading; do slug "${heading}"; printf '\n'; done
+  ' "$1" | while IFS= read -r heading; do
+    slug "${heading}"
+    printf '\n'
+  done
 }
 
 # resolve_rel <dir> <relative-path> — the repository-relative path a link from <dir> points at, with
@@ -96,12 +99,19 @@ resolve_rel() {
   IFS=/ read -r -a rel <<<"$2"
   for segment in "${rel[@]}"; do
     case "${segment}" in
-      '' | .) ;;
-      ..) [ "${#parts[@]}" -gt 0 ] || return 1; unset 'parts[${#parts[@]}-1]'; parts=("${parts[@]+"${parts[@]}"}") ;;
-      *) parts+=("${segment}") ;;
+    '' | .) ;;
+    ..)
+      [ "${#parts[@]}" -gt 0 ] || return 1
+      unset 'parts[${#parts[@]}-1]'
+      parts=("${parts[@]+"${parts[@]}"}")
+      ;;
+    *) parts+=("${segment}") ;;
     esac
   done
-  joined="$(IFS=/; printf '%s' "${parts[*]+"${parts[*]}"}")"
+  joined="$(
+    IFS=/
+    printf '%s' "${parts[*]+"${parts[*]}"}"
+  )"
   printf '%s' "${joined:-.}"
 }
 
@@ -118,10 +128,10 @@ in_unpopulated_submodule() {
   while read -r key sm; do
     [ -n "${key}" ] && [ -n "${sm}" ] || continue
     case "${path}" in
-      "${sm}" | "${sm}"/*)
-        [ -e "${root}/${sm}/.git" ] && return 1
-        return 0
-        ;;
+    "${sm}" | "${sm}"/*)
+      [ -e "${root}/${sm}/.git" ] && return 1
+      return 0
+      ;;
     esac
   done <<<"${registered}"
   return 1
@@ -133,7 +143,10 @@ in_unpopulated_submodule() {
 nested_agents() {
   local listing
   listing="$(git -C "$1" ls-files --cached --others --exclude-standard -- ':(glob)**/AGENTS.md')" ||
-    { echo "cannot list nested AGENTS.md files under $1" >&2; return 2; }
+    {
+      echo "cannot list nested AGENTS.md files under $1" >&2
+      return 2
+    }
   printf '%s\n' "${listing}" | grep -v '^AGENTS\.md$' | LC_ALL=C sort -u || true
 }
 
@@ -141,17 +154,32 @@ nested_agents() {
 # violation and returns 1, or returns 0.
 check_layout() {
   local root="$1" agents="$1/AGENTS.md" size nested nested_list files file dir target path anchor anchor_list chain_size chain_dir submodule_status
-  [ -r "${agents}" ] || { echo "cannot read ${agents}"; return 1; }
+  [ -r "${agents}" ] || {
+    echo "cannot read ${agents}"
+    return 1
+  }
   core_discovery_rule "${agents}" ||
-    { echo "empty-discovery completeness rule is missing from the always-on Non-negotiables core"; return 1; }
-  nested_list="$(nested_agents "${root}")" || { echo "cannot list the nested AGENTS.md files"; return 1; }
+    {
+      echo "empty-discovery completeness rule is missing from the always-on Non-negotiables core"
+      return 1
+    }
+  nested_list="$(nested_agents "${root}")" || {
+    echo "cannot list the nested AGENTS.md files"
+    return 1
+  }
 
   # 1. budgets
   size="$(wc -c <"${agents}" | tr -d ' ')"
   [ "${size}" -le "${ROOT_BUDGET_BYTES}" ] ||
-    { echo "root AGENTS.md is ${size} B, over its ${ROOT_BUDGET_BYTES} B budget — move procedures, evidence and edge cases into a guide"; return 1; }
+    {
+      echo "root AGENTS.md is ${size} B, over its ${ROOT_BUDGET_BYTES} B budget — move procedures, evidence and edge cases into a guide"
+      return 1
+    }
   [ "${size}" -le "$((ROOT_BUDGET_BYTES - REQUIRED_HEADROOM_BYTES))" ] ||
-    { echo "root AGENTS.md leaves less than 500 B headroom below its ${ROOT_BUDGET_BYTES} B budget — move topic detail into .claude/guides/definition-surfaces.md or its owning guide in the AGENTS.md index"; return 1; }
+    {
+      echo "root AGENTS.md leaves less than 500 B headroom below its ${ROOT_BUDGET_BYTES} B budget — move topic detail into .claude/guides/definition-surfaces.md or its owning guide in the AGENTS.md index"
+      return 1
+    }
   while IFS= read -r nested; do
     [ -n "${nested}" ] || continue
     # Codex concatenates every AGENTS.md from the root down to the working directory, so the budget
@@ -165,33 +193,58 @@ check_layout() {
       chain_dir="$(dirname "${chain_dir}")"
     done
     [ "${chain_size}" -le "${CODEX_DOC_MAX_BYTES}" ] ||
-      { echo "the AGENTS.md chain down to ${nested} is ${chain_size} B, over Codex's ${CODEX_DOC_MAX_BYTES} B default — Codex would truncate it"; return 1; }
+      {
+        echo "the AGENTS.md chain down to ${nested} is ${chain_size} B, over Codex's ${CODEX_DOC_MAX_BYTES} B default — Codex would truncate it"
+        return 1
+      }
     [ "${chain_size}" -le "$((CODEX_DOC_MAX_BYTES - REQUIRED_HEADROOM_BYTES))" ] ||
-      { echo "the AGENTS.md chain down to ${nested} leaves less than 500 B headroom below Codex's ${CODEX_DOC_MAX_BYTES} B limit — move topic detail into .claude/guides/tool-call-discipline.md or its owning guide in the AGENTS.md index"; return 1; }
+      {
+        echo "the AGENTS.md chain down to ${nested} leaves less than 500 B headroom below Codex's ${CODEX_DOC_MAX_BYTES} B limit — move topic detail into .claude/guides/tool-call-discipline.md or its owning guide in the AGENTS.md index"
+        return 1
+      }
     # 2. Claude shim beside every nested AGENTS.md
     if [ -e "${root}/CLAUDE.md" ]; then
       [ "$(cat "${root}/$(dirname "${nested}")/CLAUDE.md" 2>/dev/null)" = "${CLAUDE_SHIM}" ] ||
-        { echo "${nested} has no CLAUDE.md shim containing only its heading and AGENTS.md import"; return 1; }
+        {
+          echo "${nested} has no CLAUDE.md shim containing only its heading and AGENTS.md import"
+          return 1
+        }
     fi
   done <<<"${nested_list}"
   if [ -e "${root}/CLAUDE.md" ]; then
     [ "$(cat "${root}/CLAUDE.md")" = "${CLAUDE_SHIM}" ] ||
-      { echo "root CLAUDE.md must contain only its heading and AGENTS.md import"; return 1; }
+      {
+        echo "root CLAUDE.md must contain only its heading and AGENTS.md import"
+        return 1
+      }
   fi
 
   # 3. index ↔ guides
-  files="$("${contract_text}" --files --root "${root}" 2>&1)" || { echo "${files}"; return 1; }
+  files="$("${contract_text}" --files --root "${root}" 2>&1)" || {
+    echo "${files}"
+    return 1
+  }
   # The assembled text is what the multi-guide contract tests read, so it must be exactly the root
   # followed by each indexed guide — a helper that silently dropped a guide would pass every presence
   # check that happens to be satisfied elsewhere.
   local expected actual listed
-  expected="$(cat "${agents}"; while IFS= read -r listed; do
-    [ "${listed}" = AGENTS.md ] && continue
-    printf '\n'; cat "${root}/${listed}"
-  done <<<"${files}")"
-  actual="$("${contract_text}" --root "${root}")" || { echo "contract-text.sh failed to print the contract"; return 1; }
+  expected="$(
+    cat "${agents}"
+    while IFS= read -r listed; do
+      [ "${listed}" = AGENTS.md ] && continue
+      printf '\n'
+      cat "${root}/${listed}"
+    done <<<"${files}"
+  )"
+  actual="$("${contract_text}" --root "${root}")" || {
+    echo "contract-text.sh failed to print the contract"
+    return 1
+  }
   [ "${actual}" = "${expected}" ] ||
-    { echo "contract-text.sh does not print exactly AGENTS.md followed by every indexed guide"; return 1; }
+    {
+      echo "contract-text.sh does not print exactly AGENTS.md followed by every indexed guide"
+      return 1
+    }
 
   # 4. sections resolved by name must stay in the root
   local heading
@@ -200,7 +253,10 @@ check_layout() {
     '### Spend contract' '### Agent definition locations' '### Authority model' '## Agent guides' \
     '## Review guidelines'; do
     grep -q "^${heading}" "${agents}" ||
-      { echo "root AGENTS.md lost its '${heading}' section, which another tool resolves by name"; return 1; }
+      {
+        echo "root AGENTS.md lost its '${heading}' section, which another tool resolves by name"
+        return 1
+      }
   done
   # 5. links and anchors in every instruction file
   while IFS= read -r file; do
@@ -208,7 +264,7 @@ check_layout() {
     dir="$(dirname "${file}")"
     while IFS= read -r target; do
       case "${target}" in
-        http://* | https://* | mailto:* | …) continue ;;
+      http://* | https://* | mailto:* | …) continue ;;
       esac
       path="${target%%#*}"
       anchor=""
@@ -217,15 +273,21 @@ check_layout() {
         path="${file}"
       else
         path="$(resolve_rel "${dir}" "${path}")" ||
-          { echo "${file} links to ${target}, which leaves the repository"; return 1; }
+          {
+            echo "${file} links to ${target}, which leaves the repository"
+            return 1
+          }
       fi
       # A link into an unpopulated submodule cannot be checked here; the submodule owns that file.
       if [ ! -e "${root}/${path}" ]; then
         submodule_status=0
         in_unpopulated_submodule "${root}" "${path}" || submodule_status=$?
         case "${submodule_status}" in
-          0) continue ;;
-          2) echo "cannot read ${root}/.gitmodules to tell which link targets live in submodules"; return 1 ;;
+        0) continue ;;
+        2)
+          echo "cannot read ${root}/.gitmodules to tell which link targets live in submodules"
+          return 1
+          ;;
         esac
         echo "${file} links to ${target}, which does not exist"
         return 1
@@ -235,7 +297,10 @@ check_layout() {
         # Captured first: piping into `grep -q` under pipefail fails whenever grep exits early.
         anchor_list="$(anchors "${path}")"
         grep -Fxq -- "${anchor}" <<<"${anchor_list}" ||
-          { echo "${file} links to ${target}, but that file has no such heading"; return 1; }
+          {
+            echo "${file} links to ${target}, but that file has no such heading"
+            return 1
+          }
       fi
     done < <(awk '
       /^[[:space:]]*```/ { fence = !fence; next }
@@ -277,8 +342,8 @@ expect_failure() { # <label> <expected substring>
     fail "negative control '$1' passed — the property it mutates is unguarded"
   fi
   case "${out}" in
-    *"$2"*) echo "ok   negative control: $1" ;;
-    *) fail "negative control '$1' failed for the wrong reason: ${out}" ;;
+  *"$2"*) echo "ok   negative control: $1" ;;
+  *) fail "negative control '$1' failed for the wrong reason: ${out}" ;;
   esac
 }
 
@@ -327,7 +392,7 @@ fixture
 mkdir -p "${scratch}/repo/.claude/scripts/deep"
 printf '# Deep instructions\n' >"${scratch}/repo/.claude/scripts/deep/AGENTS.md"
 printf '%s\n' "${CLAUDE_SHIM}" >"${scratch}/repo/.claude/scripts/deep/CLAUDE.md"
-fixture_parent_size="$(( $(wc -c <"${scratch}/repo/AGENTS.md") + $(wc -c <"${scratch}/repo/.claude/scripts/AGENTS.md") ))"
+fixture_parent_size="$(($(wc -c <"${scratch}/repo/AGENTS.md") + $(wc -c <"${scratch}/repo/.claude/scripts/AGENTS.md")))"
 pad_fixture_to "${scratch}/repo/.claude/scripts/deep/AGENTS.md" "$((CODEX_DOC_MAX_BYTES - 499 - fixture_parent_size))"
 expect_failure "three-level chain with only 499 bytes spare" "less than 500 B headroom"
 

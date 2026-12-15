@@ -40,9 +40,18 @@ SUMMARY=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --summary) SUMMARY=1; shift ;;
-    -h|--help) sed -n '2,35p' "$0"; exit 0 ;;
-    *) echo "board-flow-fields: unknown argument (value not echoed)" >&2; exit 2 ;;
+  --summary)
+    SUMMARY=1
+    shift
+    ;;
+  -h | --help)
+    sed -n '2,35p' "$0"
+    exit 0
+    ;;
+  *)
+    echo "board-flow-fields: unknown argument (value not echoed)" >&2
+    exit 2
+    ;;
   esac
 done
 

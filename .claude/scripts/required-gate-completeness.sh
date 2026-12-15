@@ -66,11 +66,27 @@ usage() {
 repo="" base="" head="" input=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --repo) [ "$#" -ge 2 ] || usage; repo="$2"; shift 2 ;;
-    --base) [ "$#" -ge 2 ] || usage; base="$2"; shift 2 ;;
-    --head) [ "$#" -ge 2 ] || usage; head="$2"; shift 2 ;;
-    --input) [ "$#" -ge 2 ] || usage; input="$2"; shift 2 ;;
-    *) usage ;;
+  --repo)
+    [ "$#" -ge 2 ] || usage
+    repo="$2"
+    shift 2
+    ;;
+  --base)
+    [ "$#" -ge 2 ] || usage
+    base="$2"
+    shift 2
+    ;;
+  --head)
+    [ "$#" -ge 2 ] || usage
+    head="$2"
+    shift 2
+    ;;
+  --input)
+    [ "$#" -ge 2 ] || usage
+    input="$2"
+    shift 2
+    ;;
+  *) usage ;;
   esac
 done
 
