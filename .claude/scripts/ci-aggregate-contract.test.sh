@@ -118,7 +118,7 @@ $jobs.status as $status |
 ($status.steps[0].with["job-results"]) as $results |
 ($reader | type == "object") and
 ($reader | keys == ["name", "needs", "permissions", "runs-on", "steps", "timeout-minutes"]) and
-$reader["runs-on"] == "ubuntu-latest" and
+$reader["runs-on"] == "ubuntu-24.04-arm" and
 $reader["timeout-minutes"] == 10 and
 $reader.permissions == {actions:"read"} and
 ($reader.needs | type == "array" and length > 0) and
@@ -135,6 +135,7 @@ $reader.steps[0].with == {
   "job-results":"success"
 } and
 $status.permissions == {} and
+$status["runs-on"] == "ubuntu-24.04-arm" and
 $status.if == "always()" and
 ($status.needs | map(select(. == "workflow-startup")) | length) == 1 and
 ($status.needs | map(select(. == "affected-plan")) | length) == 1 and
@@ -163,6 +164,7 @@ jq -e -f "$tmp/startup.jq" "$tmp/startup.json" >/dev/null ||
   fail "read-only startup inspection and affected tests must gate the credential-free aggregate"
 for mutation in \
   'del(.jobs["workflow-startup"])' \
+  '.jobs["workflow-startup"]["runs-on"] = "ubuntu-latest"' \
   '.jobs["workflow-startup"].needs = ["changes"]' \
   '.jobs["workflow-startup"].if = "success()"' \
   '.jobs["workflow-startup"].permissions.contents = "read"' \
@@ -178,6 +180,7 @@ for mutation in \
   'del(.jobs["affected-plan"].outputs.matrix)' \
   '(.jobs["affected-plan"].steps[] | select(.id == "affected"))."continue-on-error" = true' \
   '.jobs.status.permissions.actions = "read"' \
+  '.jobs.status["runs-on"] = "ubuntu-latest"' \
   '.jobs.status.needs |= map(select(. != "affected-tests"))' \
   '.jobs.status.needs |= map(select(. != "workflow-startup"))' \
   '.jobs.status.steps[0].with["job-results"] |= (split("\n") | map(select(contains("==") | not)) | join("\n"))' \

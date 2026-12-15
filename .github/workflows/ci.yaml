@@ -1233,7 +1233,7 @@ jobs:
   # No checkout or candidate code receives this narrowly scoped token.
   workflow-startup:
     name: Check workflow startup
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     needs:
       - affected-plan
@@ -1292,6 +1292,7 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           SHARD: ${{ matrix.shard }}
+          AGENT_TELEMETRY_TEST_WORKERS: "4"
         run: |
           if [ "${SHARD}" -eq 0 ]; then
             echo 'No affected test suites on either OS'
@@ -1304,7 +1305,7 @@ jobs:
 
   status:
     name: "CI - Required Checks"
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     if: always()
     needs:
       - affected-plan
