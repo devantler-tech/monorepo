@@ -9,6 +9,7 @@ cleanup() {
   local status=$?
   rm -rf -- "$tmp" || status=1
   if ((finished == 0 && status == 0)); then
+    echo "Go module lint test aborted before finishing" >&2
     status=1
   fi
   exit "$status"
