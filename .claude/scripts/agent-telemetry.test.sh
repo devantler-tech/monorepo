@@ -3,6 +3,7 @@
 # test-inputs: .claude/plugin-consumption/agent-instances.json
 # test-inputs: .claude/scripts/agent-telemetry-outcome-scope.test.sh
 # test-inputs: .claude/scripts/kagent-lane-runs.sh .claude/scripts/prod-kube-context.sh
+# test-inputs: .claude/scripts/test-partitions.sh
 # test-inputs: .github/workflows/ci.yaml AGENTS.md
 # test-timeout-seconds: 1800
 # Full synthetic security and failure fixtures took 1508 seconds on the busy Mac (#4160).
@@ -10,8 +11,9 @@
 #
 # Runs against synthetic fixtures in an isolated temp HOME, so the tests neither
 # read the real agent corpus nor depend on whatever happens to be in it today.
-# With no arguments, run every case in source order. The partition runner uses
-# --list-cases and --run-cases <expected> <receipt> to divide that same registry.
+# With no arguments, run every case in source order unless CI sets
+# AGENT_TELEMETRY_TEST_WORKERS. The partition runner divides the same registry
+# using --list-cases and --run-cases <expected> <receipt>.
 # Use --registry-only to run just the CLI and outcome registry checks.
 set -uo pipefail
 # A Git hook can export these; each would redirect every fixture command into
@@ -14564,6 +14566,12 @@ run_suite() {
     fi
   fi
 }
+
+if [ "$#" -eq 0 ] && [ -n "${AGENT_TELEMETRY_TEST_WORKERS:-}" ]; then
+  # Keep the existing affected-test job and deadline on both operating systems.
+  exec "$BASH" "$SCRIPT_DIR/test-partitions.sh" --suite "$SCRIPT_DIR/agent-telemetry.test.sh" \
+    --jobs "$AGENT_TELEMETRY_TEST_WORKERS"
+fi
 
 run_suite "$@"
 if [ "${1-}" != --registry-only ]; then echo "──────────────────────────────"; fi
