@@ -50,6 +50,7 @@
 #   acquire: 0 this owner holds the lock — post the request
 #            1 another owner holds a live lock — do not post; move to the next rung-1 item
 #            2 unknown (usage error, failed API read) — do not post
+#            3 ineligible for the portfolio's individual Bugbot installation
 #   sweep:   0 done, 2 unknown (a failed read; nothing is reported as clean)
 set -euo pipefail
 
@@ -63,7 +64,7 @@ die() {
 }
 
 usage() {
-  sed -n '40,53p' "$0" >&2
+  sed -n '40,54p' "$0" >&2
   exit 2
 }
 
@@ -87,6 +88,30 @@ api() {
   fi
   rm -f -- "${stderr_file}"
   return "${rc}"
+}
+
+require_bugbot_eligibility() {
+  local author login
+  api "repos/${repo}/pulls/${pr}" || die "could not verify the current PR author"
+  author="$(jq -er --arg head "${head}" --arg repo "${repo}" '
+    select(.state == "open" and .head.sha == $head and
+      (.base.repo.full_name | ascii_downcase) == ($repo | ascii_downcase))
+    | .user | select(.type == "User" or .type == "Bot")
+    | select(.login | type == "string" and length > 0)
+    | [.type, (.login | ascii_downcase)] | @tsv' <<<"${api_out}")" ||
+    die "could not verify the current PR author"
+  if [ "${author}" != $'User\tdevantler' ]; then
+    echo "INELIGIBLE Bugbot accepts PRs authored by the Bugbot account"
+    exit 3
+  fi
+
+  api user || die "could not verify the authenticated Bugbot account"
+  login="$(jq -er 'select(.type == "User") | .login | strings | select(length > 0) | ascii_downcase' <<<"${api_out}")" ||
+    die "could not verify the authenticated Bugbot account"
+  if [ "${login}" != devantler ]; then
+    echo "INELIGIBLE Bugbot requests must come from the Bugbot account"
+    exit 3
+  fi
 }
 
 # owner_lane — the registered namespace the owner token starts with (`<lane>-…`; the longest match
@@ -283,6 +308,10 @@ case "${cmd}" in
     [[ "${owner}" =~ ^[A-Za-z0-9._-]{1,100}$ ]] || die "--owner must match [A-Za-z0-9._-]{1,100}, got '${owner}'"
     [[ "${lease_minutes}" =~ ^[1-9][0-9]*$ ]] || die "--lease-minutes must be a positive integer"
     [ "${apply}" -eq 0 ] || die "--apply applies to sweep only"
+    if [ "${provider}" = bugbot ] &&
+      [ "$(printf '%s' "${repo%%/*}" | tr '[:upper:]' '[:lower:]')" = devantler-tech ]; then
+      require_bugbot_eligibility
+    fi
     acquire
     ;;
   sweep)
