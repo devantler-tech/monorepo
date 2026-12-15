@@ -1,0 +1,10 @@
+{
+  "overrides": [
+    {
+      "files": ".claude/plugin-consumption/agentic-engineering.desired-state.json",
+      "options": {
+        "printWidth": 80
+      }
+    }
+  ]
+}
