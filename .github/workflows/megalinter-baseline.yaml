@@ -4,6 +4,10 @@ name: MegaLinter baseline on main
 "on":
   workflow_dispatch:
 
+concurrency:
+  group: "megalinter-baseline-${{ github.ref }}-${{ github.sha }}"
+  cancel-in-progress: false
+
 permissions: {}
 
 jobs:
