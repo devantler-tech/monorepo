@@ -637,7 +637,8 @@ extract_commands() {
 }
 
 raw_corpus() {
-  awk '/^corpus=\$\(cat <<.?CORPUS.?$/{inb=1;next} /^CORPUS$/{inb=0} inb{print}' "$corpus_file"
+  awk '/^[[:space:]]*(corpus=\$\()?cat[[:space:]]+<<[[:space:]]*[\047"]?CORPUS[\047"]?[[:space:]]*$/{inb=1;next}
+       /^CORPUS$/{inb=0} inb{print}' "$corpus_file"
 }
 
 read_corpus() { raw_corpus | cut -f2- | normalize | sort -u; }

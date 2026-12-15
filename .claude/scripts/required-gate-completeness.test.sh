@@ -654,7 +654,7 @@ if cmp -s "${aborting}" "${aborting_no_backstop}"; then
   failures=$((failures + 1))
 fi
 no_required_url="$(ablate no-required-url 's/ and \(\.workflow_url \/\/ "" \| contains\("\/actions\/required_workflows\/"\)\)//')"
-no_value_guard="$(ablate no-value-guard 's/\[ "\$#" -ge 2 \] \|\| usage; //g')"
+no_value_guard="$(ablate no-value-guard 's/\[ "\$#" -ge 2 \] \|\| usage(?:; |(?=\n))//g')"
 # monorepo#4434: judging the list alone, and keeping a run read by its id from any commit.
 list_only="$(ablate list-only 's/\(\[\$w\[\]\.workflow_runs\[\]\] \+ \$extra\) as \$wf/[\$w[].workflow_runs[]] as \$wf/')"
 any_head="$(ablate any-head 's/then \(if \.head_sha == \$head then \$kept \+ \[\.\] else \$kept end\)/then \$kept + [.]/')"

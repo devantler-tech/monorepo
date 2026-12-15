@@ -164,7 +164,7 @@ chmod +x "${tmp}/portfolio-surveyor-forge-hook.sh"
 # --- Ablation: the forwarding is what the surveyor cases prove ----------------------------
 # Neutralise the case arm (keep the script otherwise intact) and assert the surveyor case
 # now fails — so the assertions above cannot pass on a dispatch that forwards nothing.
-sed 's/^  portfolio-surveyor|agentic-engineering:portfolio-surveyor) ;;$/  never-matches) ;;/' \
+sed -E 's/^([[:space:]]*)portfolio-surveyor[[:space:]]*\|[[:space:]]*agentic-engineering:portfolio-surveyor\)[[:space:]]*;;$/\1never-matches) ;;/' \
   "${dispatch}" >"${tmp}/surveyor-hook-dispatch.sh"
 grep -q 'never-matches' "${tmp}/surveyor-hook-dispatch.sh" || fail_case "ablation did not apply; the case arm was not found"
 run "ablated" "${payload}"

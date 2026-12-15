@@ -7025,8 +7025,10 @@ nocheck "and no divergence is claimed when the walks agree" "$OUT" \
 INJ_AB=$(fixture_script_path injection-growth) || exit 1
 /usr/bin/awk '
   /^emit_injection_classes\(\) \{/ {infn=1}
-  infn && /injection_matching_lines "\$f" "\$len" "\$phrase_locale" \\$/ {
-    print "  grep -niE \"$INJ_PHRASE_RE\" \"$f\" 2>/dev/null \\"; infn=0; next
+  infn && /injection_matching_lines "\$f" "\$len" "\$phrase_locale"/ {
+    sub(/injection_matching_lines "\$f" "\$len" "\$phrase_locale"/,
+        "grep -niE \"$INJ_PHRASE_RE\" \"$f\" 2>/dev/null")
+    infn=0
   }
   {print}
 ' "$TARGET" > "$INJ_AB"
@@ -7120,8 +7122,8 @@ nocheck "and the report withholds the byte-stability claim the length pin cannot
 # distinct digests sharing one display, which is precisely that pair.
 INJ_KEY_AB=$(fixture_script_path injection-keymerge) || exit 1
 awk '
-  /^[[:space:]]+\| phrase_class_keys \\$/ {
-    print "          | phrase_class_keys | sed '\''s/^[^~]*~/MERGEDKEY~/'\'' \\"; next
+  /^[[:space:]]+(\|[[:space:]]+)?phrase_class_keys[[:space:]]+(\||\\)$/ {
+    sub(/phrase_class_keys/, "phrase_class_keys | sed '\''s/^[^~]*~/MERGEDKEY~/'\''")
   }
   {print}
 ' "$TARGET" > "$INJ_KEY_AB"
@@ -12596,7 +12598,7 @@ for m5250 in boundary program; do
   if [ "$m5250" = boundary ]; then
     awk '/printf .K.t%s.n. "\$\(session_kind "\$f"\)"/ { n++; next } { print } END { exit n != 1 }' "$TARGET" > "$S5250"
   else
-    awk '/printf x >> "\$XFREL"/ { sub(/\|\| printf x/, "; printf x"); n++ } { print } END { exit n != 1 }' "$TARGET" > "$S5250"
+    awk '/\|\| printf x[[:space:]]*>>[[:space:]]*"\$XFREL"/ { sub(/\|\| printf x/, "; printf x"); n++ } { print } END { exit n != 1 }' "$TARGET" > "$S5250"
   fi && ok "errors by origin: $m5250 ablation rewrote one site" || bad "errors by origin: $m5250 ablation rewrote one site" "anchor"
   RC5250=0; OUT=$(rel5250 "$FIX/b5250" "$S5250") || RC5250=$?
   check "errors by origin: a $m5250 failure is UNKNOWN" "$OUT" "by session origin: UNKNOWN"

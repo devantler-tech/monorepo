@@ -624,7 +624,7 @@ else bad "exit 1 beside a NOT-SCHEDULED line is a dead entry, not an unscheduled
 mkdir -p "$FIX/mutant"
 cp "$FIX/bin/"*-lane-liveness.sh "$FIX/mutant/"
 # shellcheck disable=SC2016 # The pattern and its replacement are literal script text.
-sed 's/^      if \[ "\$entry_rc" -eq 2 \] &&$/      if false \&\&/' "$SCRIPT" > "$FIX/mutant/sibling-lane-watch.sh"
+sed -E 's/^([[:space:]]*)if \[ "\$entry_rc" -eq 2 \] &&$/\1if false \&\&/' "$SCRIPT" > "$FIX/mutant/sibling-lane-watch.sh"
 if cmp -s "$SCRIPT" "$FIX/mutant/sibling-lane-watch.sh"; then
   bad "negative control: the NOT-SCHEDULED mutation did not change the script"
 else

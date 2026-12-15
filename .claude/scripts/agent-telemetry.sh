@@ -3935,29 +3935,45 @@ transcript_git_value() {
 # partial records and failed reads are UNKNOWN rather than a smaller inventory.
 # A literal colon is unsupported in this colon-delimited selector interface: it
 # must not turn one declared submodule path into additional observation roots.
+transcript_validate_submodule_entries() {
+  local entry='' validated='' seen_paths='' seen_keys='' key sub newline=$'\n' tab=$'\t'
+  while IFS= read -r -d '' entry; do
+    case "$entry" in
+    *"$newline"*) : ;;
+    *) return 2 ;;
+    esac
+    key=${entry%%"$newline"*}
+    sub=${entry#*"$newline"}
+    case "$key" in
+    submodule.*.path) : ;;
+    *) return 2 ;;
+    esac
+    case "$key" in
+    *[[:cntrl:]]*) return 2 ;;
+    esac
+    case "$sub" in
+    '' | . | .. | /* | *:* | *//* | ../* | */../* | */.. | ./* | */./* | */. | */ | *[[:cntrl:]]*) return 2 ;;
+    esac
+    case "$newline$seen_paths" in
+    *"$newline$sub$newline"*) return 2 ;;
+    esac
+    case "$newline$seen_keys" in
+    *"$newline$key$newline"*) return 2 ;;
+    esac
+    seen_paths="$seen_paths$sub$newline"
+    seen_keys="$seen_keys$key$newline"
+    validated="$validated$key$tab$sub$newline"
+  done
+  [ -z "$entry" ] || return 2
+  printf '%s' "$validated"
+}
+
 transcript_submodule_entries() {
-  local entries rc=0 newline=$'\n' tab=$'\t'
+  local entries rc=0
+  # Keep the case syntax outside the command substitution for Bash 3.2.
   entries=$(transcript_git -C "$1" config --file .gitmodules --null --get-regexp '\.path$' 2>/dev/null | (
     trap - EXIT HUP INT TERM
-    entry=''
-    validated=''
-    seen_paths=''
-    seen_keys=''
-    while IFS= read -r -d '' entry; do
-      case "$entry" in *"$newline"*) : ;; *) exit 2 ;; esac
-      key=${entry%%"$newline"*}
-      sub=${entry#*"$newline"}
-      case "$key" in submodule.*.path) : ;; *) exit 2 ;; esac
-      case "$key" in *[[:cntrl:]]*) exit 2 ;; esac
-      case "$sub" in '' | . | .. | /* | *:* | *//* | ../* | */../* | */.. | ./* | */./* | */. | */ | *[[:cntrl:]]*) exit 2 ;; esac
-      case "$newline$seen_paths" in *"$newline$sub$newline"*) exit 2 ;; esac
-      case "$newline$seen_keys" in *"$newline$key$newline"*) exit 2 ;; esac
-      seen_paths="$seen_paths$sub$newline"
-      seen_keys="$seen_keys$key$newline"
-      validated="$validated$key$tab$sub$newline"
-    done
-    [ -z "$entry" ] || exit 2
-    printf '%s' "$validated"
+    transcript_validate_submodule_entries
   )) || rc=$?
   case "$rc" in
   0) printf '%s' "$entries" ;;

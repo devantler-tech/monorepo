@@ -180,7 +180,16 @@ case "$out" in *"BAD-SIG   $sha9"*) pass "bad signature is named" ;; *) bad "bad
 # 10. Ablations — each must flip its fixture, proving the case above fails or passes for the
 #     reason it claims rather than an incidental one.
 ablated="$tmp/ablated-guard.sh"
-sed "/printf 'UNSIGNED /s/findings=\$((findings + 1)); //" "$guard" >"$ablated"
+awk '
+  /^[[:space:]]*findings=\$\(\(findings \+ 1\)\)[[:space:]]*$/ { increment=$0; next }
+  increment != "" {
+    if ($0 !~ /printf .UNSIGNED /) print increment
+    increment=""
+  }
+  /printf .UNSIGNED / { sub(/findings=\$\(\(findings \+ 1\)\);[[:space:]]*/, "") }
+  { print }
+  END { if (increment != "") print increment }
+' "$guard" >"$ablated"
 chmod +x "$ablated"
 if cmp -s "$guard" "$ablated"; then
   bad "ablation did not change the guard (the UNSIGNED branch moved?)"

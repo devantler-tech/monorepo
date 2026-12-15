@@ -567,9 +567,10 @@ parser_error_dir="$tmp/parser-error-ablation"
 mkdir -p "$parser_error_dir"
 cp -R "$here/python-ban-guard-go" "$parser_error_dir/"
 cp "$here/go-helper-build.sh" "$parser_error_dir/"
-sed 's/    \*) exit 2 ;;/    *) ;;/' "$guard" >"$parser_error_dir/python-ban-guard.sh"
+sed -E 's/^([[:space:]]*)\*\)[[:space:]]+exit 2[[:space:]]+;;$/\1*) ;;/' \
+  "$guard" >"$parser_error_dir/python-ban-guard.sh"
 report "parser-error ablation edit landed" \
-  "$(grep -Fq '    *) ;;' "$parser_error_dir/python-ban-guard.sh" && echo yes || echo no)"
+  "$(! cmp -s "$guard" "$parser_error_dir/python-ban-guard.sh" && echo yes || echo no)"
 GUARD="$parser_error_dir/python-ban-guard.sh" run "$tmp/malformed-shell"
 report "ablation: ignoring a parser failure defeats the malformed-shell exit check" \
   "$([[ $rc -eq 0 && "$out" == *'cannot parse shell commands:'* && "$out" == *'clean —'* ]] && echo yes || echo no)" "rc=$rc: $out"
