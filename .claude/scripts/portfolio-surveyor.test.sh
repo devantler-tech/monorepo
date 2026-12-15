@@ -150,7 +150,7 @@ mapped_product_cards="$({
   awk -F '|' '
     /^## Portfolio map$/ { in_map = 1; next }
     /^## Stack map$/ { exit }
-    in_map && /^\|/ {
+    in_map {
       if ($0 ~ /\*\*archived /) next
       if (match($0, /\[product card\]\(\.?\/?\.claude\/skills\/products\/([^\/]+)\/SKILL\.md\)/)) {
         match_str = substr($0, RSTART, RLENGTH)
@@ -159,6 +159,7 @@ mapped_product_cards="$({
         print match_str
         next
       }
+      if ($0 !~ /^\|/) next
       repo = $3
       gsub(/^ +| +$/, "", repo)
       if (repo ~ /^`devantler-tech\/[^`]+`/) {
@@ -166,7 +167,9 @@ mapped_product_cards="$({
         sub(/`.*/, "", repo)
         if (repo == ".github") next
         if (repo == "actions") { print "github-actions"; next }
-        if (repo == "agent-plugins") { print "agent-plugins"; next }
+        if (repo ~ /^(agent-plugins|setup-agent-skills-action|update-agent-skills-action|guard-installed-skill-edits-action)$/) {
+          print "agent-plugins"; next
+        }
         if (repo ~ /-template$/) { print "templates"; next }
         if (repo == "wedding-app" || repo == "ascoachingogvaner" || repo == "unifi") { print "applications"; next }
         print repo
