@@ -34,6 +34,7 @@ Populate a submodule with `.claude/scripts/submodule-init.sh <path>` — never a
 | Umami provider         | `devantler-tech/provider-umami`                     | `libraries/provider-umami`             | `AGENTS.md`  |
 | Healthchecks provider  | `devantler-tech/provider-healthchecks`              | `libraries/provider-healthchecks`      | `AGENTS.md`  |
 | Anthropic provider     | `devantler-tech/provider-anthropic`                 | `libraries/provider-anthropic`         | `AGENTS.md`  |
+| Cloudflare provider    | `devantler-tech/provider-cloudflare`                | `libraries/provider-cloudflare`        | `AGENTS.md`  |
 | Kyverno policy library | `devantler-tech/kyverno-policies`                   | `libraries/kyverno-policies`           | `AGENTS.md`  |
 | World at Ruin (game)   | `devantler-tech/world-at-ruin`                      | `applications/world-at-ruin`           | `AGENTS.md`  |
 | Wedding app            | `devantler-tech/wedding-app`                        | `applications/wedding-app`             | `AGENTS.md`  |
@@ -94,6 +95,7 @@ data products can use new or existing sources.
 | Umami Crossplane provider        | Umami provider resource support, API changes and bugs       | `devantler-tech/provider-umami`        |
 | Healthchecks Crossplane provider | Healthchecks provider resources, API changes and bugs       | `devantler-tech/provider-healthchecks` |
 | Anthropic Crossplane provider    | Anthropic provider API changes and bugs                     | `devantler-tech/provider-anthropic`    |
+| Cloudflare Crossplane provider   | Cloudflare provider resources, API changes and bugs         | `devantler-tech/provider-cloudflare`   |
 | Cluster guardrail policies       | Shared admission and mutation on our clusters               | `devantler-tech/kyverno-policies`      |
 | Supplier invoices                | Send this suite’s supplier invoices to Numina               | `devantler-tech/bookkeeper`            |
 | Mac install packages             | macOS Homebrew packages for the suite’s tools               | `devantler-tech/homebrew-tap`          |
