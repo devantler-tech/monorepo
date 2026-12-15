@@ -5,7 +5,7 @@
 > write gate, pre-submission self-review, behavioural verification and the disclosure line. Read it
 > before opening or editing any PR, issue or comment.
 
-## GitHub artifact conventions
+## Pull request conventions
 - **PR titles MUST be Conventional Commits** (`fix:`/`feat:`/`chore:`/`docs:`/`ci:`/`refactor:`/
   `test:`). Every repo squash-merges on the PR title → changelog/release; a bracket prefix corrupts
   it. Use **labels** + `claude/*` branch names for attribution/dedup, never a title prefix.

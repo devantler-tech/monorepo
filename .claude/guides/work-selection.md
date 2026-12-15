@@ -15,12 +15,12 @@ These notes govern the [Portfolio map](../../AGENTS.md#portfolio-map) table; "th
 > the public board is a maintainer call (see *Every issue belongs on the board*). Determine it live
 > from `gh api repos/devantler-tech/<repo> --jq .private` at the moment you need it, never from this
 > table.
-
+>
 > **Archived repositories are outside the active portfolio.** Determine `.archived` live during
 > discovery and omit archived repositories from every health, PR, issue, and automation census even
 > when stale open artifacts remain. They are read-only historical evidence while that live flag is
 > true; never infer current work from an old PR or issue.
-
+>
 > **The census is the live org, not this table.** Every non-archived `devantler-tech` repository is
 > inside every health, PR and issue census, whether or not it has a row here. The table names the
 > *products*; an infrastructure repository without a row is
@@ -334,13 +334,40 @@ put the fire out first (open a tracking issue only if it aids follow-up), then r
 
 [AGENTS.md](../../AGENTS.md#the-work-selection-ladder--one-ordering-checked-top-down-every-run) carries the ladder and a short form of each rung. These are the full rung definitions and the rules that refine them.
 
-| # | Rung | What it covers |
-| --- | --- | --- |
-| **0** | **Live breakage** | CI red on `main`, a broken build or site, an urgent security fix. Preempts everything and is the one exception to capture-before-you-build. **A failing GitHub-*managed* run is NOT breakage** — identify the class by the **property, never by an enumerated path**: `event: dynamic` with a `path` under `dynamic/`, meaning **no workflow file exists in the repository** to fix and GitHub refuses to re-run it (`403`). That covers `dynamic/github-code-scanning/*` **and** `dynamic/dependabot/*` and whatever GitHub adds next; each is reported `GITHUB-MANAGED (NO-ACTION)` and never counts against `nothing_on_fire`. **Only the first failure of a streak** — a managed run still red (`failure`, `timed_out` or `startup_failure`) on the next run of `main` is ours to repair (the build, the scanning or dependency configuration, or moving off default setup) and IS actionable (see the surveyor; [`managed-run-streak.sh`](../scripts/managed-run-streak.sh) implements this judgement, and the survey calls it for every red managed run, [#3586](https://github.com/devantler-tech/monorepo/issues/3586)). |
-| **1** | **Finish started work — INCLUDING your own drafts** | Every actionable open PR in the portfolio, **draft and non-draft alike**, due post-merge verification and started issue — whoever authored it — driven to a terminal state or parked on a **named, live-verified** blocker. Exact `renovate[bot]`/`dependabot[bot]` dependency PRs may yield to healthy repository automation, but become actionable here as soon as live evidence shows that automation cannot carry the current head to merge (see *Merge policy*). An external branch is still never run locally (see *You own EVERY pull request in the portfolio*). Waiting work retains original clocks and remains unfinished WIP. |
-| **2** | **Critical obligations** | Verified security deadlines and critical defects, including a confirmed in-portfolio prerequisite under clause (g) and every `triage` or `draft` security advisory the advisory sweep reports (advance-work guide, *Security advisories*). Urgent security/live incidents preempt at rung 0; ordinary Security/Bug types do not establish urgency. |
-| **3** | **Value-prioritized Ready pull** | Only refined, unblocked Ready work with downstream capacity, ordered by evidence-backed importance (see *Value-prioritized Kanban pull*). |
-| **4** | **Refinement and replenishment** | Refine the most important near-term Backlog work within Ready capacity; Icebox remains deferred. No direct Backlog/Icebox implementation. |
+- **0** **Live breakage**
+  - CI red on `main`, a broken build or site, an urgent security fix. Preempts everything and is the one
+    exception to capture-before-you-build. **A failing GitHub-*managed* run is NOT breakage** — identify
+    the class by the **property, never by an enumerated path**: `event: dynamic` with a `path` under `dynamic/`,
+    meaning **no workflow file exists in the repository** to fix and GitHub refuses to re-run it
+    (`403`). That covers `dynamic/github-code-scanning/*` **and** `dynamic/dependabot/*` and
+    whatever GitHub adds next; each is reported `GITHUB-MANAGED (NO-ACTION)` and never counts against
+    `nothing_on_fire`. **Only the first failure of a streak** — a managed run still red (`failure`,
+    `timed_out` or `startup_failure`) on the next run of `main` is ours to repair (the build, the
+    scanning or dependency configuration, or moving off default setup) and IS actionable (see the
+    surveyor; [`managed-run-streak.sh`](../scripts/managed-run-streak.sh) implements this judgement, and
+    the survey calls it for every red managed run,
+    [#3586](https://github.com/devantler-tech/monorepo/issues/3586)).
+- **1** **Finish started work — INCLUDING your own drafts**
+  - Every actionable open PR in the portfolio, **draft and non-draft alike**, due post-merge
+    verification and started issue, regardless of authorship. Drive each to a terminal state or park it
+    on a **named, live-verified** blocker
+- **2** **Critical obligations**
+  - Verified security deadlines and critical defects, including a confirmed in-portfolio prerequisite
+    under clause (g) and every `triage` or `draft` security advisory the advisory sweep reports
+    (advance-work guide, *Security advisories*). Urgent security/live incidents preempt at rung 0;
+    ordinary Security/Bug types do not establish urgency.
+- **3** **Value-prioritized Ready pull**
+  - Only refined, unblocked Ready work with downstream capacity, ordered by evidence-backed importance
+    (see *Value-prioritized Kanban pull*).
+- **4** **Refinement and replenishment**
+  - Refine the most important near-term Backlog work within Ready capacity; Icebox remains deferred. No
+    direct Backlog/Icebox implementation.
+
+At rung 1, exact `renovate[bot]` and `dependabot[bot]` dependency PRs may yield to healthy
+repository automation. They become actionable here as soon as live evidence shows that automation
+cannot carry the current head to merge (see *Merge policy*). External branches receive static
+review and run only in hosted CI (see *You own EVERY pull request in the portfolio*). Waiting work
+retains its original clocks and remains unfinished WIP.
 
 🔴 **Rung 0 includes the live prod cluster, and GitHub cannot show it.** On 2026-08-27 a merged
 platform change took cluster DNS down, every Flux source went `False`, and the survey still reported

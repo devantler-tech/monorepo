@@ -23,8 +23,8 @@ KSail's roadmap lives in **GitHub Issues** on `devantler-tech/ksail` (`roadmap`-
 milestones) — the portfolio's most active tracker. To **advance** it (strategy review, decompose &
 triage, implement, coverage, performance, refactor) follow
 [`product-engineering`](../../product-engineering/SKILL.md). KSail's heavy cadences — weekly E2E + live
-reliability and the **Monthly KSail Strategy** (month start) — are defined in its `AGENTS.md
-## Maintenance`.
+reliability and the **Monthly KSail Strategy** (month start) — are defined in the
+`## Maintenance` section of its `AGENTS.md`.
 
 ## Real-cluster trials
 

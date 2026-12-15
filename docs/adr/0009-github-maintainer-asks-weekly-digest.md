@@ -126,14 +126,14 @@ cost pass once that choice is made, not assumed here.
 
 ## Options considered
 
-| Option | Verdict |
-| --- | --- |
-| **Phase 1 in this repository, Phase 2 on the platform's own mail service** | **Chosen.** He gets the weekly email now. Private content waits only for the mail service, and there is no repository just for mail. |
-| A private repository just for the digest | Rejected by the maintainer: a repository is reserved for a product. |
-| Everything in this public repository | Rejected. It could not carry spend findings or other private detail, so it fails requirement 4. |
-| Slack DM (today) | Retired. Slack never pushes his own messages, so asks sat unread for weeks. |
-| Two-way SMS | Rejected by the maintainer on cost. |
-| A paid email-sending provider | Not chosen. It is a new account and a new third party that would see private content. It stays an option only as Phase 2's outbound relay. |
+| Option                                                                     | Verdict                                                                                                                                    |
+|----------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------|
+| **Phase 1 in this repository, Phase 2 on the platform's own mail service** | **Chosen.** He gets the weekly email now. Private content waits only for the mail service, and there is no repository just for mail.       |
+| A private repository just for the digest                                   | Rejected by the maintainer: a repository is reserved for a product.                                                                        |
+| Everything in this public repository                                       | Rejected. It could not carry spend findings or other private detail, so it fails requirement 4.                                            |
+| Slack DM (today)                                                           | Retired. Slack never pushes his own messages, so asks sat unread for weeks.                                                                |
+| Two-way SMS                                                                | Rejected by the maintainer on cost.                                                                                                        |
+| A paid email-sending provider                                              | Not chosen. It is a new account and a new third party that would see private content. It stays an option only as Phase 2's outbound relay. |
 
 ## Consequences
 
