@@ -264,7 +264,7 @@ grep -Fq 'runtime: <n|unavailable:why> new detections' "${platform_security_surv
 # evidence the prose has already called not-healthy.
 grep -Fq 'cve=<yes|PARTIAL:why|BROKEN:why>' "${platform_security_surveyor}" ||
   fail "platform security digest has no PARTIAL state, so incoherent CVE evidence reads as a live scanner"
-grep -Fq 'report `scanners_alive: cve=PARTIAL:<why>`' "${platform_security_surveyor}" ||
+grep -Fq "report \`scanners_alive: cve=PARTIAL:<why>\`" "${platform_security_surveyor}" ||
   fail "platform security surveyor does not route an incoherent CVE pair to the PARTIAL state"
 
 [[ -x "${classifier}" ]] || fail "programmed-bot exemption classifier is missing or not executable"
@@ -458,7 +458,7 @@ done
 # exactly when a live ownership window would have parked the PR.
 grep -Fq 'ref=refs/heads/<headRefName>' "${surveyor}" ||
   fail "surveyor filters repository activity client-side, so a busy repo hides a recent head push"
-grep -Fq 'Filter by `ref` in the REQUEST, not only in the `jq`' "${surveyor}" ||
+grep -Fq "Filter by \`ref\` in the REQUEST, not only in the \`jq\`" "${surveyor}" ||
   fail "surveyor does not require server-side ref filtering on the push lookup"
 # The push-time read is run, not just found (monorepo#4457): the filter the overlay prescribes is
 # taken from it verbatim and applied to activity lists shaped like the API's, newest first. A branch
@@ -544,7 +544,7 @@ done
 # arming — and the rider was withdrawn, so pinning the sentence would have held the contract to a
 # claim it no longer makes. The PROPERTY worth guarding is unchanged and is what this now asserts:
 # that arming widens the evaluated-head gap to however long CI takes.
-grep -Fq '`--auto` has the WIDEST exposure window' "${constitution}" ||
+grep -Fq "\`--auto\` has the WIDEST exposure window" "${constitution}" ||
   fail "constitution does not explain why arming auto-merge widens the evaluated-head gap"
 grep -Fq 'Promotion is never gated on who opened the PR' "${constitution}" ||
   fail "self-promotion incorrectly depends on an author's provider"
@@ -588,7 +588,7 @@ if grep -Fq "any major issues\` and that sha equals \`headRefOid\`" "${surveyor}
 fi
 # A non-matching but well-formed marker is a review of an OLDER head, not an absent review.
 # Collapsing it to `none` hides a real artifact and provokes a needless re-request.
-grep -Fq 'report it `codex-stale@<sha>`, never `none`' "${surveyor}" ||
+grep -Fq "report it \`codex-stale@<sha>\`, never \`none\`" "${surveyor}" ||
   fail "surveyor may report a well-formed non-matching Codex marker as none instead of codex-stale"
 grep -Fq 'absent,' "${surveyor}" ||
   fail "surveyor does not reserve none for an absent/malformed/too-short marker"
@@ -629,17 +629,17 @@ grep -Fq '.claude/scripts/review-lane-health.sh' <<<"${survey_section}" ||
   fail "Survey step does not complete the digest with review-lane-health.sh (#2561)"
 grep -Fq 'LANE-HEALTH' <<<"${survey_section}" ||
   fail "Survey step does not name the LANE-HEALTH digest lines (#2561)"
-grep -Fq 'verify current applicable unavailability, then stop requesting a `DOWN` lane' <<<"${survey_section}" ||
+grep -Fq "verify current applicable unavailability, then stop requesting a \`DOWN\` lane" <<<"${survey_section}" ||
   fail "Survey step does not stop requests to DOWN lanes (#2561)"
-grep -Fq 'escalate a `MAINTAINER-ONLY` one' <<<"${survey_section}" ||
+grep -Fq "escalate a \`MAINTAINER-ONLY\` one" <<<"${survey_section}" ||
   fail "Survey step does not escalate MAINTAINER-ONLY lanes (#2561)"
-grep -Fq 'exit `2` as UNKNOWN, never' <<<"${survey_section}" ||
+grep -Fq "exit \`2\` as UNKNOWN, never" <<<"${survey_section}" ||
   fail "Survey step may read an incomplete lane-health read as healthy (#2561)"
 grep -Fq 'Local review round* still needs the direct per-PR check' <<<"${survey_section}" ||
   fail "Survey step may let lane health replace the per-PR Local review round check (#2561)"
 grep -Fq 'Direct current-PR artifact reads remain mandatory before fallback' "${constitution}" ||
   fail "constitution fallback omits direct current-PR artifact reads (#3733)"
-grep -Fq 'Zero review-output on all three surfaces is `not-requested`, not `none`' "${surveyor}" ||
+grep -Fq "Zero review-output on all three surfaces is \`not-requested\`, not \`none\`" "${surveyor}" ||
   fail "surveyor may still emit none(…0…) for the never-requested state (#2244)"
 # That state tells the surveyor to emit a LANE-SIGNAL row, so the lane and reason enums must admit
 # one. The grammar is written out twice, and BOTH sites are asserted: a producer without its schema
@@ -678,15 +678,15 @@ grep -Fq 'budget: graphql=<start_remaining>→<end_remaining>/<limit> · core=<s
   fail "surveyor digest template is missing the fixed-shape budget line"
 grep -Fq 'EXHAUSTED_AT_START' "${surveyor}" ||
   fail "surveyor has no EXHAUSTED_AT_START marker for a tick that opens with graphql.remaining=0"
-grep -Fq 'Always emit the `budget:` line' "${surveyor}" ||
+grep -Fq "Always emit the \`budget:\` line" "${surveyor}" ||
   fail "surveyor digest rules do not require the budget line on every digest"
 grep -Fq 'renovate[bot]' "${surveyor}" ||
   fail "surveyor does not bind conditional handling to the exact Renovate identity"
 grep -Fq 'dependabot[bot]' "${surveyor}" ||
   fail "surveyor does not bind conditional handling to the exact Dependabot identity"
-grep -Fq '`autoMergeRequest`' "${surveyor}" ||
+grep -Fq "\`autoMergeRequest\`" "${surveyor}" ||
   fail "surveyor cannot prove whether dependency automation armed the exact head"
-grep -Fq 'An unreadable join is `QUERY-UNKNOWN`, never self-progressing' "${surveyor}" ||
+grep -Fq "An unreadable join is \`QUERY-UNKNOWN\`, never self-progressing" "${surveyor}" ||
   fail "surveyor fails open when dependency-PR liveness cannot be read"
 grep -Fq 'PR into the ordinary deepening shard and report its full pentad' "${surveyor}" ||
   fail "surveyor does not deepen a dependency PR that cannot finish autonomously"
@@ -705,7 +705,7 @@ grep -Fq 'author,labels,updatedAt,url,assignees' "${surveyor}" ||
   fail "surveyor open-issue search omits author, so the issue-side filter cannot run"
 grep -Fq 'Drop issues authored by the exact dependency-' "${surveyor}" ||
   fail "surveyor type sweeps may still rank automation-authored issues"
-grep -Fq 'Drop any row whose `.user.login`' "${surveyor}" ||
+grep -Fq "Drop any row whose \`.user.login\`" "${surveyor}" ||
   fail "surveyor repository-scoped residual omits the author field the issue-side filter needs"
 grep -Fq 'Scope every sweep AT RETRIEVAL' "${surveyor}" ||
   fail "surveyor compatibility overlay can enumerate out-of-scope repositories before filtering"
@@ -743,7 +743,7 @@ grep -Fq 'authored by an exact dependency-automation identity' "${constitution}"
   fail "constitution skip list omits the automation-author exclusion (f)"
 grep -Fq 'never actionable at all' "${constitution}" ||
   fail "constitution does not state that an automation-authored issue is never actionable"
-grep -Fq 'keys on the AUTHOR, never the `automation` label' "${constitution}" ||
+grep -Fq "keys on the AUTHOR, never the \`automation\` label" "${constitution}" ||
   fail "constitution does not separate the automation AUTHOR exclusion from the automation LABEL non-reason"
 grep -Fq 'authored by an exact dependency-automation identity' "${maintenance_skill}" ||
   fail "run loop's select step omits the automation-author exclusion"
@@ -848,10 +848,10 @@ fi
 # ("a read that does not use totalCount/--paginate is unknown" => one that DOES is measured) and the
 # digest row template ("measured: only after a paginated/totalCount census"). The row template is
 # the normative output grammar, so that one alone would re-admit the 8.6x overstatement.
-if grep -Fq 'does not use `totalCount` / `--paginate`' "${surveyor}"; then
+if grep -Fq "does not use \`totalCount\` / \`--paginate\`" "${surveyor}"; then
   fail "surveyor fail-closed bullet still treats a totalCount read as escaping unknown:single-page-read"
 fi
-if grep -Fq 'paginated/`totalCount` census' "${surveyor}"; then
+if grep -Fq "paginated/\`totalCount\` census" "${surveyor}"; then
   fail "surveyor BOARD-COVERAGE row still admits a totalCount census as measured:"
 fi
 # Denominator: measured 2026-08-14, `gh search issues` returned 30 against a true 593 (default
@@ -885,11 +885,11 @@ grep -Fq "gh api -X GET search/issues -f q='org:devantler-tech is:issue is:open 
   fail "surveyor names no metadata read for the org issue total, or does not restrict it to open, non-archived issues"
 # gh search issues --json returns rows only, so the total must come from the Search API metadata, and a
 # read that fails or reports incomplete_results must never reconcile into a complete census.
-grep -Fq 'so does a failed read or `incomplete_results: true`.' "${surveyor}" ||
+grep -Fq "so does a failed read or \`incomplete_results: true\`." "${surveyor}" ||
   fail "surveyor does not report a truncated issue census when the org total read fails or is incomplete"
 # Both truncation triggers must produce the row: a repository at the cap, and a total that still
 # disagrees after the re-read. Checking only that the row exists leaves either trigger free to vanish.
-grep -Fq 'exactly 300, or a total still unequal, emits `DISCOVERY-TRUNCATED (issues, 300 cap)` naming it' "${surveyor}" ||
+grep -Fq "exactly 300, or a total still unequal, emits \`DISCOVERY-TRUNCATED (issues, 300 cap)\` naming it" "${surveyor}" ||
   fail "surveyor does not report a truncated issue census for a capped repository or an unreconciled total"
 if grep -Fq 'gh search issues --owner devantler-tech --archived=false --state open --limit 300' "${surveyor}"; then
   fail "surveyor still prescribes one capped org-wide open-issue call, which truncates on every run"
@@ -938,7 +938,7 @@ grep -Fq 'board_coverage=unknown:status-field-not-found' "${surveyor}" ||
 # Empty payload: an all-zero sum is not a measured 0% — project 5 is never empty. Against a live
 # open_public of 621 a zero row fails in the gap-INVENTING direction: it sends the orchestrator into
 # a full backfill against an already-complete board.
-grep -Fq 'A summed `on_board` of **0** → emit `board_coverage=unknown:empty-payload`' "${surveyor}" ||
+grep -Fq "A summed \`on_board\` of **0** → emit \`board_coverage=unknown:empty-payload\`" "${surveyor}" ||
   fail "surveyor board-coverage census does not fail closed on a zero on_board, so an empty payload reports a measured 0%"
 # EXECUTE the items census filter on one fixture page rather than trusting its wording: an issue with
 # a Status and three without one (one has no `fields` key at all, and one has the `value: null` the live
@@ -2543,7 +2543,7 @@ expect_classifier_error \
 # Assignment capability is verified per instance; it is never inferred from a provider label.
 grep -Fq 'namespaces in the consumer instance registry' "${surveyor}" ||
   fail "surveyor claim scan does not resolve all registered namespaces"
-grep -Fq 'An unreadable or invalid registry leaves claim coverage `QUERY-UNKNOWN`' "${surveyor}" ||
+grep -Fq "An unreadable or invalid registry leaves claim coverage \`QUERY-UNKNOWN\`" "${surveyor}" ||
   fail "surveyor treats an unreadable registry as an empty claim set"
 grep -Fq '<registered-namespace>/*-<issue>' "${surveyor}" ||
   fail "surveyor CLAIMED matching does not cover each registered namespace"
@@ -2559,7 +2559,7 @@ grep -Fq 'an assumed provider limitation' "${surveyor}" ||
   fail "surveyor permits provider assumptions to replace assignment-capability evidence"
 grep -Fq 'assignee=none(verified-unavailable), claim=branch:<name>' "${surveyor}" ||
   fail "surveyor CLAIMED digest cannot emit verified branch-only claims"
-grep -Fq 'Missing identity or clock evidence is `QUERY-UNKNOWN`' "${surveyor}" ||
+grep -Fq "Missing identity or clock evidence is \`QUERY-UNKNOWN\`" "${surveyor}" ||
   fail "surveyor clears claims without identity or lease-clock evidence"
 grep -Fq 'commit.committer.date' "${surveyor}" ||
   fail "surveyor does not read the shared tip lease clock"
@@ -2587,15 +2587,15 @@ grep -Fq 'The kagent lane writes `--transport api --repo <owner>/<repo>` in' <<<
 # "no open PR". `-R` scopes the PR *list* to this repo, but a body can still name a foreign
 # `owner/repo#<issue>`, which is not a claim on this repo's issue; counting it hides the oldest
 # actionable issue behind an unrelated PR.
-grep -Fq 'foreign `owner/repo#<issue>`' "${constitution}" ||
+grep -Fq "foreign \`owner/repo#<issue>\`" "${constitution}" ||
   fail "constitution missing same-repo PR-body claim filter (#2250)"
-grep -Fq 'foreign `owner/repo#<issue>`' "${maintenance_skill}" ||
+grep -Fq "foreign \`owner/repo#<issue>\`" "${maintenance_skill}" ||
   fail "portfolio-maintenance missing same-repo PR-body claim filter (#2250)"
-grep -Fq 'foreign `owner/repo#N`' "${product_engineering_skill}" ||
+grep -Fq "foreign \`owner/repo#N\`" "${product_engineering_skill}" ||
   fail "product-engineering missing same-repo body-ref echo (#2250)"
-grep -Fq 'foreign `owner/repo#<issue>`' "${surveyor}" ||
+grep -Fq "foreign \`owner/repo#<issue>\`" "${surveyor}" ||
   fail "surveyor missing same-repo PR-body claim filter (#2250)"
-grep -Fq 'foreign `owner/repo#<issue>`' "${monorepo_skill}" ||
+grep -Fq "foreign \`owner/repo#<issue>\`" "${monorepo_skill}" ||
   fail "monorepo card missing same-repo body-ref echo (#2250)"
 # The exclusion alone is only HALF the rule, and pinning only that half lets an edit drop the
 # positive clause while this block stays green — leaving a filter that rejects valid local claims,
@@ -2966,7 +2966,7 @@ grep -Fq 'escalation is what makes the property test safe' "${surveyor}" ||
 # reds across that mixed history would escalate two unrelated FIRST failures as a streak, and let an
 # unrelated green break a genuine one — so broadening the class without this makes the escalation
 # report noise instead of bounding the exemption.
-grep -Fq 'not by `workflow_id` alone' "${surveyor}" ||
+grep -Fq "not by \`workflow_id\` alone" "${surveyor}" ||
   fail "surveyor's streak walk must group by run name, not workflow_id alone (#2704)"
 
 # 🔴 The RAW name is not that unit — Dependabot appends a per-run id ("… - Update #1510869626"), so
@@ -2987,7 +2987,7 @@ grep -Fq "\`gh api --paginate \"repos/devantler-tech/<repo>/actions/workflows/<w
 grep -Fq "| [((.name // \"\") | sub(" "${surveyor}" &&
   fail "surveyor must not prescribe the hand-counted TSV streak walk the helper replaced (#3586)"
 
-grep -Fq 'select(.name == $ENV.RUN_NAME)' "${surveyor}" &&
+grep -Fq "select(.name == \$ENV.RUN_NAME)" "${surveyor}" &&
   fail "surveyor must not match the RAW run name — the per-run id caps every streak at 1 (#2704)"
 
 # A run name is untrusted: a workflow's run-name: can be built from a pull-request title, so a name
@@ -3000,10 +3000,10 @@ grep -Fq 'select(.name == "<name>")' "${surveyor}" &&
 # --jq and an assignment prefix in front of gh, both correctly, so that recipe failed closed in ~54
 # surveyor dispatches (2026-08-25 → 09-16). The query takes no parameter and the surveyor matches by
 # reading its output (#2939). Pin both refused shapes absent, and the page-restarting array wrapper.
-grep -Fq '$ENV.RUN_NAME' "${surveyor}" &&
+grep -Fq "\$ENV.RUN_NAME" "${surveyor}" &&
   fail "surveyor must not read the run name from \$ENV — the forge guard refuses it (#2939)"
 
-grep -Fq 'RUN_NAME="$run_name" gh api' "${surveyor}" &&
+grep -Fq "RUN_NAME=\"\$run_name\" gh api" "${surveyor}" &&
   fail "surveyor must not prefix gh with a run-name assignment — the forge guard refuses it (#2939)"
 
 grep -Fq -e "--jq '[.workflow_runs[]" "${surveyor}" &&
@@ -3021,19 +3021,19 @@ grep -Fq 'never by an enumerated path' "${constitution}" ||
 grep -Fq 'event: dynamic' "${constitution}" ||
   fail "AGENTS.md must require the dynamic event for managed runs (#2704)"
 
-grep -Fq 'path` under `dynamic/`' "${constitution}" ||
+grep -Fq "path\` under \`dynamic/\`" "${constitution}" ||
   fail "AGENTS.md must require a dynamic/ path for managed runs (#2704)"
 
 # RED SET — the streak predicate must match telemetry's, which counts startup_failure as red. A
 # managed run whose config will not parse concludes startup_failure on every attempt, so omitting it
 # means such a run can never accumulate a streak and reports NO-ACTION forever with coverage dead.
-grep -Fq 'failure`, `timed_out` OR `startup_failure`' "${surveyor}" ||
+grep -Fq "failure\`, \`timed_out\` OR \`startup_failure\`" "${surveyor}" ||
   fail "surveyor's managed streak must treat startup_failure as red, as telemetry does (#2704)"
 
 grep -Fq 'failure OR timed_out OR startup_failure' "${surveyor}" ||
   fail "surveyor's REPEATED escalation must treat startup_failure as red (#2704)"
 
-grep -Fq 'timed_out` or `startup_failure`) on the next run of `main`' "${constitution}" ||
+grep -Fq "timed_out\` or \`startup_failure\`) on the next run of \`main\`" "${constitution}" ||
   fail "AGENTS.md rung-0 must treat startup_failure as red for managed runs (#2704)"
 
 # ESCALATION — the exemption covers only the FIRST failure of a streak. A scan still failing on the
@@ -3073,7 +3073,7 @@ grep -Fq 'Only the first failure of a streak' "${constitution}" ||
 
 # The streak walk must use the same red set and the same branch filter as the red-set query, or it
 # misclassifies timeout streaks and lets pull-request scans pollute the history.
-grep -Fq 'Red means `failure`, `timed_out` OR `startup_failure`' "${surveyor}" ||
+grep -Fq "Red means \`failure\`, \`timed_out\` OR \`startup_failure\`" "${surveyor}" ||
   fail "surveyor's streak walk must treat timed_out as red, matching the red set (#2536)"
 
 grep -Fq 'runs?branch=main&per_page=100' "${surveyor}" ||
@@ -3089,7 +3089,7 @@ grep -Fq 'runs?branch=main&per_page=100' "${surveyor}" ||
 grep -Fq 'it is not a bare event match' "${surveyor}" ||
   fail "surveyor must not key the GitHub-managed exemption on 'event: dynamic' alone (#2536, #2704)"
 
-grep -Fq 'Requiring **both** `event: dynamic` and a `dynamic/` path' "${surveyor}" ||
+grep -Fq "Requiring **both** \`event: dynamic\` and a \`dynamic/\` path" "${surveyor}" ||
   fail "surveyor must require BOTH the dynamic event and a dynamic/ path for the managed carve-out (#2536, #2704)"
 
 # --- Ownership disclosure is a literal test with its own UNKNOWN, not a prefix boolean (#2762) ----------
@@ -3108,7 +3108,7 @@ _disclosure_unknown() {
   exit 2
 }
 [ -r "${surveyor}" ] || _disclosure_unknown "surveyor file is not readable, so its disclosure rules are unchecked (#3513)"
-_disclosure_row=$(grep -F -- '— `devantler`, draft=<true|false>' "${surveyor}") || [ "$?" -eq 1 ] ||
+_disclosure_row=$(grep -F -- "— \`devantler\`, draft=<true|false>" "${surveyor}") || [ "$?" -eq 1 ] ||
   _disclosure_unknown "surveyor could not be read for its devantler digest row (#3513)"
 [ -n "${_disclosure_row}" ] ||
   fail "surveyor digest row for a devantler pull request was not found, so its disclosure grammar is unchecked (#3513)"
@@ -3174,7 +3174,7 @@ grep -Fq 'never by letting the routine disclosure outrank it' "${constitution}" 
 # interactive literal is decisive. `Generated by the` also appears on maintainer-interactive PRs, so
 # it corroborates the orchestrator's creation record rather than replacing it — the surveyor keeps
 # every such PR OWNERSHIP-UNVERIFIED and a `routine` value is never authority to write.
-grep -Fq 'is decisive, `routine` is only corroborating' "${surveyor}" ||
+grep -Fq "is decisive, \`routine\` is only corroborating" "${surveyor}" ||
   fail "surveyor must mark the routine literal corroborating, not decisive (#2762)"
 
 grep -Fq 'NEVER does' "${constitution}" ||
@@ -3302,7 +3302,7 @@ _subst_rule=$(sed -n '/pr-ownership-disclosure\.sh --input -/,/Use the exact for
 # first: a checker whose input is empty proves nothing (#3127).
 [ -n "${_subst_rule}" ] ||
   fail "portfolio-surveyor.md must keep the <repo-root> substitution rule as one extractable block (#3127)"
-grep -Fq '`<repo-root>` is the checkout this survey is RUNNING IN' <<<"${_subst_rule}" ||
+grep -Fq "\`<repo-root>\` is the checkout this survey is RUNNING IN" <<<"${_subst_rule}" ||
   fail "portfolio-surveyor.md must resolve <repo-root> to the checkout the survey RUNS IN (#3127)"
 # The measured wrong answer must be recorded, not merely the right one: a rule that names only the
 # correct value leaves the reading that produced the defect available to the next reader.
@@ -3588,7 +3588,7 @@ esac
 # (2) `pushed:unknown` must be defined AND expiring — live-forever parks the PR, idle authorises a
 #     takeover on data the survey admits it could not read.
 case "${surveyor_flat}" in
-*'counts as LIVE while the PR'*'own newest observable timestamp (`updatedAt`) is inside the ~2h window, and stops counting once that elapses'*) ;;
+*'counts as LIVE while the PR'*"own newest observable timestamp (\`updatedAt\`) is inside the ~2h window, and stops counting once that elapses"*) ;;
 *) fail "the surveyor leaves pushed:unknown without an expiring ownership meaning" ;;
 esac
 
@@ -3623,7 +3623,7 @@ case "${surveyor_flat}" in
 *) fail "the digest cannot express an unassessed portfolio" ;;
 esac
 case "${surveyor_flat}" in
-*'false for a known CI/PR fire or any mandatory-query failure except the step-4 classifier'*'unknown for classifier-only failure with no known fire'*'`NOT-DEEPENED (budget)`, `NOT-DEEPENED (next-shard)`, or `DISCOVERY-TRUNCATED (prs, 300 cap)` means unassessed fire evidence'*) ;;
+*'false for a known CI/PR fire or any mandatory-query failure except the step-4 classifier'*'unknown for classifier-only failure with no known fire'*"\`NOT-DEEPENED (budget)\`, \`NOT-DEEPENED (next-shard)\`, or \`DISCOVERY-TRUNCATED (prs, 300 cap)\` means unassessed fire evidence"*) ;;
 *) fail "the digest does not preserve classifier-only unknown while keeping known fire, other mandatory failures, and unassessed PR coverage correctly ordered" ;;
 esac
 # A survey that tries to deepen the whole portfolio before returning can spend the complete dispatch
@@ -3694,7 +3694,7 @@ fi
 #      true at the same instant, never emitted — is gone. That authorises the takeover the signal
 #      exists to prevent, which is the same defect shape as (6), one level up.
 case "${surveyor_flat}" in
-*'emit EVERY signal that holds, `+`-joined'*) ;;
+*"emit EVERY signal that holds, \`+\`-joined"*) ;;
 *) fail "the active= field does not state that every holding signal is emitted, so a one-of encoding can drop a live signal the consumer needed" ;;
 esac
 case "${surveyor_flat}" in
@@ -3726,7 +3726,7 @@ esac
 # (7) A same-repository branch outside the registered agent namespaces (`deps/agent-skills-update`, a
 #     release branch) had NO legal <lane> value, though those PRs are inside the takeover test.
 case "${surveyor_flat}" in
-*'`base` for any other same-repository branch'*) ;;
+*"\`base\` for any other same-repository branch"*) ;;
 *) fail "the surveyor defines no lane token for a same-repo branch outside the agent namespaces, so a trusted-bot push cannot be reported" ;;
 esac
 
@@ -3737,7 +3737,7 @@ case "${surveyor_flat}" in
 *) fail "the surveyor promises a merge-group signal but prescribes no query that can produce it" ;;
 esac
 case "${surveyor_flat}" in
-*'`autoMergeRequest` stays **`null` while queued**'*) ;;
+*"\`autoMergeRequest\` stays **\`null\` while queued**"*) ;;
 *) fail "the surveyor does not record why autoMergeRequest cannot stand in for the merge-queue read" ;;
 esac
 
@@ -3745,11 +3745,11 @@ esac
 #     pins the ladder at rung 0 on every survey while the portfolio sits above the cap; and truncated
 #     ISSUE discovery is lower-rung work that must not touch the health field at all.
 case "${surveyor_flat}" in
-*'`DISCOVERY-TRUNCATED (prs, 300 cap)` and set `nothing_on_fire: unknown`'*) ;;
+*"\`DISCOVERY-TRUNCATED (prs, 300 cap)\` and set \`nothing_on_fire: unknown\`"*) ;;
 *) fail "truncated PR discovery still claims an observed fire instead of an unassessed portfolio" ;;
 esac
 case "${surveyor_flat}" in
-*'Truncated ISSUE discovery is reported SEPARATELY and never touches `nothing_on_fire` at all'*) ;;
+*"Truncated ISSUE discovery is reported SEPARATELY and never touches \`nothing_on_fire\` at all"*) ;;
 *) fail "truncated issue discovery still feeds the health field, mislabelling a backlog gap as breakage" ;;
 esac
 
@@ -3763,7 +3763,7 @@ case "${surveyor_flat}" in
 *) fail "the surveyor may still read a fork's activity, breaching the portfolio boundary" ;;
 esac
 case "${surveyor_flat}" in
-*'compare the owner to `devantler-tech`, and read activity'*) ;;
+*"compare the owner to \`devantler-tech\`, and read activity"*) ;;
 *) fail "the surveyor does not gate the activity read on the head repo being in-scope" ;;
 esac
 
@@ -3841,11 +3841,11 @@ echo "portfolio surveyor contract: takeover-signal round-2 assertions passed"
 #     Keying the check on it would fire on every valid merge, and a guard that always fires is one
 #     people learn to ignore.
 case "${constitution_flat}" in
-*'compare **`headRefOid`** to'*) ;;
+*"compare **\`headRefOid\`** to"*) ;;
 *) fail "the post-arm confirmation does not compare headRefOid" ;;
 esac
 case "${constitution_flat}" in
-*'Compare `headRefOid`, NOT `mergeCommit`'*) ;;
+*"Compare \`headRefOid\`, NOT \`mergeCommit\`"*) ;;
 *) fail "the contract does not warn that mergeCommit is not a source-head identity field" ;;
 esac
 
@@ -3856,7 +3856,7 @@ esac
 #     land after the run ends, and a merged PR leaves the open-PR enumeration, so an unconfirmed
 #     arming is never revisited unless it is carried forward explicitly.
 case "${constitution_flat}" in
-*'The comparison counts ONLY once `state` reads `MERGED`'*) ;;
+*"The comparison counts ONLY once \`state\` reads \`MERGED\`"*) ;;
 *) fail "the post-arm confirmation can be satisfied by a read taken while the PR is still OPEN" ;;
 esac
 case "${constitution_flat}" in
@@ -3881,7 +3881,7 @@ esac
 #      overlay went on authorising the arming. The exclusion is the property; the merge command is
 #      its consequence and is pinned separately below.
 case "${constitution_flat}" in
-*'A review-waived (exit-0) programmed PR is NEVER merged with `--auto`'*) ;;
+*"A review-waived (exit-0) programmed PR is NEVER merged with \`--auto\`"*) ;;
 *) fail "a conditional classifier exemption may still be armed with --auto and inherited by an unevaluated head" ;;
 esac
 case "${constitution_flat}" in
@@ -3897,7 +3897,7 @@ case "${constitution_flat}" in
 *) fail "the mergeCommit warning is scoped to one merge strategy, so it does not cover merge-queue repos" ;;
 esac
 case "${constitution_flat}" in
-*'`--squash` is deliberately dropped because the queue chooses the strategy'*) ;;
+*"\`--squash\` is deliberately dropped because the queue chooses the strategy"*) ;;
 *) fail "the contract does not reconcile the mergeCommit rule with the merge-queue path" ;;
 esac
 
@@ -3961,13 +3961,13 @@ esac
 
 # A merge queue changes the strategy, never the closed three-author `--auto` list.
 case "${constitution_flat}" in
-*'A merge queue does NOT widen who may use `--auto`'*) ;;
+*"A merge queue does NOT widen who may use \`--auto\`"*) ;;
 *) fail "the merge-queue path can still push a non-App author through auto-merge" ;;
 esac
 
 # The surveyor must not re-promise the updater auto-merge eligibility the contract withdrew.
 case "${surveyor_flat}" in
-*'a review-waived PR is never merged with `--auto`'*) ;;
+*"a review-waived PR is never merged with \`--auto\`"*) ;;
 *) fail "the surveyor does not record that the exit-0 updater exemption excludes auto-merge" ;;
 esac
 
@@ -4002,13 +4002,13 @@ esac
 # behaviour_observed gates an external PR's merge, and the deepening read cannot tell whether a green
 # check exercised the change — so a guess is either an unobserved merge or a parked contribution.
 case "${surveyor_flat}" in
-*'Name the EVIDENCE, or emit `unknown`'*) ;;
+*"Name the EVIDENCE, or emit \`unknown\`"*) ;;
 *) fail "behaviour_observed can still be guessed from data that cannot support the classification" ;;
 esac
 
 # A title edit changes no commit, so the head pin cannot catch it — and the squash subject is the title.
 case "${constitution_flat}" in
-*'`title` is in that list because the head pin does NOT cover it'*) ;;
+*"\`title\` is in that list because the head pin does NOT cover it"*) ;;
 *) fail "the merge preflight does not re-validate the title, so a late edit can corrupt the changelog" ;;
 esac
 
@@ -4054,16 +4054,16 @@ grep -Fq 'never work around the guard' <<<"${_safety_block}" ||
 # the exact shapes that cost reads. Each required clause is asserted on its own, so the failure names
 # the clause that went missing rather than reporting the block as a whole.
 _shape_clauses=(
-  'output redirection, `;`, `&`, `&&`, a newline, command substitution'
+  "output redirection, \`;\`, \`&\`, \`&&\`, a newline, command substitution"
   'leading program that is neither a forge command nor a reviewed helper'
   'Emit exactly one forge command per call'
-  'reduce it in-band with `--paginate` and `--jq`'
+  "reduce it in-band with \`--paginate\` and \`--jq\`"
   'a pipe into the allowlisted read-only'
-  'pipes `--paginate --slurp` into the allowlisted `jq` instead'
-  '`gh` refuses `--slurp`'
-  'never a `for` loop'
-  'Select with `--jq` rather than `grep -oE` or `xargs`'
-  'mark the affected evidence `QUERY-UNKNOWN` and reissue in the'
+  "pipes \`--paginate --slurp\` into the allowlisted \`jq\` instead"
+  "\`gh\` refuses \`--slurp\`"
+  "never a \`for\` loop"
+  "Select with \`--jq\` rather than \`grep -oE\` or \`xargs\`"
+  "mark the affected evidence \`QUERY-UNKNOWN\` and reissue in the"
 )
 for _clause in "${_shape_clauses[@]}"; do
   grep -Fq -- "${_clause}" <<<"${_safety_block}" ||
@@ -4077,7 +4077,7 @@ unset _clause _shape_clauses
 # incomplete or failed census into a clean-looking count.
 _aggregation_clauses=(
   'Keep issue/type, assignment, automation-owner, and blocker aggregation inside the forge command'
-  '`awk` is deliberately absent from the'
+  "\`awk\` is deliberately absent from the"
   'reissue it once'
   'gh api graphql --paginate --slurp'
   'error("QUERY-UNKNOWN: incomplete or malformed issue aggregation input")'
@@ -4092,7 +4092,7 @@ unset _clause _aggregation_clauses
 # fenced block after "is the reference shape" must hold exactly one command, beginning with the
 # admitted forge read, piping into `jq`, and carrying BOTH fail-closed branches on that same line.
 _aggregation_cmd=$(sed -n '/is the reference shape/,/^  ```$/p' <<<"${_safety_block}" |
-  sed -n '/^  ```sh$/,/^  ```$/p' | sed '1d;$d')
+  sed -n "/^  \`\`\`sh\$/,/^  \`\`\`\$/p" | sed '1d;$d')
 [ -n "${_aggregation_cmd}" ] ||
   fail "the jq-only aggregation rule must keep its fenced reference command (#3444)"
 [ "$(wc -l <<<"${_aggregation_cmd}" | tr -d ' ')" = "1" ] ||
@@ -4119,7 +4119,7 @@ _portfolio_map=$(sed -n '/^## Portfolio map$/,/^## Stack map$/p' "${constitution
 [ -n "${_portfolio_map}" ] || fail 'missing canonical Portfolio map (round 11)'
 nonproduct_exclusions_ok() {
   local repo
-  for repo in $(printf '%s\n' "$1" | grep -o '`[^`]*`' | tr -d '`' | LC_ALL=C sort -u); do
+  for repo in $(printf '%s\n' "$1" | grep -o "\`[^\`]*\`" | tr -d '`' | LC_ALL=C sort -u); do
     if grep -Fq "\`devantler-tech/${repo}\`" <<<"${_portfolio_map}"; then return 1; fi
   done
 }
@@ -4127,7 +4127,7 @@ nonproduct_exclusions_ok "${_exclusion_lists}" ||
   fail 'a strategy-review exclusion names a mapped product (round 11)'
 # No live public non-product remains after retirement. Synthetic controls exercise
 # the actual predicate without requiring a retired or private repository in prose.
-_control_product=$(sed -n 's/^| [^|]* | `devantler-tech\/\([^`]*\)` |.*/\1/p' <<<"${_portfolio_map}" | head -n 1)
+_control_product=$(sed -n "s/^| [^|]* | \`devantler-tech\\/\\([^\`]*\\)\` |.*/\\1/p" <<<"${_portfolio_map}" | head -n 1)
 [ -n "${_control_product}" ] || fail 'missing mapped-product control (round 11)'
 nonproduct_exclusions_ok "\`synthetic-infra-fixture\`" || fail 'non-product control was rejected (round 11)'
 if nonproduct_exclusions_ok "\`${_control_product}\`"; then
@@ -4154,7 +4154,7 @@ unset _exclusion_lists _exclusion_count _control_product _fallback_inventory _po
 # classifier-calling dispatches read THIS file rather than the plugin agent, so the sentence is ported
 # here verbatim (the #3179/#3207 precedent). Extracted by its own numbered heading so the assertions
 # track the step rather than line numbers; an empty extraction is rejected FIRST.
-_ci_step=$(sed -n '/^4\. \*\*CI red on `main` — deployment delta only\.\*\*/,/^   \*\*Split GitHub-MANAGED runs/p' "${surveyor}")
+_ci_step=$(sed -n "/^4\\. \\*\\*CI red on \`main\` — deployment delta only\\.\\*\\*/,/^   \\*\\*Split GitHub-MANAGED runs/p" "${surveyor}")
 [ -n "${_ci_step}" ] ||
   fail "portfolio-surveyor.md must keep an extractable step '4. **CI red on \`main\` — deployment delta only.**' (#195)"
 # Flattened before matching: the ported sentence wraps at 100 columns, so a phrase can straddle a line
@@ -4162,7 +4162,7 @@ _ci_step=$(sed -n '/^4\. \*\*CI red on `main` — deployment delta only\.\*\*/,/
 _ci_step=$(tr "\n" " " <<<"${_ci_step}" | tr -s "[:space:]" " ")
 grep -Fq -- '--repo OWNER/REPO --branch BRANCH --head-sha FULL_SHA' <<<"${_ci_step}" ||
   fail "step 4 must name the classifier's flag-form argument shape '--repo OWNER/REPO --branch BRANCH --head-sha FULL_SHA' — naming only the values is what callers rendered positionally (agent-plugins#195)"
-grep -Fq 'is denied as `not the guarded remote-mode shape`' <<<"${_ci_step}" ||
+grep -Fq "is denied as \`not the guarded remote-mode shape\`" <<<"${_ci_step}" ||
   fail "step 4 must say the positional classifier form is DENIED by the guard, so a caller does not read the flag form as one option among two (agent-plugins#195)"
 grep -Fq 'the helper itself exits 2 on it' <<<"${_ci_step}" ||
   fail "step 4 must say the helper itself rejects the positional form — the guard is right, not a gap to work around (agent-plugins#195)"
@@ -4183,9 +4183,9 @@ echo "portfolio surveyor contract: round-12 classifier-argument-shape assertions
 # pinned the invocation SHAPE, but step 4 still deferred the resolution to "the generic role", which
 # an overlay dispatch never loads. The plugin surveyor's procedure is ported verbatim; each clause is
 # pinned on its own line so one missing sentence names itself.
-grep -Fq 'submit **one** bare `classify-default-branch-ci-runs.sh` probe through the active read-only guard' <<<"${_ci_step}" ||
+grep -Fq "submit **one** bare \`classify-default-branch-ci-runs.sh\` probe through the active read-only guard" <<<"${_ci_step}" ||
   fail "step 4 must tell the caller to resolve the classifier path with ONE bare probe through the guard — without it overlay surveys hunt plugin directories (monorepo#3338)"
-grep -Fq 'the refusal carries one `classifier-path-json:` record' <<<"${_ci_step}" ||
+grep -Fq "the refusal carries one \`classifier-path-json:\` record" <<<"${_ci_step}" ||
   fail "step 4 must name the \`classifier-path-json:\` record the probe's refusal carries (monorepo#3338)"
 grep -Fq 'quote the decoded path as one literal shell argument' <<<"${_ci_step}" ||
   fail "step 4 must say to decode the hint and quote the decoded path as one literal shell argument (monorepo#3338)"
@@ -4193,7 +4193,7 @@ grep -Fq 'and submit the resulting call through the same guard' <<<"${_ci_step}"
   fail "step 4 must say the resolved call is submitted through the SAME read-only guard — without it the resolved helper may run outside the guard (monorepo#3338, CodeRabbit)"
 grep -Fq 'Never evaluate the record or reuse JSON double quotes as shell quoting' <<<"${_ci_step}" ||
   fail "step 4 must forbid evaluating the hint record — it is path data, not a command (monorepo#3338)"
-grep -Fq 'A missing, malformed, ambiguous, or unusable hint means `QUERY-UNKNOWN`; do not hunt directories or try other roots' <<<"${_ci_step}" ||
+grep -Fq "A missing, malformed, ambiguous, or unusable hint means \`QUERY-UNKNOWN\`; do not hunt directories or try other roots" <<<"${_ci_step}" ||
   fail "step 4 must fail closed on an unusable hint and forbid directory hunting (monorepo#3338)"
 # The probe is only a denial where the surveyor guard runs. The Codex survey dispatch override runs
 # this overlay INLINE with no surveyor-scoped guard, where a bare basename is an unguarded `PATH`
@@ -4204,11 +4204,11 @@ grep -Fq 'That probe is for a delegated surveyor dispatch only, where the read-o
   fail "step 4 must scope the bare probe to a delegated surveyor dispatch where the guard is active (Codex P1, monorepo#3339)"
 grep -Fq 'never submit the bare probe' <<<"${_ci_step}" ||
   fail "step 4 must forbid the bare probe in an unguarded inline survey — there it is a PATH lookup, not a denial (Codex P1, monorepo#3339)"
-grep -Fq 'and invoke `<installed copy>/scripts/classify-default-branch-ci-runs.sh`' <<<"${_ci_step}" ||
+grep -Fq "and invoke \`<installed copy>/scripts/classify-default-branch-ci-runs.sh\`" <<<"${_ci_step}" ||
   fail "step 4 must name the inline route's full invocation path, \`<installed copy>/scripts/classify-default-branch-ci-runs.sh\` — the generic \`<installed plugin>\` form does not bind the lane's verified install (CodeRabbit P2, monorepo#3339)"
-grep -Fq 'reported with a `CURRENT` verdict' <<<"${_ci_step}" ||
+grep -Fq "reported with a \`CURRENT\` verdict" <<<"${_ci_step}" ||
   fail "step 4 must resolve the inline helper path only from the lane's CURRENT currency check (Codex P1, monorepo#3339)"
-grep -Fq 'no executable helper at exactly that path, means `QUERY-UNKNOWN`' <<<"${_ci_step}" ||
+grep -Fq "no executable helper at exactly that path, means \`QUERY-UNKNOWN\`" <<<"${_ci_step}" ||
   fail "step 4 must fail closed when the inline install path does not hold an executable helper (Codex P1, monorepo#3339)"
 # CURRENT-only made ANY drift in the lane's install switch the classifier off. Measured
 # 2026-10-09T07Z→2026-10-10T10Z (monorepo#4095): the Codex install read DRIFT in 2 of 64 pinned files,
@@ -4217,11 +4217,11 @@ grep -Fq 'no executable helper at exactly that path, means `QUERY-UNKNOWN`' <<<"
 # reviewed one, and the per-file `match` lines of the same report prove exactly that. The proof must
 # be POSITIVE: `--quiet` prints no per-file lines, so "no differing script line" alone would pass on
 # a report that showed nothing. UNKNOWN and a differing script must still fail closed.
-grep -Fq 'A `DRIFT` report qualifies too when, run without `--quiet`, it prints `match` for that helper' <<<"${_ci_step}" ||
+grep -Fq "A \`DRIFT\` report qualifies too when, run without \`--quiet\`, it prints \`match\` for that helper" <<<"${_ci_step}" ||
   fail "step 4 must let a DRIFT install serve the inline classifier when the report proves the helper itself matches the pin — otherwise a drift in prose files stops CI classification (monorepo#4095)"
-grep -Fq 'and for every other `scripts/` line' <<<"${_ci_step}" ||
+grep -Fq "and for every other \`scripts/\` line" <<<"${_ci_step}" ||
   fail "step 4 must require every scripts/ line to match under DRIFT — the helper sources a sibling library (monorepo#4095)"
-grep -Fq 'Anything else, or no executable helper at exactly that path, means `QUERY-UNKNOWN`' <<<"${_ci_step}" ||
+grep -Fq "Anything else, or no executable helper at exactly that path, means \`QUERY-UNKNOWN\`" <<<"${_ci_step}" ||
   fail "step 4 must keep UNKNOWN and a differing script as QUERY-UNKNOWN on the inline route (monorepo#4095)"
 if grep -Fq 'Any other verdict, or no executable helper' <<<"${_ci_step}"; then
   fail "step 4 still carries the CURRENT-only sentence, which contradicts the DRIFT-with-matching-scripts route (monorepo#4095)"
@@ -4231,13 +4231,13 @@ echo "portfolio surveyor contract: round-13 classifier-path-resolution assertion
 # Round 14 — a GitHub-managed red (`event: dynamic`, `path` under `dynamic/`) is not a repairable
 # pentad failure: the per-PR pentad must classify it `managed-failing`, fail closed when the run
 # cannot be joined, and keep `mergeState` as the independent gate (monorepo#2557, agent-plugins#219).
-grep -Fq 'is GitHub-managed: report `managed-failing:X`, never `failing:X`' "${surveyor}" ||
+grep -Fq "is GitHub-managed: report \`managed-failing:X\`, never \`failing:X\`" "${surveyor}" ||
   fail "pentad (a) must report a GitHub-managed red as managed-failing, never failing (monorepo#2557)"
-grep -Fq 'unjoinable one stays `failing:X` (fail closed)' "${surveyor}" ||
+grep -Fq "unjoinable one stays \`failing:X\` (fail closed)" "${surveyor}" ||
   fail "pentad (a) must keep an unjoinable managed red as failing:X — fail closed (monorepo#2557)"
-grep -Fq '`managed-failing` alone never makes a PR `NEEDS-FIX`' "${surveyor}" ||
+grep -Fq "\`managed-failing\` alone never makes a PR \`NEEDS-FIX\`" "${surveyor}" ||
   fail "pentad (a) must say managed-failing alone never makes a PR NEEDS-FIX (monorepo#2557)"
-grep -Fq 'no ordinary failing check (`managed-failing` alone does not count)' "${surveyor}" ||
+grep -Fq "no ordinary failing check (\`managed-failing\` alone does not count)" "${surveyor}" ||
   fail "review-ready must exclude managed-failing from the failing-check condition (monorepo#2557)"
 _mf_lines=$(grep -Fc 'pentad: checks=<green|<missing:X|failing:X|pending:X|unverified:X|managed-failing:X>[+…]>,' "${surveyor}" || true)
 [ "${_mf_lines}" -ge 2 ] ||
@@ -4251,7 +4251,7 @@ echo "portfolio surveyor contract: round-14 managed-failing pentad assertions pa
 # would parse the helper's own `usage:` block as red runs (CodeRabbit, monorepo#3390/#3391).
 # Re-extracted independently rather than reusing the round-12 `_ci_step`, so this round cannot
 # pass because an earlier round happened to leave a stale value in scope.
-_out_step=$(sed -n '/^4\. \*\*CI red on `main` — deployment delta only\.\*\*/,/^   \*\*Split GitHub-MANAGED runs/p' "${surveyor}")
+_out_step=$(sed -n "/^4\\. \\*\\*CI red on \`main\` — deployment delta only\\.\\*\\*/,/^   \\*\\*Split GitHub-MANAGED runs/p" "${surveyor}")
 [ -n "${_out_step}" ] ||
   fail "portfolio-surveyor.md must keep an extractable step '4. **CI red on \`main\` — deployment delta only.**' (monorepo#3390)"
 # Flattened exactly as round 12 does: the table and the prose wrap at 100 columns, so an
@@ -4261,9 +4261,9 @@ grep -Fq -- "Read the verdict from the helper's native tool result, never by cap
   fail "step 4 must use the native tool result, not the guard-denied \`; echo \"EXIT=\$?\"\` idiom (monorepo#3390)"
 grep -Fq '| observed native process status 0 and completely empty output | no red runs → that branch is **green** |' <<<"${_out_step}" ||
   fail "step 4 must require both native process status 0 and empty output as the green case (monorepo#3390)"
-grep -Fq '| observed native process status 0 and **well-formed TSV rows** — exactly nine tab-separated fields in helper order: numeric `workflow_id`, red `conclusion` (`failure`, `timed_out`, or `startup_failure`), `html_url`, `name`, supported `event`, `path`, valid `created_at`, numeric `run_id`, positive numeric `run_attempt` | those are the **red runs** |' <<<"${_out_step}" ||
+grep -Fq "| observed native process status 0 and **well-formed TSV rows** — exactly nine tab-separated fields in helper order: numeric \`workflow_id\`, red \`conclusion\` (\`failure\`, \`timed_out\`, or \`startup_failure\`), \`html_url\`, \`name\`, supported \`event\`, \`path\`, valid \`created_at\`, numeric \`run_id\`, positive numeric \`run_attempt\` | those are the **red runs** |" <<<"${_out_step}" ||
   fail "step 4 must couple the complete nine-field TSV predicate to the red verdict in one table row (monorepo#3390, #3427)"
-grep -Fq '| any nonzero or unavailable native process status; or any other output, including mixed valid and malformed rows | the helper FAILED → **`QUERY-UNKNOWN`** for that repository; never `nothing_on_fire: true` |' <<<"${_out_step}" ||
+grep -Fq "| any nonzero or unavailable native process status; or any other output, including mixed valid and malformed rows | the helper FAILED → **\`QUERY-UNKNOWN\`** for that repository; never \`nothing_on_fire: true\` |" <<<"${_out_step}" ||
   fail "step 4 must route nonzero or unavailable status and malformed or mixed output to QUERY-UNKNOWN (monorepo#3390)"
 grep -Fq 'never treat "not empty" as "red runs"' <<<"${_out_step}" ||
   fail "step 4 must require POSITIVE identification of red rows — the helper's \`usage:\` block is not empty and is not TSV (monorepo#3390)"
@@ -4284,7 +4284,7 @@ echo "portfolio surveyor contract: round-15 classifier-output-contract assertion
 # So the fix names the two allowed, compact `gh api` reads that carry the same
 # answer — which dispatches already reach, but only by trial after being refused.
 # Re-extracted independently so this round cannot pass on a stale earlier value.
-_log_step=$(sed -n '/^4\. \*\*CI red on `main` — deployment delta only\.\*\*/,/^   \*\*Split GitHub-MANAGED runs/p' "${surveyor}")
+_log_step=$(sed -n "/^4\\. \\*\\*CI red on \`main\` — deployment delta only\\.\\*\\*/,/^   \\*\\*Split GitHub-MANAGED runs/p" "${surveyor}")
 [ -n "${_log_step}" ] ||
   fail "portfolio-surveyor.md must keep an extractable step '4. **CI red on \`main\` — deployment delta only.**' (monorepo#3420)"
 _log_step=$(tr "\n" " " <<<"${_log_step}" | tr -s "[:space:]" " ")
@@ -4302,7 +4302,7 @@ grep -Fq '["failure","timed_out","startup_failure"]' <<<"${_log_step}" ||
   fail "step 4 must preserve every classifier-red conclusion in job and step selection (monorepo#3427)"
 grep -Fq '[.id,(.check_run_url|capture("/(?<id>[0-9]+)$").id)]' <<<"${_log_step}" ||
   fail "step 4 must extract the numeric check-run ID before emitting correlation rows (monorepo#3427)"
-grep -Fq 'A well-formed `startup_failure` row with zero returned jobs stays known-red' <<<"${_log_step}" ||
+grep -Fq "A well-formed \`startup_failure\` row with zero returned jobs stays known-red" <<<"${_log_step}" ||
   fail "step 4 must preserve configuration startup failures that legitimately create no job (monorepo#3427)"
 grep -Fq 'check-runs/<check_run_id>/annotations' <<<"${_log_step}" ||
   fail "step 4 must prescribe the allowed annotations read that carries the error text (monorepo#3420)"
@@ -4311,7 +4311,7 @@ grep -Fq 'select(.annotation_level=="failure")' <<<"${_log_step}" ||
 # The annotations endpoint pages at 30, so an unpaginated read returns a PARTIAL result that is
 # indistinguishable from a complete one — the same fail-open this contract pins for review threads.
 # Both list reads must paginate; the job-detail read returns one object and deliberately does not.
-grep -Fq '**with `--paginate`**' <<<"${_log_step}" ||
+grep -Fq "**with \`--paginate\`**" <<<"${_log_step}" ||
   fail "step 4 must require --paginate on the annotations read, which pages at 30 (monorepo#3420)"
 grep -Fq 'the orchestrator, whose own session is unguarded' <<<"${_log_step}" ||
   fail "step 4 must say WHERE a log read legitimately happens, or the boundary reads as a capability gap (monorepo#3420)"
@@ -4400,16 +4400,16 @@ _survey_dispatch="$(tr '\n' ' ' <<<"${_survey_dispatch}" | tr -s '[:space:]' ' '
 # assertions to the whole section, where an unrelated sentence could satisfy them.
 [ "$(wc -w <<<"${_survey_dispatch}" | tr -d ' ')" -lt 300 ] ||
   fail "the Survey dispatch paragraph extracted at runaway size — its 'The surveyor:' end anchor moved (monorepo#3526)"
-grep -Fq '**Spawn the local `portfolio-surveyor` subagent** — `subagent_type: portfolio-surveyor`, unqualified' <<<"${_survey_dispatch}" ||
+grep -Fq "**Spawn the local \`portfolio-surveyor\` subagent** — \`subagent_type: portfolio-surveyor\`, unqualified" <<<"${_survey_dispatch}" ||
   fail "the Survey step does not dispatch the local, unqualified \`portfolio-surveyor\` (monorepo#3526)"
 grep -Fq 'that file is the definition this run loop loads (monorepo#3180)' <<<"${_survey_dispatch}" ||
   fail "the Survey step does not name the local overlay as the loaded definition (monorepo#3526)"
-grep -Fq '`agentic-engineering:portfolio-surveyor` is the **parity target**, not what runs' <<<"${_survey_dispatch}" ||
+grep -Fq "\`agentic-engineering:portfolio-surveyor\` is the **parity target**, not what runs" <<<"${_survey_dispatch}" ||
   fail "the Survey step does not name the plugin surveyor as the parity target (monorepo#3526)"
 grep -Fq 'a rule that exists only upstream is not live until it is also in the local file' <<<"${_survey_dispatch}" ||
   fail "the Survey step does not say a plugin-only surveyor rule is not live (monorepo#3526)"
 _survey_flat="$(tr '\n' ' ' <<<"${_survey_section}" | tr -s '[:space:]' ' ')"
-for _stale in 'from the installed `agentic-engineering` plugin' \
+for _stale in "from the installed \`agentic-engineering\` plugin" \
   'subagent_type: agentic-engineering:portfolio-surveyor' \
   'tell the plugin agent to read and follow the local'; do
   if grep -Fq -- "${_stale}" <<<"${_survey_flat}"; then
@@ -4423,9 +4423,9 @@ _contract_section="$(awk '/^## Agentic engineering plugin contract/{inb=1;print;
 [ -n "${_contract_section}" ] ||
   fail "cannot extract the definition guide's '## Agentic engineering plugin contract' section (monorepo#3526)"
 _contract_flat="$(tr '\n' ' ' <<<"${_contract_section}" | tr -s '[:space:]' ' ')"
-grep -Fq 'The run loop dispatches the local, unqualified `portfolio-surveyor` subagent' <<<"${_contract_flat}" ||
+grep -Fq "The run loop dispatches the local, unqualified \`portfolio-surveyor\` subagent" <<<"${_contract_flat}" ||
   fail "the plugin contract does not say the run loop dispatches the local surveyor (monorepo#3526)"
-if grep -Fq 'The run loop sources the `portfolio-surveyor` agent entry point from the plugin' <<<"${_contract_flat}"; then
+if grep -Fq "The run loop sources the \`portfolio-surveyor\` agent entry point from the plugin" <<<"${_contract_flat}"; then
   fail "the plugin contract still says the surveyor entry point is sourced from the plugin (monorepo#3526)"
 fi
 # The desired state pins the plugin surveyor's digest; saying which definition that digest covers is
@@ -4477,10 +4477,10 @@ _err=$(_local_read_rule_error "${_safety_block}")
 _mut_removed=$(grep -vF 'Local files are read with the Read, Grep and Glob tools' <<<"${_safety_block}")
 [[ "$(_local_read_rule_error "${_mut_removed}")" == *'must say local files are read with the Read, Grep and Glob tools'* ]] ||
   fail "round-20 control: the local-read check did not reject a Safety block with the rule removed (#3638)"
-_mut_scope=$(sed 's/In a delegated/In any/' <<<"${_safety_block}")
+_mut_scope=$(awk '{ sub(/In a delegated/, "In any"); print }' <<<"${_safety_block}")
 [[ "$(_local_read_rule_error "${_mut_scope}")" == *"must name 'In a delegated survey'"* ]] ||
   fail "round-20 control: the local-read check did not reject a rule that lost its delegated-survey scope (#3638)"
-_mut_inline=$(sed 's/may read them with its shell\./reads them the same way./' <<<"${_safety_block}")
+_mut_inline=$(awk '{ sub(/may read them with its shell\./, "reads them the same way."); print }' <<<"${_safety_block}")
 [[ "$(_local_read_rule_error "${_mut_inline}")" == *"must name 'An inline survey"* ]] ||
   fail "round-20 control: the local-read check did not reject a rule that dropped the inline-survey carve-out (#3638)"
 echo "portfolio surveyor contract: round-20 local-file read assertions passed"
@@ -4493,12 +4493,12 @@ echo "portfolio surveyor contract: round-20 local-file read assertions passed"
 _holder_contract_error() {
   local flat="$1" clause
   for clause in \
-    'A live process **outside your own session** working in a local checkout of its head branch, or a worktree a live session locked for a worker (`holder=live:`)' \
-    'Never discount a `live:` just because it names your pid' \
+    "A live process **outside your own session** working in a local checkout of its head branch, or a worktree a live session locked for a worker (\`holder=live:\`)" \
+    "Never discount a \`live:\` just because it names your pid" \
     'A live process is a **current** fact, so it does not expire; it is re-read instead' \
     'immediately before your first push to a branch you did not create' \
-    '`self:` is your own session and parks nothing' \
-    '**`unknown:` is never "no live holder"**'; do
+    "\`self:\` is your own session and parks nothing" \
+    "**\`unknown:\` is never \"no live holder\"**"; do
     case "${flat}" in
     *"${clause}"*) ;;
     *)
@@ -4516,12 +4516,12 @@ _mut=$(printf '%s' "${constitution_flat}" | sed 's/is never "no live holder"/is 
 
 for _clause in \
   '<repo-root>/.claude/scripts/pr-worktree-holder.sh --input -' \
-  '**`unknown` is never `none`**' \
+  "**\`unknown\` is never \`none\`**" \
   'Run ONCE per survey (it reads the whole host, so never per PR)' \
-  'a failed call or a missing line is `unknown:query`' \
+  "a failed call or a missing line is \`unknown:query\`" \
   'every PR row carries the field' \
-  'any PR with a live `active=` signal or `holder=live:` `ACTIVELY-OWNED`' \
-  'Carries the same deepened pentad, `active=`, `holder=`, merge_group_result='; do
+  "any PR with a live \`active=\` signal or \`holder=live:\` \`ACTIVELY-OWNED\`" \
+  "Carries the same deepened pentad, \`active=\`, \`holder=\`, merge_group_result="; do
   case "${surveyor_flat}" in
   *"${_clause}"*) ;;
   *) fail "portfolio-surveyor.md must say: ${_clause} (monorepo#3067)" ;;
@@ -4557,16 +4557,7 @@ echo "portfolio surveyor contract: monorepo#3067 worktree-holder assertions pass
 # the checker's `required=` value, and the grammar on every row template that carries `checks=`.
 _required_gate_error() {
   local flat="$1" clause
-  for clause in \
-    '**(a) is `green` only when every REQUIRED gate ran at the head**' \
-    'For each deepened PR with no ordinary failing check, run `gh pr view <n> --repo devantler-tech/<repo> --json url,baseRefName,headRefOid | <repo-root>/.claude/scripts/required-gate-completeness.sh --input -`' \
-    'copy the value of its last line, `required=`, verbatim' \
-    '`complete` leaves (a) as the rollup read it; any other value replaces `green`, or joins a `managed-failing:` one with `+`' \
-    'A `missing:<gate>`, `failing:<gate>` or `pending:<gate>` PR is `NEEDS-FIX` naming the gate, **never `REVIEW-READY` or `MERGE-READY`**' \
-    '`pending:` is still on its way, so its fix is to wait' \
-    '`unverified:<gate>` (every readable gate passed, and this one has no readable surface) decides no class by itself' \
-    '`unknown:<reason>`, a failed call or a missing `required=` line is `QUERY-UNKNOWN … failed=checks:<reason>`, **never `green`**' \
-    'no ordinary failing check (`managed-failing` alone does not count), no missing, failing or pending required gate, it is not CONFLICTING'; do
+  while IFS= read -r clause; do
     case "${flat}" in
     *"${clause}"*) ;;
     *)
@@ -4574,26 +4565,36 @@ _required_gate_error() {
       return
       ;;
     esac
-  done
+  done <<'REQUIRED_GATE_CLAUSES'
+**(a) is `green` only when every REQUIRED gate ran at the head**
+For each deepened PR with no ordinary failing check, run `gh pr view <n> --repo devantler-tech/<repo> --json url,baseRefName,headRefOid | <repo-root>/.claude/scripts/required-gate-completeness.sh --input -`
+copy the value of its last line, `required=`, verbatim
+`complete` leaves (a) as the rollup read it; any other value replaces `green`, or joins a `managed-failing:` one with `+`
+A `missing:<gate>`, `failing:<gate>` or `pending:<gate>` PR is `NEEDS-FIX` naming the gate, **never `REVIEW-READY` or `MERGE-READY`**
+`pending:` is still on its way, so its fix is to wait
+`unverified:<gate>` (every readable gate passed, and this one has no readable surface) decides no class by itself
+`unknown:<reason>`, a failed call or a missing `required=` line is `QUERY-UNKNOWN … failed=checks:<reason>`, **never `green`**
+no ordinary failing check (`managed-failing` alone does not count), no missing, failing or pending required gate, it is not CONFLICTING
+REQUIRED_GATE_CLAUSES
 }
 _err=$(_required_gate_error "${surveyor_flat}")
 [ -z "${_err}" ] || fail "${_err} (monorepo#3506)"
 # Negative controls: each fail-open rewording must be rejected for its own clause, so a check that
 # matched nothing could not pass as silently as one that matched everything.
-_mut=$(printf '%s' "${surveyor_flat}" | sed 's/, \*\*never `REVIEW-READY` or `MERGE-READY`\*\*//')
+_mut=$(printf '%s' "${surveyor_flat}" | sed "s/, \\*\\*never \`REVIEW-READY\` or \`MERGE-READY\`\\*\\*//")
 [ "${_mut}" != "${surveyor_flat}" ] ||
   fail "control: the ready-class mutation changed nothing, so it proves nothing (monorepo#3506)"
-[[ "$(_required_gate_error "${_mut}")" == *'PR is `NEEDS-FIX` naming the gate'* ]] ||
+[[ "$(_required_gate_error "${_mut}")" == *"PR is \`NEEDS-FIX\` naming the gate"* ]] ||
   fail "control: the required-gate check did not reject an overlay that lets a missing gate be ready (monorepo#3506)"
-_mut=$(printf '%s' "${surveyor_flat}" | sed 's/; any other value replaces `green`, or joins/; any other value joins/')
+_mut=$(printf '%s' "${surveyor_flat}" | sed "s/; any other value replaces \`green\`, or joins/; any other value joins/")
 [ "${_mut}" != "${surveyor_flat}" ] ||
   fail "control: the replaces-green mutation changed nothing, so it proves nothing (monorepo#3506)"
-[[ "$(_required_gate_error "${_mut}")" == *'any other value replaces `green`'* ]] ||
+[[ "$(_required_gate_error "${_mut}")" == *"any other value replaces \`green\`"* ]] ||
   fail "control: the required-gate check did not reject an overlay that keeps green beside another value (monorepo#3506)"
-_mut=$(printf '%s' "${surveyor_flat}" | sed 's/failed=checks:<reason>`, \*\*never `green`\*\*/failed=checks:<reason>`/')
+_mut=$(printf '%s' "${surveyor_flat}" | sed "s/failed=checks:<reason>\`, \\*\\*never \`green\`\\*\\*/failed=checks:<reason>\`/")
 [ "${_mut}" != "${surveyor_flat}" ] ||
   fail "control: the unknown mutation changed nothing, so it proves nothing (monorepo#3506)"
-[[ "$(_required_gate_error "${_mut}")" == *'a missing `required=` line is'* ]] ||
+[[ "$(_required_gate_error "${_mut}")" == *"a missing \`required=\` line is"* ]] ||
   fail "control: the required-gate check did not reject an overlay that may read UNKNOWN as green (monorepo#3506)"
 _mut=$(printf '%s' "${surveyor_flat}" | sed 's/, no missing, failing or pending required gate//')
 [ "${_mut}" != "${surveyor_flat}" ] ||
