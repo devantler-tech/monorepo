@@ -3,16 +3,27 @@
 # The suite supplies a complete registry and writes one receipt after each case.
 # A child exit status alone cannot establish complete, non-overlapping coverage.
 set -euo pipefail
-unknown() { echo "test-partitions: UNKNOWN — $*" >&2; exit 2; }
+unknown() {
+  echo "test-partitions: UNKNOWN — $*" >&2
+  exit 2
+}
 suite='' jobs=4
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --suite) [ "$#" -ge 2 ] || unknown 'missing suite'; suite=$2; shift 2 ;;
-    --jobs) [ "$#" -ge 2 ] || unknown 'missing jobs'; jobs=$2; shift 2 ;;
-    *) unknown "unexpected argument: $1" ;;
+  --suite)
+    [ "$#" -ge 2 ] || unknown 'missing suite'
+    suite=$2
+    shift 2
+    ;;
+  --jobs)
+    [ "$#" -ge 2 ] || unknown 'missing jobs'
+    jobs=$2
+    shift 2
+    ;;
+  *) unknown "unexpected argument: $1" ;;
   esac
 done
-case "$jobs" in 1|2|3|4) ;; *) unknown 'jobs must be 1..4' ;; esac
+case "$jobs" in 1 | 2 | 3 | 4) ;; *) unknown 'jobs must be 1..4' ;; esac
 [ -f "$suite" ] && [ -r "$suite" ] || unknown 'suite is not a readable file'
 tmp="$(mktemp -d)" || unknown 'cannot allocate scratch'
 partition_finished=0 partition_interrupted=0 child_failed=0 pids=''
@@ -22,7 +33,8 @@ join_children() {
     # A trapped signal can interrupt wait while the child is still running.
     # Reap it before deleting scratch; never signal a possibly recycled PID.
     while :; do
-      rc=0; wait "$pid" || rc=$?
+      rc=0
+      wait "$pid" || rc=$?
       [ "$rc" -eq 0 ] || child_failed=1
       if ! kill -0 "$pid" 2>/dev/null || [ "$rc" -eq 127 ]; then break; fi
     done

@@ -64,28 +64,28 @@ die() {
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --since)
-      [ $# -ge 2 ] || die "--since needs a value"
-      since="$2"
-      shift 2
-      ;;
-    --repo)
-      [ $# -ge 2 ] || die "--repo needs a value"
-      repos+=("$2")
-      shift 2
-      ;;
-    --author)
-      [ $# -ge 2 ] || die "--author needs a value"
-      author="$2"
-      shift 2
-      ;;
-    -h | --help)
-      sed -n '3,20p' "${BASH_SOURCE[0]}"
-      exit 0
-      ;;
-    *)
-      die "unknown argument: $1"
-      ;;
+  --since)
+    [ $# -ge 2 ] || die "--since needs a value"
+    since="$2"
+    shift 2
+    ;;
+  --repo)
+    [ $# -ge 2 ] || die "--repo needs a value"
+    repos+=("$2")
+    shift 2
+    ;;
+  --author)
+    [ $# -ge 2 ] || die "--author needs a value"
+    author="$2"
+    shift 2
+    ;;
+  -h | --help)
+    sed -n '3,20p' "${BASH_SOURCE[0]}"
+    exit 0
+    ;;
+  *)
+    die "unknown argument: $1"
+    ;;
   esac
 done
 

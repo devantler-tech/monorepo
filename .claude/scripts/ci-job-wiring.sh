@@ -13,9 +13,18 @@
 set -euo pipefail
 
 workflow="${1:-.github/workflows/ci.yaml}"
-[[ $# -le 1 ]] || { echo "usage: ci-job-wiring.sh [workflow]" >&2; exit 2; }
-[[ -r "$workflow" ]] || { echo "ci-job-wiring: cannot read $workflow" >&2; exit 2; }
-command -v yq >/dev/null || { echo "ci-job-wiring: yq is required" >&2; exit 2; }
+[[ $# -le 1 ]] || {
+  echo "usage: ci-job-wiring.sh [workflow]" >&2
+  exit 2
+}
+[[ -r "$workflow" ]] || {
+  echo "ci-job-wiring: cannot read $workflow" >&2
+  exit 2
+}
+command -v yq >/dev/null || {
+  echo "ci-job-wiring: yq is required" >&2
+  exit 2
+}
 
 tmp="$(mktemp -d)"
 # A guard that exits 0 without having run is worse than one that errors, and two things can produce
@@ -37,13 +46,22 @@ trap cleanup EXIT
 # Every read is checked: a failed parse must never leave an empty set that compares as clean.
 read_set() { # <name> <yq expression>
   yq -r "$2" "$workflow" >"$tmp/$1" 2>"$tmp/err" ||
-    { echo "ci-job-wiring: cannot evaluate $1 in $workflow: $(cat "$tmp/err")" >&2; exit 2; }
+    {
+      echo "ci-job-wiring: cannot evaluate $1 in $workflow: $(cat "$tmp/err")" >&2
+      exit 2
+    }
   sort -u -o "$tmp/$1" "$tmp/$1"
 }
 
 read_set jobs '.jobs | keys | .[]'
-[[ -s "$tmp/jobs" ]] || { echo "ci-job-wiring: $workflow declares no jobs" >&2; exit 2; }
-grep -qx status "$tmp/jobs" || { echo "ci-job-wiring: $workflow has no status job" >&2; exit 2; }
+[[ -s "$tmp/jobs" ]] || {
+  echo "ci-job-wiring: $workflow declares no jobs" >&2
+  exit 2
+}
+grep -qx status "$tmp/jobs" || {
+  echo "ci-job-wiring: $workflow has no status job" >&2
+  exit 2
+}
 
 # The only clause a filter may carry: run on every non-PR event and on same-repository PRs. Any other
 # clause could be constant-false and skip the job on every matching change.
@@ -82,7 +100,10 @@ job_condition() {
 }
 
 failures=0
-defect() { echo "✗ $*"; failures=$((failures + 1)); }
+defect() {
+  echo "✗ $*"
+  failures=$((failures + 1))
+}
 
 if grep -qx changes "$tmp/jobs"; then
   filter_text="$(yq -r '.jobs.changes.steps[] | select(.id == "filter") | .with.filters // ""' "$workflow")"
@@ -91,7 +112,10 @@ if grep -qx changes "$tmp/jobs"; then
     : >"$tmp/filters"
   else
     printf '%s\n' "$filter_text" | yq -r 'keys | .[]' >"$tmp/filters" 2>"$tmp/err" ||
-      { echo "ci-job-wiring: cannot parse the paths-filter filters: $(cat "$tmp/err")" >&2; exit 2; }
+      {
+        echo "ci-job-wiring: cannot parse the paths-filter filters: $(cat "$tmp/err")" >&2
+        exit 2
+      }
     sort -u -o "$tmp/filters" "$tmp/filters"
     # A filter with no rules never matches, so its job skips on every change.
     while IFS= read -r name; do

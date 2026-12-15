@@ -111,48 +111,112 @@ deadline=90
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --author)
-      [ $# -ge 2 ] || { echo "agent-issue-board-sweep: --author needs a value" >&2; exit 1; }
-      author="$2"; shift 2 ;;
-    --owner)      owner="${2:?--owner needs a value}"; shift 2 ;;
-    --limit)      limit="${2:?--limit needs a value}"; shift 2 ;;
-    --board-add)  board_add="${2:?--board-add needs a value}"; shift 2 ;;
-    --pace-seconds) pace="${2:?--pace-seconds needs a value}"; shift 2 ;;
-    --max-mutations) max_mutations="${2:?--max-mutations needs a value}"; shift 2 ;;
-    --deadline-seconds) deadline="${2:?--deadline-seconds needs a value}"; shift 2 ;;
-    --resume-from) resume_from="${2:?--resume-from needs a value}"; shift 2 ;;
-    --dry-run)    dry_run=1; shift ;;
-    -h|--help)    sed -n '2,/^set -Eeuo pipefail$/p' "${BASH_SOURCE[0]}" | sed '$d'; exit 0 ;;
-    *) echo "agent-issue-board-sweep: unknown argument: $1" >&2; exit 1 ;;
+  --author)
+    [ $# -ge 2 ] || {
+      echo "agent-issue-board-sweep: --author needs a value" >&2
+      exit 1
+    }
+    author="$2"
+    shift 2
+    ;;
+  --owner)
+    owner="${2:?--owner needs a value}"
+    shift 2
+    ;;
+  --limit)
+    limit="${2:?--limit needs a value}"
+    shift 2
+    ;;
+  --board-add)
+    board_add="${2:?--board-add needs a value}"
+    shift 2
+    ;;
+  --pace-seconds)
+    pace="${2:?--pace-seconds needs a value}"
+    shift 2
+    ;;
+  --max-mutations)
+    max_mutations="${2:?--max-mutations needs a value}"
+    shift 2
+    ;;
+  --deadline-seconds)
+    deadline="${2:?--deadline-seconds needs a value}"
+    shift 2
+    ;;
+  --resume-from)
+    resume_from="${2:?--resume-from needs a value}"
+    shift 2
+    ;;
+  --dry-run)
+    dry_run=1
+    shift
+    ;;
+  -h | --help)
+    sed -n '2,/^set -Eeuo pipefail$/p' "${BASH_SOURCE[0]}" | sed '$d'
+    exit 0
+    ;;
+  *)
+    echo "agent-issue-board-sweep: unknown argument: $1" >&2
+    exit 1
+    ;;
   esac
 done
 
 # Validate author before discovery or helper invocation: no implicit identity may select issues.
 case "$author" in
-  '') echo "agent-issue-board-sweep: --author is required" >&2; exit 1 ;;
-  -*|*[[:space:]]*) echo "agent-issue-board-sweep: --author must be an exact login without whitespace or a leading hyphen" >&2; exit 1 ;;
+'')
+  echo "agent-issue-board-sweep: --author is required" >&2
+  exit 1
+  ;;
+-* | *[[:space:]]*)
+  echo "agent-issue-board-sweep: --author must be an exact login without whitespace or a leading hyphen" >&2
+  exit 1
+  ;;
 esac
 
 # Match the bounded decimal spelling before arithmetic or gh argument parsing. This also rejects
 # ambiguous leading zeros and oversized integers without depending on the shell's integer width.
 case "$limit" in
-  [1-9]|[1-9][0-9]|[1-9][0-9][0-9]|1000) ;;
-  *) echo "agent-issue-board-sweep: --limit must be a decimal integer from 1 to 1000 without leading zeros" >&2; exit 1 ;;
+[1-9] | [1-9][0-9] | [1-9][0-9][0-9] | 1000) ;;
+*)
+  echo "agent-issue-board-sweep: --limit must be a decimal integer from 1 to 1000 without leading zeros" >&2
+  exit 1
+  ;;
 esac
-case "$pace" in ''|*[!0-9]*) echo "agent-issue-board-sweep: --pace-seconds must be a whole number of seconds: $pace" >&2; exit 1 ;; esac
-case "$max_mutations" in ''|*[!0-9]*) echo "agent-issue-board-sweep: --max-mutations must be a number: $max_mutations" >&2; exit 1 ;; esac
-[ "$max_mutations" -gt 0 ] || { echo "agent-issue-board-sweep: --max-mutations must be greater than zero" >&2; exit 1; }
+case "$pace" in '' | *[!0-9]*)
+  echo "agent-issue-board-sweep: --pace-seconds must be a whole number of seconds: $pace" >&2
+  exit 1
+  ;;
+esac
+case "$max_mutations" in '' | *[!0-9]*)
+  echo "agent-issue-board-sweep: --max-mutations must be a number: $max_mutations" >&2
+  exit 1
+  ;;
+esac
+[ "$max_mutations" -gt 0 ] || {
+  echo "agent-issue-board-sweep: --max-mutations must be greater than zero" >&2
+  exit 1
+}
 # Bounded like --limit: a value the shell cannot compare would switch the deadline off silently.
 case "$deadline" in
-  [0-9]|[1-9][0-9]|[1-9][0-9][0-9]|[1-9][0-9][0-9][0-9]) ;;
-  *) echo "agent-issue-board-sweep: --deadline-seconds must be a whole number of seconds from 0 to 9999 without leading zeros" >&2; exit 1 ;;
+[0-9] | [1-9][0-9] | [1-9][0-9][0-9] | [1-9][0-9][0-9][0-9]) ;;
+*)
+  echo "agent-issue-board-sweep: --deadline-seconds must be a whole number of seconds from 0 to 9999 without leading zeros" >&2
+  exit 1
+  ;;
 esac
 case "$resume_from" in
-  ''|https://github.com/*/*/issues/*) ;;
-  *) echo "agent-issue-board-sweep: --resume-from must be an issue URL printed as checkpoint= by an earlier run" >&2; exit 1 ;;
+'' | https://github.com/*/*/issues/*) ;;
+*)
+  echo "agent-issue-board-sweep: --resume-from must be an issue URL printed as checkpoint= by an earlier run" >&2
+  exit 1
+  ;;
 esac
 [ "$dry_run" -eq 1 ] || [ -x "$board_add" ] ||
-  { echo "agent-issue-board-sweep: board-add helper is not executable: $board_add" >&2; exit 1; }
+  {
+    echo "agent-issue-board-sweep: board-add helper is not executable: $board_add" >&2
+    exit 1
+  }
 
 # The clock starts before the first remote call: discovery and the bulk read spend the same budget.
 SECONDS=0
@@ -231,11 +295,11 @@ while :; do
   page_first="$(head -n 1 <<<"$page" | cut -f3)"
   page_last="$(tail -n 1 <<<"$page" | cut -f3)"
   case "$page_last" in
-    [0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]:[0-6][0-9]Z) ;;
-    *)
-      echo "agent-issue-board-sweep: discovery returned a full page whose last row carries no creation time, so the next page cannot be placed (nothing swept)" >&2
-      exit 2
-      ;;
+  [0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]:[0-6][0-9]Z) ;;
+  *)
+    echo "agent-issue-board-sweep: discovery returned a full page whose last row carries no creation time, so the next page cannot be placed (nothing swept)" >&2
+    exit 2
+    ;;
   esac
   if [ "$page_first" = "$page_last" ]; then
     echo "agent-issue-board-sweep: discovery TRUNCATED: a full page of ${limit} issues all created at ${page_last}, so no next page can advance past it (nothing swept)" >&2
@@ -342,7 +406,7 @@ if [ "$discovered_count" -gt 0 ]; then
       fi
       # shellcheck disable=SC2016
       if proven="$(jq -rs --arg rows "$chunk" --arg project "$project_id" \
-          --arg prefix "https://github.com/${PROJECT_OWNER}/" '
+        --arg prefix "https://github.com/${PROJECT_OWNER}/" '
           ($rows | split("\n") | map(select(length > 0) | split("\t") | {id: .[0], url: .[1]})) as $asked
           | if length != 1 then error("no answer") else .[0] end
           | if (.data.nodes | type) != "array" or (.data.nodes | length) != ($asked | length)
@@ -395,11 +459,11 @@ while IFS=$'\t' read -r _ url; do
   # Proven on the board with a Status by the bulk read: nothing to ask and nothing to write, so it
   # costs neither the batch nor the clock.
   case $'\n'"$verified_urls" in
-    *$'\n'"$url"$'\n'*)
-      verified=$((verified + 1))
-      say "agent-issue-board-sweep: already on the board ${url}"
-      continue
-      ;;
+  *$'\n'"$url"$'\n'*)
+    verified=$((verified + 1))
+    say "agent-issue-board-sweep: already on the board ${url}"
+    continue
+    ;;
   esac
   if [ "$dry_run" -eq 1 ]; then
     # An interrupt or the deadline ended the membership reads, so what is left was never read.
@@ -483,11 +547,11 @@ while IFS=$'\t' read -r _ url; do
     wrote_last=1
     say "agent-issue-board-sweep: FAILED ${url} — ${out}" >&2
   fi
-# A here-string, NOT a pipe: `printf ... | while` runs the loop in a SUBSHELL, so every counter
-# incremented above would be discarded and the summary would always read zeros. It is also not a
-# heredoc, whose unquoted body would expand a `$` arriving inside a URL, and not a process
-# substitution: that leaves a child exiting while the loop prints, and its SIGCHLD is one more
-# signal that can interrupt a write on bash 3.2.
+  # A here-string, NOT a pipe: `printf ... | while` runs the loop in a SUBSHELL, so every counter
+  # incremented above would be discarded and the summary would always read zeros. It is also not a
+  # heredoc, whose unquoted body would expand a `$` arriving inside a URL, and not a process
+  # substitution: that leaves a child exiting while the loop prints, and its SIGCHLD is one more
+  # signal that can interrupt a write on bash 3.2.
 done <<<"$found"
 
 # CONSERVATION. Every discovered issue was either verified, handed to the helper, or counted as

@@ -242,9 +242,9 @@ if ! verify_install "${install_path}"; then
   ' "${registry}" 2>/dev/null)" ||
     die "cannot read runtime plugin registry for the user-scope fallback: ${registry}"
   case "${user_lookup}" in
-    none) user_install_path='' ;;
-    user:?*) user_install_path="${user_lookup#user:}" ;;
-    *) die "cannot read runtime plugin registry for the user-scope fallback: ${registry}" ;;
+  none) user_install_path='' ;;
+  user:?*) user_install_path="${user_lookup#user:}" ;;
+  *) die "cannot read runtime plugin registry for the user-scope fallback: ${registry}" ;;
   esac
   if [ -n "${user_install_path}" ] && [ "${user_install_path}" != "${install_path}" ]; then
     if [ -d "${user_install_path}" ] && verify_install "${user_install_path}"; then
@@ -367,7 +367,7 @@ for classifier_name in ${classifier_names}; do
     die "consumer classifier is not a regular executable: ${consumer_classifier}"
   fi
   case "${consumer_classifier}" in
-    *:*) die "consumer classifier path contains ':' and cannot be declared: ${consumer_classifier}" ;;
+  *:*) die "consumer classifier path contains ':' and cannot be declared: ${consumer_classifier}" ;;
   esac
   consumer_classifiers="${consumer_classifiers:+${consumer_classifiers}:}${consumer_classifier}"
 done
@@ -409,6 +409,6 @@ fi
 # adapter's optional identity scope and pin its test override to the verified
 # sibling so inherited environment cannot bypass either half of the wiring.
 SURVEYOR_FORGE_READONLY_SCOPE='' \
-SURVEYOR_FORGE_READONLY_GUARD="${install_path}/${guard_relative}" \
-SURVEYOR_FORGE_READONLY_CLASSIFIERS="${consumer_classifiers}" \
+  SURVEYOR_FORGE_READONLY_GUARD="${install_path}/${guard_relative}" \
+  SURVEYOR_FORGE_READONLY_CLASSIFIERS="${consumer_classifiers}" \
   exec "${install_path}/${adapter_relative}" <<<"${hook_input}"

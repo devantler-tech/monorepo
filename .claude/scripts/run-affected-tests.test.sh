@@ -35,7 +35,10 @@ on_exit() {
 trap on_exit EXIT
 fails=0
 ok() { printf 'ok: %s\n' "$1"; }
-bad() { printf 'FAIL: %s\n' "$1"; fails=$((fails + 1)); }
+bad() {
+  printf 'FAIL: %s\n' "$1"
+  fails=$((fails + 1))
+}
 
 repo="${tmp}/repo"
 mkdir -p "${repo}/.github/workflows" "${repo}/scripts" "${repo}/docs/scripts" "${repo}/other"
@@ -45,7 +48,7 @@ git config user.email t@example.invalid
 git config user.name test
 git config commit.gpgsign false
 
-cat > .github/workflows/ci.yaml <<'EOF'
+cat >.github/workflows/ci.yaml <<'EOF'
 on: pull_request
 jobs:
   changes:
@@ -88,16 +91,16 @@ jobs:
     steps:
       - run: bash scripts/always.test.sh
 EOF
-printf '#!/usr/bin/env bash\nexit 0\n' > scripts/alpha.test.sh
-printf '#!/usr/bin/env bash\necho beta-broke-here; exit 3\n' > scripts/beta.test.sh
-printf '#!/usr/bin/env bash\nsleep 30\n' > docs/scripts/gamma.test.sh
-printf '#!/usr/bin/env bash\nexit 0\n' > scripts/always.test.sh
+printf '#!/usr/bin/env bash\nexit 0\n' >scripts/alpha.test.sh
+printf '#!/usr/bin/env bash\necho beta-broke-here; exit 3\n' >scripts/beta.test.sh
+printf '#!/usr/bin/env bash\nsleep 30\n' >docs/scripts/gamma.test.sh
+printf '#!/usr/bin/env bash\nexit 0\n' >scripts/always.test.sh
 chmod +x scripts/alpha.test.sh scripts/beta.test.sh docs/scripts/gamma.test.sh scripts/always.test.sh
-: > other/readme.txt
-sed '/^  ungated:/,$d' .github/workflows/ci.yaml > .github/workflows/gated-only.yaml
+: >other/readme.txt
+sed '/^  ungated:/,$d' .github/workflows/ci.yaml >.github/workflows/gated-only.yaml
 # A second workflow for the two hostile cases: a job naming a script that does not exist,
 # and a script that ignores TERM.
-cat > .github/workflows/extra.yaml <<'EOF'
+cat >.github/workflows/extra.yaml <<'EOF'
 jobs:
   changes:
     steps:
@@ -136,12 +139,12 @@ jobs:
       - working-directory: docs
         run: bash scripts/where.test.sh
 EOF
-printf "trap '' TERM\nsleep 60\n" > scripts/stubborn.test.sh
-printf 'exit 0\n' > scripts/nested.test.sh
+printf "trap '' TERM\nsleep 60\n" >scripts/stubborn.test.sh
+printf 'exit 0\n' >scripts/nested.test.sh
 # Exits cleanly on TERM, so only the deadline itself can mark it as timed out.
-printf "trap 'exit 0' TERM\nsleep 60\n" > scripts/graceful.test.sh
+printf "trap 'exit 0' TERM\nsleep 60\n" >scripts/graceful.test.sh
 # Passes only when launched from the step's working-directory, as CI launches it.
-cat > docs/scripts/where.test.sh <<'EOF'
+cat >docs/scripts/where.test.sh <<'EOF'
 [ "$(basename "$PWD")" = docs ] || { echo "ran from $PWD"; exit 4; }
 EOF
 mkdir -p missing stubborn conf graceful wdcheck
@@ -151,17 +154,19 @@ run() { "${runner}" --root "${repo}" --base main --ci-file .github/workflows/ci.
 
 # --- selection -----------------------------------------------------------------------------
 git switch -q -c work
-: > other/notes.txt
-out="$(run --list)"; rc=$?
+: >other/notes.txt
+out="$(run --list)"
+rc=$?
 if [ "${rc}" -eq 0 ] && [ "$(printf '%s\n' "${out}" | grep '\.test\.sh')" = "scripts/always.test.sh" ]; then
   ok "an unrelated change selects only the job CI runs on every change"
 else bad "an unrelated change selected: ${out} (rc=${rc})"; fi
-out="$(run --ci-file .github/workflows/gated-only.yaml)"; rc=$?
+out="$(run --ci-file .github/workflows/gated-only.yaml)"
+rc=$?
 if [ "${rc}" -eq 0 ] && grep -q 'no affected test scripts' <<<"${out}"; then
   ok "an empty selection exits 0 and says so"
 else bad "empty selection: ${out} (rc=${rc})"; fi
 
-printf 'x\n' >> scripts/alpha.test.sh
+printf 'x\n' >>scripts/alpha.test.sh
 out="$(run --list)"
 if [ "$(printf '%s\n' "${out}" | grep '\.test\.sh')" = "scripts/alpha.test.sh
 scripts/always.test.sh" ]; then
@@ -169,7 +174,7 @@ scripts/always.test.sh" ]; then
 else bad "alpha selection: ${out}"; fi
 git checkout -q -- scripts/alpha.test.sh
 
-: > root.beta
+: >root.beta
 out="$(run --list)"
 if grep -qx 'scripts/beta.test.sh' <<<"${out}"; then
   ok "a leading **/ matches a file at the repository root"
@@ -178,14 +183,14 @@ rm -f root.beta
 
 # git quotes non-ASCII paths by default, which would make them match no filter.
 nonascii="scripts/alpha-$(printf '\303\270').md"
-: > "${nonascii}"
+: >"${nonascii}"
 out="$(run --list)"
 if grep -qx 'scripts/alpha.test.sh' <<<"${out}"; then
   ok "a non-ASCII changed path still matches its filter"
 else bad "non-ASCII path: ${out}"; fi
 rm -f "${nonascii}"
 
-: > docs/page.md
+: >docs/page.md
 out="$(run --list)"
 if grep -qx 'docs/scripts/gamma.test.sh' <<<"${out}"; then
   ok "a step working-directory resolves the script path"
@@ -198,25 +203,28 @@ if [ "$(printf '%s\n' "${out}" | grep -c '\.test\.sh')" -eq 4 ]; then
 else bad "--all selection: ${out}"; fi
 
 # --- execution -----------------------------------------------------------------------------
-printf 'x\n' >> scripts/beta.test.sh
-out="$(run)"; rc=$?
-if [ "${rc}" -eq 1 ] && grep -q '^FAIL .*scripts/beta.test.sh' <<<"${out}" \
-   && grep -q 'beta-broke-here' <<<"${out}"; then
+printf 'x\n' >>scripts/beta.test.sh
+out="$(run)"
+rc=$?
+if [ "${rc}" -eq 1 ] && grep -q '^FAIL .*scripts/beta.test.sh' <<<"${out}" &&
+  grep -q 'beta-broke-here' <<<"${out}"; then
   ok "a failing script exits 1 and shows its log tail"
 else bad "failing script: ${out} (rc=${rc})"; fi
 git checkout -q -- scripts/beta.test.sh
 
-: > docs/page.md
+: >docs/page.md
 start="$(date +%s)"
-out="$(run --timeout 2)"; rc=$?
-took=$(( $(date +%s) - start ))
+out="$(run --timeout 2)"
+rc=$?
+took=$(($(date +%s) - start))
 if [ "${rc}" -eq 1 ] && grep -q '^TIMEOUT' <<<"${out}" && [ "${took}" -lt 20 ]; then
   ok "a script past --timeout is killed and reported TIMEOUT (${took}s)"
 else bad "timeout: ${out} (rc=${rc}, took=${took}s)"; fi
 rm -f docs/page.md
 
-printf 'x\n' >> scripts/alpha.test.sh
-out="$(run)"; rc=$?
+printf 'x\n' >>scripts/alpha.test.sh
+out="$(run)"
+rc=$?
 if [ "${rc}" -eq 0 ] && grep -q '^PASS .*scripts/alpha.test.sh' <<<"${out}"; then
   ok "a passing selection exits 0"
 else bad "passing run: ${out} (rc=${rc})"; fi
@@ -227,7 +235,7 @@ git checkout -q -- scripts/alpha.test.sh
 timer_bin="${tmp}/timer-bin"
 timer_state="${tmp}/timer-state"
 mkdir "${timer_bin}" "${timer_state}"
-cat > "${timer_bin}/sleep" <<'EOF'
+cat >"${timer_bin}/sleep" <<'EOF'
 #!/usr/bin/env bash
 set -uo pipefail
 printf '%s %s\n' "$PPID" "$$" > "$AFFECTED_TIMER_STATE/ids"
@@ -241,7 +249,7 @@ while [ "$limit" -lt 500 ]; do /bin/sleep 0.01; limit=$((limit + 1)); done
 exit 2
 EOF
 chmod +x "${timer_bin}/sleep"
-cat > "${tmp}/cancel-order.bash" <<'EOF'
+cat >"${tmp}/cancel-order.bash" <<'EOF'
 kill() {
   local leader sleeper
   if [ "$#" -eq 3 ] && [ "$1" = -TERM ] && [ "$2" = -- ] &&
@@ -259,7 +267,7 @@ kill() {
   builtin kill "$@"
 }
 EOF
-cat > scripts/alpha.test.sh <<'EOF'
+cat >scripts/alpha.test.sh <<'EOF'
 #!/usr/bin/env bash
 attempt=0
 while [ ! -s "$AFFECTED_TIMER_STATE/ids" ]; do
@@ -271,9 +279,10 @@ exit 0
 EOF
 out="$(PATH="${timer_bin}:$PATH" BASH_ENV="${tmp}/cancel-order.bash" \
   AFFECTED_TIMER_STATE="$timer_state" "${runner}" --root "$repo" --base main \
-  --ci-file .github/workflows/gated-only.yaml --timeout 30)"; rc=$?
+  --ci-file .github/workflows/gated-only.yaml --timeout 30)"
+rc=$?
 if [ "$rc" -eq 0 ] && grep -q '^PASS .*scripts/alpha.test.sh' <<<"$out" &&
-   ! grep -q '^TIMEOUT' <<<"$out"; then
+  ! grep -q '^TIMEOUT' <<<"$out"; then
   ok "cancelling a completed test's sleep cannot invent a timeout"
 else bad "cancelled watchdog: $out (rc=$rc)"; fi
 
@@ -286,49 +295,53 @@ rm -f "${timer_state}/ids"
     --base main --ci-file .github/workflows/gated-only.yaml --timeout 30)"
   rc=$?
   printf '%s\n' "$out"
-  : > "${timer_state}/captured"
+  : >"${timer_state}/captured"
   exit "$rc"
-) > "${timer_state}/output" 2>&1 &
+) >"${timer_state}/output" 2>&1 &
 capture_pid=$!
-for (( attempt=0; attempt<250; attempt++ )); do
+for ((attempt = 0; attempt < 250; attempt++)); do
   [ ! -e "${timer_state}/captured" ] || break
   /bin/sleep 0.02
 done
 captured_before_cleanup=0
 if [ -e "${timer_state}/captured" ]; then captured_before_cleanup=1; fi
 sleeper_still_running=0
-if IFS=' ' read -r _ sleeper < "${timer_state}/ids" && kill -TERM "$sleeper" 2>/dev/null; then
+if IFS=' ' read -r _ sleeper <"${timer_state}/ids" && kill -TERM "$sleeper" 2>/dev/null; then
   sleeper_still_running=1
 fi
-wait "$capture_pid"; rc=$?
-if [ "$captured_before_cleanup" -eq 1 ] && [ "$sleeper_still_running" -eq 1 ] && [ "$rc" -eq 0 ] \
-   && grep -q '^PASS .*scripts/alpha.test.sh' "${timer_state}/output"; then
+wait "$capture_pid"
+rc=$?
+if [ "$captured_before_cleanup" -eq 1 ] && [ "$sleeper_still_running" -eq 1 ] && [ "$rc" -eq 0 ] &&
+  grep -q '^PASS .*scripts/alpha.test.sh' "${timer_state}/output"; then
   ok "a cancelled watchdog's sleeping child cannot hold the caller's output open"
 else bad "command substitution waited for the cancelled watchdog: $(cat "${timer_state}/output")"; fi
 
 # A broken timer is different from intentional cancellation: stop the actual process group and
 # report UNKNOWN instead of silently running a test without its deadline or calling it timed out.
-printf '#!/usr/bin/env bash\n/bin/sleep 30\n' > scripts/alpha.test.sh
+printf '#!/usr/bin/env bash\n/bin/sleep 30\n' >scripts/alpha.test.sh
 rm -f "${timer_state}/ids"
 out="$(PATH="${timer_bin}:$PATH" AFFECTED_TIMER_FAIL=1 AFFECTED_TIMER_STATE="$timer_state" \
   "${runner}" --root "$repo" --base main --ci-file .github/workflows/gated-only.yaml \
-  --timeout 30)"; rc=$?
+  --timeout 30)"
+rc=$?
 if [ "$rc" -eq 2 ] && grep -q '^UNKNOWN .*scripts/alpha.test.sh' <<<"$out"; then
   ok "an unexpected timer failure stops the test and reports UNKNOWN"
 else bad "broken watchdog: $out (rc=$rc)"; fi
 git checkout -q -- scripts/alpha.test.sh
 
 # A suite may declare a measured deadline in its initial comment header.
-cat > scripts/alpha.test.sh <<'EOF'
+cat >scripts/alpha.test.sh <<'EOF'
 #!/usr/bin/env bash
 # test-timeout-seconds: 1
 sleep 3
 EOF
-out="$(run)"; rc=$?
+out="$(run)"
+rc=$?
 if [ "$rc" -eq 1 ] && grep -q '^TIMEOUT .*scripts/alpha.test.sh' <<<"$out"; then
   ok "a suite header sets its deadline without extra flags"
 else bad "declared deadline: $out (rc=$rc)"; fi
-out="$(run --timeout 5)"; rc=$?
+out="$(run --timeout 5)"
+rc=$?
 if [ "$rc" -eq 0 ] && grep -q '^PASS .*scripts/alpha.test.sh' <<<"$out"; then
   ok "an explicit --timeout overrides a suite declaration"
 else bad "explicit deadline override: $out (rc=$rc)"; fi
@@ -342,57 +355,63 @@ else bad "explicit deadline override: $out (rc=$rc)"; fi
     padding=$((padding + 1))
   done
   printf '# test-timeout-seconds: 1\nsleep 3\n'
-} > scripts/alpha.test.sh
-out="$(run)"; rc=$?
+} >scripts/alpha.test.sh
+out="$(run)"
+rc=$?
 if [ "$rc" -eq 1 ] && grep -q '^TIMEOUT .*scripts/alpha.test.sh' <<<"$out"; then
   ok "a deadline after a long opening comment is still observed"
 else bad "complete opening header: $out (rc=$rc)"; fi
 
 for declaration in '0' 'soon' '3601' '01' $'2\n# test-timeout-seconds: 3'; do
   printf '#!/usr/bin/env bash\n# test-timeout-seconds: %s\necho started > "%s"\n' \
-    "$declaration" "$tmp/deadline-started" > scripts/alpha.test.sh
+    "$declaration" "$tmp/deadline-started" >scripts/alpha.test.sh
   rm -f "$tmp/deadline-started"
-  out="$(run 2>&1)"; rc=$?
-  if [ "$rc" -eq 2 ] && [ ! -e "$tmp/deadline-started" ] \
-     && grep -q 'invalid test-timeout-seconds' <<<"$out"; then
+  out="$(run 2>&1)"
+  rc=$?
+  if [ "$rc" -eq 2 ] && [ ! -e "$tmp/deadline-started" ] &&
+    grep -q 'invalid test-timeout-seconds' <<<"$out"; then
     ok "invalid or repeated deadline is UNKNOWN before execution: $declaration"
   else bad "invalid declaration: $out (rc=$rc)"; fi
 done
 git checkout -q -- scripts/alpha.test.sh
 
-: > stubborn/x
+: >stubborn/x
 start="$(date +%s)"
-out="$(run --ci-file .github/workflows/extra.yaml --timeout 2 2>&1)"; rc=$?
-took=$(( $(date +%s) - start ))
+out="$(run --ci-file .github/workflows/extra.yaml --timeout 2 2>&1)"
+rc=$?
+took=$(($(date +%s) - start))
 if [ "${rc}" -eq 1 ] && grep -q '^TIMEOUT' <<<"${out}" && [ "${took}" -lt 20 ]; then
   ok "a script that ignores TERM is killed after the grace period (${took}s)"
 else bad "TERM-ignoring script: ${out} (rc=${rc}, took=${took}s)"; fi
 rm -f stubborn/x
 
-: > conf/settings.json
+: >conf/settings.json
 out="$(run --ci-file .github/workflows/extra.yaml --list 2>&1)"
 if grep -qx 'scripts/nested.test.sh' <<<"${out}"; then
   ok "an embedded **/ also matches zero directories"
 else bad "embedded **/ zero-depth match: ${out}"; fi
 rm -f conf/settings.json
 
-: > graceful/x
-out="$(run --ci-file .github/workflows/extra.yaml --timeout 2 2>&1)"; rc=$?
+: >graceful/x
+out="$(run --ci-file .github/workflows/extra.yaml --timeout 2 2>&1)"
+rc=$?
 if [ "${rc}" -eq 1 ] && grep -q '^TIMEOUT .*scripts/graceful.test.sh' <<<"${out}"; then
   ok "a script that exits 0 on TERM at the deadline is still reported TIMEOUT"
 else bad "clean exit on TERM: ${out} (rc=${rc})"; fi
 rm -f graceful/x
 
-: > wdcheck/x
-out="$(run --ci-file .github/workflows/extra.yaml 2>&1)"; rc=$?
+: >wdcheck/x
+out="$(run --ci-file .github/workflows/extra.yaml 2>&1)"
+rc=$?
 if [ "${rc}" -eq 0 ] && grep -q '^PASS .*docs/scripts/where.test.sh' <<<"${out}"; then
   ok "a script runs from its step's working-directory"
 else bad "working-directory launch: ${out} (rc=${rc})"; fi
 rm -f wdcheck/x
 
 chmod -x docs/scripts/gamma.test.sh
-: > docs/page.md
-out="$(run 2>&1)"; rc=$?
+: >docs/page.md
+out="$(run 2>&1)"
+rc=$?
 if [ "${rc}" -eq 1 ] && grep -q '^FAIL .*docs/scripts/gamma.test.sh' <<<"${out}"; then
   ok "a directly-invoked script without executable bit fails"
 else bad "unexecutable direct script did not fail: ${out} (rc=${rc})"; fi
@@ -400,14 +419,15 @@ chmod +x docs/scripts/gamma.test.sh
 rm -f docs/page.md
 
 # --- cannot tell ---------------------------------------------------------------------------
-: > missing/x
-out="$(run --ci-file .github/workflows/extra.yaml --list 2>&1)"; rc=$?
+: >missing/x
+out="$(run --ci-file .github/workflows/extra.yaml --list 2>&1)"
+rc=$?
 if [ "${rc}" -eq 2 ] && grep -q 'scripts/ghost.test.sh' <<<"${out}"; then
   ok "a selected script that does not exist is exit 2 and named"
 else bad "missing script: ${out} (rc=${rc})"; fi
 rm -f missing/x
 
-cat > .github/workflows/fallback.yaml <<'EOF'
+cat >.github/workflows/fallback.yaml <<'EOF'
 jobs:
   changes:
     steps:
@@ -422,10 +442,11 @@ jobs:
       - working-directory: docs
         run: bash scripts/rootonly.test.sh
 EOF
-printf '#!/usr/bin/env bash\nexit 0\n' > scripts/rootonly.test.sh
+printf '#!/usr/bin/env bash\nexit 0\n' >scripts/rootonly.test.sh
 chmod +x scripts/rootonly.test.sh
-mkdir -p fb && : > fb/x
-out="$(run --ci-file .github/workflows/fallback.yaml --list 2>&1)"; rc=$?
+mkdir -p fb && : >fb/x
+out="$(run --ci-file .github/workflows/fallback.yaml --list 2>&1)"
+rc=$?
 if [ "${rc}" -eq 2 ] && grep -q 'scripts/rootonly.test.sh (working-directory docs)' <<<"${out}"; then
   ok "a script absent from a step working-directory does not fall back to root"
 else bad "root fallback occurred: ${out} (rc=${rc})"; fi
@@ -434,7 +455,7 @@ rm -rf fb .github/workflows/fallback.yaml scripts/rootonly.test.sh
 # A job that lints a test before running it through bash (#3629): the runner must run it the
 # way the running step does, not the way the lint step names it. The script has no execute
 # bit, so running it directly would fail where CI passes.
-cat > .github/workflows/lintfirst.yaml <<'EOF'
+cat >.github/workflows/lintfirst.yaml <<'EOF'
 jobs:
   changes:
     steps:
@@ -455,23 +476,25 @@ jobs:
     steps:
       - run: shellcheck scripts/lintonly.test.sh
 EOF
-printf '#!/usr/bin/env bash\nexit 0\n' > scripts/lintfirst.test.sh
-printf '#!/usr/bin/env bash\nexit 0\n' > scripts/lintonly.test.sh
+printf '#!/usr/bin/env bash\nexit 0\n' >scripts/lintfirst.test.sh
+printf '#!/usr/bin/env bash\nexit 0\n' >scripts/lintonly.test.sh
 chmod -x scripts/lintfirst.test.sh scripts/lintonly.test.sh
-mkdir -p lf lo && : > lf/x
-out="$(run --ci-file .github/workflows/lintfirst.yaml 2>&1)"; rc=$?
+mkdir -p lf lo && : >lf/x
+out="$(run --ci-file .github/workflows/lintfirst.yaml 2>&1)"
+rc=$?
 if [ "${rc}" -eq 0 ] && grep -q '^PASS .*scripts/lintfirst.test.sh' <<<"${out}"; then
   ok "a test linted before its bash step runs through bash"
 else bad "lint step chose how to run the test: ${out} (rc=${rc})"; fi
-rm -f lf/x && : > lo/x
-out="$(run --ci-file .github/workflows/lintfirst.yaml --list 2>&1)"; rc=$?
-if [ "${rc}" -eq 2 ] && grep -q 'cannot tell how CI runs' <<<"${out}" \
-  && grep -q 'scripts/lintonly.test.sh' <<<"${out}"; then
+rm -f lf/x && : >lo/x
+out="$(run --ci-file .github/workflows/lintfirst.yaml --list 2>&1)"
+rc=$?
+if [ "${rc}" -eq 2 ] && grep -q 'cannot tell how CI runs' <<<"${out}" &&
+  grep -q 'scripts/lintonly.test.sh' <<<"${out}"; then
   ok "a test the selected jobs only name, never run, is exit 2 and named"
 else bad "lint-only test was not exit 2: ${out} (rc=${rc})"; fi
 rm -rf lf lo .github/workflows/lintfirst.yaml scripts/lintfirst.test.sh scripts/lintonly.test.sh
 
-cat > .github/workflows/negcond.yaml <<'EOF'
+cat >.github/workflows/negcond.yaml <<'EOF'
 jobs:
   changes:
     steps:
@@ -485,14 +508,15 @@ jobs:
     steps:
       - run: bash scripts/always.test.sh
 EOF
-mkdir -p nc && : > nc/x
-out="$(run --ci-file .github/workflows/negcond.yaml --list 2>&1)"; rc=$?
+mkdir -p nc && : >nc/x
+out="$(run --ci-file .github/workflows/negcond.yaml --list 2>&1)"
+rc=$?
 if [ "${rc}" -eq 2 ]; then
   ok "unsupported negative condition != 'true' is exit 2"
 else bad "negative condition was not exit 2: ${out} (rc=${rc})"; fi
 rm -rf nc .github/workflows/negcond.yaml
 
-cat > .github/workflows/badfilter.yaml <<'EOF'
+cat >.github/workflows/badfilter.yaml <<'EOF'
 jobs:
   changes:
     steps:
@@ -505,8 +529,9 @@ jobs:
     steps:
       - run: bash scripts/always.test.sh
 EOF
-mkdir -p bad && : > bad/x
-out="$(run --ci-file .github/workflows/badfilter.yaml --list 2>&1)"; rc=$?
+mkdir -p bad && : >bad/x
+out="$(run --ci-file .github/workflows/badfilter.yaml --list 2>&1)"
+rc=$?
 if [ "${rc}" -eq 2 ]; then
   ok "unsupported filter shape is exit 2"
 else bad "bad filter shape was not exit 2: ${out} (rc=${rc})"; fi
@@ -519,7 +544,6 @@ if [ $? -eq 2 ]; then ok "a missing merge base is exit 2"; else bad "missing mer
 "${runner}" --root "${repo}" --timeout 0 --list >/dev/null 2>&1
 if [ $? -eq 2 ]; then ok "a zero timeout is rejected"; else bad "a zero timeout was accepted"; fi
 
-
 # --- convention selection (monorepo#5052) --------------------------------------------------
 conv="${tmp}/conv"
 mkdir -p "${conv}/.claude/scripts/x-go" "${conv}/.claude/scripts/z-go" "${conv}/docs" "${conv}/other" "${conv}/.github/workflows"
@@ -528,26 +552,33 @@ git init -q -b main
 git config user.email t@example.invalid
 git config user.name test
 git config commit.gpgsign false
-printf 'on: pull_request\njobs: {}\n' > .github/workflows/ci.yaml
-printf '#!/usr/bin/env bash\n# test-inputs: docs/**\n# test-inputs: other/one.txt\nexit 0\n' > .claude/scripts/x.test.sh
-printf '#!/usr/bin/env bash\nexit 0\n' > .claude/scripts/x.sh
-printf 'module x\n\ngo 1.22\n' > .claude/scripts/x-go/go.mod
-printf 'module z\n\ngo 1.22\n\n// test-inputs: other/two.txt\n' > .claude/scripts/z-go/go.mod
-: > docs/a.md; : > other/one.txt; : > other/two.txt; : > other/three.txt
+printf 'on: pull_request\njobs: {}\n' >.github/workflows/ci.yaml
+printf '#!/usr/bin/env bash\n# test-inputs: docs/**\n# test-inputs: other/one.txt\nexit 0\n' >.claude/scripts/x.test.sh
+printf '#!/usr/bin/env bash\nexit 0\n' >.claude/scripts/x.sh
+printf 'module x\n\ngo 1.22\n' >.claude/scripts/x-go/go.mod
+printf 'module z\n\ngo 1.22\n\n// test-inputs: other/two.txt\n' >.claude/scripts/z-go/go.mod
+: >docs/a.md
+: >other/one.txt
+: >other/two.txt
+: >other/three.txt
 git add -A && git commit -q -m base
 conv_list() { "${runner}" --root "${conv}" --base main --list 2>/dev/null | grep -v ': changed=' | tr '\n' ' '; }
-conv_is() { local got; got="$(conv_list)"; if [ "${got}" = "$1" ]; then ok "$2"; else bad "$2 (got: ${got})"; fi; }
-echo x >> .claude/scripts/x.sh
+conv_is() {
+  local got
+  got="$(conv_list)"
+  if [ "${got}" = "$1" ]; then ok "$2"; else bad "$2 (got: ${got})"; fi
+}
+echo x >>.claude/scripts/x.sh
 conv_is ".claude/scripts/x.test.sh go:.claude/scripts/x-go " "convention: a sibling script selects its test and module"
-git checkout -q -- . && echo x >> docs/a.md
+git checkout -q -- . && echo x >>docs/a.md
 conv_is ".claude/scripts/x.test.sh go:.claude/scripts/x-go " "convention: a declared input selects the test and its sibling module"
-git checkout -q -- . && echo x >> other/one.txt
+git checkout -q -- . && echo x >>other/one.txt
 conv_is ".claude/scripts/x.test.sh go:.claude/scripts/x-go " "convention: a second test-inputs line is read"
-git checkout -q -- . && echo x >> other/two.txt
+git checkout -q -- . && echo x >>other/two.txt
 conv_is "go:.claude/scripts/z-go " "convention: a go.mod test-inputs line selects its module"
-git checkout -q -- . && echo x >> other/three.txt
+git checkout -q -- . && echo x >>other/three.txt
 conv_is "" "convention: an undeclared file selects nothing"
-git checkout -q -- . && printf 'package z\n' > .claude/scripts/z-go/z.go
+git checkout -q -- . && printf 'package z\n' >.claude/scripts/z-go/z.go
 conv_is "go:.claude/scripts/z-go " "convention: a Go module change selects its go test"
 json="$("${runner}" --root "${conv}" --base main --convention --list-json 2>/dev/null)"
 if jq -e 'length == 1 and .[0].how == "go" and .[0].path == "go:.claude/scripts/z-go" and .[0].timeout == 900' <<<"${json}" >/dev/null; then
@@ -562,7 +593,7 @@ else
   bad "convention --all miscounted"
 fi
 rm .claude/scripts/x.test.sh .claude/scripts/z-go/go.mod
-echo x >> docs/a.md
+echo x >>docs/a.md
 conv_is "" "convention accepts unstaged removals of a shell test and a Go module"
 git checkout -q -- .
 
@@ -590,22 +621,23 @@ else
   bad "isolated shard execution: ${run_log}"
 fi
 
-out="$(shadow_run --all --shard 4/3 --list-json 2>&1)"; rc=$?
+out="$(shadow_run --all --shard 4/3 --list-json 2>&1)"
+rc=$?
 if [ "${rc}" -eq 2 ] && grep -q 'shard index exceeds total' <<<"${out}"; then
   ok "an out-of-range shard cannot look like an empty successful selection"
 else
   bad "invalid shard: ${out} (rc=${rc})"
 fi
 # A test-inputs line below the first command would be ignored, so the whole run refuses it.
-printf '#!/usr/bin/env bash\necho body\n# test-inputs: other/**\nexit 0\n' > .claude/scripts/y.test.sh
+printf '#!/usr/bin/env bash\necho body\n# test-inputs: other/**\nexit 0\n' >.claude/scripts/y.test.sh
 "${runner}" --root "${conv}" --base main --convention --list >/dev/null 2>&1
 if [ $? -eq 2 ]; then ok "convention: a misplaced test-inputs line is exit 2"; else bad "a misplaced test-inputs line was accepted"; fi
 rm -f .claude/scripts/y.test.sh
-printf '#!/usr/bin/env bash\n# test-inputs:other/**\nexit 0\n' > .claude/scripts/y.test.sh
+printf '#!/usr/bin/env bash\n# test-inputs:other/**\nexit 0\n' >.claude/scripts/y.test.sh
 "${runner}" --root "${conv}" --base main --convention --list >/dev/null 2>&1
 if [ $? -eq 2 ]; then ok "convention: a malformed test-inputs line is exit 2"; else bad "a malformed test-inputs line was accepted"; fi
 rm -f .claude/scripts/y.test.sh
-cp .claude/scripts/z-go/go.mod "${tmp}/z.mod" && printf '//test-inputs: docs/**\n' >> .claude/scripts/z-go/go.mod
+cp .claude/scripts/z-go/go.mod "${tmp}/z.mod" && printf '//test-inputs: docs/**\n' >>.claude/scripts/z-go/go.mod
 "${runner}" --root "${conv}" --base main --convention --list >/dev/null 2>&1
 if [ $? -eq 2 ]; then ok "convention: a malformed go.mod test-inputs line is exit 2"; else bad "a malformed go.mod test-inputs line was accepted"; fi
 cp "${tmp}/z.mod" .claude/scripts/z-go/go.mod

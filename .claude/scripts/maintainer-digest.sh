@@ -269,9 +269,9 @@ filter_answered_asks() {
       | any(.[]; .number as $number | ($open | index($number)) != null)' \
       "$tmp/answer-map.json" >/dev/null || rc=$?
     case "$rc" in
-      0) ;;
-      1) continue ;;
-      *) unknown "could not match delivered asks to current asks" ;;
+    0) ;;
+    1) continue ;;
+    *) unknown "could not match delivered asks to current asks" ;;
     esac
     human_comments "$digest" "$tmp/digest-comments-$digest.json"
     # Ignore quoted and fenced examples, including fences longer than three characters.
@@ -329,9 +329,9 @@ matching_lines() {
   # -a reads the file as text, so a stray byte can never turn the line list into "Binary file matches".
   out="$(grep -a -n "$1" -e "$2" -- "$3")" || rc=$?
   case "$rc" in
-    0) printf '%s\n' "$out" | cut -d: -f1 ;;
-    1) return 1 ;;
-    *) return 2 ;;
+  0) printf '%s\n' "$out" | cut -d: -f1 ;;
+  1) return 1 ;;
+  *) return 2 ;;
   esac
 }
 
@@ -351,14 +351,14 @@ scan_private() {
     [ "${private_kinds[$i]}" = phone-number ] && scanned="$tmp/scan-phone.txt"
     lines="$(matching_lines "${private_flags[$i]}" "${private_patterns[$i]}" "$scanned")" || rc=$?
     case "$rc" in
-      0)
-        while IFS= read -r line; do
-          finding "$2:$line: private-content: ${private_kinds[$i]}"
-        done <<<"$lines"
-        any=1
-        ;;
-      1) ;;
-      *) return 2 ;;
+    0)
+      while IFS= read -r line; do
+        finding "$2:$line: private-content: ${private_kinds[$i]}"
+      done <<<"$lines"
+      any=1
+      ;;
+    1) ;;
+    *) return 2 ;;
     esac
     i=$((i + 1))
   done
@@ -389,9 +389,9 @@ load_ask() {
   rc=0
   scan_private "$tmp/ask-text.md" "#$ask_number" || rc=$?
   case "$rc" in
-    0) ask_private=0 ;;
-    1) ask_private=1 ;;
-    *) unknown "could not check the text of #$ask_number" ;;
+  0) ask_private=0 ;;
+  1) ask_private=1 ;;
+  *) unknown "could not check the text of #$ask_number" ;;
   esac
 }
 
@@ -510,9 +510,9 @@ check_file() {
   rc=0
   scan_private "$f" "$f" || rc=$?
   case "$rc" in
-    0) ;;
-    1) bad=1 ;;
-    *) return 2 ;;
+  0) ;;
+  1) bad=1 ;;
+  *) return 2 ;;
   esac
   return "$bad"
 }
@@ -549,15 +549,15 @@ prepare_pending_summaries() {
       "$tmp/digests.json" >"$tmp/receipt-line.txt"
     marker=$(cat "$tmp/receipt-line.txt")
     case "$marker" in
-      '<!-- maintainer-digest-summaries-v1: '*' -->')
-        receipt=${marker#'<!-- maintainer-digest-summaries-v1: '}
-        receipt=${receipt%' -->'}
-        printf '%s\n' "$receipt" | jq -c 'if type == "array" and all(.[];
+    '<!-- maintainer-digest-summaries-v1: '*' -->')
+      receipt=${marker#'<!-- maintainer-digest-summaries-v1: '}
+      receipt=${receipt%' -->'}
+      printf '%s\n' "$receipt" | jq -c 'if type == "array" and all(.[];
           type == "object" and (.date | type) == "string" and (.date | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$"))
           and (.sha256 | type) == "string" and (.sha256 | test("^[0-9a-f]{64}$")))
           then .[] else error("invalid summary receipt") end' >>"$tmp/sent-summary-records.jsonl" ||
-          unknown "could not read a delivered summary receipt"
-        ;;
+        unknown "could not read a delivered summary receipt"
+      ;;
     esac
   done <"$tmp/delivery-numbers.txt"
   jq -s . "$tmp/sent-summary-records.jsonl" >"$tmp/sent-summaries.json"
@@ -566,7 +566,8 @@ prepare_pending_summaries() {
   : >"$tmp/pending-files.txt"
   for candidate in "$dir"/????-??-??.md; do
     [ -e "$candidate" ] || continue
-    date=${candidate##*/}; date=${date%.md}
+    date=${candidate##*/}
+    date=${date%.md}
     [[ "$date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ && "$date" < "$day" || "$date" = "$day" ]] || continue
     if [ ! -f "$candidate" ] || [ ! -r "$candidate" ]; then
       unknown "cannot read $candidate"
@@ -587,9 +588,13 @@ prepare_pending_summaries() {
     rc=0
     check_file "$candidate" || rc=$?
     case "$rc" in
-      0) ;;
-      1) held_back=1; reason="a pending summary failed the digest check, so it was held back"; continue ;;
-      *) unknown "cannot read $candidate" ;;
+    0) ;;
+    1)
+      held_back=1
+      reason="a pending summary failed the digest check, so it was held back"
+      continue
+      ;;
+    *) unknown "cannot read $candidate" ;;
     esac
     printf '%s\n' "$candidate" >>"$tmp/pending-files.txt"
     jq -nc --arg date "$date" --arg hash "$hash" '{date:$date,sha256:$hash}' >>"$tmp/pending-summary-records.jsonl"
@@ -605,13 +610,15 @@ prepare_pending_summaries() {
   while IFS= read -r candidate; do
     cp "$tmp/selected-shipped.md" "$tmp/trial-shipped.md"
     if [ "$count" -gt 1 ]; then
-      date=${candidate##*/}; printf '**%s**\n\n' "${date%.md}" >>"$tmp/trial-shipped.md"
+      date=${candidate##*/}
+      printf '**%s**\n\n' "${date%.md}" >>"$tmp/trial-shipped.md"
     fi
     awk '{ sub(/\r$/, ""); line=$0; sub(/[ \t]+$/, "", line) }
       line == "## What shipped" { inside=1; next } inside && line ~ /^## / { exit } inside { print }' \
       "$candidate" >>"$tmp/trial-shipped.md"
     cp "$tmp/selected-records.jsonl" "$tmp/trial-records.jsonl"
-    date=${candidate##*/}; date=${date%.md}
+    date=${candidate##*/}
+    date=${date%.md}
     jq -ec --arg date "$date" 'select(.date == $date)' "$tmp/pending-summary-records.jsonl" >>"$tmp/trial-records.jsonl" ||
       unknown "could not select pending summary receipts"
     jq -sc . "$tmp/trial-records.jsonl" >"$tmp/summary-receipt.json" || unknown "could not compose summary receipts"
@@ -664,9 +671,9 @@ cmd_check() {
     rc=0
     check_file "$f" || rc=$?
     case "$rc" in
-      0) ;;
-      1) any=1 ;;
-      *) unknown "cannot read $f" ;;
+    0) ;;
+    1) any=1 ;;
+    *) unknown "cannot read $f" ;;
     esac
   done
   [ "$any" -eq 1 ] || echo "CLEAN: $# digest file(s) checked"
@@ -678,8 +685,12 @@ cmd_needs_you() {
   repo="${GITHUB_REPOSITORY:-}"
   while [ "$#" -gt 0 ]; do
     case "$1" in
-      --repo) need_value "$@"; repo=$2; shift 2 ;;
-      *) usage "unknown needs-you option: $1" ;;
+    --repo)
+      need_value "$@"
+      repo=$2
+      shift 2
+      ;;
+    *) usage "unknown needs-you option: $1" ;;
     esac
   done
   check_repo
@@ -709,11 +720,26 @@ cmd_send() {
   repo="${GITHUB_REPOSITORY:-}"
   while [ "$#" -gt 0 ]; do
     case "$1" in
-      --repo) need_value "$@"; repo=$2; shift 2 ;;
-      --date) need_value "$@"; day=$2; shift 2 ;;
-      --dir) need_value "$@"; dir=$2; shift 2 ;;
-      --dry-run) dry_run=1; shift ;;
-      *) usage "unknown send option: $1" ;;
+    --repo)
+      need_value "$@"
+      repo=$2
+      shift 2
+      ;;
+    --date)
+      need_value "$@"
+      day=$2
+      shift 2
+      ;;
+    --dir)
+      need_value "$@"
+      dir=$2
+      shift 2
+      ;;
+    --dry-run)
+      dry_run=1
+      shift
+      ;;
+    *) usage "unknown send option: $1" ;;
     esac
   done
   check_repo
@@ -795,16 +821,26 @@ cmd_urgent() {
   repo="${GITHUB_REPOSITORY:-}"
   while [ "$#" -gt 0 ]; do
     case "$1" in
-      --repo) need_value "$@"; repo=$2; shift 2 ;;
-      --dry-run) dry=1; shift ;;
-      *) usage "unknown urgent option: $1" ;;
+    --repo)
+      need_value "$@"
+      repo=$2
+      shift 2
+      ;;
+    --dry-run)
+      dry=1
+      shift
+      ;;
+    *) usage "unknown urgent option: $1" ;;
     esac
   done
   check_repo
   fetch_asks urgent
   jq -r '.[] | select(any(.labels[]; .name == "maintainer-ask-urgent")) | .number' \
     "$tmp/asks.json" >"$tmp/urgent-numbers.txt"
-  if [ ! -s "$tmp/urgent-numbers.txt" ]; then echo "NO-URGENT-ASKS"; finish 0; fi
+  if [ ! -s "$tmp/urgent-numbers.txt" ]; then
+    echo "NO-URGENT-ASKS"
+    finish 0
+  fi
   read_issues "repos/$repo/issues/events?per_page=100" "$tmp/events.json" \
     '{"id":"number","event":"string","created_at":"timestamp"}'
   jq -e "$conforms_def"' all(.[] | select(.event == "assigned");
@@ -895,9 +931,9 @@ cmd_urgent() {
 subcommand=$1
 shift
 case "$subcommand" in
-  send) cmd_send "$@" ;;
-  needs-you) cmd_needs_you "$@" ;;
-  check) cmd_check "$@" ;;
-  urgent) cmd_urgent "$@" ;;
-  *) usage "unknown subcommand: $subcommand" ;;
+send) cmd_send "$@" ;;
+needs-you) cmd_needs_you "$@" ;;
+check) cmd_check "$@" ;;
+urgent) cmd_urgent "$@" ;;
+*) usage "unknown subcommand: $subcommand" ;;
 esac

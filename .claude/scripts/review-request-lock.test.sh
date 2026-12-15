@@ -164,18 +164,23 @@ export AGENT_INSTANCES_FILE="$registry"
 race() {
   local n="$1" label="$2" pr="$3" h="$4" now="$5" prefix="$6" i
   for i in $(seq 1 "$n"); do
-    ( rc=0
+    (
+      rc=0
       REVIEW_LOCK_NOW="$now" "$lock" acquire --repo o/r --pr "$pr" --head "$h" --provider cr \
         --owner "${prefix}-$i" >"$tmp/${prefix}-$i.out" 2>&1 || rc=$?
-      echo "$rc" >"$tmp/${prefix}-$i.rc" ) &
+      echo "$rc" >"$tmp/${prefix}-$i.rc"
+    ) &
   done
   wait
   winners=0 losers=0 winner=""
   for i in $(seq 1 "$n"); do
     case "$(cat "$tmp/${prefix}-$i.rc")" in
-      0) winners=$((winners + 1)); winner="${prefix}-$i" ;;
-      1) losers=$((losers + 1)) ;;
-      *) bad "${label}: ${prefix}-$i exited unexpectedly: $(cat "$tmp/${prefix}-$i.out")" ;;
+    0)
+      winners=$((winners + 1))
+      winner="${prefix}-$i"
+      ;;
+    1) losers=$((losers + 1)) ;;
+    *) bad "${label}: ${prefix}-$i exited unexpectedly: $(cat "$tmp/${prefix}-$i.out")" ;;
     esac
   done
 }

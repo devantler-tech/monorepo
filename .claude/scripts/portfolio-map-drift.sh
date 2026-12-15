@@ -36,16 +36,39 @@ USAGE
 }
 
 # die_unknown reports why no verdict could be produced and exits 2 (UNKNOWN, never clean).
-die_unknown() { echo "UNKNOWN $*" >&2; exit 2; }
+die_unknown() {
+  echo "UNKNOWN $*" >&2
+  exit 2
+}
 
 root=""
 exclusions=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --root) [ $# -ge 2 ] || { usage; exit 2; }; root=$2; shift 2 ;;
-    --exclusions) [ $# -ge 2 ] || { usage; exit 2; }; exclusions=$2; shift 2 ;;
-    -h|--help) usage; exit 0 ;;
-    *) usage; exit 2 ;;
+  --root)
+    [ $# -ge 2 ] || {
+      usage
+      exit 2
+    }
+    root=$2
+    shift 2
+    ;;
+  --exclusions)
+    [ $# -ge 2 ] || {
+      usage
+      exit 2
+    }
+    exclusions=$2
+    shift 2
+    ;;
+  -h | --help)
+    usage
+    exit 0
+    ;;
+  *)
+    usage
+    exit 2
+    ;;
   esac
 done
 
@@ -73,15 +96,15 @@ while IFS=' ' read -r key url; do
   path=$(git config -f "$gitmodules" --get "submodule.$name.path") ||
     die_unknown "submodule $name has no path in $gitmodules"
   case "$url" in
-    git@github.com:*/*) rest=${url#git@github.com:} ;;
-    https://github.com/*/*) rest=${url#https://github.com/} ;;
-    *) die_unknown "unrecognised submodule URL for $path" ;;
+  git@github.com:*/*) rest=${url#git@github.com:} ;;
+  https://github.com/*/*) rest=${url#https://github.com/} ;;
+  *) die_unknown "unrecognised submodule URL for $path" ;;
   esac
   owner=${rest%%/*}
   repo=${rest#*/}
   repo=${repo%.git}
   case "$repo" in
-    ''|*/*) die_unknown "unrecognised submodule URL for $path" ;;
+  '' | */*) die_unknown "unrecognised submodule URL for $path" ;;
   esac
   [ "$(printf '%s' "$owner" | tr '[:upper:]' '[:lower:]')" = "devantler-tech" ] || continue
   submodules="$submodules$path $repo
@@ -131,10 +154,10 @@ if [ -e "$exclusions" ]; then
   [ -r "$exclusions" ] || die_unknown "cannot read $exclusions"
   tab=$(printf '\t')
   while IFS= read -r line || [ -n "$line" ]; do
-    case "$line" in ''|'#'*) continue ;; esac
+    case "$line" in '' | '#'*) continue ;; esac
     case "$line" in
-      *"$tab"*) ;;
-      *) die_unknown "exclusion row without a reason: $line" ;;
+    *"$tab"*) ;;
+    *) die_unknown "exclusion row without a reason: $line" ;;
     esac
     ex_repo=${line%%"$tab"*}
     ex_reason=${line#*"$tab"}

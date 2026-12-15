@@ -37,7 +37,10 @@
 
 set -euo pipefail
 
-die() { echo "hypothesis-id-reserve: $1" >&2; exit 2; }
+die() {
+  echo "hypothesis-id-reserve: $1" >&2
+  exit 2
+}
 
 reservations=""
 owner=""
@@ -47,25 +50,45 @@ at_least_given=0
 scans=()
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --reservations) [ "$#" -ge 2 ] || die "--reservations needs a directory"; reservations=$2; shift 2 ;;
-    --owner) [ "$#" -ge 2 ] || die "--owner needs a token"; owner=$2; shift 2 ;;
-    --scan) [ "$#" -ge 2 ] || die "--scan needs a file"; scans+=("$2"); shift 2 ;;
-    --at-least) [ "$#" -ge 2 ] || die "--at-least needs a number"; at_least=$2; at_least_given=1; shift 2 ;;
-    --first) first=1; shift ;;
-    *) die "unknown argument: $1" ;;
+  --reservations)
+    [ "$#" -ge 2 ] || die "--reservations needs a directory"
+    reservations=$2
+    shift 2
+    ;;
+  --owner)
+    [ "$#" -ge 2 ] || die "--owner needs a token"
+    owner=$2
+    shift 2
+    ;;
+  --scan)
+    [ "$#" -ge 2 ] || die "--scan needs a file"
+    scans+=("$2")
+    shift 2
+    ;;
+  --at-least)
+    [ "$#" -ge 2 ] || die "--at-least needs a number"
+    at_least=$2
+    at_least_given=1
+    shift 2
+    ;;
+  --first)
+    first=1
+    shift
+    ;;
+  *) die "unknown argument: $1" ;;
   esac
 done
 
 [ -n "$reservations" ] || die "--reservations is required"
 [ "${#scans[@]}" -gt 0 ] || die "at least one --scan store is required"
 case "$owner" in
-  "") die "--owner is required" ;;
-  *[!A-Za-z0-9._-]*) die "--owner may hold only letters, digits, '.', '_' and '-'" ;;
+"") die "--owner is required" ;;
+*[!A-Za-z0-9._-]*) die "--owner may hold only letters, digits, '.', '_' and '-'" ;;
 esac
 
 if [ "$at_least_given" -eq 1 ]; then
   case "$at_least" in
-    "" | *[!0-9]* | 0* | ???????*) die "--at-least takes a whole number from 1 to 999999" ;;
+  "" | *[!0-9]* | 0* | ???????*) die "--at-least takes a whole number from 1 to 999999" ;;
   esac
 fi
 
@@ -121,7 +144,10 @@ while [ "$attempt" -lt 100 ]; do
   attempt=$((attempt + 1))
   id="H$((max + attempt))"
   if mkdir "$reservations/$id" 2>/dev/null; then
-    if (set -C; printf '%s\n' "$owner" > "$reservations/$id/owner") 2>/dev/null; then
+    if (
+      set -C
+      printf '%s\n' "$owner" >"$reservations/$id/owner"
+    ) 2>/dev/null; then
       printf '%s\n' "$id"
       exit 0
     fi

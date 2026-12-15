@@ -35,7 +35,10 @@ fi
 
 failures=0
 pass() { printf 'ok   — %s\n' "$1"; }
-fail() { printf 'FAIL — %s\n' "$1"; failures=$(( failures + 1 )); }
+fail() {
+  printf 'FAIL — %s\n' "$1"
+  failures=$((failures + 1))
+}
 
 check() {
   local desc="$1" expected="$2" actual="$3"
@@ -45,7 +48,11 @@ check() {
 }
 
 # Capture exit code without tripping set -e on an expected failure.
-run() { local rc=0; "$tool" "$@" >/dev/null 2>&1 || rc=$?; echo "$rc"; }
+run() {
+  local rc=0
+  "$tool" "$@" >/dev/null 2>&1 || rc=$?
+  echo "$rc"
+}
 
 export MEMORY_BACKUP_TS=20260724T003000Z
 
@@ -53,7 +60,7 @@ export MEMORY_BACKUP_TS=20260724T003000Z
 # lives in Go. It must build and invoke the same helper successfully.
 wrapper_store="$tmp/wrapper"
 mkdir -p "$wrapper_store"
-printf 'wrapper\n' > "$wrapper_store/MEMORY.md"
+printf 'wrapper\n' >"$wrapper_store/MEMORY.md"
 wrapper_rc=0
 "$wrapper" "$wrapper_store/MEMORY.md" >/dev/null 2>&1 || wrapper_rc=$?
 check "Bash launcher builds and invokes the Go helper" "0" "$wrapper_rc"
@@ -64,7 +71,7 @@ check "Bash launcher builds and invokes the Go helper" "0" "$wrapper_rc"
 # ---------------------------------------------------------------------------
 store="$tmp/single"
 mkdir -p "$store"
-printf 'keep-me learnings theme\n' > "$store/learnings.md"
+printf 'keep-me learnings theme\n' >"$store/learnings.md"
 before="$(shasum "$store/learnings.md" | awk '{print $1}')"
 rc=0
 out="$("$tool" "$store/learnings.md" 2>&1)" || rc=$?
@@ -94,9 +101,9 @@ check "refuses to overwrite existing backup" "2" "$(run "$store/learnings.md")"
 # ---------------------------------------------------------------------------
 store="$tmp/all"
 mkdir -p "$store"
-printf 'a\n' > "$store/MEMORY.md"
-printf 'b\n' > "$store/learnings.md"
-printf 'c\n' > "$store/learnings-archive-2026-07-12.md"
+printf 'a\n' >"$store/MEMORY.md"
+printf 'b\n' >"$store/learnings.md"
+printf 'c\n' >"$store/learnings-archive-2026-07-12.md"
 export MEMORY_BACKUP_TS=20260724T003001Z
 rc=0
 out="$("$tool" --all "$store" 2>&1)" || rc=$?
@@ -116,7 +123,7 @@ else
   fail "--all reports file count (got: $out)"
 fi
 restore_cmd="$(printf '%s\n' "$out" | sed -n 's/^Restore one file: //p')"
-printf 'changed after snapshot\n' > "$store/MEMORY.md"
+printf 'changed after snapshot\n' >"$store/MEMORY.md"
 restore_rc=0
 (
   cd /
@@ -145,7 +152,7 @@ check "empty store with --all exits 2" "2" "$(run --all "$empty")"
 # ---------------------------------------------------------------------------
 dash_store="$tmp/dash-operand"
 mkdir -p "$dash_store"
-printf 'dash-name\n' > "$dash_store/-memory.md"
+printf 'dash-name\n' >"$dash_store/-memory.md"
 export MEMORY_BACKUP_TS=20260724T003005Z
 dash_rc=0
 (
@@ -165,7 +172,7 @@ fi
 store="$tmp/custom"
 alt="$tmp/alt-backups"
 mkdir -p "$store"
-printf 'x\n' > "$store/portfolio-status.md"
+printf 'x\n' >"$store/portfolio-status.md"
 export MEMORY_BACKUP_TS=20260724T003002Z
 check "custom --backup-dir exits 0" "0" "$(run --backup-dir "$alt" "$store/portfolio-status.md")"
 if [[ -f "$alt/portfolio-status.md.${MEMORY_BACKUP_TS}" ]]; then
@@ -180,7 +187,7 @@ fi
 relative_root="$tmp/relative-restore"
 mkdir -p "$relative_root/store"
 relative_root="$(cd "$relative_root" && pwd -P)"
-printf 'restore-me\n' > "$relative_root/store/relative.md"
+printf 'restore-me\n' >"$relative_root/store/relative.md"
 export MEMORY_BACKUP_TS=20260724T003006Z
 relative_rc=0
 relative_out="$(
@@ -198,7 +205,7 @@ fi
 # A destination that cannot be created is a documented copy failure: exit 2
 # with the tool's own contextual diagnostic, never a raw mkdir status 1.
 blocked_parent="$tmp/not-a-directory"
-printf 'block mkdir\n' > "$blocked_parent"
+printf 'block mkdir\n' >"$blocked_parent"
 export MEMORY_BACKUP_TS=20260724T003007Z
 mkdir_rc=0
 mkdir_out="$($tool --all --backup-dir "$blocked_parent/backups" "$store" 2>&1)" || mkdir_rc=$?
@@ -227,9 +234,9 @@ race_backups="$tmp/race-backups"
 mkdir -p "$race_a" "$race_b"
 # ~16 MB each, distinguishable by content.
 awk 'BEGIN { s = sprintf("%0*d", 1023, 0); for (i = 0; i < 16384; i++) print "A" s }' \
-  > "$race_a/learnings.md"
+  >"$race_a/learnings.md"
 awk 'BEGIN { s = sprintf("%0*d", 1023, 0); for (i = 0; i < 16384; i++) print "B" s }' \
-  > "$race_b/learnings.md"
+  >"$race_b/learnings.md"
 export MEMORY_BACKUP_TS=20260724T003003Z
 race_dest="$race_backups/learnings.md.${MEMORY_BACKUP_TS}"
 
@@ -237,13 +244,15 @@ race_dest="$race_backups/learnings.md.${MEMORY_BACKUP_TS}"
 pid_a=$!
 "$tool" --backup-dir "$race_backups" "$race_b/learnings.md" >/dev/null 2>&1 &
 pid_b=$!
-rc_a=0; wait "$pid_a" || rc_a=$?
-rc_b=0; wait "$pid_b" || rc_b=$?
+rc_a=0
+wait "$pid_a" || rc_a=$?
+rc_b=0
+wait "$pid_b" || rc_b=$?
 
 # `cond && incr` would abort the whole test under `set -e` on the false branch.
 winners=0
-if [[ "$rc_a" -eq 0 ]]; then winners=$(( winners + 1 )); fi
-if [[ "$rc_b" -eq 0 ]]; then winners=$(( winners + 1 )); fi
+if [[ "$rc_a" -eq 0 ]]; then winners=$((winners + 1)); fi
+if [[ "$rc_b" -eq 0 ]]; then winners=$((winners + 1)); fi
 check "concurrent same-destination backups: exactly one wins" "1" "$winners"
 
 # Whichever won, the published backup must be byte-identical to ITS source —
@@ -265,7 +274,7 @@ fi
 leftovers=0
 for leftover in "$race_backups"/.memory-backup.*; do
   if [[ -e "$leftover" ]]; then
-    leftovers=$(( leftovers + 1 ))
+    leftovers=$((leftovers + 1))
   fi
 done
 check "publish race leaves no temp files behind" "0" "$leftovers"
@@ -282,13 +291,13 @@ rm -rf "$race_a" "$race_b" "$race_backups"
 crash_store="$tmp/crash-store"
 mkdir -p "$crash_store"
 dd if=/dev/zero of="$crash_store/AAA-first.md" bs=1048576 count=128 >/dev/null 2>&1
-printf 'second\n' > "$crash_store/BBB-second.md"
+printf 'second\n' >"$crash_store/BBB-second.md"
 export MEMORY_BACKUP_TS=20260724T003008Z
 crash_rc=0
 "$tool" --all "$crash_store" >/dev/null 2>&1 &
 crash_pid=$!
 crash_tmp_seen=0
-for (( attempt = 0; attempt < 200000; attempt++ )); do
+for ((attempt = 0; attempt < 200000; attempt++)); do
   if compgen -G "$crash_store/.memory-backups/.store.${MEMORY_BACKUP_TS}.*" >/dev/null; then
     crash_tmp_seen=1
     break
@@ -328,8 +337,8 @@ if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
 else
   partial="$tmp/partial"
   mkdir -p "$partial"
-  printf 'first\n'  > "$partial/AAA-readable.md"
-  printf 'second\n' > "$partial/ZZZ-unreadable.md"
+  printf 'first\n' >"$partial/AAA-readable.md"
+  printf 'second\n' >"$partial/ZZZ-unreadable.md"
   # Enumeration sorts, so the readable file is copied first and the snapshot is
   # already non-empty when the unreadable one fails.
   chmod 000 "$partial/ZZZ-unreadable.md"

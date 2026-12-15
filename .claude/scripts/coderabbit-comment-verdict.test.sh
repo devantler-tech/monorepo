@@ -46,7 +46,10 @@ checks=0
 
 fixture() { # fixture <name> -> prints the body, failing when missing or empty
   local f="${fixtures}/$1"
-  [ -s "${f}" ] || { echo "FAIL fixture missing or empty: ${f}" >&2; exit 1; }
+  [ -s "${f}" ] || {
+    echo "FAIL fixture missing or empty: ${f}" >&2
+    exit 1
+  }
   cat "${f}"
 }
 
@@ -164,7 +167,6 @@ expect "a six-character prefix is too short to be a sha" 1 "NONE no-sha" \
   "$(payload "$(reply "I reviewed \`${head:0:6}\`." "" "No findings.")")"
 expect "a bare 40-character sha binds" 0 GREEN \
   "$(payload "$(reply "I reviewed ${head}." "" "No findings.")")"
-
 
 # --- A reply that STATES findings exist (monorepo#3292) ----------------------------------------
 # platform#3732: `Review complete for <sha>. I found one blocking issue.` followed by a plain

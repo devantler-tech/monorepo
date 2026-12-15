@@ -102,7 +102,7 @@ done
 if [ -n "$native_lsof" ] && [ -x "$native_lsof" ]; then
   fixture_bin="$fixture_root/claude-cache-fixture-tools"
   mkdir -p "$fixture_bin" || exit 2
-  cat > "$fixture_bin/lsof" <<STUB
+  cat >"$fixture_bin/lsof" <<STUB
 #!/usr/bin/env bash
 exec "$native_lsof" -a -g "$fixture_pgid" "\$@"
 STUB
@@ -127,7 +127,7 @@ make_tree() {
   # make_tree <name> <age-days>
   local age=$2 dir="${fixture_root}/$1"
   mkdir -p "$dir" || return 1
-  printf 'payload\n' > "$dir/file"
+  printf 'payload\n' >"$dir/file"
   if [ "$age" -gt 0 ]; then
     # BSD touch: -A adjusts the timestamp backwards by [-][[hh]mm]SS, so use -t with a
     # computed date instead, which behaves the same on both BSD and GNU.
@@ -185,25 +185,25 @@ scope_worktree="$scope_home/worktrees/old-scope"
 mkdir -p "$scope_cache/00" "$scope_notes" "$scope_work/b001" "$scope_profile/Default" \
   "${scope_transcript%/*}" "$scope_worktree" "$scope_bin" "$fixture_root/scope-store" || exit 2
 printf '%s\n' 'This directory holds cached build artifacts from the Go build system.' \
-  'Run "go clean -cache" if the directory is getting too large.' > "$scope_cache/README"
-printf 'cache\n' > "$scope_cache/00/a1-d"
-printf 'keep\n' > "$scope_notes/record"
-printf 'keep\n' > "$scope_work/b001/file"
-printf 'keep\n' > "$scope_profile/Default/Preferences"
-printf 'keep\n' > "$scope_transcript"
-printf 'keep\n' > "$scope_worktree/record"
+  'Run "go clean -cache" if the directory is getting too large.' >"$scope_cache/README"
+printf 'cache\n' >"$scope_cache/00/a1-d"
+printf 'keep\n' >"$scope_notes/record"
+printf 'keep\n' >"$scope_work/b001/file"
+printf 'keep\n' >"$scope_profile/Default/Preferences"
+printf 'keep\n' >"$scope_transcript"
+printf 'keep\n' >"$scope_worktree/record"
 dd if=/dev/zero of="$scope_loose" bs=1048576 count=1 2>/dev/null || exit 2
 dd if=/dev/zero of="$fixture_root/scope-store/blob" bs=1048576 count=1 2>/dev/null || exit 2
 scope_stamp=$(stamp_hours_ago 960) || exit 2
-age_tree "$scope_stamp" "$scope_tmp" && age_tree "$scope_stamp" "$scope_go" && \
+age_tree "$scope_stamp" "$scope_tmp" && age_tree "$scope_stamp" "$scope_go" &&
   age_tree "$scope_stamp" "$scope_home" || exit 2
-cat > "$scope_bin/container" <<'STUB'
+cat >"$scope_bin/container" <<'STUB'
 #!/usr/bin/env bash
 printf 'called\n' >> "$SCOPE_CONTAINER_CALLS"
 exit 2
 STUB
 # Only the retention ablation uses this controlled empty holder inventory, as case 25 does.
-printf '#!/bin/sh\nprintf "p1\\nn/dev/null\\n"\n' > "$scope_bin/lsof"
+printf '#!/bin/sh\nprintf "p1\\nn/dev/null\\n"\n' >"$scope_bin/lsof"
 chmod +x "$scope_bin/container" "$scope_bin/lsof" || exit 2
 run_scope() {
   BUILD_CACHE_RECLAIM_TMPDIR="$scope_tmp" BUILD_CACHE_RECLAIM_GO_TMPDIR="$scope_go" \
@@ -222,7 +222,7 @@ scope_out=$(run_scope --cache-only dry-run 3 "$NEVER_CLEAN_BUDGET")
 scope_rc=$?
 [ "$scope_rc" -eq 0 ] || fail "scope: cache-only dry-run failed ($scope_rc): $scope_out"
 [ -f "$scope_cache/00/a1-d" ] || fail 'scope: dry-run removed cache content'
-grep -qF "WOULD REAP" <<< "$scope_out" || fail 'scope: dry-run did not find the eligible cache'
+grep -qF "WOULD REAP" <<<"$scope_out" || fail 'scope: dry-run did not find the eligible cache'
 
 # Unselected work-dir/profile scans must not turn a safe cache-only call into UNKNOWN.
 chmod 000 "$scope_go" || exit 2
@@ -261,10 +261,10 @@ fi
 npm_fixture="$fixture_root/npm-fixture"
 npm_bin="$fixture_root/npm-bin"
 mkdir -p "$npm_bin" "$npm_fixture/_logs" "$npm_fixture/_npx/tool" "$npm_fixture/node_modules"
-printf 'keep\n' > "$npm_fixture/_logs/existing.log"
-printf 'keep\n' > "$npm_fixture/_npx/tool/package.json"
-printf 'keep\n' > "$npm_fixture/node_modules/entry"
-cat > "$npm_bin/npm" <<'STUB'
+printf 'keep\n' >"$npm_fixture/_logs/existing.log"
+printf 'keep\n' >"$npm_fixture/_npx/tool/package.json"
+printf 'keep\n' >"$npm_fixture/node_modules/entry"
+cat >"$npm_bin/npm" <<'STUB'
 #!/usr/bin/env bash
 npm_physical=$(cd -- "$NPM_FIXTURE" && pwd -P) || exit 2
 case "$*" in
@@ -296,7 +296,7 @@ case "$*" in
   *) echo 'unexpected npm invocation' >&2; exit 2 ;;
 esac
 STUB
-cat > "$npm_bin/lsof" <<'STUB'
+cat >"$npm_bin/lsof" <<'STUB'
 #!/usr/bin/env bash
 # Native lsof reports physical paths, including /private on macOS.
 npm_physical=$(cd -- "$NPM_FIXTURE" && pwd -P) || exit 2
@@ -309,7 +309,7 @@ else
   exit 1
 fi
 STUB
-cat > "$npm_bin/ps" <<'STUB'
+cat >"$npm_bin/ps" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
   *'args='*)
@@ -321,7 +321,7 @@ esac
 STUB
 chmod +x "$npm_bin/npm" "$npm_bin/lsof" "$npm_bin/ps"
 npm_real_id=$(command -v id)
-cat > "$npm_bin/id" <<STUB
+cat >"$npm_bin/id" <<STUB
 #!/usr/bin/env bash
 if [ "\${NPM_FOREIGN:-0}" = 1 ] && [ "\${1:-}" = -u ]; then
   echo 123456
@@ -417,7 +417,7 @@ rc=$?
 [ -f "$npm_fixture/_cacache/content-v2/sha512/blob" ] || fail 'npm unreadable configuration removed content'
 while IFS= read -r logs_dir; do
   [ ! -e "$logs_dir" ] || fail 'npm invocation left private log scratch behind'
-done < "$npm_fixture/private-log-dirs"
+done <"$npm_fixture/private-log-dirs"
 rm -rf -- "$npm_fixture" "$npm_bin"
 if [ "${1:-}" = --npm-only ]; then
   reclaim_test_finished=1
@@ -434,7 +434,7 @@ grep -q 'REAP' <<<"$out" || fail 'apply run reported no REAP for a stale tree'
 
 # --- 2. a YOUNG agent tree is kept (age ablation) ---------------------------------
 young=$(make_tree 'codex-young-run' 0) || fail 'fixture: codex-young-run'
-run apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null
+run apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null
 [ -e "$young" ] || fail "a young agent tree was reaped: $young"
 
 # --- 3. an idle tree is reaped WHATEVER it is named; the keep rules are ablated (monorepo#4136) ---
@@ -446,7 +446,7 @@ unlisted=$(make_tree 'platform-round16-proof' 10) || fail 'fixture: platform-rou
 written=$(make_tree 'kata-being-written' 10) || fail 'fixture: kata-being-written'
 mkdir -p "${written}/deep/er" || fail 'fixture: nested dir'
 age_tree "$(stamp_hours_ago 240)" "$written" || fail 'fixture: age kata-being-written'
-printf 'fresh\n' > "${written}/deep/er/output.log"
+printf 'fresh\n' >"${written}/deep/er/output.log"
 age_tree "$(stamp_hours_ago 240)" "${written}/deep/er" || fail 'fixture: re-age nested dir'
 touch "${written}/deep/er/output.log" || fail 'fixture: fresh nested file'
 # 3b. names on the built-in keep-list, and one added through the environment.
@@ -479,7 +479,7 @@ grep -qF "KEEP  (socket or device inside) $piped" <<<"$out" ||
 grep -qE 'per-run trees: [1-9][0-9]* kept for a write within 24 h' <<<"$out" ||
   fail 'the trees kept for a recent write were not counted in the output'
 # 3e. the environment keep-list is what kept operator-notes: without it the tree is reaped.
-run apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null
+run apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null
 [ -e "$extra_keep" ] && fail "the keep-list ablation did not reap: $extra_keep"
 # 3f. min_age_days can only SHORTEN the threshold: 0 reaps the twelve-hour tree, and a
 # larger hours setting cannot stretch past min_age_days * 24.
@@ -495,13 +495,13 @@ mount_stub="${fixture_root}/claude-mount-stub"
 mkdir -p "$mount_stub" || fail 'fixture: mount stub dir'
 mounted_canon=$(cd -- "$mounted" && pwd -P) || fail 'fixture: resolve mounted tree'
 printf '#!/bin/sh\nprintf "%%s\\n" "/dev/disk9s1 on %s/volume (apfs, local)"\n' "$mounted_canon" \
-  > "${mount_stub}/mount"
+  >"${mount_stub}/mount"
 chmod +x "${mount_stub}/mount" || fail 'fixture: chmod mount stub'
 out=$(PATH="${mount_stub}:$PATH" run apply 3 "$NEVER_CLEAN_BUDGET")
 [ -e "$mounted" ] || fail "a tree holding a mount point was reaped: $mounted"
 grep -qF "KEEP  (mount point) $mounted" <<<"$out" ||
   fail 'a tree holding a mount point was not reported as kept for it'
-printf '#!/bin/sh\nexit 1\n' > "${mount_stub}/mount"
+printf '#!/bin/sh\nexit 1\n' >"${mount_stub}/mount"
 out=$(PATH="${mount_stub}:$PATH" run apply 3 "$NEVER_CLEAN_BUDGET")
 rc=$?
 [ "$rc" -eq 2 ] || fail "an unreadable mount table exited ${rc}, not 2 (UNKNOWN)"
@@ -509,7 +509,7 @@ grep -qF 'UNKNOWN (mount table unreadable)' <<<"$out" ||
   fail 'an unreadable mount table was not reported UNKNOWN'
 [ -e "$mounted" ] || fail "a tree was reaped while the mount table was unreadable: $mounted"
 # ...and the same tree IS reaped once the real mount table is read again (ablation partner).
-run apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null
+run apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null
 [ -e "$mounted" ] && fail "the mount ablation partner was not reaped: $mounted"
 # 3h. Go's orphaned work dirs under the per-run temp root (a lane with TMPDIR=/private/tmp)
 # are swept by the work-dir step, not the per-run one: twelve hours old is past its 6-hour
@@ -519,8 +519,8 @@ run apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null
 # that runs this suite would otherwise keep each of them (3m).
 early_ps="${fixture_root}/claude-ps-quiet"
 mkdir -p "$early_ps" || fail 'fixture: early ps stub dir'
-printf '%s\n' '00:05 /bin/sh' '400-00:00:00 /sbin/launchd' > "${early_ps}/table"
-printf '#!/bin/sh\ncat "%s"\n' "${early_ps}/table" > "${early_ps}/ps"
+printf '%s\n' '00:05 /bin/sh' '400-00:00:00 /sbin/launchd' >"${early_ps}/table"
+printf '#!/bin/sh\ncat "%s"\n' "${early_ps}/table" >"${early_ps}/ps"
 chmod +x "${early_ps}/ps" || fail 'fixture: chmod early ps stub'
 orphan=$(make_tree 'go-build4136001' 0) || fail 'fixture: go-build4136001'
 age_tree "$(stamp_hours_ago 12)" "$orphan" || fail 'fixture: age go-build4136001'
@@ -538,7 +538,7 @@ mounted_work=$(make_tree 'go-link-4136003' 0) || fail 'fixture: go-link-4136003'
 age_tree "$(stamp_hours_ago 12)" "$mounted_work" || fail 'fixture: age go-link-4136003'
 mounted_work_canon=$(cd -- "$mounted_work" && pwd -P) || fail 'fixture: resolve mounted work dir'
 printf '#!/bin/sh\nprintf "%%s\\n" "/dev/disk9s2 on %s (apfs, local)"\n' "$mounted_work_canon" \
-  > "${mount_stub}/mount"
+  >"${mount_stub}/mount"
 out=$(PATH="${mount_stub}:${early_ps}:$PATH" run apply 3 "$NEVER_CLEAN_BUDGET")
 [ -e "$piped_work" ] || fail "a Go work dir with a FIFO inside was reaped: $piped_work"
 grep -qF "KEEP  (socket or device inside) $piped_work" <<<"$out" ||
@@ -548,20 +548,20 @@ grep -qF "KEEP  (mount point) $mounted_work" <<<"$out" ||
   fail 'a Go work dir holding a mount point was not reported as kept for it'
 rm -f "${piped_work}/b001-control" || fail 'fixture: remove FIFO'
 age_tree "$(stamp_hours_ago 12)" "$piped_work" || fail 'fixture: re-age go-build4136002'
-PATH="${early_ps}:$PATH" run apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null
+PATH="${early_ps}:$PATH" run apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null
 [ -e "$piped_work" ] && fail "the FIFO ablation partner was not reaped: $piped_work"
 [ -e "$mounted_work" ] && fail "the work-dir mount ablation partner was not reaped: $mounted_work"
 # 3j. a mount table that parses to NO mount point was not understood (a host always has
 # its root mounted): nothing is examined, rather than every tree reading as unmounted.
 unparsed=$(make_tree 'r50-unparsed-mounts' 10) || fail 'fixture: r50-unparsed-mounts'
-printf '#!/bin/sh\necho "Filesystem listing unavailable in this locale"\n' > "${mount_stub}/mount"
+printf '#!/bin/sh\necho "Filesystem listing unavailable in this locale"\n' >"${mount_stub}/mount"
 out=$(PATH="${mount_stub}:$PATH" run apply 3 "$NEVER_CLEAN_BUDGET")
 rc=$?
 [ "$rc" -eq 2 ] || fail "a mount table with no parsed mount point exited ${rc}, not 2 (UNKNOWN)"
 [ -e "$unparsed" ] || fail "a tree was reaped from a mount table with no parsed mount point: $unparsed"
 # ...and it is reaped once the table is readable (ablation partner). This also leaves the
 # next case with exactly one reapable tree, so its late read cannot be another tree's.
-run apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null
+run apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null
 [ -e "$unparsed" ] && fail "the unparsed-table ablation partner was not reaped: $unparsed"
 # 3k. the guards are asked AGAIN just before removal. The stub answers the up-front read
 # with the root alone; from the second read on -- the one sweep_candidate makes before it
@@ -569,7 +569,7 @@ run apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null
 #   late write: a file is written and closed again, which no open-file probe can see.
 late_written=$(make_tree 'r50-late-write' 10) || fail 'fixture: r50-late-write'
 late_count="${mount_stub}/calls"
-cat > "${mount_stub}/mount" <<STUB
+cat >"${mount_stub}/mount" <<STUB
 #!/bin/sh
 n=\$(cat "$late_count" 2>/dev/null || echo 0)
 n=\$((n + 1))
@@ -587,7 +587,7 @@ grep -qF "KEEP  (written recently, late) $late_written" <<<"$out" ||
 late_mounted=$(make_tree 'r50-late-mount' 10) || fail 'fixture: r50-late-mount'
 late_mounted_canon=$(cd -- "$late_mounted" && pwd -P) || fail 'fixture: resolve late-mount tree'
 rm -f "$late_count"
-cat > "${mount_stub}/mount" <<STUB
+cat >"${mount_stub}/mount" <<STUB
 #!/bin/sh
 n=\$(cat "$late_count" 2>/dev/null || echo 0)
 n=\$((n + 1))
@@ -604,18 +604,18 @@ grep -qF "KEEP  (mount point, late) $late_mounted" <<<"$out" ||
 # lint step deliberately keeps. The same tree is reaped once it is no longer configured.
 lint_parent=$(make_tree 'r50-lint-parent' 0) || fail 'fixture: r50-lint-parent'
 mkdir -p "${lint_parent}/cache" || fail 'fixture: unmarked lint cache'
-printf 'payload\n' > "${lint_parent}/cache/entry"
+printf 'payload\n' >"${lint_parent}/cache/entry"
 age_tree "$(stamp_hours_ago 240)" "$lint_parent" || fail 'fixture: age r50-lint-parent'
 out=$(GOLANGCI_LINT_CACHE="${lint_parent}/cache" run apply 3 "$NEVER_CLEAN_BUDGET")
 [ -e "${lint_parent}/cache/entry" ] ||
   fail "the parent of a configured golangci-lint cache was reaped by the per-run step: $lint_parent"
 age_tree "$(stamp_hours_ago 240)" "$lint_parent" || fail 'fixture: re-age r50-lint-parent'
-run apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null
+run apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null
 [ -e "$lint_parent" ] && fail "the protected-path ablation partner was not reaped: $lint_parent"
 # 3m. a cache configured AT the temp root: the trees listed there are that cache's own
 # entries, which only the step that budgets the cache may remove.
 cache_entry=$(make_tree 'r50-cache-shard' 10) || fail 'fixture: r50-cache-shard'
-GOLANGCI_LINT_CACHE="$fixture_root" run apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null
+GOLANGCI_LINT_CACHE="$fixture_root" run apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null
 [ -e "$cache_entry" ] ||
   fail "an entry of a cache configured at the temp root was reaped by the per-run step: $cache_entry"
 # 3n. under the shared temp root a Go work dir is kept while ANY compiler or linker runs:
@@ -626,14 +626,14 @@ age_tree "$(stamp_hours_ago 12)" "$tool_work" || fail 'fixture: age go-build4136
 tool_ps="${fixture_root}/claude-ps-tool"
 mkdir -p "$tool_ps" || fail 'fixture: tool ps stub dir'
 printf '%s\n' '00:03 /usr/local/go/pkg/tool/darwin_arm64/compile' '400-00:00:00 /sbin/launchd' \
-  > "${tool_ps}/table"
-printf '#!/bin/sh\ncat "%s"\n' "${tool_ps}/table" > "${tool_ps}/ps"
+  >"${tool_ps}/table"
+printf '#!/bin/sh\ncat "%s"\n' "${tool_ps}/table" >"${tool_ps}/ps"
 chmod +x "${tool_ps}/ps" || fail 'fixture: chmod tool ps stub'
 out=$(PATH="${tool_ps}:$PATH" run apply 3 "$NEVER_CLEAN_BUDGET")
 [ -e "$tool_work" ] || fail "a Go work dir under the shared root was reaped while a compiler ran: $tool_work"
 grep -qF "KEEP  (toolchain tool running) $tool_work" <<<"$out" ||
   fail 'a Go work dir kept for a running compiler did not say why'
-PATH="${early_ps}:$PATH" run apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null
+PATH="${early_ps}:$PATH" run apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null
 [ -e "$tool_work" ] && fail "the running-tool ablation partner was not reaped: $tool_work"
 # 3o. a tree holding ANOTHER user's file is kept. A fixture cannot create one without
 # root, so the stub answers the guard's own user-id read (the first of the run) with an id
@@ -643,7 +643,7 @@ foreign_tree=$(make_tree 'r50-foreign-file' 10) || fail 'fixture: r50-foreign-fi
 id_stub="${fixture_root}/claude-id-stub"
 mkdir -p "$id_stub" || fail 'fixture: id stub dir'
 real_id=$(command -v id) || fail 'fixture: locate id'
-cat > "${id_stub}/id" <<STUB
+cat >"${id_stub}/id" <<STUB
 #!/bin/sh
 n=\$(cat "${id_stub}/calls" 2>/dev/null || echo 0)
 n=\$((n + 1))
@@ -655,7 +655,7 @@ out=$(PATH="${id_stub}:$PATH" run apply 3 "$NEVER_CLEAN_BUDGET")
 [ -e "$foreign_tree" ] || fail "a tree holding another user's file was reaped: $foreign_tree"
 grep -qF "KEEP  (another user's file inside) $foreign_tree" <<<"$out" ||
   fail "a tree holding another user's file was not reported as kept for it; it said: $(grep -F "$foreign_tree" <<<"$out" | head -n 3)"
-run apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null
+run apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null
 [ -e "$foreign_tree" ] && fail "the foreign-file ablation partner was not reaped: $foreign_tree"
 # 3p. only a name made of safe characters is ever a candidate. The listing is read a line
 # at a time, so a name with a newline would otherwise become two paths -- the second one
@@ -663,13 +663,13 @@ run apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null
 # in a directory that holds a tree by that second name, which must survive untouched.
 split_name=$'r50-old\nr50-victim'
 mkdir -p "${fixture_root}/${split_name}" || fail 'fixture: newline name'
-printf 'payload\n' > "${fixture_root}/${split_name}/file"
+printf 'payload\n' >"${fixture_root}/${split_name}/file"
 age_tree "$(stamp_hours_ago 240)" "${fixture_root}/${split_name}" || fail 'fixture: age newline name'
 spaced=$(make_tree 'run type archive' 10) || fail 'fixture: spaced name'
 bracketed=$(make_tree 'cache (old)' 10) || fail 'fixture: bracketed name'
 victim_cwd="${fixture_root}/claude-victim-cwd"
 mkdir -p "${victim_cwd}/r50-victim" || fail 'fixture: victim cwd'
-printf 'not temp\n' > "${victim_cwd}/r50-victim/keep.txt"
+printf 'not temp\n' >"${victim_cwd}/r50-victim/keep.txt"
 age_tree "$(stamp_hours_ago 240)" "${victim_cwd}/r50-victim" || fail 'fixture: age victim'
 out=$(cd "$victim_cwd" && run apply 3 "$NEVER_CLEAN_BUDGET")
 [ -e "${victim_cwd}/r50-victim/keep.txt" ] ||
@@ -691,7 +691,7 @@ for record in \
   "/dev/disk9s5 on ${record_canon} (apfs, local)" \
   "tmpfs on ${record_canon}"; do
   printf '#!/bin/sh\nprintf "%%s\\n" "/dev/disk1s1 on / (apfs, local)" "%s"\n' "$record" \
-    > "${mount_stub}/mount"
+    >"${mount_stub}/mount"
   out=$(PATH="${mount_stub}:$PATH" run apply 3 "$NEVER_CLEAN_BUDGET")
   [ -e "$record_tree" ] || fail "a tree was reaped under the mount record: $record"
   grep -qF "KEEP  (mount point) $record_tree" <<<"$out" ||
@@ -700,8 +700,8 @@ for record in \
 done
 # A record for a SIBLING whose name merely starts the same way does not keep it.
 printf '#!/bin/sh\nprintf "%%s\\n" "/dev/disk1s1 on / (apfs, local)" "/dev/disk9s6 on %s-sibling/volume (apfs, local)"\n' \
-  "$record_canon" > "${mount_stub}/mount"
-PATH="${mount_stub}:$PATH" run apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null
+  "$record_canon" >"${mount_stub}/mount"
+PATH="${mount_stub}:$PATH" run apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null
 [ -e "$record_tree" ] && fail "a tree was kept for a mount under a sibling directory: $record_tree"
 
 # --- 4. dry-run deletes nothing (mode ablation) -----------------------------------
@@ -720,10 +720,10 @@ grep -qE 'summary: reaped=[1-9]' <<<"$out" &&
 
 # --- 5. invalid arguments fail closed, before any deletion ------------------------
 guard=$(make_tree 'war-guard-run' 10) || fail 'fixture: war-guard-run'
-run bogus-mode 3 "$NEVER_CLEAN_BUDGET" > /dev/null 2>&1
+run bogus-mode 3 "$NEVER_CLEAN_BUDGET" >/dev/null 2>&1
 [ $? -eq 2 ] || fail 'an invalid mode did not exit 2'
 [ -e "$guard" ] || fail "an invalid mode still deleted a tree: $guard"
-run apply notanumber "$NEVER_CLEAN_BUDGET" > /dev/null 2>&1
+run apply notanumber "$NEVER_CLEAN_BUDGET" >/dev/null 2>&1
 [ $? -eq 2 ] || fail 'a non-numeric min_age_days did not exit 2'
 [ -e "$guard" ] || fail "a bad min_age_days still deleted a tree: $guard"
 
@@ -736,12 +736,12 @@ run apply notanumber "$NEVER_CLEAN_BUDGET" > /dev/null 2>&1
 # Each label is matched ANCHORED, because a bare `grep GOCACHE` also matches
 # "GOMODCACHE": unanchored, the build-cache branch could be deleted outright and the
 # module cache's own lines would satisfy the assertion.
-if command -v go > /dev/null 2>&1; then
+if command -v go >/dev/null 2>&1; then
   # Over a 0 GB budget a cache has to measure at least 1 MB, so give each one some bulk.
   # bs is NUMERIC deliberately: BSD dd takes `bs=1m`, GNU dd does not, and this suite runs
   # on both. A rejected dd would leave the fixtures empty and 6b would fail on ubuntu only.
-  dd if=/dev/zero of="$GO_BUILD_FIXTURE/blob" bs=1024 count=2048 2> /dev/null
-  dd if=/dev/zero of="$GO_MOD_FIXTURE/blob" bs=1024 count=2048 2> /dev/null
+  dd if=/dev/zero of="$GO_BUILD_FIXTURE/blob" bs=1024 count=2048 2>/dev/null
+  dd if=/dev/zero of="$GO_MOD_FIXTURE/blob" bs=1024 count=2048 2>/dev/null
 
   # 6a. within budget -> both reported, NEITHER cleaned. This is the ablation partner:
   # the budget branch is what stops every sweep throwing away a warm cache.
@@ -775,16 +775,15 @@ if command -v go > /dev/null 2>&1; then
   # sizes so growth is visible before it is critical.
   summary_mb=$(printf '%s\n' "$out" | sed -n 's/.*would reclaim=~\([0-9]*\) MB.*/\1/p' | tail -1)
   case "$summary_mb" in
-    '' | *[!0-9]*) fail "dry-run summary reported no parsable would-reclaim total" ;;
-    *)
-      [ "$summary_mb" -ge 4 ] ||
-        fail "dry-run summary omitted the Go caches: would reclaim=~${summary_mb} MB, expected >= 4"
-      ;;
+  '' | *[!0-9]*) fail "dry-run summary reported no parsable would-reclaim total" ;;
+  *)
+    [ "$summary_mb" -ge 4 ] ||
+      fail "dry-run summary omitted the Go caches: would reclaim=~${summary_mb} MB, expected >= 4"
+    ;;
   esac
 
   rm -f "$GO_BUILD_FIXTURE/blob" "$GO_MOD_FIXTURE/blob"
 fi
-
 
 # --- 7. a tree containing a READ-ONLY Go module cache is fully removed -------------
 # Go marks everything under the module cache read-only, so a plain `rm -rf` fails
@@ -794,12 +793,12 @@ fi
 # 19.5 GB tree that shrank to 9.2 GB and then went invisible to the sweep.
 readonly_tree="${fixture_root}/codex-readonly-modcache"
 mkdir -p "${readonly_tree}/pkg/mod/example.com/dep@v1.0.0" || fail 'fixture: readonly tree'
-printf 'payload\n' > "${readonly_tree}/pkg/mod/example.com/dep@v1.0.0/file.go"
+printf 'payload\n' >"${readonly_tree}/pkg/mod/example.com/dep@v1.0.0/file.go"
 chmod -R a-w "${readonly_tree}/pkg/mod/example.com/dep@v1.0.0" || fail 'fixture: chmod'
 ro_stamp=$(date -u -v-10d +%Y%m%d%H%M 2>/dev/null) ||
   ro_stamp=$(date -u -d '10 days ago' +%Y%m%d%H%M 2>/dev/null)
 age_tree "$ro_stamp" "$readonly_tree" || fail 'fixture: touch readonly tree'
-run apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null
+run apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null
 if [ -e "$readonly_tree" ]; then
   chmod -R u+w "$readonly_tree" 2>/dev/null
   fail "a tree with a read-only Go module cache was not fully removed: $readonly_tree"
@@ -821,7 +820,7 @@ fi
 # Test 1 is this test's ablation partner: same shape, no holder, and it must be reaped.
 live_tree="${fixture_root}/codex-live-holder"
 mkdir -p "${live_tree}/nested" || fail 'fixture: live-holder tree'
-printf 'payload\n' > "${live_tree}/nested/file"
+printf 'payload\n' >"${live_tree}/nested/file"
 live_stamp=$(date -u -v-10d +%Y%m%d%H%M 2>/dev/null) ||
   live_stamp=$(date -u -d '10 days ago' +%Y%m%d%H%M 2>/dev/null)
 age_tree "$live_stamp" "$live_tree" || fail 'fixture: touch live-holder tree'
@@ -831,7 +830,7 @@ age_tree "$live_stamp" "$live_tree" || fail 'fixture: touch live-holder tree'
 holder_pid=$!
 sleep 1
 if kill -0 "$holder_pid" 2>/dev/null; then
-  run apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null
+  run apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null
   [ -e "$live_tree" ] ||
     fail "a tree held open by a running process was reaped: $live_tree"
   kill "$holder_pid" 2>/dev/null
@@ -852,7 +851,7 @@ grep -q 'value too great for base' <<<"$out" &&
   fail 'a zero-padded cache_budget_gb hit a bash octal parse error'
 grep -q 'cache_budget_gb=8' <<<"$out" ||
   fail 'a zero-padded cache_budget_gb was not normalised to decimal 8'
-run dry-run 3 99999999999999999999 > /dev/null 2>&1
+run dry-run 3 99999999999999999999 >/dev/null 2>&1
 [ $? -eq 2 ] || fail 'an unrepresentably large cache_budget_gb was not rejected'
 
 # --- 10. the caller's own session tree is matched across SYMLINKED spellings -------
@@ -867,7 +866,7 @@ mkdir -p "${fixture_root}/phys" || fail 'fixture: phys root'
 ln -sfn "${fixture_root}/phys" "${fixture_root}/link" || fail 'fixture: root symlink'
 own_tree="${fixture_root}/phys/codex-own-session"
 mkdir -p "$own_tree" || fail 'fixture: own-session tree'
-printf 'payload\n' > "${own_tree}/file"
+printf 'payload\n' >"${own_tree}/file"
 own_stamp=$(date -u -v-10d +%Y%m%d%H%M 2>/dev/null) ||
   own_stamp=$(date -u -d '10 days ago' +%Y%m%d%H%M 2>/dev/null)
 age_tree "$own_stamp" "$own_tree" || fail 'fixture: touch own-session tree'
@@ -875,7 +874,7 @@ age_tree "$own_stamp" "$own_tree" || fail 'fixture: touch own-session tree'
 TMPDIR="${fixture_root}/link/codex-own-session" \
   BUILD_CACHE_RECLAIM_TMPDIR="${fixture_root}/phys" \
   GOCACHE="$GO_BUILD_FIXTURE" GOMODCACHE="$GO_MOD_FIXTURE" \
-  bash "$impl" apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null 2>&1
+  bash "$impl" apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null 2>&1
 [ -e "$own_tree" ] ||
   fail "the caller's own session tree was reaped through a symlinked TMPDIR: $own_tree"
 
@@ -897,13 +896,13 @@ late_root="${fixture_root}/late-root"
 mkdir -p "$late_root" || fail 'fixture: late-holder root'
 late_tree="${late_root}/codex-late-holder"
 mkdir -p "${late_tree}/nested" || fail 'fixture: late-holder tree'
-printf 'payload\n' > "${late_tree}/nested/file"
+printf 'payload\n' >"${late_tree}/nested/file"
 late_stamp=$(date -u -v-10d +%Y%m%d%H%M 2>/dev/null) ||
   late_stamp=$(date -u -d '10 days ago' +%Y%m%d%H%M 2>/dev/null)
 age_tree "$late_stamp" "$late_tree" || fail 'fixture: touch late-holder tree'
 late_canon=$(cd -- "$late_tree" && pwd -P) || fail 'fixture: resolve late-holder tree'
 late_canon_parent=$(cd -- "$late_root" && pwd -P) || fail 'fixture: resolve late-holder root'
-cat > "${stub_dir}/lsof" <<STUB
+cat >"${stub_dir}/lsof" <<STUB
 #!/bin/sh
 # Call 1 is the up-front snapshot: valid output, but the tree is not in it.
 # Every later call is a re-verification: the holder is now present.
@@ -928,7 +927,7 @@ STUB
 chmod +x "${stub_dir}/lsof" || fail 'fixture: chmod stub'
 PATH="${stub_dir}:$PATH" BUILD_CACHE_RECLAIM_TMPDIR="$late_root" \
   GOCACHE="$GO_BUILD_FIXTURE" GOMODCACHE="$GO_MOD_FIXTURE" \
-  bash "$impl" apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null 2>&1
+  bash "$impl" apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null 2>&1
 [ -e "$late_tree" ] ||
   fail "a tree whose holder appeared after the snapshot was reaped: $late_tree"
 
@@ -954,7 +953,7 @@ blocked_tree="${scan_root}/codex-blocked-scan"
 clean_tree="${scan_root}/codex-clean-scan"
 for d in "$blocked_tree" "$clean_tree"; do
   mkdir -p "${d}/nested" || fail "fixture: $d"
-  printf 'payload\n' > "${d}/nested/file"
+  printf 'payload\n' >"${d}/nested/file"
   scan_stamp=$(date -u -v-10d +%Y%m%d%H%M 2>/dev/null) ||
     scan_stamp=$(date -u -d '10 days ago' +%Y%m%d%H%M 2>/dev/null)
   age_tree "$scan_stamp" "$d" || fail "fixture: touch $d"
@@ -963,7 +962,7 @@ blocked_canon=$(cd -- "$blocked_tree" && pwd -P) || fail 'fixture: resolve block
 scan_stub="${fixture_root}/scan-stub-bin"
 mkdir -p "$scan_stub" || fail 'fixture: scan stub dir'
 scan_canon_parent=$(cd -- "$scan_root" && pwd -P) || fail 'fixture: resolve scan root'
-cat > "${scan_stub}/lsof" <<STUB
+cat >"${scan_stub}/lsof" <<STUB
 #!/bin/sh
 # Call 1 is the up-front snapshot: valid, and names neither tree, so both reach the
 # per-tree re-verification that this test is about.
@@ -989,7 +988,7 @@ STUB
 chmod +x "${scan_stub}/lsof" || fail 'fixture: chmod scan stub'
 PATH="${scan_stub}:$PATH" BUILD_CACHE_RECLAIM_TMPDIR="$scan_root" \
   GOCACHE="$GO_BUILD_FIXTURE" GOMODCACHE="$GO_MOD_FIXTURE" \
-  bash "$impl" apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null 2>&1
+  bash "$impl" apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null 2>&1
 [ -e "$blocked_tree" ] ||
   fail "a tree whose liveness scan could not complete was reaped: $blocked_tree"
 [ -e "$clean_tree" ] &&
@@ -1010,11 +1009,11 @@ PATH="${scan_stub}:$PATH" BUILD_CACHE_RECLAIM_TMPDIR="$scan_root" \
 # The gate runs BEFORE the mode branch on purpose, so the dry-run PROJECTION is honest
 # too: the scheduled sibling runs dry-run, and promising to reclaim a cache that apply
 # would keep is the same class of defect as omitting one it would clean.
-if command -v go > /dev/null 2>&1; then
+if command -v go >/dev/null 2>&1; then
   mod_outside_root=$(mktemp -d) || fail 'fixture: module-cache root outside the temp root'
   mkdir -p "${mod_outside_root}/nested" || fail 'fixture: module-cache nested dir'
-  printf 'payload\n' > "${mod_outside_root}/nested/file"
-  dd if=/dev/zero of="${mod_outside_root}/blob" bs=1024 count=2048 2> /dev/null
+  printf 'payload\n' >"${mod_outside_root}/nested/file"
+  dd if=/dev/zero of="${mod_outside_root}/blob" bs=1024 count=2048 2>/dev/null
 
   # 13a. ABLATION PARTNER, no holder: over a 0 GB budget the cache IS selected. Without
   # this, 13b passes just as well on a script that never selects any cache at all.
@@ -1034,7 +1033,7 @@ if command -v go > /dev/null 2>&1; then
       fail 'a module cache held open by a live process was not reported as in use'
 
     # ...and apply must leave it on disk, not merely log a keep.
-    GOMODCACHE_OVERRIDE="$mod_outside_root" run apply 3 0 > /dev/null
+    GOMODCACHE_OVERRIDE="$mod_outside_root" run apply 3 0 >/dev/null
     [ -e "${mod_outside_root}/nested/file" ] ||
       fail 'apply cleaned a module cache that a live process was using'
 
@@ -1067,7 +1066,7 @@ sigpipe_root="${fixture_root}/sigpipe-root"
 mkdir -p "$sigpipe_root" || fail 'fixture: sigpipe root'
 sigpipe_tree="${sigpipe_root}/codex-sigpipe-holder"
 mkdir -p "${sigpipe_tree}/nested" || fail 'fixture: sigpipe tree'
-printf 'payload\n' > "${sigpipe_tree}/nested/file"
+printf 'payload\n' >"${sigpipe_tree}/nested/file"
 sigpipe_stamp=$(date -u -v-10d +%Y%m%d%H%M 2>/dev/null) ||
   sigpipe_stamp=$(date -u -d '10 days ago' +%Y%m%d%H%M 2>/dev/null)
 age_tree "$sigpipe_stamp" "$sigpipe_tree" || fail 'fixture: touch sigpipe tree'
@@ -1075,7 +1074,7 @@ sigpipe_canon=$(cd -- "$sigpipe_tree" && pwd -P) || fail 'fixture: resolve sigpi
 sigpipe_root_canon=$(cd -- "$sigpipe_root" && pwd -P) || fail 'fixture: resolve sigpipe root'
 sigpipe_stub="${fixture_root}/sigpipe-bin"
 mkdir -p "$sigpipe_stub" || fail 'fixture: sigpipe stub dir'
-cat > "${sigpipe_stub}/lsof" <<STUB
+cat >"${sigpipe_stub}/lsof" <<STUB
 #!/bin/sh
 for a in "\$@"; do
   # still_idle's targeted re-probe: a clean, empty scan (idle). This is what forces the
@@ -1091,7 +1090,7 @@ STUB
 chmod +x "${sigpipe_stub}/lsof" || fail 'fixture: chmod sigpipe stub'
 PATH="${sigpipe_stub}:$PATH" BUILD_CACHE_RECLAIM_TMPDIR="$sigpipe_root" \
   GOCACHE="$GO_BUILD_FIXTURE" GOMODCACHE="$GO_MOD_FIXTURE" \
-  bash "$impl" apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null 2>&1
+  bash "$impl" apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null 2>&1
 [ -e "$sigpipe_tree" ] ||
   fail "a tree named in a LARGE liveness snapshot was reaped (matcher failed open on SIGPIPE): $sigpipe_tree"
 
@@ -1111,7 +1110,7 @@ age_path() {
 make_go_dir() {
   local dir="$1/$2"
   mkdir -p "${dir}/b001" || return 1
-  printf 'payload\n' > "${dir}/b001/file"
+  printf 'payload\n' >"${dir}/b001/file"
   age_path "$dir" "$3" || return 1
   printf '%s' "$dir"
 }
@@ -1123,9 +1122,9 @@ make_go_dir() {
 make_ps_stub() {
   mkdir -p "$1" || return 1
   if [ -n "${2:-}" ]; then
-    printf '#!/bin/sh\ncat "%s"\n' "$2" > "$1/ps"
+    printf '#!/bin/sh\ncat "%s"\n' "$2" >"$1/ps"
   else
-    printf '#!/bin/sh\nexit 1\n' > "$1/ps"
+    printf '#!/bin/sh\nexit 1\n' >"$1/ps"
   fi
   chmod +x "$1/ps"
 }
@@ -1159,7 +1158,7 @@ run_iso() {
 # the process table itself. Stubbed rather than real so a long-running go command on the
 # developer's machine cannot turn a reap assertion into a spurious failure.
 quiet_table="${fixture_root}/ps-quiet.txt"
-printf '%s\n' '00:05 /bin/sh' '400-00:00:00 /sbin/launchd' > "$quiet_table"
+printf '%s\n' '00:05 /bin/sh' '400-00:00:00 /sbin/launchd' >"$quiet_table"
 quiet_ps="${fixture_root}/ps-quiet"
 make_ps_stub "$quiet_ps" "$quiet_table" || fail 'fixture: quiet ps stub'
 
@@ -1184,7 +1183,7 @@ for name in go-buildcache go-build12x go-link-9x gopls-5555 codex-5556; do
   g_foreign+=("$d")
 done
 g_file="${g_root}/go-build6666"
-printf 'payload\n' > "$g_file" || fail 'fixture: go-build file'
+printf 'payload\n' >"$g_file" || fail 'fixture: go-build file'
 age_path "$g_file" 240 || fail 'fixture: age go-build file'
 
 # Hold a NESTED file of g_held open, never the top dir, as a running build would.
@@ -1237,7 +1236,7 @@ go_proc_case() {
   proc_dir=$(make_go_dir "$root" go-build424242 240) || return 1
   if [ "$#" -gt 0 ]; then
     table="${fixture_root}/ps-${label}.txt"
-    printf '%s\n' "$@" > "$table" || return 1
+    printf '%s\n' "$@" >"$table" || return 1
     make_ps_stub "$stub" "$table" || return 1
   else
     make_ps_stub "$stub" || return 1
@@ -1274,10 +1273,10 @@ aged_stub="${fixture_root}/ps-aged"
 aged_root="${go_tmp_root}/proc-aged"
 mkdir -p "$aged_root" || fail 'fixture: aged-table root'
 aged_dir=$(make_go_dir "$aged_root" go-build434343 240) || fail 'fixture: aged-table dir'
-printf '%s\n' '9-00:00:00 /usr/local/go/bin/go' > "${fixture_root}/ps-aged.txt"
+printf '%s\n' '9-00:00:00 /usr/local/go/bin/go' >"${fixture_root}/ps-aged.txt"
 make_ps_stub "$aged_stub" "${fixture_root}/ps-aged.txt" || fail 'fixture: aged ps stub'
 real_date=$(command -v date)
-cat > "${aged_stub}/date" <<STUB
+cat >"${aged_stub}/date" <<STUB
 #!/bin/sh
 # The first epoch read (when the table is taken) is now; every later one is 2 days on.
 if [ "\$1" = "+%s" ]; then
@@ -1292,7 +1291,7 @@ fi
 exec "${real_date}" "\$@"
 STUB
 chmod +x "${aged_stub}/date" || fail 'fixture: chmod date stub'
-run_iso "$aged_root" "$aged_stub" apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null
+run_iso "$aged_root" "$aged_stub" apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null
 [ -e "$aged_dir" ] ||
   fail 'a Go work dir was reaped because the process table was not aged to the present'
 
@@ -1305,7 +1304,7 @@ run_iso "$aged_root" "$aged_stub" apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null
 # with the table of its own shape.
 make_ps_stub3() {
   mkdir -p "$1" || return 1
-  cat > "$1/ps" <<STUB
+  cat >"$1/ps" <<STUB
 #!/bin/sh
 case "\$*" in
   *args=*) exec cat "$4" ;;
@@ -1321,15 +1320,15 @@ acc_orphan=$(make_go_dir "$acc_root" go-build616161 240) || fail 'fixture: accou
 acc_served=$(make_go_dir "$acc_root" go-build626262 240) || fail 'fixture: accounted-go served dir'
 mkdir -p "${acc_served}/b001/exe" || fail 'fixture: accounted-go exe dir'
 # The served binary is live: a process works inside its exe dir, as the running binary would.
-( cd "${acc_served}/b001/exe" && exec sleep 60 ) &
+(cd "${acc_served}/b001/exe" && exec sleep 60) &
 acc_holder=$!
 sleep 1
 kill -0 "$acc_holder" 2>/dev/null || fail 'fixture: accounted-go holder did not stay alive'
-printf '%s\n' '11-00:00:00 /usr/local/go/bin/go' '00:05 /bin/sh' > "${fixture_root}/ps-acc.txt"
+printf '%s\n' '11-00:00:00 /usr/local/go/bin/go' '00:05 /bin/sh' >"${fixture_root}/ps-acc.txt"
 printf '%s\n' '4100 11-00:00:00 /usr/local/go/bin/go' '4200 11-00:00:00 server' \
-  '4300 00:05 /bin/sh' > "${fixture_root}/ps-acc-pid.txt"
+  '4300 00:05 /bin/sh' >"${fixture_root}/ps-acc-pid.txt"
 printf '%s\n' '4100 1 go run ./cmd/server' "4200 4100 ${acc_served}/b001/exe/server --port 8080" \
-  '4300 1 /bin/sh' > "${fixture_root}/ps-acc-args.txt"
+  '4300 1 /bin/sh' >"${fixture_root}/ps-acc-args.txt"
 make_ps_stub3 "${fixture_root}/ps-acc" "${fixture_root}/ps-acc.txt" \
   "${fixture_root}/ps-acc-pid.txt" "${fixture_root}/ps-acc-args.txt" || fail 'fixture: accounted-go ps stub'
 acc_out=$(run_iso "$acc_root" "${fixture_root}/ps-acc" apply 3 "$NEVER_CLEAN_BUDGET")
@@ -1346,7 +1345,7 @@ un_root="${go_tmp_root}/proc-unaccounted"
 mkdir -p "$un_root" || fail 'fixture: unaccounted-go root'
 un_orphan=$(make_go_dir "$un_root" go-build636363 240) || fail 'fixture: unaccounted-go orphan'
 printf '%s\n' '4100 1 go run ./cmd/server' '4200 4100 /usr/local/bin/server --port 8080' \
-  '4300 1 /bin/sh' > "${fixture_root}/ps-un-args.txt"
+  '4300 1 /bin/sh' >"${fixture_root}/ps-un-args.txt"
 make_ps_stub3 "${fixture_root}/ps-un" "${fixture_root}/ps-acc.txt" \
   "${fixture_root}/ps-acc-pid.txt" "${fixture_root}/ps-un-args.txt" || fail 'fixture: unaccounted-go ps stub'
 un_out=$(run_iso "$un_root" "${fixture_root}/ps-un" dry-run 3 "$NEVER_CLEAN_BUDGET")
@@ -1356,13 +1355,13 @@ said "$un_out" "$un_orphan" 'KEEP  (go running)' ||
 grep -qF 'Go work dirs younger than go (pid 4100), running 264h, are kept while it runs' <<<"$un_out" ||
   fail "the KEEP output did not name the go command holding the sweep back and its age: $un_out"
 # A pid table that does not parse accounts for nothing: the old rule keeps the orphan.
-printf '%s\n' 'x 11-00:00:00 /usr/local/go/bin/go' > "${fixture_root}/ps-bad-pid.txt"
+printf '%s\n' 'x 11-00:00:00 /usr/local/go/bin/go' >"${fixture_root}/ps-bad-pid.txt"
 make_ps_stub3 "${fixture_root}/ps-badpid" "${fixture_root}/ps-acc.txt" \
   "${fixture_root}/ps-bad-pid.txt" "${fixture_root}/ps-acc-args.txt" || fail 'fixture: bad-pid ps stub'
 bad_pid_root="${go_tmp_root}/proc-badpid"
 mkdir -p "$bad_pid_root" || fail 'fixture: bad-pid root'
 bad_pid_orphan=$(make_go_dir "$bad_pid_root" go-build646464 240) || fail 'fixture: bad-pid orphan'
-run_iso "$bad_pid_root" "${fixture_root}/ps-badpid" apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null
+run_iso "$bad_pid_root" "${fixture_root}/ps-badpid" apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null
 [ -e "$bad_pid_orphan" ] ||
   fail 'a Go work dir was reaped although the process table with pids did not parse'
 
@@ -1373,10 +1372,10 @@ mkdir -p "$cached_root" || fail 'fixture: cached-go root'
 cached_orphan=$(make_go_dir "$cached_root" go-build676767 240) || fail 'fixture: cached-go orphan'
 cached_exe="${GO_BUILD_FIXTURE}/5d/5d5a7479fd27435e7ef20f9ccb5b2f46fa018967e58bb9697703194d46a6de2c-d/server"
 printf '%s\n' '4100 1 go run ./cmd/server' "4200 4100 ${cached_exe} --port 8080" \
-  '4300 1 /bin/sh' > "${fixture_root}/ps-cached-args.txt"
+  '4300 1 /bin/sh' >"${fixture_root}/ps-cached-args.txt"
 make_ps_stub3 "${fixture_root}/ps-cached" "${fixture_root}/ps-acc.txt" \
   "${fixture_root}/ps-acc-pid.txt" "${fixture_root}/ps-cached-args.txt" || fail 'fixture: cached-go ps stub'
-run_iso "$cached_root" "${fixture_root}/ps-cached" apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null
+run_iso "$cached_root" "${fixture_root}/ps-cached" apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null
 [ -e "$cached_orphan" ] &&
   fail "an old Go work dir was kept for a go run that runs its binary from the build cache: $cached_orphan"
 # The up-front table failing means nothing can be ruled out, whatever the later reads say:
@@ -1384,11 +1383,11 @@ run_iso "$cached_root" "${fixture_root}/ps-cached" apply 3 "$NEVER_CLEAN_BUDGET"
 psfail_root="${go_tmp_root}/proc-psfail"
 mkdir -p "$psfail_root" || fail 'fixture: failed-table root'
 psfail_orphan=$(make_go_dir "$psfail_root" go-build686868 240) || fail 'fixture: failed-table orphan'
-printf '%s\n' '4300 00:05 /bin/sh' > "${fixture_root}/ps-quiet-pid.txt"
-printf '%s\n' '4300 1 /bin/sh' > "${fixture_root}/ps-quiet-args.txt"
+printf '%s\n' '4300 00:05 /bin/sh' >"${fixture_root}/ps-quiet-pid.txt"
+printf '%s\n' '4300 1 /bin/sh' >"${fixture_root}/ps-quiet-args.txt"
 make_ps_stub3 "${fixture_root}/ps-psfail" "${fixture_root}/ps-absent.txt" \
   "${fixture_root}/ps-quiet-pid.txt" "${fixture_root}/ps-quiet-args.txt" || fail 'fixture: failed-table ps stub'
-run_iso "$psfail_root" "${fixture_root}/ps-psfail" apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null
+run_iso "$psfail_root" "${fixture_root}/ps-psfail" apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null
 [ -e "$psfail_orphan" ] ||
   fail 'a Go work dir was reaped although the up-front process table could not be read'
 
@@ -1398,16 +1397,16 @@ mkdir -p "$gotmp_root" || fail 'fixture: GOTMPDIR root'
 gotmp_orphan=$(make_go_dir "$gotmp_root" go-build656565 240) || fail 'fixture: GOTMPDIR orphan'
 gotmp_off_root="${go_tmp_root}/gotmp-off"
 mkdir -p "$gotmp_off_root" || fail 'fixture: GOTMPDIR-off root'
-BUILD_CACHE_RECLAIM_GOTMPDIR='' run_iso "$gotmp_off_root" "$quiet_ps" apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null
+BUILD_CACHE_RECLAIM_GOTMPDIR='' run_iso "$gotmp_off_root" "$quiet_ps" apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null
 [ -e "$gotmp_orphan" ] || fail 'a dir outside every swept root was reaped while GOTMPDIR was unset'
 gotmp_out=$(BUILD_CACHE_RECLAIM_GOTMPDIR="$gotmp_root" \
   run_iso "$gotmp_off_root" "$quiet_ps" apply 3 "$NEVER_CLEAN_BUDGET")
 [ -e "$gotmp_orphan" ] && fail "an orphaned Go work dir under GOTMPDIR was not reaped: $gotmp_orphan $gotmp_out"
 gotmp_kept=$(make_go_dir "$gotmp_root" go-build666666 240) || fail 'fixture: GOTMPDIR kept dir'
-printf '%s\n' '00:05 /usr/local/go/pkg/tool/linux_amd64/compile' > "${fixture_root}/ps-gotmp-tool.txt"
+printf '%s\n' '00:05 /usr/local/go/pkg/tool/linux_amd64/compile' >"${fixture_root}/ps-gotmp-tool.txt"
 make_ps_stub "${fixture_root}/ps-gotmp-tool" "${fixture_root}/ps-gotmp-tool.txt" || fail 'fixture: GOTMPDIR tool stub'
 BUILD_CACHE_RECLAIM_GOTMPDIR="$gotmp_root" \
-  run_iso "$gotmp_off_root" "${fixture_root}/ps-gotmp-tool" apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null
+  run_iso "$gotmp_off_root" "${fixture_root}/ps-gotmp-tool" apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null
 [ -e "$gotmp_kept" ] ||
   fail 'a GOTMPDIR work dir was reaped while a compile process ran (the shared-root rule)'
 
@@ -1415,10 +1414,10 @@ BUILD_CACHE_RECLAIM_GOTMPDIR="$gotmp_root" \
 bad_root="${go_tmp_root}/bad-settings"
 bad_dir=$(make_go_dir "$bad_root" go-build515151 240) || fail 'fixture: bad-settings dir'
 BUILD_CACHE_RECLAIM_GO_TMP_MIN_AGE_HOURS=six \
-  run_iso "$bad_root" "$quiet_ps" apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null 2>&1
+  run_iso "$bad_root" "$quiet_ps" apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null 2>&1
 [ $? -eq 2 ] || fail 'a non-numeric Go work-dir age threshold did not exit 2'
 BUILD_CACHE_RECLAIM_LINT_BUDGET_GB=-1 \
-  run_iso "$bad_root" "$quiet_ps" apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null 2>&1
+  run_iso "$bad_root" "$quiet_ps" apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null 2>&1
 [ $? -eq 2 ] || fail 'a negative golangci-lint budget did not exit 2'
 [ -e "$bad_dir" ] || fail "an invalid setting still deleted a Go work dir: $bad_dir"
 
@@ -1428,8 +1427,8 @@ BUILD_CACHE_RECLAIM_LINT_BUDGET_GB=-1 \
 lint_cache="${fixture_root}/lint-cache"
 lint_marker='This directory holds cached build artifacts from golangci-lint.'
 mkdir -p "${lint_cache}/00" || fail 'fixture: lint cache'
-printf '%s\n' "$lint_marker" > "${lint_cache}/README"
-dd if=/dev/zero of="${lint_cache}/00/blob-d" bs=1024 count=2048 2> /dev/null
+printf '%s\n' "$lint_marker" >"${lint_cache}/README"
+dd if=/dev/zero of="${lint_cache}/00/blob-d" bs=1024 count=2048 2>/dev/null
 run_lint() {
   GOLANGCI_LINT_CACHE="$lint_cache" run_iso "$go_tmp_root" "$@"
 }
@@ -1449,9 +1448,9 @@ grep -q 'GOLANGCI_LINT_CACHE would be cleaned' <<<"$out" ||
   fail 'an over-budget golangci-lint cache was not selected for cleaning'
 lint_summary=$(printf '%s\n' "$out" | sed -n 's/.*would reclaim=~\([0-9]*\) MB.*/\1/p' | tail -1)
 case "$lint_summary" in
-  '' | *[!0-9]*) fail 'dry-run summary reported no parsable would-reclaim total' ;;
-  *) [ "$lint_summary" -ge 2 ] ||
-    fail "dry-run summary omitted the golangci-lint cache: would reclaim=~${lint_summary} MB" ;;
+'' | *[!0-9]*) fail 'dry-run summary reported no parsable would-reclaim total' ;;
+*) [ "$lint_summary" -ge 2 ] ||
+  fail "dry-run summary omitted the golangci-lint cache: would reclaim=~${lint_summary} MB" ;;
 esac
 [ -e "${lint_cache}/00/blob-d" ] || fail 'dry-run emptied the golangci-lint cache'
 
@@ -1469,7 +1468,7 @@ mv "${lint_cache}/README.away" "${lint_cache}/README" || fail 'fixture: restore 
 # Ubuntu sleep is a multicall executable that refuses a different utility name.
 procs="${fixture_root}/procs"
 mkdir -p "$procs" || fail 'fixture: procs dir'
-cat > "${procs}/holder.go" <<'GO'
+cat >"${procs}/holder.go" <<'GO'
 package main
 
 import (
@@ -1489,9 +1488,18 @@ func main() {
 	time.Sleep(time.Duration(seconds) * time.Second)
 }
 GO
-native_go=$(command -v go) || { fail 'fixture: Go compiler unavailable'; exit 1; }
-native_goos=$("$native_go" env GOHOSTOS) || { fail 'fixture: cannot resolve Go host OS'; exit 1; }
-native_goarch=$("$native_go" env GOHOSTARCH) || { fail 'fixture: cannot resolve Go host architecture'; exit 1; }
+native_go=$(command -v go) || {
+  fail 'fixture: Go compiler unavailable'
+  exit 1
+}
+native_goos=$("$native_go" env GOHOSTOS) || {
+  fail 'fixture: cannot resolve Go host OS'
+  exit 1
+}
+native_goarch=$("$native_go" env GOHOSTARCH) || {
+  fail 'fixture: cannot resolve Go host architecture'
+  exit 1
+}
 if ! GOOS="$native_goos" GOARCH="$native_goarch" GOTOOLCHAIN=local GOWORK=off GO111MODULE=off GOCACHE="${procs}/build-cache" \
   "$native_go" build -trimpath -o "${procs}/golangci-lint" "${procs}/holder.go"; then
   fail 'fixture: cannot build the bounded process holder'
@@ -1521,7 +1529,7 @@ wait "$lint_pid" 2>/dev/null
 # see it -- the same ordering case 11 pins for the tree sweep's late re-probe.
 late_ps="${fixture_root}/ps-late-lint"
 mkdir -p "$late_ps" || fail 'fixture: late-lint stub dir'
-cat > "${late_ps}/ps" <<STUB
+cat >"${late_ps}/ps" <<STUB
 #!/bin/sh
 c="${fixture_root}/late-lint-calls"
 n=\$(cat "\$c" 2>/dev/null || echo 0)
@@ -1541,7 +1549,7 @@ grep -q 'GOLANGCI_LINT_CACHE golangci-lint running or unknown at removal time' <
 lint_canon=$(cd -- "$lint_cache" && pwd -P) || fail 'fixture: resolve lint cache'
 late_lsof="${fixture_root}/lsof-late-lint"
 make_ps_stub "$late_lsof" "$quiet_table" || fail 'fixture: late-lsof ps stub'
-cat > "${late_lsof}/lsof" <<STUB
+cat >"${late_lsof}/lsof" <<STUB
 #!/bin/sh
 for a in "\$@"; do
   [ "\$a" = "+D" ] && { printf 'n%s\n' "${lint_canon}/00/blob-d"; exit 1; }
@@ -1584,9 +1592,9 @@ mkdir -p "$cache_root" || fail 'fixture: per-run cache temp root'
 make_run_cache() {
   local dir="${cache_root}/$1"
   mkdir -p "${dir}/00" || return 1
-  printf 'entry\n' > "${dir}/00/a1-d"
+  printf 'entry\n' >"${dir}/00/a1-d"
   [ -z "$2" ] || printf '%s\nRun "go clean -cache" if the directory is getting too large.\n' "$2" \
-    > "${dir}/README"
+    >"${dir}/README"
   age_path "${dir}/00/a1-d" "$3" && age_path "${dir}/00" "$3" && age_path "$dir" "$3" || return 1
   [ -z "$2" ] || age_path "${dir}/README" "$3" || return 1
   printf '%s' "$dir"
@@ -1601,7 +1609,7 @@ lint_marker='This directory holds cached build artifacts from golangci-lint.'
 idle_go=$(make_run_cache 'daily-ai-engineer-gocache-17a' "$go_marker" 7) || fail 'fixture: 17a'
 idle_lint=$(make_run_cache 'lane-golangci-cache-17b' "$lint_marker" 7) || fail 'fixture: 17b'
 fresh_go=$(make_run_cache 'daily-ai-engineer-gocache-17c' "$go_marker" 7) || fail 'fixture: 17c'
-printf 'entry\n' > "${fresh_go}/00/b2-d"   # a write moments ago: the fan-out dir's mtime moves
+printf 'entry\n' >"${fresh_go}/00/b2-d" # a write moments ago: the fan-out dir's mtime moves
 unmarked=$(make_run_cache 'daily-ai-engineer-gocache-17d' '' 7) || fail 'fixture: 17d'
 
 # 17a-d, dry-run: the idle marked caches are selected, the rest are not, and nothing goes.
@@ -1661,7 +1669,6 @@ if [ "$(id -u)" -ne 0 ]; then
   grep -q 'UNKNOWN (scan failed)' <<<"$out" || fail 'an unreadable temp root was not reported UNKNOWN'
 fi
 
-
 # 17i. a marked cache whose recency scan fails is UNKNOWN (exit 2), never "recent" and KEPT
 # with a clean summary: a failed scan examined nothing.
 blind=$(make_run_cache 'daily-ai-engineer-gocache-17i' "$go_marker" 7) || fail 'fixture: 17i'
@@ -1696,7 +1703,7 @@ rm -rf -- "$configured"
 # 17l. an idle marked golangci-lint cache is KEPT while a golangci-lint runs: a linter can sit
 # between two cache reads with no file open, so the lsof probes cannot see it.
 busy_table="${fixture_root}/ps-busy-lint.txt"
-printf '%s\n' '00:05 /bin/sh' '03:00 /opt/bin/golangci-lint' > "$busy_table"
+printf '%s\n' '00:05 /bin/sh' '03:00 /opt/bin/golangci-lint' >"$busy_table"
 busy_ps="${fixture_root}/ps-busy-lint"
 make_ps_stub "$busy_ps" "$busy_table" || fail 'fixture: busy lint ps stub'
 linted=$(make_run_cache 'lane-golangci-cache-17l' "$lint_marker" 7) || fail 'fixture: 17l'
@@ -1709,7 +1716,7 @@ rm -rf -- "$linted"
 # 17m. a README that is a symlink is not a marker, even when it points at one: the read must
 # never follow a planted link (to a FIFO or a stream it would block on).
 linked=$(make_run_cache 'daily-ai-engineer-gocache-17m' '' 7) || fail 'fixture: 17m'
-printf '%s\n' "$go_marker" > "${fixture_root}/marker-17m"
+printf '%s\n' "$go_marker" >"${fixture_root}/marker-17m"
 ln -s "${fixture_root}/marker-17m" "${linked}/README"
 # Backdate the link itself and the dir its creation touched, so recency cannot be what keeps it.
 stamp17m=$(date -v-7H +%Y%m%d%H%M 2>/dev/null) || stamp17m=$(date -d "7 hours ago" +%Y%m%d%H%M)
@@ -1777,7 +1784,7 @@ rm -rf -- "$unread2"
 broken_go="${fixture_root}/go-broken"
 mkdir -p "$broken_go" || fail 'fixture: 17r stub dir'
 cp "${quiet_ps}/ps" "${broken_go}/ps" || fail 'fixture: 17r ps'
-if ! printf '#!/bin/sh\nexit 1\n' > "${broken_go}/go" || ! chmod +x "${broken_go}/go"; then
+if ! printf '#!/bin/sh\nexit 1\n' >"${broken_go}/go" || ! chmod +x "${broken_go}/go"; then
   fail 'fixture: 17r go'
   exit 1
 fi
@@ -1792,7 +1799,10 @@ rm -rf -- "$kept_idle"
 # 17s. only a bounded prefix of README is read: a marker past the first 512 bytes is not a marker,
 # so a huge or growing unrelated README can neither stall the sweep nor get its dir reaped.
 padded=$(make_run_cache 'daily-ai-engineer-gocache-17s' '' 7) || fail 'fixture: 17s'
-{ head -c 600 /dev/zero | tr '\0' 'x'; printf '\n%s\n' "$go_marker"; } > "${padded}/README"
+{
+  head -c 600 /dev/zero | tr '\0' 'x'
+  printf '\n%s\n' "$go_marker"
+} >"${padded}/README"
 if ! age_path "${padded}/README" 7 || ! age_path "$padded" 7; then
   fail 'fixture: age 17s'
   exit 1
@@ -1810,7 +1820,7 @@ if ! age_path "${fuzzed}/fuzz/example.com/pkg/FuzzX" 7 || ! age_path "${fuzzed}/
   fail 'fixture: age 17t dirs'
   exit 1
 fi
-printf 'corpus\n' > "${fuzzed}/fuzz/example.com/pkg/FuzzX/0123abcd"
+printf 'corpus\n' >"${fuzzed}/fuzz/example.com/pkg/FuzzX/0123abcd"
 age_path "${fuzzed}/fuzz/example.com/pkg/FuzzX" 7 || fail 'fixture: age 17t target dir'
 out=$(run_cache apply 3 "$NEVER_CLEAN_BUDGET")
 [ -e "$fuzzed" ] || fail 'apply reaped a per-run Go cache with a fresh fuzz corpus entry'
@@ -1821,7 +1831,7 @@ rm -rf -- "$fuzzed"
 # 17u. a README that only QUOTES a marker (not as its first line) is not a cache: an unrelated
 # directory that mentions the sentence may hold work nothing can regenerate.
 quoting=$(make_run_cache 'notes-about-caches-17u' '' 7) || fail 'fixture: 17u'
-printf 'Notes on Go caches. Go writes:\n%s\n' "$go_marker" > "${quoting}/README"
+printf 'Notes on Go caches. Go writes:\n%s\n' "$go_marker" >"${quoting}/README"
 if ! age_path "${quoting}/README" 7 || ! age_path "$quoting" 7; then
   fail 'fixture: age 17u'
   exit 1
@@ -1847,7 +1857,7 @@ rm -rf -- "$via_link" "$linked_root"
 silent_go="${fixture_root}/go-silent"
 mkdir -p "$silent_go" || fail 'fixture: 17w stub dir'
 cp "${quiet_ps}/ps" "${silent_go}/ps" || fail 'fixture: 17w ps'
-printf '#!/bin/sh\nexit 0\n' > "${silent_go}/go" || fail 'fixture: 17w go'
+printf '#!/bin/sh\nexit 0\n' >"${silent_go}/go" || fail 'fixture: 17w go'
 chmod +x "${silent_go}/go" || fail 'fixture: 17w chmod'
 silent_idle=$(make_run_cache 'daily-ai-engineer-gocache-17w' "$go_marker" 7) || fail 'fixture: 17w'
 out=$(RUN_CACHE_PS="$silent_go" run_cache apply 3 "$NEVER_CLEAN_BUDGET")
@@ -1903,7 +1913,7 @@ scratch_go=$(make_run_cache 'claude-501/proj-a/sess-1/scratchpad/gocache' "$go_m
   fail 'fixture: 17y scratchpad cache'
 scratch_fresh=$(make_run_cache 'claude-501/proj-a/sess-2/scratchpad/gocache' "$go_marker" 7) ||
   fail 'fixture: 17y fresh scratchpad cache'
-printf 'entry\n' > "${scratch_fresh}/00/b2-d"
+printf 'entry\n' >"${scratch_fresh}/00/b2-d"
 scratch_other_root=$(make_run_cache 'notclaude-501/proj-a/sess-1/scratchpad/gocache' "$go_marker" 7) ||
   fail 'fixture: 17y non-claude root'
 scratch_not_pad=$(make_run_cache 'claude-501/proj-a/sess-1/elsewhere/gocache' "$go_marker" 7) ||
@@ -1943,7 +1953,7 @@ rm -rf -- "$nogo_idle"
 # 18b. a go env file assigning GOCACHE twice: go uses the last, and every assigned path is kept.
 dup_env="${fixture_root}/go-env-18b"
 nogo_kept=$(make_run_cache 'configured-gocache-18b' "$go_marker" 7) || fail 'fixture: 18b'
-printf 'GOCACHE=%s\nGOCACHE=%s\n' "${fixture_root}/elsewhere" "$nogo_kept" > "$dup_env"
+printf 'GOCACHE=%s\nGOCACHE=%s\n' "${fixture_root}/elsewhere" "$nogo_kept" >"$dup_env"
 out=$(nogo_env "$dup_env" apply 3 "$NEVER_CLEAN_BUDGET")
 [ -e "${nogo_kept}/00/a1-d" ] || fail 'the last GOCACHE assignment in the go env file was not excluded'
 rm -rf -- "$nogo_kept" "$dup_env"
@@ -1968,7 +1978,7 @@ cache_stubs="${fixture_root}/cache-stub-bin"
 cache_cleans="${fixture_root}/cache-stub-cleans"
 mkdir -p "$cache_stubs" || fail 'fixture: cache stub dir'
 cp "${quiet_ps}/ps" "${cache_stubs}/ps" || fail 'fixture: cache stub ps'
-cat > "${cache_stubs}/go" <<STUB
+cat >"${cache_stubs}/go" <<STUB
 #!/bin/sh
 case "\$1" in
   env)
@@ -1981,7 +1991,7 @@ case "\$1" in
 esac
 exit 0
 STUB
-cat > "${cache_stubs}/lsof" <<STUB
+cat >"${cache_stubs}/lsof" <<STUB
 #!/bin/sh
 late=0
 for a in "\$@"; do
@@ -2021,8 +2031,8 @@ mkdir -p "$empty_go_tmp" || fail 'fixture: empty Go temp root'
 late_go_cache="${fixture_root}/late-go-cache"
 late_mod_cache="${fixture_root}/late-mod-cache"
 mkdir -p "$late_go_cache" "$late_mod_cache" || fail 'fixture: case 19 caches'
-dd if=/dev/zero of="${late_go_cache}/blob" bs=1024 count=2048 2> /dev/null
-dd if=/dev/zero of="${late_mod_cache}/blob" bs=1024 count=2048 2> /dev/null
+dd if=/dev/zero of="${late_go_cache}/blob" bs=1024 count=2048 2>/dev/null
+dd if=/dev/zero of="${late_mod_cache}/blob" bs=1024 count=2048 2>/dev/null
 late_mod_canon=$(cd -- "$late_mod_cache" && pwd -P) || fail 'fixture: resolve case 19 module cache'
 # run_late_go <mode> runs over a 0 GB budget, so both 2 MB caches are over it.
 run_late_go() {
@@ -2082,7 +2092,7 @@ grep -q 'GOMODCACHE would be cleaned' <<<"$out" ||
 du_stub="${fixture_root}/du-fail-bin"
 mkdir -p "$du_stub" || fail 'fixture: du stub dir'
 real_du=$(command -v du) || fail 'fixture: no du on PATH'
-cat > "${du_stub}/du" <<STUB
+cat >"${du_stub}/du" <<STUB
 #!/bin/sh
 for a in "\$@"; do
   [ "\$a" = "${late_go_cache}" ] && exit 1
@@ -2111,8 +2121,8 @@ mkdir -p "$mod_root" || fail 'fixture: fallback module cache temp root'
 # cache the go command creates, and an unpacked module whose files Go marks read-only.
 make_mod_cache() {
   mkdir -p "$1/cache/download/example.com/dep/@v" "$1/example.com/dep@v1.0.0" || return 1
-  printf 'v1.0.0\n' > "$1/cache/download/example.com/dep/@v/list" || return 1
-  dd if=/dev/zero of="$1/example.com/dep@v1.0.0/blob.go" bs=1024 count=2048 2> /dev/null
+  printf 'v1.0.0\n' >"$1/cache/download/example.com/dep/@v/list" || return 1
+  dd if=/dev/zero of="$1/example.com/dep@v1.0.0/blob.go" bs=1024 count=2048 2>/dev/null
   chmod -R a-w "$1/example.com/dep@v1.0.0" || return 1
 }
 # run_mod <mode> <budget-gb> sweeps mod_root with the stubs of case 19. MOD_PS, when set, names a
@@ -2135,12 +2145,12 @@ make_mod_cache "$mod_held" || fail 'fixture: held fallback module cache'
 # The name without the layout, the layout without the name, the name with `cache` a symlink into
 # a real module cache, and a go-mod-* SYMLINK to one: none is positively a fallback module cache.
 mkdir -p "$mod_named_only" || fail 'fixture: go-mod-notes'
-dd if=/dev/zero of="${mod_named_only}/notes.bin" bs=1024 count=2048 2> /dev/null
+dd if=/dev/zero of="${mod_named_only}/notes.bin" bs=1024 count=2048 2>/dev/null
 make_mod_cache "$mod_shaped_only" || fail 'fixture: lane-modules'
 make_mod_cache "$mod_elsewhere" || fail 'fixture: module cache outside the temp root'
 mkdir -p "$mod_cache_link" || fail 'fixture: go-mod-cachelink'
 ln -s "${mod_elsewhere}/cache" "${mod_cache_link}/cache" || fail 'fixture: cache symlink'
-dd if=/dev/zero of="${mod_cache_link}/blob" bs=1024 count=2048 2> /dev/null
+dd if=/dev/zero of="${mod_cache_link}/blob" bs=1024 count=2048 2>/dev/null
 ln -s "$mod_elsewhere" "${mod_root}/go-mod-linked" || fail 'fixture: go-mod-linked'
 mod_held_canon=$(cd -- "$mod_held" && pwd -P) || fail 'fixture: resolve held fallback module cache'
 
@@ -2165,9 +2175,9 @@ for d in "$mod_named_only" "$mod_shaped_only" "$mod_cache_link" "${mod_root}/go-
 done
 mod_summary=$(printf '%s\n' "$out" | sed -n 's/.*would reclaim=~\([0-9]*\) MB.*/\1/p' | tail -1)
 case "$mod_summary" in
-  '' | *[!0-9]*) fail 'dry-run summary reported no parsable would-reclaim total' ;;
-  *) [ "$mod_summary" -ge 2 ] ||
-    fail "dry-run summary omitted the fallback module cache: would reclaim=~${mod_summary} MB" ;;
+'' | *[!0-9]*) fail 'dry-run summary reported no parsable would-reclaim total' ;;
+*) [ "$mod_summary" -ge 2 ] ||
+  fail "dry-run summary omitted the fallback module cache: would reclaim=~${mod_summary} MB" ;;
 esac
 [ -e "${mod_idle}/cache/download" ] || fail 'dry-run deleted a fallback module cache'
 
@@ -2175,7 +2185,7 @@ esac
 # one and every look-alike remain, and so does the module cache the symlinks point at.
 out=$(STUB_LSOF_SNAPSHOT="${mod_held_canon}/cache/download/example.com/dep/@v/list" run_mod apply 0)
 if [ -e "$mod_idle" ]; then
-  chmod -R u+w "$mod_idle" 2> /dev/null
+  chmod -R u+w "$mod_idle" 2>/dev/null
   fail "apply did not remove an idle over-budget fallback module cache: $mod_idle"
 fi
 [ -e "${mod_held}/example.com/dep@v1.0.0/blob.go" ] ||
@@ -2221,7 +2231,7 @@ fi
 # dry-run and apply alike. 20b and 20c, with the quiet table, are the ablation partners.
 make_mod_cache "$mod_idle" || fail 'fixture: 20g idle fallback module cache'
 mod_busy_ps="${fixture_root}/ps-mod-busy"
-printf '%s\n' '00:05 /bin/sh' '00:42 compile' > "${fixture_root}/ps-mod-busy.txt"
+printf '%s\n' '00:05 /bin/sh' '00:42 compile' >"${fixture_root}/ps-mod-busy.txt"
 make_ps_stub "$mod_busy_ps" "${fixture_root}/ps-mod-busy.txt" || fail 'fixture: busy ps stub'
 out=$(MOD_PS="$mod_busy_ps" run_mod dry-run 0)
 said "$out" "$mod_idle" 'KEEP  (go running)' ||
@@ -2247,7 +2257,7 @@ said "$out" "$mod_idle" 'UNKNOWN (process table unreadable, module cache not exa
 # answers the startup read quietly and every later read with a running go command.
 mod_late_ps="${fixture_root}/ps-mod-late"
 mkdir -p "$mod_late_ps" || fail 'fixture: late ps stub dir'
-cat > "${mod_late_ps}/ps" <<STUB
+cat >"${mod_late_ps}/ps" <<STUB
 #!/bin/sh
 c="${fixture_root}/ps-mod-late-calls"
 n=\$(cat "\$c" 2>/dev/null || echo 0)
@@ -2264,7 +2274,7 @@ out=$(MOD_PS="$mod_late_ps" run_mod apply 0)
   fail 'apply removed a fallback module cache although a Go build started before removal'
 said "$out" "$mod_idle" 'KEEP  (go running, late)' ||
   fail 'a fallback module cache kept by the late toolchain check did not say why'
-chmod -R u+w "$mod_root" "$mod_elsewhere" 2> /dev/null
+chmod -R u+w "$mod_root" "$mod_elsewhere" 2>/dev/null
 rm -rf -- "$mod_root" "$mod_elsewhere"
 
 # --- 21. a per-run Go cache a lane REUSES is budgeted while it is recent (monorepo#3831) ---
@@ -2278,8 +2288,8 @@ mkdir -p "$reuse_root" || fail 'fixture: reused cache temp root'
 # make_reused_cache <path> <marker-text> builds a 2 MB marked cache written just now.
 make_reused_cache() {
   mkdir -p "$1/00" || return 1
-  printf '%s\n' "$2" > "$1/README" || return 1
-  dd if=/dev/zero of="$1/00/blob-d" bs=1024 count=2048 2> /dev/null
+  printf '%s\n' "$2" >"$1/README" || return 1
+  dd if=/dev/zero of="$1/00/blob-d" bs=1024 count=2048 2>/dev/null
 }
 # run_reuse <mode> <budget-gb> sweeps reuse_root with the stubs of case 19.
 run_reuse() {
@@ -2315,9 +2325,9 @@ said "$out" "$reuse_held" 'KEEP  (in use)' ||
   fail 'a recent over-budget Go cache held open by a live process was not kept as in use'
 reuse_summary=$(printf '%s\n' "$out" | sed -n 's/.*would reclaim=~\([0-9]*\) MB.*/\1/p' | tail -1)
 case "$reuse_summary" in
-  '' | *[!0-9]*) fail 'dry-run summary reported no parsable would-reclaim total' ;;
-  *) [ "$reuse_summary" -ge 2 ] ||
-    fail "dry-run summary omitted the reused Go cache: would reclaim=~${reuse_summary} MB" ;;
+'' | *[!0-9]*) fail 'dry-run summary reported no parsable would-reclaim total' ;;
+*) [ "$reuse_summary" -ge 2 ] ||
+  fail "dry-run summary omitted the reused Go cache: would reclaim=~${reuse_summary} MB" ;;
 esac
 [ -e "${reuse_go}/00/blob-d" ] || fail 'dry-run emptied a reused Go cache'
 
@@ -2333,7 +2343,7 @@ out=$(STUB_LSOF_SNAPSHOT="${reuse_held_canon}/00/blob-d" run_reuse apply 0)
 [ -e "${reuse_go}/00" ] && fail "apply did not empty a recent over-budget Go cache: $reuse_go"
 said "$out" "$reuse_go" 'REAP  [0-9][0-9]* MB  (emptied, README kept)' ||
   fail 'an emptied reused Go cache was not reported'
-[ "$(head -n 1 "${reuse_go}/README" 2> /dev/null)" = "$go_marker" ] ||
+[ "$(head -n 1 "${reuse_go}/README" 2>/dev/null)" = "$go_marker" ] ||
   fail 'emptying a reused Go cache removed its directory or its README marker'
 [ -e "${reuse_held}/00/blob-d" ] ||
   fail 'apply emptied a recent over-budget Go cache a live process held open'
@@ -2352,7 +2362,7 @@ said "$out" "$reuse_held" 'KEEP  (in use, late)' ||
 reuse_du="${fixture_root}/du-blind-21f"
 real_du=$(command -v du) || fail 'fixture: no du to wrap'
 mkdir -p "$reuse_du" || fail 'fixture: du stub dir'
-cat > "${reuse_du}/du" <<STUB
+cat >"${reuse_du}/du" <<STUB
 #!/bin/sh
 for a in "\$@"; do last=\$a; done
 [ "\$last" = "${reuse_held}" ] && exit 1
@@ -2381,7 +2391,7 @@ mkdir -p "$ct_state" "${ct_store}/snapshots" "$ct_tmp" "${ct_root}/bin" ||
 # The stub answers from files, records every call, and fails a read when told to. It knows
 # no verb that stops or removes a CONTAINER, so such a call exits 64 and shows in `calls`.
 # `fail-list-after` holds how many container listings succeed before every later one fails.
-cat > "${ct_root}/bin/container" <<STUB
+cat >"${ct_root}/bin/container" <<STUB
 #!/bin/sh
 s="${ct_state}"
 printf '%s\n' "\$*" >> "\$s/calls"
@@ -2447,14 +2457,14 @@ ct_reset() {
     "${ct_state}/df-after.json"
   # 5 GiB of images, 4 GiB of it unused.
   printf '{"images":{"sizeInBytes":5368709120,"reclaimable":4294967296}}\n' \
-    > "${ct_state}/df.json"
+    >"${ct_state}/df.json"
   printf '[%s,%s,%s,%s,%s]\n' \
     "$(ct_container uses-by-name registry.test/old-in-use:1 sha256:other stopped)" \
     "$(ct_container uses-by-digest registry.test/another-name:1 sha256:digest-in-use running 2020-01-01T00:00:00.123Z)" \
     "$(ct_container uses-by-variant registry.test/yet-another:1 "sha256:$(ct_hex 7)" stopped)" \
     "$(ct_container just-started registry.test/another-name:1 sha256:digest-in-use running "$(date -u +%Y-%m-%dT%H:%M:%SZ)")" \
     "$(ct_container no-clock registry.test/another-name:1 sha256:digest-in-use running not-a-time)" \
-    > "${ct_state}/containers.json"
+    >"${ct_state}/containers.json"
   # The twin is a second reference to the same image, as a tag and a digest pull produce.
   # Variant 9 is the unpacked-nowhere attestation manifest every multi-platform image
   # carries; variant 5 is never unpacked at all; variant 2 was unpacked just now.
@@ -2466,7 +2476,7 @@ ct_reset() {
     "$(ct_image registry.test/old-in-use-by-digest:1 sha256:digest-in-use "sha256:$(ct_hex 4)")" \
     "$(ct_image registry.test/old-in-use-by-variant:1 sha256:d7 "sha256:$(ct_hex 7)")" \
     "$(ct_image registry.test/never-unpacked:1 sha256:d5 "sha256:$(ct_hex 5)")" \
-    > "${ct_state}/images.json"
+    >"${ct_state}/images.json"
 }
 { ct_snapshot 1 3 && ct_snapshot 2 0 && ct_snapshot 3 3 && ct_snapshot 4 3 && ct_snapshot 6 3 &&
   ct_snapshot 7 3; } || fail 'fixture: container snapshots'
@@ -2504,7 +2514,7 @@ ct_only_safe_calls() {
 # 22a. over budget, apply: exactly the old, unused image goes, under both its references.
 ct_reset
 printf '{"images":{"sizeInBytes":3221225472,"reclaimable":2147483648}}\n' \
-  > "${ct_state}/df-after.json"
+  >"${ct_state}/df-after.json"
 out=$(run_container apply 3 "$NEVER_CLEAN_BUDGET")
 rc=$?
 [ "$rc" -eq 0 ] || fail "22a: a clean container sweep exited ${rc}"
@@ -2552,7 +2562,7 @@ grep -qF 'NOTE  container uses-by-digest' <<<"$out" ||
 
 # 22d. a store that cannot be measured is UNKNOWN, never empty -- whether the read fails...
 ct_reset
-: > "${ct_state}/fail-df"
+: >"${ct_state}/fail-df"
 out=$(run_container apply 3 "$NEVER_CLEAN_BUDGET")
 rc=$?
 [ "$rc" -eq 2 ] || fail "22d: an unreadable store exited ${rc}, not 2 (UNKNOWN)"
@@ -2561,7 +2571,7 @@ grep -qF 'UNKNOWN: CONTAINER_IMAGES store usage could not be read' <<<"$out" ||
 [ -z "$(ct_deleted)" ] || fail '22d: an image was removed from a store that could not be measured'
 # ...or succeeds and says nothing this sweep can read.
 ct_reset
-printf '{}\n' > "${ct_state}/df.json"
+printf '{}\n' >"${ct_state}/df.json"
 out=$(run_container apply 3 "$NEVER_CLEAN_BUDGET")
 rc=$?
 [ "$rc" -eq 2 ] || fail "22d: a store usage answer with no figures exited ${rc}, not 2"
@@ -2569,7 +2579,7 @@ rc=$?
 
 # 22e. an image list that cannot be read is UNKNOWN, and nothing is removed.
 ct_reset
-: > "${ct_state}/fail-images"
+: >"${ct_state}/fail-images"
 out=$(run_container apply 3 "$NEVER_CLEAN_BUDGET")
 rc=$?
 [ "$rc" -eq 2 ] || fail "22e: an unreadable image list exited ${rc}, not 2 (UNKNOWN)"
@@ -2581,7 +2591,7 @@ grep -qF 'UNKNOWN: CONTAINER_IMAGES image list could not be read' <<<"$out" ||
 # The first listing succeeds, so the UNKNOWN below comes from the per-image check alone and
 # not from the long-running report, which reads the same list earlier.
 ct_reset
-printf '1\n' > "${ct_state}/fail-list-after"
+printf '1\n' >"${ct_state}/fail-list-after"
 out=$(run_container apply 3 "$NEVER_CLEAN_BUDGET")
 rc=$?
 [ "$rc" -eq 2 ] || fail "22f: an unreadable container list exited ${rc}, not 2 (UNKNOWN)"
@@ -2597,7 +2607,7 @@ grep -qE 'UNKNOWN: CONTAINER_IMAGES [0-9]+ image\(s\) could not be classified' <
 # use unknown: it is not a container created from nothing.
 ct_reset
 printf '[{"configuration":{"id":"shapeless"},"status":{"state":"stopped"}}]\n' \
-  > "${ct_state}/containers.json"
+  >"${ct_state}/containers.json"
 out=$(run_container apply 3 "$NEVER_CLEAN_BUDGET")
 rc=$?
 [ "$rc" -eq 2 ] || fail "22g: an unrecognised container shape exited ${rc}, not 2 (UNKNOWN)"
@@ -2605,7 +2615,7 @@ rc=$?
 
 # 22h. an empty image list in a store that measured over budget contradicts the measurement.
 ct_reset
-printf '[]\n' > "${ct_state}/images.json"
+printf '[]\n' >"${ct_state}/images.json"
 out=$(run_container apply 3 "$NEVER_CLEAN_BUDGET")
 rc=$?
 [ "$rc" -eq 2 ] || fail "22h: an empty image list in an over-budget store exited ${rc}, not 2"
@@ -2623,7 +2633,7 @@ printf '[%s,%s,%s,%s,%s,%s,%s,%s]\n' \
   "$(ct_image registry.test/short-variant:1 sha256:d8 sha256:abcdef)" \
   "$(ct_image registry.test/non-hex-variant:1 sha256:d8 sha256:gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg)" \
   "$(ct_image registry.test/no-digest:1 '' "sha256:$(ct_hex 1)")" \
-  > "${ct_state}/images.json"
+  >"${ct_state}/images.json"
 out=$(run_container apply 3 "$NEVER_CLEAN_BUDGET")
 rc=$?
 [ "$rc" -eq 2 ] || fail "22i: unclassifiable images exited ${rc}, not 2 (UNKNOWN)"
@@ -2685,7 +2695,7 @@ done
 d=$(make_go_dir "$b_root" 5555555555555555 240) || fail 'fixture: misplaced profile'
 b_foreign+=("$d")
 b_file="${b_profiles}/6666666666666666"
-printf 'payload\n' > "$b_file" || fail 'fixture: profile-named file'
+printf 'payload\n' >"$b_file" || fail 'fixture: profile-named file'
 age_path "$b_file" 240 || fail 'fixture: age profile-named file'
 
 # A browser is started with its profile on the command line. Only b_named is named here,
@@ -2693,7 +2703,7 @@ age_path "$b_file" 240 || fail 'fixture: age profile-named file'
 b_table="${fixture_root}/ps-browser.txt"
 printf '%s\n' '00:05 /bin/sh' \
   "02:10:00 /opt/chromium/chrome --headless --user-data-dir=${b_named} --remote-debugging-port=0" \
-  > "$b_table"
+  >"$b_table"
 b_ps="${fixture_root}/ps-browser"
 make_ps_stub "$b_ps" "$b_table" || fail 'fixture: browser ps stub'
 
@@ -2775,7 +2785,7 @@ dd if=/dev/zero of="${f_big}/large/blob" bs=1048576 count=3 2>/dev/null || fail 
 dd if=/dev/zero of="${f_big}/medium/blob" bs=1048576 count=1 2>/dev/null || fail 'fixture: medium entry'
 # The stub answers the first plain reading with DF_BEFORE and every later one with DF_AFTER;
 # the human-readable call the summary makes is answered separately and never counted.
-cat > "${f_bin}/df" <<'STUB'
+cat >"${f_bin}/df" <<'STUB'
 #!/bin/sh
 case " $* " in *" -h "*) printf 'Filesystem Size Used Avail Capacity Mounted on\n/dev/x 1Gi 1Gi 1Gi 50%% /\n'; exit 0 ;; esac
 [ "${DF_FAIL:-0}" = 1 ] && exit 1
@@ -2837,7 +2847,7 @@ grep -qF 'CONSUMERS not measured: disabled' <<<"$out" || fail '24d: the off swit
 f_slow="${f_root}/slow-bin"
 mkdir -p "$f_slow" || fail 'fixture: slow du dir'
 real_du=$(command -v du)
-printf '#!/bin/sh\ncase " $* " in *" -d "*) exec sleep 120 ;; esac\nexec "%s" "$@"\n' "$real_du" > "${f_slow}/du"
+printf '#!/bin/sh\ncase " $* " in *" -d "*) exec sleep 120 ;; esac\nexec "%s" "$@"\n' "$real_du" >"${f_slow}/du"
 chmod +x "${f_slow}/du"
 started=$(date +%s)
 out=$(PATH="${f_slow}:$PATH" BUILD_CACHE_RECLAIM_CONSUMER_SCAN_SECONDS=1 \
@@ -2858,7 +2868,7 @@ c_old="${c_home}/archived_sessions/rollout-2026-09-01T00-00-00-old.jsonl.zst"
 # Large enough to count in whole megabytes, so the parent summary can be checked for it.
 dd if=/dev/zero of="$c_old" bs=1048576 count=3 2>/dev/null || fail 'fixture: codex transcript'
 touch -t "$(date -v-30d +%Y%m%d%H%M 2>/dev/null || date -d '30 days ago' +%Y%m%d%H%M)" "$c_old"
-printf '#!/bin/sh\nprintf "p1\\nn/dev/null\\n"\n' > "${c_bin}/lsof"
+printf '#!/bin/sh\nprintf "p1\\nn/dev/null\\n"\n' >"${c_bin}/lsof"
 chmod +x "${c_bin}/lsof"
 out=$(BUILD_CACHE_RECLAIM_CODEX_TRANSCRIPTS=on CODEX_TRANSCRIPT_RETENTION_HOME="$c_home" \
   CODEX_TRANSCRIPT_RETENTION_LSOF="${c_bin}/lsof" run dry-run 3 "$NEVER_CLEAN_BUDGET")
@@ -2871,11 +2881,11 @@ c_mb=$(sed -n 's/^build-cache-reclaim: summary: .* would reclaim=~\([0-9][0-9]*\
 out=$(BUILD_CACHE_RECLAIM_CODEX_TRANSCRIPTS=on CODEX_TRANSCRIPT_RETENTION_HOME="$c_home" \
   CODEX_TRANSCRIPT_RETENTION_LSOF="${c_bin}/lsof" run apply 3 "$NEVER_CLEAN_BUDGET")
 [ -e "$c_old" ] && fail "25: apply kept a 30-day-old closed Codex transcript: $out"
-printf '#!/bin/sh\nexit 3\n' > "${c_bin}/lsof"
-printf 'x\n' > "$c_old"
+printf '#!/bin/sh\nexit 3\n' >"${c_bin}/lsof"
+printf 'x\n' >"$c_old"
 touch -t "$(date -v-30d +%Y%m%d%H%M 2>/dev/null || date -d '30 days ago' +%Y%m%d%H%M)" "$c_old"
 BUILD_CACHE_RECLAIM_CODEX_TRANSCRIPTS=on CODEX_TRANSCRIPT_RETENTION_HOME="$c_home" \
-  CODEX_TRANSCRIPT_RETENTION_LSOF="${c_bin}/lsof" run apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null
+  CODEX_TRANSCRIPT_RETENTION_LSOF="${c_bin}/lsof" run apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null
 rc=$?
 [ "$rc" -eq 2 ] || fail "25: an unreadable open-file list in the transcript step exited ${rc}, not 2"
 [ -e "$c_old" ] || fail '25: a transcript was removed although the open-file list failed'
@@ -2886,7 +2896,7 @@ rc=$?
 w_home="${fixture_root}/codex-wt-home"
 w_old="${w_home}/worktrees/old1"
 mkdir -p "$w_old" || fail 'fixture: codex worktree'
-if ! printf '#!/bin/sh\nprintf "p1\\nn/dev/null\\n"\n' > "${c_bin}/lsof.ok" || ! chmod +x "${c_bin}/lsof.ok"; then
+if ! printf '#!/bin/sh\nprintf "p1\\nn/dev/null\\n"\n' >"${c_bin}/lsof.ok" || ! chmod +x "${c_bin}/lsof.ok"; then
   fail 'fixture: codex worktree lsof'
   exit 1
 fi
@@ -2903,7 +2913,7 @@ out=$(BUILD_CACHE_RECLAIM_CODEX_WORKTREES_RETENTION=on CODEX_WORKTREE_RETENTION_
 [ -e "$w_old" ] && fail "25b: apply kept a 30-day-old idle Codex worktree: $out"
 mkdir -p "$w_old" && touch -t "$w_stamp" "$w_old"
 BUILD_CACHE_RECLAIM_CODEX_WORKTREES_RETENTION=on CODEX_WORKTREE_RETENTION_HOME="$w_home" \
-  CODEX_WORKTREE_RETENTION_LSOF="${c_bin}/lsof" run apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null
+  CODEX_WORKTREE_RETENTION_LSOF="${c_bin}/lsof" run apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null
 rc=$?
 [ "$rc" -eq 2 ] || fail "25b: an unreadable open-file list in the worktree step exited ${rc}, not 2"
 [ -d "$w_old" ] || fail '25b: a worktree was removed although the open-file list failed'
@@ -2924,10 +2934,10 @@ mkdir -p "$cx_tmp" "$cx_go_tmp" "$cx_root" "$cx_live_gitdir" || fail 'fixture: 2
 # entry, including the optional `.git` link to <gitdir>, was last written <idle-hours> ago.
 make_cx_cache() {
   mkdir -p "$1/00" || return 1
-  printf 'entry\n' > "$1/00/a1-d"
+  printf 'entry\n' >"$1/00/a1-d"
   [ -z "$2" ] || printf '%s\nRun "go clean -cache" if the directory is getting too large.\n' "$2" \
-    > "$1/README"
-  [ -z "${4:-}" ] || printf 'gitdir: %s\n' "$4" > "$1/.git"
+    >"$1/README"
+  [ -z "${4:-}" ] || printf 'gitdir: %s\n' "$4" >"$1/.git"
   age_path "$1/00/a1-d" "$3" && age_path "$1/00" "$3" || return 1
   [ -z "$2" ] || age_path "$1/README" "$3" || return 1
   [ -z "${4:-}" ] || age_path "$1/.git" "$3" || return 1
@@ -2948,12 +2958,12 @@ cx_inner="${cx_root}/a6/inner-cache"
 cx_held="${cx_root}/a7/go-build-cache"
 make_cx_cache "$cx_idle" "$go_marker" 7 || fail 'fixture: 26 idle cache'
 make_cx_cache "$cx_fresh" "$go_marker" 7 || fail 'fixture: 26 fresh cache'
-printf 'entry\n' > "${cx_fresh}/00/b2-d"
+printf 'entry\n' >"${cx_fresh}/00/b2-d"
 make_cx_cache "$cx_plain" '' 7 || fail 'fixture: 26 unmarked dir'
 make_cx_cache "$cx_wt" "$go_marker" 7 "$cx_live_gitdir" || fail 'fixture: 26 registered worktree'
 make_cx_cache "$cx_orphan" '' 7 "${fixture_root}/cx-gitdirs/gone" || fail 'fixture: 26 orphaned worktree'
 make_cx_cache "$cx_inner" "$go_marker" 7 || fail 'fixture: 26 cache inside a checkout'
-printf 'gitdir: %s\n' "$cx_live_gitdir" > "${cx_root}/a6/.git"
+printf 'gitdir: %s\n' "$cx_live_gitdir" >"${cx_root}/a6/.git"
 # A task dir whose `.git` is a symlink to nothing is still a checkout: `-e` is false for it, `-L` is not.
 cx_dangling="${cx_root}/a9/inner-cache"
 make_cx_cache "$cx_dangling" "$go_marker" 7 || fail 'fixture: 26 cache inside a dangling-link checkout'
@@ -3026,7 +3036,7 @@ out=$(run_cx apply 3 "$NEVER_CLEAN_BUDGET")
 
 # An unreadable `.git` link cannot say whether the worktree is registered: UNKNOWN, never removed.
 mkdir -p "${cx_root}/a8/broken" || fail 'fixture: 26 broken link'
-: > "${cx_root}/a8/broken/.git"
+: >"${cx_root}/a8/broken/.git"
 out=$(run_cx apply 3 "$NEVER_CLEAN_BUDGET")
 rc=$?
 [ "$rc" -eq 2 ] || fail "26: an unreadable worktree link exited ${rc}, not 2 (UNKNOWN)"
@@ -3161,19 +3171,19 @@ kill "$lf_holder" "$lf_exe_pid" 2>/dev/null
 wait "$lf_holder" "$lf_exe_pid" 2>/dev/null
 # Liveness ablation: with both processes gone, the same two files are removed, so the running
 # process was the only thing keeping them.
-LF_MIN_MB=0 run_lf apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null
+LF_MIN_MB=0 run_lf apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null
 [ -e "$lf_open" ] && fail '27: the open file was not removed once nothing held it (the liveness ablation did not run)'
 [ -e "$lf_exe" ] && fail '27: the executable was not removed once it stopped (the liveness ablation did not run)'
 
 # Size ablation: below the minimum size an idle loose file is never considered.
 make_loose "$lf_idle" 2 "$lf_old" || fail 'fixture: 27 idle file for the size case'
-LF_MIN_MB=10 run_lf apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null
+LF_MIN_MB=10 run_lf apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null
 [ -e "$lf_idle" ] || fail '27: a loose file below the minimum size was removed'
 # Change-time ablation: the fixture was created moments ago with an old modification time, as
 # `tar x` or `cp -p` leaves one, and the default rule must keep it for its new inode.
-LF_CTIME=on run_lf apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null
+LF_CTIME=on run_lf apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null
 [ -e "$lf_idle" ] || fail '27: a just-created file with an old modification time was removed'
-LF_MIN_MB=1 run_lf apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null
+LF_MIN_MB=1 run_lf apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null
 [ -e "$lf_idle" ] && fail '27: the size case removed nothing at 1 MB (the ablation partner did not run)'
 rm -rf -- "$lf_root" "$lf_outside"
 
@@ -3189,8 +3199,8 @@ mkdir -p "$nl_root" "$nl_cwd" || fail 'fixture: 28 roots'
 # make_nl_cache <dir> builds an idle Go cache at <dir>, which may lie outside the temp root.
 make_nl_cache() {
   mkdir -p "${1}/00" || return 1
-  printf 'entry\n' > "${1}/00/a1-d"
-  printf '%s\nRun "go clean -cache" if the directory is getting too large.\n' "$go_marker" > "${1}/README"
+  printf 'entry\n' >"${1}/00/a1-d"
+  printf '%s\nRun "go clean -cache" if the directory is getting too large.\n' "$go_marker" >"${1}/README"
   age_path "${1}/00/a1-d" 7 && age_path "${1}/README" 7 && age_path "${1}/00" 7 && age_path "$1" 7
 }
 run_nl() {
@@ -3266,8 +3276,8 @@ rm -rf -- "$nl_mod_root" "${nl_cwd}/mod-victim"
 nl_b_root="${fixture_root}/nl-browser"
 nl_b_profiles="${nl_b_root}/rod/user-data"
 mkdir -p "$nl_b_profiles" || fail 'fixture: 28e profile root'
-make_go_dir "$nl_b_profiles" $'x\n0123456789abcdef' 240 > /dev/null || fail 'fixture: 28e newline-named profile'
-make_go_dir "$nl_cwd" 0123456789abcdef 240 > /dev/null || fail 'fixture: 28e victim in the working directory'
+make_go_dir "$nl_b_profiles" $'x\n0123456789abcdef' 240 >/dev/null || fail 'fixture: 28e newline-named profile'
+make_go_dir "$nl_cwd" 0123456789abcdef 240 >/dev/null || fail 'fixture: 28e victim in the working directory'
 nl_b_idle=$(make_go_dir "$nl_b_profiles" fedcba9876543210 240) || fail 'fixture: 28e idle profile'
 out=$(cd "$nl_cwd" && run_iso "$nl_b_root" "$quiet_ps" apply 3 "$NEVER_CLEAN_BUDGET")
 [ -e "${nl_cwd}/0123456789abcdef/b001/file" ] ||
@@ -3286,9 +3296,9 @@ s_idle="${s_project}/11111111-idle"
 s_fresh="${s_project}/22222222-fresh"
 s_held="${s_project}/33333333-held"
 mkdir -p "${s_idle}/scratchpad" "${s_fresh}/tasks" "${s_held}/scratchpad" || fail 'fixture: 29 session folders'
-printf 'payload\n' > "${s_idle}/scratchpad/out"
-printf 'payload\n' > "${s_fresh}/tasks/out"
-printf 'payload\n' > "${s_held}/scratchpad/out"
+printf 'payload\n' >"${s_idle}/scratchpad/out"
+printf 'payload\n' >"${s_fresh}/tasks/out"
+printf 'payload\n' >"${s_held}/scratchpad/out"
 age_tree "$(stamp_hours_ago 48)" "$s_root" || fail 'fixture: 29 age session root'
 touch "${s_fresh}/tasks/out" || fail 'fixture: 29 fresh file'
 /bin/sh -c "exec 9<'${s_held}/scratchpad/out'; exec sleep 30" &
@@ -3312,18 +3322,18 @@ else
 fi
 # 29b. ablation: with the holder gone, the same held folder IS reaped.
 age_tree "$(stamp_hours_ago 48)" "$s_held" || fail 'fixture: 29b re-age held folder'
-run apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null
+run apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null
 [ -e "$s_held" ] && fail "29b: the released session folder was not reaped (holder ablation): $s_held"
 # 29c. a folder whose session is still running is kept, though it is idle and holds nothing
 # open; once that process is gone, its stale registry entry no longer keeps it (ablation).
 s_live="${s_project}/44444444-live"
 mkdir -p "${s_live}/scratchpad" || fail 'fixture: 29c live session folder'
-printf 'payload\n' > "${s_live}/scratchpad/out"
+printf 'payload\n' >"${s_live}/scratchpad/out"
 age_tree "$(stamp_hours_ago 48)" "$s_live" || fail 'fixture: 29c age live session folder'
 sleep 60 &
 s_live_pid=$!
 printf '{"pid":%s,"sessionId":"44444444-live","status":"idle"}\n' "$s_live_pid" \
-  > "${CLAUDE_SESSIONS_FIXTURE}/${s_live_pid}.json" || fail 'fixture: 29c registry entry'
+  >"${CLAUDE_SESSIONS_FIXTURE}/${s_live_pid}.json" || fail 'fixture: 29c registry entry'
 out=$(run apply 3 "$NEVER_CLEAN_BUDGET")
 [ -e "$s_live" ] || fail "29c: the folder of a running session was reaped: $s_live"
 grep -qF "KEEP  (session still running) ${s_live}" <<<"$out" ||
@@ -3332,13 +3342,13 @@ grep -qE "session folders: [1-9][0-9]* under ${s_root}, [1-9][0-9]* idle for 24 
   fail "29c: the session listing did not report its unfiltered control; it said: $(grep -F 'session folders:' <<<"$out")"
 kill "$s_live_pid" 2>/dev/null
 wait "$s_live_pid" 2>/dev/null
-run apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null
+run apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null
 [ -e "$s_live" ] && fail "29c: a session folder was kept for a registry entry whose process is gone: $s_live"
 rm -f -- "${CLAUDE_SESSIONS_FIXTURE}/${s_live_pid}.json"
 # 29d. without a readable session registry no session folder is removed: it is UNKNOWN.
 s_noreg="${s_project}/55555555-noreg"
 mkdir -p "$s_noreg" || fail 'fixture: 29d session folder'
-printf 'payload\n' > "${s_noreg}/out"
+printf 'payload\n' >"${s_noreg}/out"
 age_tree "$(stamp_hours_ago 48)" "$s_noreg" || fail 'fixture: 29d age session folder'
 out=$(CLAUDE_SESSIONS_OVERRIDE="${fixture_root}/no-such-registry" run apply 3 "$NEVER_CLEAN_BUDGET")
 [ -e "$s_noreg" ] || fail "29d: a session folder was reaped with no readable session registry: $s_noreg"
@@ -3348,7 +3358,7 @@ grep -qE "session roots: [1-9][0-9]* claude-\* under ${fixture_root}, [1-9][0-9]
   fail "29d: the session-root listing did not report its unfiltered control; it said: $(grep -F 'session roots:' <<<"$out")"
 # 29f. a registry entry that cannot be read could be the one naming this session: UNKNOWN.
 s_unread_entry="${CLAUDE_SESSIONS_FIXTURE}/999999.json"
-printf '{"pid":999999,"sessionId":"other"}\n' > "$s_unread_entry" || fail 'fixture: 29f entry'
+printf '{"pid":999999,"sessionId":"other"}\n' >"$s_unread_entry" || fail 'fixture: 29f entry'
 chmod 000 "$s_unread_entry" || fail 'fixture: 29f unreadable entry'
 if [ -r "$s_unread_entry" ]; then
   printf 'note: 29f skipped -- this user can read a mode-000 file (root?)\n' >&2
@@ -3362,7 +3372,7 @@ chmod 600 "$s_unread_entry" && rm -f -- "$s_unread_entry"
 # 29g. a session whose pid exists but cannot be signalled by this user (EPERM, here pid 1)
 # is still running: the folder is kept as live, never read as an ended session.
 if [ "$(id -u)" -ne 0 ]; then
-  printf '{"pid":1,"sessionId":"55555555-noreg"}\n' > "${CLAUDE_SESSIONS_FIXTURE}/1.json" ||
+  printf '{"pid":1,"sessionId":"55555555-noreg"}\n' >"${CLAUDE_SESSIONS_FIXTURE}/1.json" ||
     fail 'fixture: 29g registry entry'
   out=$(run apply 3 "$NEVER_CLEAN_BUDGET")
   [ -e "$s_noreg" ] || fail "29g: the folder of a session whose pid this user cannot signal was reaped: $s_noreg"
@@ -3373,7 +3383,7 @@ else
   printf 'note: 29g skipped -- root can signal every pid\n' >&2
 fi
 # Ablation partner for 29d/29f/29g: with a readable registry and no live entry, it IS reaped.
-run apply 3 "$NEVER_CLEAN_BUDGET" > /dev/null
+run apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null
 [ -e "$s_noreg" ] && fail "29d: the session folder kept as UNKNOWN was not reaped once the registry was readable: $s_noreg"
 rm -rf -- "$s_noreg"
 # 29e. a project name with a newline splits its session folder into two lines. The second is
@@ -3384,9 +3394,9 @@ age_tree "$(stamp_hours_ago 48)" "$s_split" || fail 'fixture: 29e age newline pr
 age_tree "$(stamp_hours_ago 48)" "$s_root" || fail 'fixture: 29e re-age session root'
 s_cwd=$(mktemp -d) || fail 'fixture: 29e working directory'
 mkdir -p "${s_cwd}/r5019-victim/session" || fail 'fixture: 29e victim'
-printf 'not temp\n' > "${s_cwd}/r5019-victim/session/keep.txt"
+printf 'not temp\n' >"${s_cwd}/r5019-victim/session/keep.txt"
 age_tree "$(stamp_hours_ago 48)" "${s_cwd}/r5019-victim" || fail 'fixture: 29e age victim'
-(cd "$s_cwd" && run apply 3 "$NEVER_CLEAN_BUDGET") > /dev/null
+(cd "$s_cwd" && run apply 3 "$NEVER_CLEAN_BUDGET") >/dev/null
 [ -e "${s_cwd}/r5019-victim/session/keep.txt" ] ||
   fail '29e: a folder in the working directory was removed through a newline in a project name'
 rm -rf -- "$s_cwd" "$s_root"

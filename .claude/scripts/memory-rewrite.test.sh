@@ -31,7 +31,10 @@ trap on_exit EXIT
 
 failures=0
 pass() { printf 'ok   — %s\n' "$1"; }
-fail() { printf 'FAIL — %s\n' "$1"; failures=$(( failures + 1 )); }
+fail() {
+  printf 'FAIL — %s\n' "$1"
+  failures=$((failures + 1))
+}
 
 check() {
   local desc="$1" expected="$2" actual="$3"
@@ -52,20 +55,24 @@ check_unchanged() {
   fi
 }
 
-run() { local rc=0; "$tool" "$@" >/dev/null 2>&1 || rc=$?; echo "$rc"; }
+run() {
+  local rc=0
+  "$tool" "$@" >/dev/null 2>&1 || rc=$?
+  echo "$rc"
+}
 
 # ---------------------------------------------------------------------------
 # Happy path: full rewrite from --from keeps content and reports a backup.
 # ---------------------------------------------------------------------------
 target="$tmp/happy.md"
-printf '%s\n' '---' 'version: 1' '---' '# Notes' '' 'old body line' > "$target"
+printf '%s\n' '---' 'version: 1' '---' '# Notes' '' 'old body line' >"$target"
 # Keep a pristine copy: the backup assertion below compares bytes, because a
 # substring check passes on a backup that carried the probe line and lost
 # everything else — which is the failure a backup exists to prevent.
 happy_original="$tmp/happy-original.md"
 cp "$target" "$happy_original"
 new="$tmp/happy-new.md"
-printf '%s\n' '---' 'version: 1' '---' '# Notes' '' 'new body line' 'another' > "$new"
+printf '%s\n' '---' 'version: 1' '---' '# Notes' '' 'new body line' 'another' >"$new"
 rc=0
 out="$("$tool" --file "$target" --from "$new" 2>&1)" || rc=$?
 check "happy rewrite exit code" "0" "$rc"
@@ -91,11 +98,11 @@ fi
 # touching the target (the empty-grep → sed 1,-1p clobber).
 # ---------------------------------------------------------------------------
 target="$tmp/bound.md"
-printf '%s\n' '# Heading' 'line2' 'line3' 'line4' 'line5' > "$target"
+printf '%s\n' '# Heading' 'line2' 'line3' 'line4' 'line5' >"$target"
 bound_original="$tmp/bound-original.md"
 cp "$target" "$bound_original"
 suffix="$tmp/suffix.md"
-printf '%s\n' 'replacement section' > "$suffix"
+printf '%s\n' 'replacement section' >"$suffix"
 
 rc=0
 out="$("$tool" --file "$target" --keep-through '' --suffix "$suffix" 2>&1)" || rc=$?
@@ -125,14 +132,14 @@ target="$tmp/empty-rebuild.md"
 {
   printf '%s\n' '---' 'version: 1' '---' '# Portfolio status'
   local_i=0
-  for (( local_i = 0; local_i < 40; local_i++ )); do
+  for ((local_i = 0; local_i < 40; local_i++)); do
     printf 'tick note line %s with enough bytes to matter for shrink detection\n' "$local_i"
   done
-} > "$target"
+} >"$target"
 rebuild_original="$tmp/empty-rebuild-original.md"
 cp "$target" "$rebuild_original"
 empty_new="$tmp/empty-new.md"
-: > "$empty_new"
+: >"$empty_new"
 
 rc=0
 out="$("$tool" --file "$target" --from "$empty_new" 2>&1)" || rc=$?
@@ -146,7 +153,7 @@ fi
 
 tiny_new="$tmp/tiny-new.md"
 # Keep frontmatter + heading so only the shrink guard fires (not structure).
-printf '%s\n' '---' 'version: 1' '---' '# Portfolio status' 'x' > "$tiny_new"
+printf '%s\n' '---' 'version: 1' '---' '# Portfolio status' 'x' >"$tiny_new"
 rc=0
 out="$("$tool" --file "$target" --from "$tiny_new" 2>&1)" || rc=$?
 check "drastic shrink exits non-zero by default" "1" "$rc"
@@ -171,9 +178,9 @@ fi
 # keep-through assemble path succeeds with a positive bound.
 # ---------------------------------------------------------------------------
 target="$tmp/assemble.md"
-printf '%s\n' '# Heading' 'keep-me-1' 'keep-me-2' 'drop-me' 'drop-me-2' > "$target"
+printf '%s\n' '# Heading' 'keep-me-1' 'keep-me-2' 'drop-me' 'drop-me-2' >"$target"
 suffix="$tmp/suffix2.md"
-printf '%s\n' '## Replacement' 'fresh content' > "$suffix"
+printf '%s\n' '## Replacement' 'fresh content' >"$suffix"
 rc=0
 out="$("$tool" --file "$target" --keep-through 3 --suffix "$suffix" 2>&1)" || rc=$?
 check "assemble with positive keep-through exits 0" "0" "$rc"
@@ -188,11 +195,11 @@ fi
 # is refused.
 # ---------------------------------------------------------------------------
 target="$tmp/heading.md"
-printf '%s\n' '# Real heading' 'body body body body body body body body' > "$target"
+printf '%s\n' '# Real heading' 'body body body body body body body body' >"$target"
 heading_original="$tmp/heading-original.md"
 cp "$target" "$heading_original"
 nohead="$tmp/nohead.md"
-printf '%s\n' 'just prose with no heading at all, padded enough not to trip shrink alone.......' > "$nohead"
+printf '%s\n' 'just prose with no heading at all, padded enough not to trip shrink alone.......' >"$nohead"
 rc=0
 out="$("$tool" --file "$target" --from "$nohead" 2>&1)" || rc=$?
 check "lost heading exits non-zero" "1" "$rc"
@@ -206,11 +213,11 @@ check_unchanged "lost heading leaves target untouched" "$heading_original" "$tar
 # only the frontmatter check can reject it.
 # ---------------------------------------------------------------------------
 target="$tmp/frontmatter.md"
-printf '%s\n' '---' 'name: notes' '---' '# Real heading' 'body body body body body body body' > "$target"
+printf '%s\n' '---' 'name: notes' '---' '# Real heading' 'body body body body body body body' >"$target"
 fm_guard_original="$tmp/frontmatter-original.md"
 cp "$target" "$fm_guard_original"
 nofm="$tmp/nofm.md"
-printf '%s\n' '# Real heading' 'body body body body body body body body body body body' > "$nofm"
+printf '%s\n' '# Real heading' 'body body body body body body body body body body body' >"$nofm"
 rc=0
 out="$("$tool" --file "$target" --from "$nofm" 2>&1)" || rc=$?
 check "lost frontmatter exits non-zero" "1" "$rc"
@@ -224,13 +231,13 @@ check_unchanged "lost frontmatter leaves target untouched" "$fm_guard_original" 
 # backup still matches the pre-rewrite original.
 # ---------------------------------------------------------------------------
 target="$tmp/stdin-happy.md"
-printf '%s\n' '---' 'version: 1' '---' '# Notes' '' 'original stdin body' 'padding so the shrink guard is not what rejects this' > "$target"
+printf '%s\n' '---' 'version: 1' '---' '# Notes' '' 'original stdin body' 'padding so the shrink guard is not what rejects this' >"$target"
 stdin_original="$tmp/stdin-happy-original.md"
 cp "$target" "$stdin_original"
 stdin_new="$tmp/stdin-happy-new.md"
-printf '%s\n' '---' 'version: 1' '---' '# Notes' '' 'rewritten stdin body' 'padding so the shrink guard is not what rejects this' > "$stdin_new"
+printf '%s\n' '---' 'version: 1' '---' '# Notes' '' 'rewritten stdin body' 'padding so the shrink guard is not what rejects this' >"$stdin_new"
 rc=0
-out="$("$tool" --file "$target" --stdin < "$stdin_new" 2>&1)" || rc=$?
+out="$("$tool" --file "$target" --stdin <"$stdin_new" 2>&1)" || rc=$?
 check "stdin rewrite exit code" "0" "$rc"
 # Byte-exact, not a grep: a substring check passes on a truncated write that
 # happens to retain the probe line, which is the corruption that matters here.
@@ -260,31 +267,36 @@ stale_dir="$tmp/stale"
 stale_tmp="$stale_dir/tmp"
 mkdir -p "$stale_dir" "$stale_tmp"
 stale_target="$stale_dir/portfolio-status.md"
-printf '%s\n' '# Status' 'original body line' 'padding so the shrink guard is not what rejects this' > "$stale_target"
+printf '%s\n' '# Status' 'original body line' 'padding so the shrink guard is not what rejects this' >"$stale_target"
 stale_cand="$stale_dir/candidate.md"
-printf '%s\n' '# Status' 'candidate body line' 'padding so the shrink guard is not what rejects this' > "$stale_cand"
+printf '%s\n' '# Status' 'candidate body line' 'padding so the shrink guard is not what rejects this' >"$stale_cand"
 fifo="$stale_dir/stdin.fifo"
 mkfifo "$fifo"
 
 # Private TMPDIR so the readiness barrier below cannot match a concurrent run's workdir.
 # `set -e` would kill the subshell on the tool's expected non-zero exit before it
 # could record the code, so capture it explicitly.
-( srt=0
-  TMPDIR="$stale_tmp" "$tool" --file "$stale_target" --stdin < "$fifo" >/dev/null 2>&1 || srt=$?
-  echo "$srt" > "$stale_dir/rc" ) &
+(
+  srt=0
+  TMPDIR="$stale_tmp" "$tool" --file "$stale_target" --stdin <"$fifo" >/dev/null 2>&1 || srt=$?
+  echo "$srt" >"$stale_dir/rc"
+) &
 stale_pid=$!
-exec 9> "$fifo"
+exec 9>"$fifo"
 
 # Barrier: the tool creates its workdir after it has captured the original's
 # identity, so its appearance proves we are past that point and blocked on stdin.
 stale_ready=0
 for _ in $(seq 1 400); do
-  if compgen -G "$stale_tmp/memory-rewrite.*" > /dev/null 2>&1; then stale_ready=1; break; fi
+  if compgen -G "$stale_tmp/memory-rewrite.*" >/dev/null 2>&1; then
+    stale_ready=1
+    break
+  fi
   sleep 0.05
 done
 
 # The sibling write, landing after the tool read the original.
-printf '%s\n' '# Status' 'SIBLING WROTE THIS LINE' 'padding so the shrink guard is not what rejects this' > "$stale_target"
+printf '%s\n' '# Status' 'SIBLING WROTE THIS LINE' 'padding so the shrink guard is not what rejects this' >"$stale_target"
 sibling_original="$stale_dir/sibling-original.md"
 cp "$stale_target" "$sibling_original"
 
@@ -310,10 +322,10 @@ fi
 fm_target="$tmp/unclosed-frontmatter.md"
 {
   printf '%s\n' '---' 'version: 1' '---' '# Notes'
-  for (( fm_i = 0; fm_i < 40; fm_i++ )); do
+  for ((fm_i = 0; fm_i < 40; fm_i++)); do
     printf 'body line %s with enough bytes to stay clear of the shrink guard\n' "$fm_i"
   done
-} > "$fm_target"
+} >"$fm_target"
 fm_original="$tmp/unclosed-frontmatter-original.md"
 cp "$fm_target" "$fm_original"
 
@@ -321,10 +333,10 @@ fm_new="$tmp/unclosed-frontmatter-new.md"
 {
   # Opening delimiter and a heading, but the closing `---` is gone.
   printf '%s\n' '---' 'version: 1' '# Notes'
-  for (( fm_i = 0; fm_i < 40; fm_i++ )); do
+  for ((fm_i = 0; fm_i < 40; fm_i++)); do
     printf 'body line %s with enough bytes to stay clear of the shrink guard\n' "$fm_i"
   done
-} > "$fm_new"
+} >"$fm_new"
 
 rc=0
 out="$("$tool" --file "$fm_target" --from "$fm_new" 2>&1)" || rc=$?
@@ -344,10 +356,10 @@ fi
 fm_ok="$tmp/closed-frontmatter-new.md"
 {
   printf '%s\n' '---' 'version: 1' '---' '# Notes'
-  for (( fm_i = 0; fm_i < 40; fm_i++ )); do
+  for ((fm_i = 0; fm_i < 40; fm_i++)); do
     printf 'body line %s with enough bytes to stay clear of the shrink guard\n' "$fm_i"
   done
-} > "$fm_ok"
+} >"$fm_ok"
 rc=0
 out="$("$tool" --file "$fm_target" --from "$fm_ok" 2>&1)" || rc=$?
 check "closed frontmatter is accepted (positive control)" "0" "$rc"
@@ -357,25 +369,25 @@ check "closed frontmatter is accepted (positive control)" "0" "$rc"
 # Each candidate keeps a heading and its size, so only the frontmatter guard
 # can reject it.
 crlf_target="$tmp/crlf-frontmatter.md"
-printf -- '---\r\nname: notes\r\n---\r\n# Notes\r\nbody body body body body body\r\n' > "$crlf_target"
+printf -- '---\r\nname: notes\r\n---\r\n# Notes\r\nbody body body body body body\r\n' >"$crlf_target"
 crlf_original="$tmp/crlf-frontmatter-original.md"
 cp "$crlf_target" "$crlf_original"
 crlf_nofm="$tmp/crlf-nofm.md"
-printf -- '# Notes\r\nbody body body body body body body body body\r\n' > "$crlf_nofm"
+printf -- '# Notes\r\nbody body body body body body body body body\r\n' >"$crlf_nofm"
 rc=0
 out="$("$tool" --file "$crlf_target" --from "$crlf_nofm" 2>&1)" || rc=$?
 check "CRLF lost frontmatter exits non-zero" "1" "$rc"
 check_unchanged "CRLF lost frontmatter leaves target untouched" "$crlf_original" "$crlf_target"
 
 crlf_unclosed="$tmp/crlf-unclosed.md"
-printf -- '---\r\nname: notes\r\n# Notes\r\nbody body body body body body body\r\n' > "$crlf_unclosed"
+printf -- '---\r\nname: notes\r\n# Notes\r\nbody body body body body body body\r\n' >"$crlf_unclosed"
 rc=0
 out="$("$tool" --file "$crlf_target" --from "$crlf_unclosed" 2>&1)" || rc=$?
 check "CRLF unclosed frontmatter exits non-zero" "1" "$rc"
 check_unchanged "CRLF unclosed frontmatter leaves target untouched" "$crlf_original" "$crlf_target"
 
 crlf_ok="$tmp/crlf-closed.md"
-printf -- '---\r\nname: notes\r\n---\r\n# Notes\r\nrewritten body body body body\r\n' > "$crlf_ok"
+printf -- '---\r\nname: notes\r\n---\r\n# Notes\r\nrewritten body body body body\r\n' >"$crlf_ok"
 rc=0
 out="$("$tool" --file "$crlf_target" --from "$crlf_ok" --backup-dir "$tmp/crlf-backups" 2>&1)" || rc=$?
 check "CRLF closed frontmatter is accepted (positive control)" "0" "$rc"

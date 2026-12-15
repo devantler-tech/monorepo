@@ -139,7 +139,7 @@ git -C "$repo" add -- "$path"
 rm -f "$tmp/readers"
 run_guard "$tmp/ablated/python-ban-guard.sh"
 report 'removing shell boundary exposes a read before Go rejection' \
-  "$([[ $rc -eq 2 && "$out" == *'symlink inputs are not supported'* && -s "$tmp/readers" ]] && \
+  "$([[ $rc -eq 2 && "$out" == *'symlink inputs are not supported'* && -s "$tmp/readers" ]] &&
     ! cmp -s "$here/python-ban-guard.sh" "$tmp/ablated/python-ban-guard.sh" && echo yes || echo no)" "rc=$rc: $out"
 
 printf 'python-ban-guard symlink self-test: %s cases\n' "$count"

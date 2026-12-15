@@ -207,10 +207,10 @@ scan "${tmp}/absent" >/dev/null || rc=$?
 rc=0
 out=$(scan "$script_dir") || rc=$?
 case "$rc" in
-  0) ;;
-  1) fail "a helper prints a fix hint the contract forbids; use the command the cited rule allows:
+0) ;;
+1) fail "a helper prints a fix hint the contract forbids; use the command the cited rule allows:
 ${out}" ;;
-  *) fail "the hints in ${script_dir} could not be read, or none was found (exit ${rc}) — the scan would be vacuous" ;;
+*) fail "the hints in ${script_dir} could not be read, or none was found (exit ${rc}) — the scan would be vacuous" ;;
 esac
 hint_count=$(extract_hints "$script_dir" | wc -l | tr -d ' ') || hint_count=0
 [ "${hint_count:-0}" -gt 0 ] || fail 'no fix hint was found in the helpers, so step 4 checked nothing'

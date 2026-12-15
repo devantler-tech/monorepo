@@ -263,12 +263,12 @@ while IFS='|' read -r fault program; do
   broken="$tmp/registry-broken.json"
   rm -f "$broken"
   case "$fault" in
-    missing) ;;
-    empty) : >"$broken" ;;
-    truncated) printf '%s' "$program" >"$broken" ;;
-    "two documents") cat "$shipped_registry" "$shipped_registry" >"$broken" ;;
-    "a list") jq -s . "$shipped_registry" >"$broken" ;;
-    *) jq "${program#*| }" "$shipped_registry" >"$broken" ;;
+  missing) ;;
+  empty) : >"$broken" ;;
+  truncated) printf '%s' "$program" >"$broken" ;;
+  "two documents") cat "$shipped_registry" "$shipped_registry" >"$broken" ;;
+  "a list") jq -s . "$shipped_registry" >"$broken" ;;
+  *) jq "${program#*| }" "$shipped_registry" >"$broken" ;;
   esac
   faults=$((faults + 1))
   AGENT_INSTANCES_FILE="$broken" expect "an unreadable registry is UNKNOWN (${fault})" 2 "instance registry is unreadable" \
@@ -362,8 +362,11 @@ contract_error() { # contract_error <flattened review-lanes text> — prints the
     '`bugbot-request-marker.sh` leaves out that shape alone: it counts every comment whose first line names the command, measured or not, and requires its marker' \
     'checks that pairing for every comment on a PR whose first line names `@cursor review`'; do
     case "${flat}" in
-      *"${clause}"*) ;;
-      *) echo "${clause}"; return ;;
+    *"${clause}"*) ;;
+    *)
+      echo "${clause}"
+      return
+      ;;
     esac
   done
 }

@@ -138,7 +138,7 @@ result="$(jq -r '
 
 printf '%s\n' "$result"
 case "${result}" in
-  GREEN) exit 0 ;;
-  UNKNOWN*) exit 2 ;;
-  *) exit 1 ;;
+GREEN) exit 0 ;;
+UNKNOWN*) exit 2 ;;
+*) exit 1 ;;
 esac

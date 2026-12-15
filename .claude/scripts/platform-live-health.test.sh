@@ -24,7 +24,10 @@ on_exit() {
   fi
 }
 trap on_exit EXIT
-fail() { echo "platform-live-health test: $*" >&2; exit 1; }
+fail() {
+  echo "platform-live-health test: $*" >&2
+  exit 1
+}
 
 # The stub answers `kubectl --context <ctx> --request-timeout=<t> get <resources> -A -o json` from
 # $FAKE/<first resource>.json, or fails when $FAKE/<first resource>.fail exists.
@@ -48,7 +51,10 @@ ready() { # <kind> <ns> <name> <status> [reason]
   printf '{"kind":"%s","metadata":{"namespace":"%s","name":"%s"},"status":{"conditions":[{"type":"Ready","status":"%s","reason":"%s","message":"lookup ghcr.io on 10.96.0.10:53: server misbehaving"}]}}' \
     "$1" "$2" "$3" "$4" "${5:-Succeeded}"
 }
-list() { printf '{"items":[%s]}' "$(IFS=,; echo "$*")"; }
+list() { printf '{"items":[%s]}' "$(
+  IFS=,
+  echo "$*"
+)"; }
 healthy_pod='{"metadata":{"namespace":"kube-system","name":"coredns-1"},"status":{"phase":"Running","containerStatuses":[{"name":"coredns","restartCount":0,"state":{"running":{}}}]}}'
 crashloop_pod='{"metadata":{"namespace":"kube-system","name":"hubble-relay-1"},"status":{"phase":"Running","containerStatuses":[{"name":"hubble-relay","restartCount":49,"state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}}'
 pullback_init='{"metadata":{"namespace":"apps","name":"web-1"},"status":{"phase":"Pending","initContainerStatuses":[{"name":"migrate","restartCount":0,"state":{"waiting":{"reason":"ImagePullBackOff"}}}]}}'
@@ -80,25 +86,31 @@ route() {
   local declared='[{"name":"platform","namespace":"kube-system"}]' parents='[]'
   local platform="{\"parentRef\":{\"name\":\"platform\",\"namespace\":\"kube-system\"},\"conditions\":[$current]}"
   case "$4" in
-    none) ;;
-    unobserved-parent)
-      declared='[{"name":"platform","namespace":"kube-system"},{"name":"internal","namespace":"kube-system"}]'
-      parents="[$platform,{\"parentRef\":{\"name\":\"internal\",\"namespace\":\"kube-system\"},\"conditions\":[{\"type\":\"Accepted\",\"status\":\"Unknown\"}]}]" ;;
-    missing-parent)
-      declared='[{"name":"platform","namespace":"kube-system"},{"name":"internal","namespace":"kube-system"}]'
-      parents="[$platform]" ;;
-    rejected)
-      parents="[{\"parentRef\":{\"name\":\"platform\",\"namespace\":\"kube-system\"},\"conditions\":[{\"type\":\"Accepted\",\"status\":\"False\",\"reason\":\"NotAllowedByListeners\",\"observedGeneration\":$3},{\"type\":\"ResolvedRefs\",\"status\":\"True\",\"observedGeneration\":$3}]}]" ;;
-    other-port)
-      declared='[{"name":"platform","namespace":"kube-system","port":443},{"name":"platform","namespace":"kube-system","port":80}]'
-      parents="[{\"parentRef\":{\"name\":\"platform\",\"namespace\":\"kube-system\",\"port\":443},\"conditions\":[$current]}]" ;;
-    unattached) declared='[]' ;;
-    rejected-mixed)
-      parents="[{\"parentRef\":{\"name\":\"platform\",\"namespace\":\"kube-system\"},\"conditions\":[{\"type\":\"Accepted\",\"status\":\"False\",\"reason\":\"NotAllowedByListeners\",\"observedGeneration\":$3},{\"type\":\"ResolvedRefs\",\"status\":\"True\",\"observedGeneration\":$(($3 - 1))}]}]" ;;
-    rejected-and-lag)
-      declared='[{"name":"platform","namespace":"kube-system"},{"name":"internal","namespace":"kube-system"}]'
-      parents="[{\"parentRef\":{\"name\":\"platform\",\"namespace\":\"kube-system\"},\"conditions\":[{\"type\":\"ResolvedRefs\",\"status\":\"False\",\"reason\":\"BackendNotFound\",\"observedGeneration\":$3}]}]" ;;
-    *) parents="[{\"parentRef\":{\"name\":\"platform\",\"namespace\":\"kube-system\"},\"conditions\":[{\"type\":\"Accepted\",\"status\":\"True\",\"observedGeneration\":$4}]}]" ;;
+  none) ;;
+  unobserved-parent)
+    declared='[{"name":"platform","namespace":"kube-system"},{"name":"internal","namespace":"kube-system"}]'
+    parents="[$platform,{\"parentRef\":{\"name\":\"internal\",\"namespace\":\"kube-system\"},\"conditions\":[{\"type\":\"Accepted\",\"status\":\"Unknown\"}]}]"
+    ;;
+  missing-parent)
+    declared='[{"name":"platform","namespace":"kube-system"},{"name":"internal","namespace":"kube-system"}]'
+    parents="[$platform]"
+    ;;
+  rejected)
+    parents="[{\"parentRef\":{\"name\":\"platform\",\"namespace\":\"kube-system\"},\"conditions\":[{\"type\":\"Accepted\",\"status\":\"False\",\"reason\":\"NotAllowedByListeners\",\"observedGeneration\":$3},{\"type\":\"ResolvedRefs\",\"status\":\"True\",\"observedGeneration\":$3}]}]"
+    ;;
+  other-port)
+    declared='[{"name":"platform","namespace":"kube-system","port":443},{"name":"platform","namespace":"kube-system","port":80}]'
+    parents="[{\"parentRef\":{\"name\":\"platform\",\"namespace\":\"kube-system\",\"port\":443},\"conditions\":[$current]}]"
+    ;;
+  unattached) declared='[]' ;;
+  rejected-mixed)
+    parents="[{\"parentRef\":{\"name\":\"platform\",\"namespace\":\"kube-system\"},\"conditions\":[{\"type\":\"Accepted\",\"status\":\"False\",\"reason\":\"NotAllowedByListeners\",\"observedGeneration\":$3},{\"type\":\"ResolvedRefs\",\"status\":\"True\",\"observedGeneration\":$(($3 - 1))}]}]"
+    ;;
+  rejected-and-lag)
+    declared='[{"name":"platform","namespace":"kube-system"},{"name":"internal","namespace":"kube-system"}]'
+    parents="[{\"parentRef\":{\"name\":\"platform\",\"namespace\":\"kube-system\"},\"conditions\":[{\"type\":\"ResolvedRefs\",\"status\":\"False\",\"reason\":\"BackendNotFound\",\"observedGeneration\":$3}]}]"
+    ;;
+  *) parents="[{\"parentRef\":{\"name\":\"platform\",\"namespace\":\"kube-system\"},\"conditions\":[{\"type\":\"Accepted\",\"status\":\"True\",\"observedGeneration\":$4}]}]" ;;
   esac
   local meta=''
   [ -z "${6:-}" ] || meta=",{\"manager\":\"kubectl-label\",\"operation\":\"Update\",\"time\":\"$6\",\"fieldsV1\":{\"f:metadata\":{\"f:labels\":{}}}}"
@@ -116,13 +128,25 @@ scenario() { # <name> — fresh fixture dir populated with a healthy baseline
   list "$healthy_pod" >"$FAKE/pods.json"
   list "$(route observability coroot 6 6 2026-09-25T12:00:00Z)" >"$FAKE/httproutes.json"
 }
-run() { set +e; PLATFORM_HEALTH_NOW="$now" KUBECTL="$tmp/kubectl" "$checker" --context prod-ctx >"$tmp/out" 2>"$tmp/err"; rc=$?; set -e; }
+run() {
+  set +e
+  PLATFORM_HEALTH_NOW="$now" KUBECTL="$tmp/kubectl" "$checker" --context prod-ctx >"$tmp/out" 2>"$tmp/err"
+  rc=$?
+  set -e
+}
 expect() { # <label> <rc> <line fragment>
-  [ "$rc" -eq "$2" ] || { cat "$tmp/out" "$tmp/err" >&2; fail "$1: rc=$rc, want $2"; }
-  grep -qF -- "$3" "$tmp/out" || { cat "$tmp/out" "$tmp/err" >&2; fail "$1: missing '$3'"; }
+  [ "$rc" -eq "$2" ] || {
+    cat "$tmp/out" "$tmp/err" >&2
+    fail "$1: rc=$rc, want $2"
+  }
+  grep -qF -- "$3" "$tmp/out" || {
+    cat "$tmp/out" "$tmp/err" >&2
+    fail "$1: missing '$3'"
+  }
 }
 
-scenario healthy; run
+scenario healthy
+run
 expect "healthy cluster" 0 "PLATFORM-HEALTH=OK"
 grep -qF flux-operator "$tmp/out" && fail "an OCI HelmRepository never reconciles, so it must not be reported"
 
@@ -378,14 +402,22 @@ run
 expect "no HTTPRoute at all" 2 "UNREADABLE httproutes: the read returned nothing"
 
 scenario badclock
-set +e; PLATFORM_HEALTH_NOW='1; halt' KUBECTL="$tmp/kubectl" "$checker" --context prod-ctx >"$tmp/out" 2>"$tmp/err"; rc=$?; set -e
+set +e
+PLATFORM_HEALTH_NOW='1; halt' KUBECTL="$tmp/kubectl" "$checker" --context prod-ctx >"$tmp/out" 2>"$tmp/err"
+rc=$?
+set -e
 if [ "$rc" -ne 2 ] || ! grep -qF "must be a Unix timestamp" "$tmp/err"; then
   cat "$tmp/out" "$tmp/err" >&2
   fail "a non-numeric clock must be refused before it reaches jq, rc=$rc"
 fi
 
 # Without --context the context is resolved through the SAME kubectl override, choosing the scoped one.
-runresolve() { set +e; PLATFORM_HEALTH_NOW="$now" KUBECTL="$tmp/kubectl" "$checker" >"$tmp/out" 2>"$tmp/err"; rc=$?; set -e; }
+runresolve() {
+  set +e
+  PLATFORM_HEALTH_NOW="$now" KUBECTL="$tmp/kubectl" "$checker" >"$tmp/out" 2>"$tmp/err"
+  rc=$?
+  set -e
+}
 scenario resolve
 runresolve
 expect "the context resolves through the kubectl override" 0 "PLATFORM-HEALTH=OK"

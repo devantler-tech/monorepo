@@ -216,8 +216,8 @@ acquire() {
     return 0
   fi
   case "${api_out}" in
-    *"Reference already exists"*) ;;
-    *) die "could not create ${key}: ${api_out}" ;;
+  *"Reference already exists"*) ;;
+  *) die "could not create ${key}: ${api_out}" ;;
   esac
   read_lock "${key}"
   echo "LOCKED ${key} owner=${lock_owner} provider=${lock_provider} lane=${lock_lane} (another instance created it first)"
@@ -249,11 +249,11 @@ sweep() {
       last_pr="${n}"
     fi
     case "${pr_state}" in
-      open)
-        if [ "${h}" = "${pr_head}" ]; then verdict=keep; else verdict=superseded; fi
-        ;;
-      closed) verdict=closed ;;
-      *) die "PR #${n} has unrecognised state '${pr_state}'" ;;
+    open)
+      if [ "${h}" = "${pr_head}" ]; then verdict=keep; else verdict=superseded; fi
+      ;;
+    closed) verdict=closed ;;
+    *) die "PR #${n} has unrecognised state '${pr_state}'" ;;
     esac
     if [ "${verdict}" = keep ]; then
       kept=$((kept + 1))
@@ -276,47 +276,47 @@ shift
 repo="" pr="" head="" provider="" owner="" lease_minutes=30 apply=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --repo | --pr | --head | --provider | --owner | --lease-minutes)
-      [ "$#" -ge 2 ] || usage
-      case "$1" in
-        --repo) repo="$2" ;;
-        --pr) pr="$2" ;;
-        --head) head="$2" ;;
-        --provider) provider="$2" ;;
-        --owner) owner="$2" ;;
-        --lease-minutes) lease_minutes="$2" ;;
-      esac
-      shift 2
-      ;;
-    --apply)
-      apply=1
-      shift
-      ;;
-    -h | --help) usage ;;
-    *) die "unknown argument: $1" ;;
+  --repo | --pr | --head | --provider | --owner | --lease-minutes)
+    [ "$#" -ge 2 ] || usage
+    case "$1" in
+    --repo) repo="$2" ;;
+    --pr) pr="$2" ;;
+    --head) head="$2" ;;
+    --provider) provider="$2" ;;
+    --owner) owner="$2" ;;
+    --lease-minutes) lease_minutes="$2" ;;
+    esac
+    shift 2
+    ;;
+  --apply)
+    apply=1
+    shift
+    ;;
+  -h | --help) usage ;;
+  *) die "unknown argument: $1" ;;
   esac
 done
 
 [[ "${repo}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "--repo must be <owner>/<repo>, got '${repo}'"
 case "${cmd}" in
-  acquire)
-    [[ "${pr}" =~ ^[1-9][0-9]*$ ]] || die "--pr must be a PR number, got '${pr}'"
-    [[ "${head}" =~ ^[0-9a-f]{40}$ ]] || die "--head must be a full 40-character lowercase sha, got '${head}'"
-    case "${provider}" in cr | codex | bugbot) ;; *) die "--provider must be cr, codex or bugbot, got '${provider}'" ;; esac
-    # Every measured omission left the flag out entirely (#5081), so say what to pass.
-    [ -n "${owner}" ] || die "--owner is required: pass <lane>-<worktree slug>, such as claude-<slug> (#5081)"
-    [[ "${owner}" =~ ^[A-Za-z0-9._-]{1,100}$ ]] || die "--owner must match [A-Za-z0-9._-]{1,100}, got '${owner}'"
-    [[ "${lease_minutes}" =~ ^[1-9][0-9]*$ ]] || die "--lease-minutes must be a positive integer"
-    [ "${apply}" -eq 0 ] || die "--apply applies to sweep only"
-    if [ "${provider}" = bugbot ] &&
-      [ "$(printf '%s' "${repo%%/*}" | tr '[:upper:]' '[:lower:]')" = devantler-tech ]; then
-      require_bugbot_eligibility
-    fi
-    acquire
-    ;;
-  sweep)
-    [ -z "${pr}${head}${provider}${owner}" ] || die "sweep takes only --repo and --apply"
-    sweep
-    ;;
-  *) usage ;;
+acquire)
+  [[ "${pr}" =~ ^[1-9][0-9]*$ ]] || die "--pr must be a PR number, got '${pr}'"
+  [[ "${head}" =~ ^[0-9a-f]{40}$ ]] || die "--head must be a full 40-character lowercase sha, got '${head}'"
+  case "${provider}" in cr | codex | bugbot) ;; *) die "--provider must be cr, codex or bugbot, got '${provider}'" ;; esac
+  # Every measured omission left the flag out entirely (#5081), so say what to pass.
+  [ -n "${owner}" ] || die "--owner is required: pass <lane>-<worktree slug>, such as claude-<slug> (#5081)"
+  [[ "${owner}" =~ ^[A-Za-z0-9._-]{1,100}$ ]] || die "--owner must match [A-Za-z0-9._-]{1,100}, got '${owner}'"
+  [[ "${lease_minutes}" =~ ^[1-9][0-9]*$ ]] || die "--lease-minutes must be a positive integer"
+  [ "${apply}" -eq 0 ] || die "--apply applies to sweep only"
+  if [ "${provider}" = bugbot ] &&
+    [ "$(printf '%s' "${repo%%/*}" | tr '[:upper:]' '[:lower:]')" = devantler-tech ]; then
+    require_bugbot_eligibility
+  fi
+  acquire
+  ;;
+sweep)
+  [ -z "${pr}${head}${provider}${owner}" ] || die "sweep takes only --repo and --apply"
+  sweep
+  ;;
+*) usage ;;
 esac

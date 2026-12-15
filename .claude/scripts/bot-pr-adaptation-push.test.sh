@@ -45,7 +45,7 @@ real_git=$(command -v git) || exit 2
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 
 # --- the stubs ------------------------------------------------------------------------------
-cat > "${bin}/gh" <<'STUB'
+cat >"${bin}/gh" <<'STUB'
 #!/bin/sh
 s=$GH_STUB_STATE
 get() { cat "$s/$1"; }
@@ -88,7 +88,7 @@ case "$1 $2" in
   *) printf 'unexpected:%s\n' "$*" >> "$s/calls"; exit 1 ;;
 esac
 STUB
-cat > "${bin}/git" <<STUB
+cat >"${bin}/git" <<STUB
 #!/bin/sh
 # Records each push, and makes the pull request's head follow a push that succeeded, as GitHub
 # does. git_mode: swallow = report success without pushing; nofollow = push, head stays behind.
@@ -140,23 +140,23 @@ remote_head() { g -C "$remote_repo" rev-parse "refs/heads/${branch}" 2>/dev/null
 
 # reset <draft> <auto> puts the pull request and the remote branch back to the start.
 reset() {
-  printf '%s' "$1" > "${state}/draft"
-  printf '%s' "$2" > "${state}/auto"
-  printf 'OPEN' > "${state}/prstate"
-  printf 'false' > "${state}/cross"
-  printf 'app/renovate' > "${state}/author"
-  printf '%s' "$branch" > "${state}/branch"
-  printf '%s' "$base" > "${state}/head"
-  printf '0' > "${state}/reads"
+  printf '%s' "$1" >"${state}/draft"
+  printf '%s' "$2" >"${state}/auto"
+  printf 'OPEN' >"${state}/prstate"
+  printf 'false' >"${state}/cross"
+  printf 'app/renovate' >"${state}/author"
+  printf '%s' "$branch" >"${state}/branch"
+  printf '%s' "$base" >"${state}/head"
+  printf '0' >"${state}/reads"
   for f in fail_read undraft_on_read drop_auto ready_clears_auto ready_mode auto_mode move_head_to git_mode queue_mode queue_head queued; do
-    : > "${state}/${f}"
+    : >"${state}/${f}"
   done
-  : > "${state}/calls"
+  : >"${state}/calls"
   g -C "$work" push -q --force origin "${base}:refs/heads/${branch}" 2>/dev/null || fail 'fixture: reset remote'
   g -C "$work" push -q --force fork "${base}:refs/heads/${branch}" 2>/dev/null || fail 'fixture: reset fork'
 }
-set_state() { printf '%s' "$2" > "${state}/$1"; }
-calls() { tr '\n' ' ' < "${state}/calls" | sed 's/ $//'; }
+set_state() { printf '%s' "$2" >"${state}/$1"; }
+calls() { tr '\n' ' ' <"${state}/calls" | sed 's/ $//'; }
 
 run() { # [<commit>] — sets out and rc
   out=$(GH_STUB_STATE="$state" PATH="${bin}:$PATH" \

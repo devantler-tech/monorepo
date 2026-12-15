@@ -310,7 +310,7 @@ git -C "$slugwork" remote set-url origin "file://github.com/devantler-tech/does-
 manifest="$tmp/manifest7h"
 : >"$manifest"
 out="$(env -u BRANCH_CLEANUP_ALLOW_UNVERIFIABLE_ORIGIN \
-        "$helper" "$slugwork" "does-not-exist-2531" "$manifest" apply claude 2>&1)" && rc=0 || rc=$?
+  "$helper" "$slugwork" "does-not-exist-2531" "$manifest" apply claude 2>&1)" && rc=0 || rc=$?
 report "a file:// origin is not accepted as GitHub (apply refused)" \
   "$([[ ${rc:-0} -eq 2 ]] && echo yes || echo no)" "rc=${rc:-0} out=$out"
 report "the file:// refusal is the unverifiable-origin one, not a slug match" \
@@ -344,8 +344,8 @@ report "the refusal names the push destination, not the fetch origin" \
 # --- 7f. a pushInsteadOf rewrite is refused too ----------------------------
 # `pushInsteadOf` redirects the push without touching either configured url, and
 # `get-url --push --all` is what resolves it — so the same check must catch it.
-git -C "$slugwork" remote set-url --push --delete "https://github.com/devantler-tech/some-other-repo.git" 2>/dev/null \
-  || git -C "$slugwork" config --unset-all remote.origin.pushurl 2>/dev/null || true
+git -C "$slugwork" remote set-url --push --delete "https://github.com/devantler-tech/some-other-repo.git" 2>/dev/null ||
+  git -C "$slugwork" config --unset-all remote.origin.pushurl 2>/dev/null || true
 git -C "$slugwork" config url."https://github.com/somewhere-else/".pushInsteadOf "https://github.com/devantler-tech/"
 manifest="$tmp/manifest7f"
 : >"$manifest"
@@ -379,7 +379,7 @@ report "non-GitHub origin does not trip the slug guard" \
 manifest="$tmp/manifest9"
 : >"$manifest"
 out="$(env -u BRANCH_CLEANUP_ALLOW_UNVERIFIABLE_ORIGIN \
-        "$helper" "$work" "monorepo" "$manifest" apply claude 2>&1)" && rc=0 || rc=$?
+  "$helper" "$work" "monorepo" "$manifest" apply claude 2>&1)" && rc=0 || rc=$?
 report "apply against an unverifiable origin is refused (exit 2)" \
   "$([[ ${rc:-0} -eq 2 ]] && echo yes || echo no)" "rc=${rc:-0} out=$out"
 report "the refusal names the unverifiable origin, not a slug mismatch" \
@@ -392,7 +392,7 @@ report "the refusal happened before any sweep output" \
 manifest="$tmp/manifest9b"
 : >"$manifest"
 out="$(env -u BRANCH_CLEANUP_ALLOW_UNVERIFIABLE_ORIGIN \
-        "$helper" "$work" "monorepo" "$manifest" dry-run claude 2>&1)" && rc=0 || rc=$?
+  "$helper" "$work" "monorepo" "$manifest" dry-run claude 2>&1)" && rc=0 || rc=$?
 report "dry-run over the same unverifiable origin is unaffected" \
   "$([[ ${rc:-0} -eq 0 ]] && echo yes || echo no)" "rc=${rc:-0} out=$out"
 
@@ -449,7 +449,6 @@ report "apply recorded the local deletion sha in the manifest" \
 report "apply recorded the remote deletion sha and MERGED status" \
   "$(grep -Fq $'monorepo\tremote\tclaude/spent-dry-run-2252\t'"$spent_local_sha"$'\tMERGED' "$manifest" && echo yes || echo no)"
 
-
 # Silence unused-var lint for the open_sha we only needed for push tip creation.
 : "$open_sha"
 
@@ -467,7 +466,8 @@ report "apply recorded the remote deletion sha and MERGED status" \
 # A `git` shim on PATH returns the real enumeration for the keep-set snapshot
 # and a larger, later one for the re-check — exactly the race the re-check
 # exists to cover, and the only way to isolate it from the primary keep-set.
-wt_shim_dir="$tmp/wtshim"; mkdir -p "$wt_shim_dir"
+wt_shim_dir="$tmp/wtshim"
+mkdir -p "$wt_shim_dir"
 real_git=$(command -v git)
 cat >"$tmp/bin/git" <<SHIM
 #!/usr/bin/env bash
@@ -489,7 +489,7 @@ chmod +x "$tmp/bin/git"
 
 # A worktree list of realistic size. The target branch sits near the FRONT,
 # as a real match usually does — that is what leaves the writer with work to do.
-mk_wt_list() {   # $1 = branch to include ("" for none)
+mk_wt_list() { # $1 = branch to include ("" for none)
   local target="$1" i
   printf 'worktree %s\nHEAD %s\nbranch refs/heads/main\n\n' "$work" "$(git -C "$work" rev-parse main)"
   [ -n "$target" ] && printf 'worktree %s/live\nHEAD %s\nbranch refs/heads/%s\n\n' "$tmp" "$(git -C "$work" rev-parse main)" "$target"
@@ -505,8 +505,10 @@ git -C "$work" checkout main >/dev/null
 : >"$OPEN_HEADS_FILE"
 printf '%s\tMERGED\t%s\n' "claude/wt-reclaim-2674" "$wt_sha" >"$PR_EVIDENCE_FILE"
 export WT_SHIM_STATE="$wt_shim_dir/count" WT_SHIM_INJECT="$wt_shim_dir/list"
-: >"$WT_SHIM_STATE"; mk_wt_list "claude/wt-reclaim-2674" >"$WT_SHIM_INJECT"
-manifest="$tmp/manifest-2674a"; : >"$manifest"
+: >"$WT_SHIM_STATE"
+mk_wt_list "claude/wt-reclaim-2674" >"$WT_SHIM_INJECT"
+manifest="$tmp/manifest-2674a"
+: >"$manifest"
 out="$("$helper" "$work" "monorepo" "$manifest" apply 2>&1)" && rc=0 || rc=$?
 report "worktree re-check keeps a branch claimed after the snapshot (#2674)" \
   "$($real_git -C "$work" rev-parse --verify --quiet "refs/heads/claude/wt-reclaim-2674" >/dev/null && echo yes || echo no)" \
@@ -518,15 +520,16 @@ report "worktree re-check keeps a branch claimed after the snapshot (#2674)" \
 ctl_sha=$(mk_remote_branch "claude/wt-control-2674")
 git -C "$work" checkout main >/dev/null
 printf '%s\tMERGED\t%s\n' "claude/wt-control-2674" "$ctl_sha" >"$PR_EVIDENCE_FILE"
-: >"$WT_SHIM_STATE"; mk_wt_list "" >"$WT_SHIM_INJECT"
-manifest="$tmp/manifest-2674b"; : >"$manifest"
+: >"$WT_SHIM_STATE"
+mk_wt_list "" >"$WT_SHIM_INJECT"
+manifest="$tmp/manifest-2674b"
+: >"$manifest"
 out="$("$helper" "$work" "monorepo" "$manifest" apply 2>&1)" && rc=0 || rc=$?
 report "control: an unclaimed branch is still deleted at the same list size (#2674)" \
   "$($real_git -C "$work" rev-parse --verify --quiet "refs/heads/claude/wt-control-2674" >/dev/null && echo no || echo yes)" \
   "rc=$rc out=$out"
 unset WT_SHIM_STATE WT_SHIM_INJECT
 rm -f "$tmp/bin/git"
-
 
 # --- 8. The default branch held by ANOTHER worktree is not an error (#2489) --
 # Every run works in a per-run worktree, and the primary checkout holds the
@@ -536,20 +539,22 @@ rm -f "$tmp/bin/git"
 # checkout used to set FAILED and increment `errors`, so the helper exited 3 on
 # EVERY per-run-worktree invocation and its exit code carried no signal.
 git -C "$work" checkout -q main >/dev/null 2>&1
-: >"$OPEN_HEADS_FILE"; : >"$PR_EVIDENCE_FILE"
+: >"$OPEN_HEADS_FILE"
+: >"$PR_EVIDENCE_FILE"
 
 sess="$tmp/session-2489"
 git -C "$work" worktree add -q "$sess" -b claude/session-2489 >/dev/null 2>&1
 
 # ARM 1 — the guard: run from the linked worktree, whose default branch is held
 # by the primary checkout. The sweep must succeed and the exit code must be 0.
-manifest="$tmp/manifest-2489a"; : >"$manifest"
+manifest="$tmp/manifest-2489a"
+: >"$manifest"
 out="$("$helper" "$sess" "monorepo" "$manifest" dry-run 2>&1)" && rc=0 || rc=$?
 report "default branch held by another worktree is not an error (#2489)" \
   "$([ "$rc" -eq 0 ] && echo yes || echo no)" "rc=$rc out=$out"
 report "…and the run says so instead of reporting FAILED (#2489)" \
-  "$(grep -q 'held by another worktree' <<<"$out" && \
-     ! grep -q 'FAILED to reach' <<<"$out" && echo yes || echo no)" \
+  "$(grep -q 'held by another worktree' <<<"$out" &&
+    ! grep -q 'FAILED to reach' <<<"$out" && echo yes || echo no)" \
   "out=$out"
 
 git -C "$work" worktree remove --force "$sess" >/dev/null 2>&1 || true
@@ -558,7 +563,8 @@ git -C "$work" worktree remove --force "$sess" >/dev/null 2>&1 || true
 # ordinary return-to-default path must still run and still move the checkout.
 # Without this the fix could have simply stopped returning the checkout at all.
 git -C "$work" checkout -q -B claude/reachable-2489 main >/dev/null 2>&1
-manifest="$tmp/manifest-2489b"; : >"$manifest"
+manifest="$tmp/manifest-2489b"
+: >"$manifest"
 out="$("$helper" "$work" "monorepo" "$manifest" dry-run 2>&1)" && rc=0 || rc=$?
 report "control: a reachable default is still returned to (#2489)" \
   "$([ "$rc" -eq 0 ] && grep -q -- "-> main" <<<"$out" && echo yes || echo no)" \
@@ -578,7 +584,8 @@ git -C "$work" add blocker-2489.txt >/dev/null 2>&1
 git -C "$work" commit -q -m "main tracks the blocker" >/dev/null 2>&1
 git -C "$work" checkout -q -B claude/blocked-2489 "$blocked_base" >/dev/null 2>&1
 printf 'untracked-would-be-overwritten\n' >"$work/blocker-2489.txt"
-manifest="$tmp/manifest-2489c"; : >"$manifest"
+manifest="$tmp/manifest-2489c"
+: >"$manifest"
 out="$("$helper" "$work" "monorepo" "$manifest" dry-run 2>&1)" && rc=0 || rc=$?
 report "negative control: a genuinely failed return to default is still an error (#2489)" \
   "$([ "$rc" -ne 0 ] && grep -q 'FAILED to reach' <<<"$out" && echo yes || echo no)" \
@@ -598,7 +605,8 @@ desc_sha=$(mk_remote_branch "claude/agentic-engineer-cadence-cb4550")
 git -C "$work" checkout -q main
 : >"$OPEN_HEADS_FILE"
 printf '%s\tMERGED\t%s\n' "claude/agentic-engineer-cadence-cb4550" "$desc_sha" >"$PR_EVIDENCE_FILE"
-manifest="$tmp/manifest-2708a"; : >"$manifest"
+manifest="$tmp/manifest-2708a"
+: >"$manifest"
 out="$("$helper" "$work" "monorepo" "$manifest" apply 2>&1)" && rc=0 || rc=$?
 report "spent DESCRIPTIVE claude/* ending in 6hex is reaped locally (#2708)" \
   "$(git -C "$work" rev-parse --verify --quiet "refs/heads/claude/agentic-engineer-cadence-cb4550" >/dev/null && echo no || echo yes)" \
@@ -612,7 +620,8 @@ int_sha=$(mk_remote_branch "claude/gracious-wescoff-5b1c60")
 git -C "$work" checkout -q main
 : >"$OPEN_HEADS_FILE"
 printf '%s\tMERGED\t%s\n' "claude/gracious-wescoff-5b1c60" "$int_sha" >"$PR_EVIDENCE_FILE"
-manifest="$tmp/manifest-2708b"; : >"$manifest"
+manifest="$tmp/manifest-2708b"
+: >"$manifest"
 out="$("$helper" "$work" "monorepo" "$manifest" apply 2>&1)" && rc=0 || rc=$?
 report "control: interactive <word>-<word>-<6hex> survives identical MERGED evidence (#2708)" \
   "$(git -C "$work" rev-parse --verify --quiet "refs/heads/claude/gracious-wescoff-5b1c60" >/dev/null && echo yes || echo no)" \
@@ -628,7 +637,8 @@ res_sha=$(mk_remote_branch "claude/area-desc-123456")
 git -C "$work" checkout -q main
 : >"$OPEN_HEADS_FILE"
 printf '%s\tMERGED\t%s\n' "claude/area-desc-123456" "$res_sha" >"$PR_EVIDENCE_FILE"
-manifest="$tmp/manifest-2708c"; : >"$manifest"
+manifest="$tmp/manifest-2708c"
+: >"$manifest"
 out="$("$helper" "$work" "monorepo" "$manifest" apply 2>&1)" && rc=0 || rc=$?
 report "residual: a two-segment routine slug is shape-identical to a harness branch and stays exempt (#2708)" \
   "$(git -C "$work" rev-parse --verify --quiet "refs/heads/claude/area-desc-123456" >/dev/null && echo yes || echo no)" \
@@ -655,7 +665,8 @@ nowork_sha=$(git -C "$work" rev-parse refs/remotes/origin/main)
 git -C "$work" branch -f "claude/zealous-panini-b5f417" "$nowork_sha" >/dev/null
 : >"$OPEN_HEADS_FILE"
 : >"$PR_EVIDENCE_FILE"
-manifest="$tmp/manifest-3114a"; : >"$manifest"
+manifest="$tmp/manifest-3114a"
+: >"$manifest"
 out="$("$helper" "$work" "monorepo" "$manifest" apply 2>&1)" && rc=0 || rc=$?
 report "harness-shaped branch holding NO work is reaped locally (#3114)" \
   "$(git -C "$work" rev-parse --verify --quiet "refs/heads/claude/zealous-panini-b5f417" >/dev/null && echo no || echo yes)" \
@@ -671,7 +682,8 @@ work_sha=$(mk_remote_branch "claude/zealous-panini-c0ffee")
 git -C "$work" checkout -q main
 : >"$OPEN_HEADS_FILE"
 : >"$PR_EVIDENCE_FILE"
-manifest="$tmp/manifest-3114b"; : >"$manifest"
+manifest="$tmp/manifest-3114b"
+: >"$manifest"
 out="$("$helper" "$work" "monorepo" "$manifest" apply 2>&1)" && rc=0 || rc=$?
 report "control: same shape CARRYING WORK survives (#3114)" \
   "$(git -C "$work" rev-parse --verify --quiet "refs/heads/claude/zealous-panini-c0ffee" >/dev/null && echo yes || echo no)" \
@@ -684,7 +696,8 @@ git -C "$work" checkout -q -f main
 # could ever reap read as a healthy run for months. The second output line separates a
 # branch that is IN USE from one that is RETAINED, and names why. A fresh origin keeps the
 # counts exact: the shared fixture above has accumulated branches from earlier sections.
-bare93="$tmp/origin-3293.git"; work93="$tmp/work-3293"
+bare93="$tmp/origin-3293.git"
+work93="$tmp/work-3293"
 git init --bare --quiet "$bare93"
 git clone --quiet "$bare93" "$work93" 2>/dev/null
 git -C "$work93" config user.email "branch-cleanup-test@example.com"
@@ -722,14 +735,17 @@ report "kept branches that are all in use read as CONVERGED (#3293)" \
   "rc=$rc out=$out"
 
 # One branch per reason a spent-looking branch may not be deleted.
-mk93 "claude/brave-otter-abc123" local >/dev/null          # session-shaped, carries work, never pushed
-mk93 "claude/unpushed-work-3293" local >/dev/null          # commits on no remote, no PR
-mk93 "claude/never-had-a-pr-3293" push >/dev/null          # remote branch with no PR in any state
-moved_sha=$(mk93 "claude/moved-since-pr-3293" push)        # its PR recorded an older head
-mk93 "claude/calm-heron-def456" push >/dev/null            # session-shaped on the remote too
+mk93 "claude/brave-otter-abc123" local >/dev/null   # session-shaped, carries work, never pushed
+mk93 "claude/unpushed-work-3293" local >/dev/null   # commits on no remote, no PR
+mk93 "claude/never-had-a-pr-3293" push >/dev/null   # remote branch with no PR in any state
+moved_sha=$(mk93 "claude/moved-since-pr-3293" push) # its PR recorded an older head
+mk93 "claude/calm-heron-def456" push >/dev/null     # session-shaped on the remote too
 git -C "$work93" checkout -q main
 printf '%s\tMERGED\t%s\n' "claude/moved-since-pr-3293" "0000000000000000000000000000000000000000" >"$PR_EVIDENCE_FILE"
-refs_before="$(git -C "$work93" for-each-ref; git -C "$bare93" for-each-ref)"
+refs_before="$(
+  git -C "$work93" for-each-ref
+  git -C "$bare93" for-each-ref
+)"
 out="$("$helper" "$work93" "monorepo" "$tmp/m-3293b" dry-run 2>/dev/null)" && rc=0 || rc=$?
 want93="monorepo RETAINED 6: not in use, yet no rule permits deleting them | local: 2 session-shaped with work, 1 unpushed, 0 unverified, 0 whose delete was rejected | remote: 1 session-shaped, 1 without a PR, 1 moved since their PR, 0 unverified, 0 whose delete was rejected | in use: local 1, remote 1"
 report "branches no rule may delete read as RETAINED, counted by reason (#3293)" \
@@ -739,7 +755,10 @@ report "a RETAINED verdict leaves the exit status at 0 (#3293)" \
 report "the counts line keeps its shape, so existing readers still match (#3293)" \
   "$(grep -qE '^monorepo +ns=claude +local: -2 +keep 4 +\| remote: -0 +keep 4 +rej 0 +cand 2 +\| ' <<<"$(counts93)" && echo yes || echo no)" "out=$out"
 report "reporting changes no decision: a dry run moves no ref (#3293)" \
-  "$([[ "$refs_before" == "$(git -C "$work93" for-each-ref; git -C "$bare93" for-each-ref)" ]] && echo yes || echo no)"
+  "$([[ "$refs_before" == "$(
+    git -C "$work93" for-each-ref
+    git -C "$bare93" for-each-ref
+  )" ]] && echo yes || echo no)"
 
 # CONTROL — give the moved branch evidence at its CURRENT head. It stops being retained and
 # becomes a deletion, so the reason counts follow the decision rather than the fixture's size.
@@ -833,7 +852,9 @@ fq_slug=monorepo
 #   Runs an apply-mode sweep whose <state> list query fails with <stderr>, against a
 #   fresh seeded manifest. Sets $out, $rc, $manifest and $before for the assertions.
 run_failing_query() {
-  manifest="$tmp/manifest-2511-$3"; printf 'seed-row\n' >"$manifest"; before=$(cksum "$manifest")
+  manifest="$tmp/manifest-2511-$3"
+  printf 'seed-row\n' >"$manifest"
+  before=$(cksum "$manifest")
   out="$(GH_FAIL_STATE="$1" GH_FAIL_STDERR="$2" "$helper" "$work" "$fq_slug" "$manifest" apply claude 2>&1)" && rc=0 || rc=$?
 }
 # assert_failed_closed <case>
@@ -847,7 +868,10 @@ assert_failed_closed() {
   # Read the ABORT line alone: the echoed gh line can carry the slug by itself,
   # which would let this pass even if the abort stopped naming its target.
   report "$1: abort line names the queried repository (#2511)" \
-    "$(abort_line="$(grep -F "ABORT — " <<<"$out")"; grep -Fq "for 'devantler-tech/$fq_slug'" <<<"$abort_line" && echo yes || echo no)" "out=$out"
+    "$(
+      abort_line="$(grep -F "ABORT — " <<<"$out")"
+      grep -Fq "for 'devantler-tech/$fq_slug'" <<<"$abort_line" && echo yes || echo no
+    )" "out=$out"
 }
 # has <text>: prints "yes" when the last sweep's output contains <text>, else "no".
 has() { grep -Fq "$1" <<<"$out" && echo yes || echo no; }
@@ -904,7 +928,6 @@ assert_failed_closed "PR-state query, repository not found"
 report "PR-state query 404 is classed as not found (#2511)" "$(has "repository not found")" "out=$out"
 git -C "$work" checkout -q -f main
 
-
 # --- SSH-independent ref refresh (monorepo#3503) --------------------------------
 # The sweep aborts before any keep-set logic whenever the checkout's SSH origin
 # cannot authenticate — on this host the agent is routinely empty, so the mandated
@@ -919,7 +942,8 @@ mk_ssh_origin_checkout() {
   # $1 = destination dir, $2 = "reachable" | "unreachable"
   local dest="$1" reach="$2" root
   root="$tmp/https-endpoint-$reach"
-  rm -rf "$root" "$dest"; mkdir -p "$root"
+  rm -rf "$root" "$dest"
+  mkdir -p "$root"
   # Name the initial branch explicitly: runners default it to `master`, so relying on
   # the host's init.defaultBranch leaves no local `main` to branch from in CI.
   git init --bare --quiet --initial-branch=main "$root/monorepo.git"
@@ -1049,7 +1073,8 @@ done
 sshpush="$tmp/ssh-origin-push-local"
 mk_ssh_origin_checkout "$sshpush" reachable
 evil_root="$tmp/evil-push-3503"
-rm -rf "$evil_root"; mkdir -p "$evil_root"
+rm -rf "$evil_root"
+mkdir -p "$evil_root"
 git clone --quiet --bare "$SPENT_REMOTE_BARE" "$evil_root/monorepo.git" 2>/dev/null
 printf '%s\tMERGED\t%s\n' "claude/spent-remote-3503" "$SPENT_REMOTE_SHA" >"$tmp/pr_evidence_3503"
 git -C "$sshpush" config "url.$evil_root/.pushInsteadOf" "https://github.com/devantler-tech/"

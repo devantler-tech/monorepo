@@ -8,7 +8,7 @@ invalid() {
   exit 2
 }
 [[ $# == 0 ]] || invalid
-command -v jq > /dev/null || invalid
+command -v jq >/dev/null || invalid
 result=$(jq -sce '
   def exact($fields): type == "object" and (keys | sort) == ($fields | sort);
   def identifier: type == "string" and length > 0 and length <= 128

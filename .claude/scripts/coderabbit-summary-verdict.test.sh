@@ -67,7 +67,10 @@ expect() { # expect <name> <want-rc> <want-line> <head> <input-file>
 }
 
 for f in "${green_fixture}" "${limited_fixture}" "${walkthrough_fixture}" "${status_fixture}"; do
-  [ -s "${f}" ] || { echo "FAIL fixture missing or empty: ${f}" >&2; exit 1; }
+  [ -s "${f}" ] || {
+    echo "FAIL fixture missing or empty: ${f}" >&2
+    exit 1
+  }
 done
 
 # RED: the predicate this replaces — summary marker plus "names the head" — ACCEPTS the
@@ -87,7 +90,10 @@ expect "real green summary at another head" 1 "NONE range-other-head" "${other_h
 # The rate-limit shell is rejected by the did-not-run marker.
 expect "real rate-limit shell naming the head" 1 "NONE did-not-run" "${limited_head}" "${limited_fixture}"
 # Ablation: the same marker injected into the real green summary is what flips it.
-{ cat "${green_fixture}"; printf '\n> ## Review limit reached\n'; } >"${tmp}/green-plus-limit.txt"
+{
+  cat "${green_fixture}"
+  printf '\n> ## Review limit reached\n'
+} >"${tmp}/green-plus-limit.txt"
 expect "green + did-not-run marker" 1 "NONE did-not-run" "${green_head}" "${tmp}/green-plus-limit.txt"
 
 # A walkthrough that merely DISCUSSES review limits (a PR about them) is not a refusal.
@@ -97,7 +103,10 @@ expect "green whose walkthrough mentions review limits" 0 "GREEN" "${green_head}
 
 # A walkthrough-only summary is not a verdict, even when the head sha appears in it.
 expect "real walkthrough-only summary" 1 "NONE no-recent-review" "${green_head}" "${walkthrough_fixture}"
-{ cat "${walkthrough_fixture}"; printf '\nCommits: %s\n' "${green_head}"; } >"${tmp}/walkthrough-names-head.txt"
+{
+  cat "${walkthrough_fixture}"
+  printf '\nCommits: %s\n' "${green_head}"
+} >"${tmp}/walkthrough-names-head.txt"
 expect "walkthrough that names the head" 1 "NONE no-recent-review" "${green_head}" "${tmp}/walkthrough-names-head.txt"
 
 # Ablation: deleting ONLY the verdict line from the real green summary is what flips it.
@@ -125,17 +134,29 @@ expect "recent review with findings" 1 "FINDINGS 2" "${green_head}" "${tmp}/find
 # (monorepo#2764): "rate limited" means the review may be incomplete, never that nothing is there.
 # Both the structural marker and a prose marker are exercised; the finding-free control below keeps
 # the marker's own rejection pinned so the two states are never collapsed.
-{ cat "${tmp}/findings.txt"; printf '\n> ## Review limit reached\n'; } >"${tmp}/findings-plus-limit.txt"
+{
+  cat "${tmp}/findings.txt"
+  printf '\n> ## Review limit reached\n'
+} >"${tmp}/findings-plus-limit.txt"
 expect "findings + prose did-not-run marker" 1 "FINDINGS 2" "${green_head}" "${tmp}/findings-plus-limit.txt"
-{ printf '<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\n'; cat "${tmp}/findings.txt"; } >"${tmp}/findings-plus-structural-limit.txt"
+{
+  printf '<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\n'
+  cat "${tmp}/findings.txt"
+} >"${tmp}/findings-plus-structural-limit.txt"
 expect "findings + structural rate-limit marker" 1 "FINDINGS 2" "${green_head}" "${tmp}/findings-plus-structural-limit.txt"
-{ printf '<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\n'; cat "${green_fixture}"; } >"${tmp}/green-plus-structural-limit.txt"
+{
+  printf '<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\n'
+  cat "${green_fixture}"
+} >"${tmp}/green-plus-structural-limit.txt"
 expect "finding-free + structural rate-limit marker" 1 "NONE did-not-run" "${green_head}" "${tmp}/green-plus-structural-limit.txt"
 # A zero-count recent review under a marker is still not green: zero findings from an incomplete run
 # is not evidence of a clean one.
 sed 's/No actionable comments were generated in the recent review. 🎉/**Actionable comments posted: 0**/' \
   "${green_fixture}" >"${tmp}/zero-findings.txt"
-{ cat "${tmp}/zero-findings.txt"; printf '\n> ## Review limit reached\n'; } >"${tmp}/zero-plus-limit.txt"
+{
+  cat "${tmp}/zero-findings.txt"
+  printf '\n> ## Review limit reached\n'
+} >"${tmp}/zero-plus-limit.txt"
 expect "zero findings + did-not-run marker" 1 "NONE did-not-run" "${green_head}" "${tmp}/zero-plus-limit.txt"
 
 # The 2026-11 layout (monorepo#4803): the verdict sits in `recent_review_status`, the range header
@@ -144,9 +165,15 @@ verdict_line='No actionable comments were generated in the recent review.'
 expect "status-block layout: real green summary at its head" 0 "GREEN" "${status_head}" "${status_fixture}"
 expect "status-block layout: real green summary at another head" 1 "NONE range-other-head" "${other_head}" "${status_fixture}"
 # The did-not-run markers still win over a status-block verdict, structural and prose alike.
-{ printf '<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\n'; cat "${status_fixture}"; } >"${tmp}/status-plus-structural-limit.txt"
+{
+  printf '<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\n'
+  cat "${status_fixture}"
+} >"${tmp}/status-plus-structural-limit.txt"
 expect "status-block layout + structural rate-limit marker" 1 "NONE did-not-run" "${status_head}" "${tmp}/status-plus-structural-limit.txt"
-{ cat "${status_fixture}"; printf '\n> ## Review limit reached\n'; } >"${tmp}/status-plus-limit.txt"
+{
+  cat "${status_fixture}"
+  printf '\n> ## Review limit reached\n'
+} >"${tmp}/status-plus-limit.txt"
 expect "status-block layout + prose did-not-run marker" 1 "NONE did-not-run" "${status_head}" "${tmp}/status-plus-limit.txt"
 # Findings in the status block are reported, never read as green, and survive a did-not-run marker.
 sed "s/^${verdict_line}\$/**Actionable comments posted: 3**/" "${status_fixture}" >"${tmp}/status-findings.txt"
@@ -156,10 +183,16 @@ if grep -Fq '**Actionable comments posted: 3**' "${tmp}/status-findings.txt"; th
   failures=$((failures + 1))
 fi
 expect "status-block layout with findings" 1 "FINDINGS 3" "${status_head}" "${tmp}/status-findings.txt"
-{ cat "${tmp}/status-findings.txt"; printf '\n> ## Review limit reached\n'; } >"${tmp}/status-findings-plus-limit.txt"
+{
+  cat "${tmp}/status-findings.txt"
+  printf '\n> ## Review limit reached\n'
+} >"${tmp}/status-findings-plus-limit.txt"
 expect "status-block findings + did-not-run marker" 1 "FINDINGS 3" "${status_head}" "${tmp}/status-findings-plus-limit.txt"
 sed "s/^${verdict_line}\$/**Actionable comments posted: 0**/" "${status_fixture}" >"${tmp}/status-zero.txt"
-{ cat "${tmp}/status-zero.txt"; printf '\n> ## Review limit reached\n'; } >"${tmp}/status-zero-plus-limit.txt"
+{
+  cat "${tmp}/status-zero.txt"
+  printf '\n> ## Review limit reached\n'
+} >"${tmp}/status-zero-plus-limit.txt"
 expect "status-block zero findings + did-not-run marker" 1 "NONE did-not-run" "${status_head}" "${tmp}/status-zero-plus-limit.txt"
 # A zero in one supported block must never hide positive evidence in the other (#4820).
 expect "status-block zero-only summary" 0 "GREEN" "${status_head}" "${tmp}/status-zero.txt"
@@ -169,7 +202,10 @@ expect "status zero cannot hide recent-review findings" 1 "FINDINGS 3" "${status
 awk '{ print } /<!-- recent_review_start -->/ { print "**Actionable comments posted: 0**" }' \
   "${tmp}/status-findings.txt" >"${tmp}/status-findings-recent-zero.txt"
 expect "recent-review zero cannot hide status findings" 1 "FINDINGS 3" "${status_head}" "${tmp}/status-findings-recent-zero.txt"
-{ cat "${tmp}/status-zero-recent-findings.txt"; printf '\n> ## Review limit reached\n'; } >"${tmp}/conflicting-counts-plus-limit.txt"
+{
+  cat "${tmp}/status-zero-recent-findings.txt"
+  printf '\n> ## Review limit reached\n'
+} >"${tmp}/conflicting-counts-plus-limit.txt"
 expect "cross-block findings survive a did-not-run marker" 1 "FINDINGS 3" "${status_head}" "${tmp}/conflicting-counts-plus-limit.txt"
 awk '{ print } /<!-- recent_review_start -->/ { print "**Actionable comments posted: 0**"; print "**Actionable comments posted: 3**" }' \
   "${status_fixture}" >"${tmp}/recent-zero-then-findings.txt"
@@ -200,10 +236,20 @@ expect "status-block layout with the range header only in the status block" 1 "N
 # A body larger than a pipe buffer must be judged the same way. Piping it into an early-exiting
 # `grep -q` under pipefail reports a match as a miss, which turned both of these into
 # `not-a-summary`; for the did-not-run check that same miss would read a refusal as a green.
-pad() { local i; for i in $(seq 1 4000); do printf 'padding line %s abcdefghijklmnopqrstuvwxyz0123456789\n' "${i}"; done; }
-{ cat "${green_fixture}"; pad; } >"${tmp}/big-green.txt"
+pad() {
+  local i
+  for i in $(seq 1 4000); do printf 'padding line %s abcdefghijklmnopqrstuvwxyz0123456789\n' "${i}"; done
+}
+{
+  cat "${green_fixture}"
+  pad
+} >"${tmp}/big-green.txt"
 expect "large green summary" 0 "GREEN" "${green_head}" "${tmp}/big-green.txt"
-{ cat "${green_fixture}"; printf '\n> ## Review limit reached\n'; pad; } >"${tmp}/big-limited.txt"
+{
+  cat "${green_fixture}"
+  printf '\n> ## Review limit reached\n'
+  pad
+} >"${tmp}/big-limited.txt"
 expect "large summary with a did-not-run marker" 1 "NONE did-not-run" "${green_head}" "${tmp}/big-limited.txt"
 
 # Not a summary comment at all.

@@ -84,17 +84,17 @@ org="devantler-tech"
 now=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --org)
-      [ "$#" -ge 2 ] || usage
-      org="$2"
-      shift 2
-      ;;
-    --now)
-      [ "$#" -ge 2 ] || usage
-      now="$2"
-      shift 2
-      ;;
-    *) usage ;;
+  --org)
+    [ "$#" -ge 2 ] || usage
+    org="$2"
+    shift 2
+    ;;
+  --now)
+    [ "$#" -ge 2 ] || usage
+    now="$2"
+    shift 2
+    ;;
+  *) usage ;;
   esac
 done
 
@@ -214,18 +214,18 @@ sweep_state() { # <owner/repo> <triage|draft>
     age_s=$((now - created))
     [ "$age_s" -ge 0 ] || age_s=0
     case "${state}:${severity}" in
-      triage:*)
-        window=3bd
-        business_deadline "$created" 3
-        ;;
-      draft:medium | draft:low)
-        window=90d
-        deadline=$((created + 90 * 86400))
-        ;;
-      *)
-        window=14d
-        deadline=$((created + 14 * 86400))
-        ;;
+    triage:*)
+      window=3bd
+      business_deadline "$created" 3
+      ;;
+    draft:medium | draft:low)
+      window=90d
+      deadline=$((created + 90 * 86400))
+      ;;
+    *)
+      window=14d
+      deadline=$((created + 14 * 86400))
+      ;;
     esac
     if [ "$now" -gt "$deadline" ]; then
       verdict=OVERDUE
@@ -271,19 +271,19 @@ fi
 # 2. The filtered reads.
 while IFS=$'\t' read -r repo kind; do
   case "$kind" in
-    archived)
-      archived_count=$((archived_count + 1))
-      archived_repos+="${repo}"$'\n'
-      ;;
-    private)
-      private_count=$((private_count + 1))
-      ;;
-    *)
-      swept=$((swept + 1))
-      swept_repos+="${repo}"$'\n'
-      sweep_state "$repo" triage
-      sweep_state "$repo" draft
-      ;;
+  archived)
+    archived_count=$((archived_count + 1))
+    archived_repos+="${repo}"$'\n'
+    ;;
+  private)
+    private_count=$((private_count + 1))
+    ;;
+  *)
+    swept=$((swept + 1))
+    swept_repos+="${repo}"$'\n'
+    sweep_state "$repo" triage
+    sweep_state "$repo" draft
+    ;;
   esac
 done <<EOF
 $repo_rows

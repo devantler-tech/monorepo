@@ -44,17 +44,17 @@ awk '
     print "| Synthetic private products | `devantler-tech/scope-private`, `scope-private-two` | — | `AGENTS.md` |"
     inside = 0
   }
-' "$SOURCE_ROOT/AGENTS.md" > "$FIX/definition/AGENTS.md"
+' "$SOURCE_ROOT/AGENTS.md" >"$FIX/definition/AGENTS.md"
 cp "$FIX/definition/AGENTS.md" "$FIX/valid-contract.md"
-cat > "$FIX/corpus/.gitmodules" <<'EOF'
+cat >"$FIX/corpus/.gitmodules" <<'EOF'
 [submodule "denied"]
   path = applications/denied
   url = https://github.com/devantler-tech/scope-denied.git
 EOF
-cat > "$FIX/instances.json" <<'EOF'
+cat >"$FIX/instances.json" <<'EOF'
 {"version":1,"policyPublisher":"codex-local","instances":{"codex-local":{"namespace":"codex","authors":{"cli":"devantler","rest":"devantler","graphql":"devantler","search":"devantler"},"definitionAdapter":"codex","roles":["agentic-engineer"]}}}
 EOF
-printf '#!/usr/bin/env bash\nexit 0\n' > "$FIX/classifier"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$FIX/classifier"
 chmod +x "$FIX/classifier"
 if command -v sha256sum >/dev/null 2>&1; then
   digest=$(sha256sum "$FIX/classifier" | awk '{print $1}')
@@ -62,8 +62,8 @@ else
   digest=$(shasum -a 256 "$FIX/classifier" | awk '{print $1}')
 fi
 printf '{"spec":{"source":{"requiredRuntimeAssets":[{"path":"scripts/classify-default-branch-ci-runs.sh","sha256":"%s","executable":true}]}}}\n' \
-  "$digest" > "$FIX/desired.json"
-cat > "$FIX/bin/gh" <<'EOF'
+  "$digest" >"$FIX/desired.json"
+cat >"$FIX/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$SCOPE_TRACE"
 case "$*" in
@@ -89,7 +89,7 @@ case "$*" in
 esac
 EOF
 chmod +x "$FIX/bin/gh"
-cat > "$FIX/rows.json" <<'EOF'
+cat >"$FIX/rows.json" <<'EOF'
 [
  {"id":1,"full_name":"devantler-tech/monorepo","private":false,"archived":false},
  {"id":2,"full_name":"devantler-tech/scope-public","private":false,"archived":false},
@@ -102,11 +102,11 @@ EOF
 cp "$FIX/rows.json" "$FIX/valid-rows.json"
 run() {
   if [ "${SCOPE_MULTI_PAGE:-0}" = 1 ]; then
-    jq '[.[0:3], .[3:]]' "$FIX/rows.json" > "$FIX/pages.json"
+    jq '[.[0:3], .[3:]]' "$FIX/rows.json" >"$FIX/pages.json"
   else
-    jq -s '.' "$FIX/rows.json" > "$FIX/pages.json"
+    jq -s '.' "$FIX/rows.json" >"$FIX/pages.json"
   fi
-  : > "$FIX/trace"
+  : >"$FIX/trace"
   set +e
   PATH="$FIX/bin:$PATH" HOME="$FIX/home" CODEX_HOME="$FIX/home/codex" \
     CLAUDE_PROJECTS_DIR="$FIX/home/projects" MONOREPO_DIR="$FIX/corpus" \
@@ -115,13 +115,17 @@ run() {
     AGENT_CI_DESIRED_STATE="$FIX/desired.json" SCOPE_TRACE="$FIX/trace" \
     SCOPE_PAGES="$FIX/pages.json" SCOPE_ROWS="$FIX/rows.json" SCOPE_LIST_FAIL="${SCOPE_LIST_FAIL:-0}" \
     "$BASH" "$FIX/definition/.claude/scripts/agent-telemetry.sh" --section outcomes \
-    --instances "$FIX/instances.json" > "$FIX/output" 2>&1
+    --instances "$FIX/instances.json" >"$FIX/output" 2>&1
   RC=$?
   set -e
 }
-PASS=0; FAIL=0
+PASS=0
+FAIL=0
 check() {
-  if "$@"; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); printf 'FAIL: %s\n' "$*" >&2; fi
+  if "$@"; then PASS=$((PASS + 1)); else
+    FAIL=$((FAIL + 1))
+    printf 'FAIL: %s\n' "$*" >&2
+  fi
 }
 no_repo_queries() { ! grep -Eq '^pr list |^api .*repos/' "$FIX/trace"; }
 no_target_query() { ! grep -Eq "(pr list --repo $1([[:space:]]|$)|api .*repos/$1/)" "$FIX/trace"; }
@@ -144,7 +148,7 @@ check queried devantler-tech/scope-private-two
 check no_target_query devantler-tech/scope-denied
 
 jq 'map(if .full_name == "devantler-tech/monorepo" or .full_name == "devantler-tech/scope-private" then .archived = true else . end)' \
-  "$FIX/valid-rows.json" > "$FIX/rows.json"
+  "$FIX/valid-rows.json" >"$FIX/rows.json"
 run
 check test "$RC" = 0
 check no_target_query devantler-tech/monorepo
@@ -159,7 +163,7 @@ check no_repo_queries
 for alteration in 'map(. | del(.private))' '.[0].private = "false"' \
   '.[0].archived = null' '.[0].full_name = "another-owner/outside"' \
   '. + [.[0]]' '.[1].id = .[0].id' '.[0].id = null' '. = []'; do
-  jq "$alteration" "$FIX/valid-rows.json" > "$FIX/rows.json"
+  jq "$alteration" "$FIX/valid-rows.json" >"$FIX/rows.json"
   run
   check unknown
   check no_repo_queries
@@ -169,20 +173,22 @@ for contract in missing-map malformed-map missing-guide missing-index duplicate-
   trailing-junk unmatched-code late-malformed-row missing-header changed-policy; do
   cp "$FIX/valid-contract.md" "$FIX/definition/AGENTS.md"
   case "$contract" in
-    missing-map) sed 's/^## Portfolio map$/## Other map/' "$FIX/valid-contract.md" > "$FIX/definition/AGENTS.md" ;;
-    malformed-map) sed 's/`scope-private-two`/`other-owner\/scope-private-two`/' "$FIX/valid-contract.md" > "$FIX/definition/AGENTS.md" ;;
-    missing-guide) mv "$FIX/definition/.claude/guides/egress-and-privacy.md" "$FIX/privacy.md" ;;
-    missing-index) sed '/\[egress-and-privacy\]/d' "$FIX/valid-contract.md" > "$FIX/definition/AGENTS.md" ;;
-    duplicate-map) printf '\n## Portfolio map\n' >> "$FIX/definition/AGENTS.md" ;;
-    trailing-junk) sed 's/`scope-private-two`/`scope-private-two` and others/' "$FIX/valid-contract.md" > "$FIX/definition/AGENTS.md" ;;
-    unmatched-code) sed 's/`scope-private-two`/`scope-private-two/' "$FIX/valid-contract.md" > "$FIX/definition/AGENTS.md" ;;
-    late-malformed-row) sed 's/`devantler-tech\/cloudflare`/`foreign-owner\/outside`/' "$FIX/valid-contract.md" > "$FIX/definition/AGENTS.md" ;;
-    missing-header)
-      sed -E 's/^(\|[[:blank:]]*Product[[:blank:]]*\|[[:blank:]]*)Repo([[:blank:]]*\|)/\1Unknown\2/' \
-        "$FIX/valid-contract.md" > "$FIX/definition/AGENTS.md" ;;
-    changed-policy)
-      cp "$FIX/definition/.claude/guides/egress-and-privacy.md" "$FIX/privacy.md"
-      printf 'A different policy.\n' > "$FIX/definition/.claude/guides/egress-and-privacy.md" ;;
+  missing-map) sed 's/^## Portfolio map$/## Other map/' "$FIX/valid-contract.md" >"$FIX/definition/AGENTS.md" ;;
+  malformed-map) sed 's/`scope-private-two`/`other-owner\/scope-private-two`/' "$FIX/valid-contract.md" >"$FIX/definition/AGENTS.md" ;;
+  missing-guide) mv "$FIX/definition/.claude/guides/egress-and-privacy.md" "$FIX/privacy.md" ;;
+  missing-index) sed '/\[egress-and-privacy\]/d' "$FIX/valid-contract.md" >"$FIX/definition/AGENTS.md" ;;
+  duplicate-map) printf '\n## Portfolio map\n' >>"$FIX/definition/AGENTS.md" ;;
+  trailing-junk) sed 's/`scope-private-two`/`scope-private-two` and others/' "$FIX/valid-contract.md" >"$FIX/definition/AGENTS.md" ;;
+  unmatched-code) sed 's/`scope-private-two`/`scope-private-two/' "$FIX/valid-contract.md" >"$FIX/definition/AGENTS.md" ;;
+  late-malformed-row) sed 's/`devantler-tech\/cloudflare`/`foreign-owner\/outside`/' "$FIX/valid-contract.md" >"$FIX/definition/AGENTS.md" ;;
+  missing-header)
+    sed -E 's/^(\|[[:blank:]]*Product[[:blank:]]*\|[[:blank:]]*)Repo([[:blank:]]*\|)/\1Unknown\2/' \
+      "$FIX/valid-contract.md" >"$FIX/definition/AGENTS.md"
+    ;;
+  changed-policy)
+    cp "$FIX/definition/.claude/guides/egress-and-privacy.md" "$FIX/privacy.md"
+    printf 'A different policy.\n' >"$FIX/definition/.claude/guides/egress-and-privacy.md"
+    ;;
   esac
   run
   check unknown
@@ -211,19 +217,20 @@ git -C "$FIX/corpus/unlisted" remote add origin https://github.com/excluded-owne
 mkdir -p "$FIX/home/codex/sessions" "$FIX/projects"
 SCOPE_REAL_FIND=$(command -v find)
 export SCOPE_REAL_FIND
-cat > "$FIX/bin/find" <<'EOF'
+cat >"$FIX/bin/find" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$@" >> "$SCOPE_WALK_TRACE"
 exec "$SCOPE_REAL_FIND" "$@"
 EOF
 chmod +x "$FIX/bin/find"
 write_codex() {
-  printf '{"type":"session_meta","payload":{"cwd":"%s","git":{"repository_url":"%s"}}}\n' "$1" "${2-}" > "$FIX/home/codex/sessions/scope.jsonl"
-  printf '%s\n' '{"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":"SCOPE_ADMISSION_CANARY"}]}}' >> "$FIX/home/codex/sessions/scope.jsonl"
+  printf '{"type":"session_meta","payload":{"cwd":"%s","git":{"repository_url":"%s"}}}\n' "$1" "${2-}" >"$FIX/home/codex/sessions/scope.jsonl"
+  printf '%s\n' '{"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":"SCOPE_ADMISSION_CANARY"}]}}' >>"$FIX/home/codex/sessions/scope.jsonl"
 }
 transcript_run() {
-  jq -s '.' "$FIX/rows.json" > "$FIX/pages.json"
-  : > "$FIX/trace"; : > "$FIX/walk-trace"
+  jq -s '.' "$FIX/rows.json" >"$FIX/pages.json"
+  : >"$FIX/trace"
+  : >"$FIX/walk-trace"
   set +e
   PATH="$FIX/bin:$PATH" HOME="$FIX/home" CODEX_HOME="$FIX/home/codex" \
     CLAUDE_PROJECTS_DIR="${SCOPE_PROJECTS:-$FIX/projects}" MONOREPO_DIR="$FIX/corpus" \
@@ -231,7 +238,7 @@ transcript_run() {
     AGENT_TELEMETRY_RUNTIME=codex SCOPE_TRACE="$FIX/trace" SCOPE_WALK_TRACE="$FIX/walk-trace" \
     SCOPE_PAGES="$FIX/pages.json" SCOPE_ROWS="$FIX/rows.json" SCOPE_LIST_FAIL="${SCOPE_LIST_FAIL:-0}" \
     "$BASH" "$FIX/definition/.claude/scripts/agent-telemetry.sh" --section "${SCOPE_SECTION:-efficiency}" \
-      > "$FIX/transcript-output" 2>&1
+    >"$FIX/transcript-output" 2>&1
   RC=$?
   set -e
 }
@@ -302,7 +309,7 @@ check not_measured
 check not_walked "$FIX/home/codex/sessions"
 check test ! -s "$FIX/walk-trace"
 cp "$FIX/definition/AGENTS.md" "$FIX/transcript-valid-contract.md"
-printf 'Missing authorization contract.\n' > "$FIX/definition/AGENTS.md"
+printf 'Missing authorization contract.\n' >"$FIX/definition/AGENTS.md"
 transcript_run
 check test "$RC" = 2
 check not_measured
@@ -321,7 +328,7 @@ git --git-dir="$FIX/corpus/allowed/.git" config --unset core.worktree
 # A slug alone does not authorize an archived or private submodule. In
 # particular, placing the session store under the aggregator grants no bypass.
 rm "$FIX/home/codex/sessions/scope.jsonl"
-cat > "$FIX/corpus/.gitmodules" <<'EOF'
+cat >"$FIX/corpus/.gitmodules" <<'EOF'
 [submodule "private"]
   path = private
   url = https://github.com/devantler-tech/scope-denied.git
@@ -335,7 +342,7 @@ for child in private allowed; do
   # A slug selects a store, and the store holds no repository of its own, as on
   # a real host. The checkout and each transcript's recorded cwd attest identity.
   printf '{"type":"user","cwd":"%s","message":{"content":"SCOPE_ADMISSION_CANARY"}}\n' \
-    "$FIX/corpus/$child" > "$FIX/projects/$slug/scope.jsonl"
+    "$FIX/corpus/$child" >"$FIX/projects/$slug/scope.jsonl"
 done
 transcript_run
 check not_walked "$FIX/projects/$(printf '%s' "$FIX/corpus/private" | tr / -)"
@@ -359,7 +366,7 @@ check excluded
 # An unpopulated Gitlink slot inherits the aggregator's remote when asked with
 # git -C. That inherited identity is not evidence about its recorded product.
 mkdir -p "$FIX/corpus/unpopulated"
-cat >> "$FIX/corpus/.gitmodules" <<'EOF'
+cat >>"$FIX/corpus/.gitmodules" <<'EOF'
 [submodule "unpopulated"]
   path = unpopulated
   url = https://github.com/devantler-tech/scope-public.git
@@ -385,7 +392,7 @@ awk '
   /^transcript_git\(\) \{/ { print "transcript_git() { git \"$@\"; }"; inside = 1; next }
   inside && /^\}/ { inside = 0; next }
   !inside { print }
-' "$FIX/collector-before-routing-mutation.sh" > "$FIX/definition/.claude/scripts/agent-telemetry.sh"
+' "$FIX/collector-before-routing-mutation.sh" >"$FIX/definition/.claude/scripts/agent-telemetry.sh"
 if cmp -s "$FIX/collector-before-routing-mutation.sh" "$FIX/definition/.claude/scripts/agent-telemetry.sh"; then
   check false
 else
@@ -405,7 +412,7 @@ worktree_root="$FIX/home/codex/worktrees/native/corpus"
 mkdir -p "$worktree_root/unpopulated"
 git -C "$worktree_root" init -q
 git -C "$worktree_root" remote add origin https://github.com/devantler-tech/monorepo.git
-cat > "$worktree_root/.gitmodules" <<'SLOT'
+cat >"$worktree_root/.gitmodules" <<'SLOT'
 [submodule "unpopulated"]
   path = unpopulated
   url = https://github.com/devantler-tech/scope-public.git
@@ -444,11 +451,11 @@ rm "$FIX/home/codex/sessions/scope.jsonl"
 claude_root="$FIX/corpus/.claude/worktrees/calm-quiet-abcdef"
 claude_slug="$(printf '%s' "$FIX/corpus" | tr / -)--claude-worktrees-calm-quiet-abcdef"
 write_claude() {
-  printf '{"type":"user","cwd":"%s","message":{"content":"SCOPE_ADMISSION_CANARY"}}\n' "$2" > "$1"
+  printf '{"type":"user","cwd":"%s","message":{"content":"SCOPE_ADMISSION_CANARY"}}\n' "$2" >"$1"
 }
 mkdir -p "$FIX/stale-projects/$claude_slug"
 printf '{"type":"user","message":{"content":"SCOPE_ADMISSION_CANARY"}}\n' \
-  > "$FIX/stale-projects/$claude_slug/scope.jsonl"
+  >"$FIX/stale-projects/$claude_slug/scope.jsonl"
 SCOPE_PROJECTS="$FIX/stale-projects" transcript_run
 check test "$RC" = 0
 check excluded
@@ -473,7 +480,7 @@ for unchecked_cwd in "$FIX/corpus/.claude/elsewhere/calm-quiet-abcdef" \
   check not_measured
 done
 # A control character is not a recorded folder, even after an admitted prefix.
-jq -cn --arg p "$claude_root" '{type:"user",cwd:($p+"\u0000")}' > "$FIX/stale-projects/$claude_slug/scope.jsonl"
+jq -cn --arg p "$claude_root" '{type:"user",cwd:($p+"\u0000")}' >"$FIX/stale-projects/$claude_slug/scope.jsonl"
 SCOPE_PROJECTS="$FIX/stale-projects" transcript_run
 check excluded
 check not_measured
@@ -495,8 +502,8 @@ check grep -qF 'Claude project folders left out, worktree confirmed gone: 1' "$F
 # The first exclusion must not hide a later transcript that cannot be read.
 # The listing is unsorted, so exclusions surround the locked file on every order.
 for n in 0 1 2 3 4 5 6 7 8 9; do
-  printf '{"type":"user"}\n' > "$FIX/stale-projects/$claude_slug/first-$n.jsonl"
-  printf '{"type":"user"}\n' > "$FIX/stale-projects/$claude_slug/z-last-$n.jsonl"
+  printf '{"type":"user"}\n' >"$FIX/stale-projects/$claude_slug/first-$n.jsonl"
+  printf '{"type":"user"}\n' >"$FIX/stale-projects/$claude_slug/z-last-$n.jsonl"
 done
 touch "$FIX/stale-projects/$claude_slug/m-locked.jsonl"
 chmod 000 "$FIX/stale-projects/$claude_slug/m-locked.jsonl"
@@ -523,7 +530,7 @@ SCOPE_PROJECTS="$FIX/stale-projects" transcript_run
 check test "$RC" = 0
 check grep -qF '[BOTH instances: 2 Claude + 0 Codex sessions]' "$FIX/transcript-output"
 # A live store's transcript with no recorded folder is counted, not dropped silently.
-printf '{"type":"user"}\n' > "$FIX/stale-projects/$claude_slug/no-cwd.jsonl"
+printf '{"type":"user"}\n' >"$FIX/stale-projects/$claude_slug/no-cwd.jsonl"
 SCOPE_PROJECTS="$FIX/stale-projects" transcript_run
 check test "$RC" = 0
 check grep -qF 'Claude transcripts left out, no recorded folder: 1' "$FIX/transcript-output"
@@ -563,7 +570,7 @@ unresolved_product() {
 write_codex "$FIX/corpus"
 cp "$FIX/corpus/allowed/.git/config" "$FIX/allowed-git-config"
 cp "$FIX/corpus/.gitmodules" "$FIX/valid-gitmodules"
-printf '[broken\n' > "$FIX/corpus/allowed/.git/config"
+printf '[broken\n' >"$FIX/corpus/allowed/.git/config"
 unresolved_product
 cp "$FIX/allowed-git-config" "$FIX/corpus/allowed/.git/config"
 git -C "$FIX/corpus" config --file .gitmodules --unset submodule.allowed.url
@@ -575,7 +582,7 @@ cp "$FIX/valid-gitmodules" "$FIX/corpus/.gitmodules"
 git -C "$FIX/corpus" config --file .gitmodules submodule.allowed.url $'https://github.com/devantler-tech/scope-public.git\n'
 unresolved_product
 cp "$FIX/valid-gitmodules" "$FIX/corpus/.gitmodules"
-cat >> "$FIX/corpus/.gitmodules" <<'DUPLICATE'
+cat >>"$FIX/corpus/.gitmodules" <<'DUPLICATE'
 [submodule "duplicate"]
   path = allowed
   url = https://github.com/devantler-tech/scope-public.git
@@ -593,7 +600,7 @@ git -C "$FIX/corpus/private" remote set-url origin https://github.com/devantler-
 # Preserve the complete Git configuration values, including spaces in the
 # submodule name and path. An unpopulated slot cannot borrow its parent's remote.
 mkdir -p "$FIX/corpus/space folder "
-cat >> "$FIX/corpus/.gitmodules" <<'SPACED'
+cat >>"$FIX/corpus/.gitmodules" <<'SPACED'
 [submodule "spaced product"]
   path = "space folder "
   url = https://github.com/devantler-tech/scope-public.git
@@ -650,7 +657,7 @@ direct_store="$FIX/corpus/nested-store"
 mkdir -p "$direct_store"
 git -C "$direct_store" init -q
 git -C "$direct_store" remote add origin https://github.com/devantler-tech/scope-public.git
-printf '{"type":"user","message":{"content":"SCOPE_ADMISSION_CANARY"}}\n' > "$direct_store/scope.jsonl"
+printf '{"type":"user","message":{"content":"SCOPE_ADMISSION_CANARY"}}\n' >"$direct_store/scope.jsonl"
 SCOPE_PROJECTS="$direct_store" transcript_run
 check test "$RC" = 0
 check grep -qF '[BOTH instances: 1 Claude + 0 Codex sessions]' "$FIX/transcript-output"
@@ -662,9 +669,9 @@ for pattern_store in "$FIX/corpus/back\\slash/nested-store" "$FIX/corpus/pattern
   mkdir -p "$pattern_store/-unadmitted-child-project"
   git -C "$pattern_store" init -q
   git -C "$pattern_store" remote add origin https://github.com/devantler-tech/scope-public.git
-  printf '{"type":"user","message":{"content":"SCOPE_ADMISSION_CANARY"}}\n' > "$pattern_store/scope.jsonl"
+  printf '{"type":"user","message":{"content":"SCOPE_ADMISSION_CANARY"}}\n' >"$pattern_store/scope.jsonl"
   printf '{"type":"user","message":{"content":"CHILD_STORE_CANARY"}}\n' \
-    > "$pattern_store/-unadmitted-child-project/child.jsonl"
+    >"$pattern_store/-unadmitted-child-project/child.jsonl"
   SCOPE_PROJECTS="$pattern_store" transcript_run
   check test "$RC" = 0
   check grep -qF '[BOTH instances: 1 Claude + 0 Codex sessions]' "$FIX/transcript-output"
@@ -672,7 +679,7 @@ for pattern_store in "$FIX/corpus/back\\slash/nested-store" "$FIX/corpus/pattern
   rm -rf "$pattern_store"
 done
 cp "$direct_store/.git/config" "$FIX/direct-store-git-config"
-printf '[broken\n' > "$direct_store/.git/config"
+printf '[broken\n' >"$direct_store/.git/config"
 SCOPE_PROJECTS="$direct_store" transcript_run
 check test "$RC" = 2
 check grep -qF 'UNKNOWN: the Claude projects folder' "$FIX/transcript-output"
@@ -711,7 +718,7 @@ check excluded
 # A matching project slug cannot grant a symlink target admission.
 rm "$FIX/home/codex/sessions/scope.jsonl"
 mkdir -p "$FIX/linked-projects" "$FIX/foreign-store/subagents"
-printf '%s\n' '{"type":"user","message":{"content":"SYMLINK_ADMISSION_CANARY"}}' > "$FIX/foreign-store/subagents/agent-foreign.jsonl"
+printf '%s\n' '{"type":"user","message":{"content":"SYMLINK_ADMISSION_CANARY"}}' >"$FIX/foreign-store/subagents/agent-foreign.jsonl"
 ln -s "$FIX/foreign-store" "$FIX/linked-projects/$allowed_slug"
 SCOPE_PROJECTS="$FIX/linked-projects" transcript_run
 check test "$RC" = 2
@@ -732,14 +739,14 @@ check test "$collision_slug" = "$(printf '%s' "$collision_other" | tr / -)"
 collision_store="$FIX/corpus/collision-projects/$collision_slug"
 mkdir -p "$collision_store/subagents"
 # A transcript from the colliding repository, or one recording no folder, stays out.
-printf '{"type":"user","cwd":"%s","message":{"content":"COLLIDING_STORE_CANARY"}}\n' "$collision_other" > "$collision_store/subagents/agent-foreign.jsonl"
-printf '{"type":"user","message":{"content":"COLLIDING_STORE_CANARY"}}\n' > "$collision_store/subagents/agent-silent.jsonl"
+printf '{"type":"user","cwd":"%s","message":{"content":"COLLIDING_STORE_CANARY"}}\n' "$collision_other" >"$collision_store/subagents/agent-foreign.jsonl"
+printf '{"type":"user","message":{"content":"COLLIDING_STORE_CANARY"}}\n' >"$collision_store/subagents/agent-silent.jsonl"
 SCOPE_SELECTORS="$collision_checkout" SCOPE_PROJECTS="$FIX/corpus/collision-projects" transcript_run
 check test "$RC" = 0
 check not_measured
 # Preserve real parent/delegated coverage for the admitted checkout's own
 # transcripts, beside the colliding ones in that same store.
-printf '{"type":"user","cwd":"%s","message":{"content":"OWNED_STORE_CANARY"}}\n' "$collision_checkout" > "$collision_store/owned.jsonl"
+printf '{"type":"user","cwd":"%s","message":{"content":"OWNED_STORE_CANARY"}}\n' "$collision_checkout" >"$collision_store/owned.jsonl"
 mkdir -p "$collision_store/owned/subagents"
 cp "$collision_store/owned.jsonl" "$collision_store/owned/subagents/agent-owned.jsonl"
 SCOPE_SELECTORS="$collision_checkout" SCOPE_PROJECTS="$FIX/corpus/collision-projects" transcript_run
@@ -770,8 +777,8 @@ SCOPE_PROJECTS="$FIX/no-projects" transcript_run
 check measured
 # A JSON NUL cannot be part of a real cwd. Shell read must not discard it and
 # turn malformed metadata into an admitted existing path.
-jq -cn --arg p "$FIX/corpus/allowed" '{type:"session_meta",payload:{cwd:($p+"\u0000")}}' > "$FIX/home/codex/sessions/scope.jsonl"
-printf '%s\n' '{"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":"NUL_ADMISSION_CANARY"}]}}' >> "$FIX/home/codex/sessions/scope.jsonl"
+jq -cn --arg p "$FIX/corpus/allowed" '{type:"session_meta",payload:{cwd:($p+"\u0000")}}' >"$FIX/home/codex/sessions/scope.jsonl"
+printf '%s\n' '{"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":"NUL_ADMISSION_CANARY"}]}}' >>"$FIX/home/codex/sessions/scope.jsonl"
 SCOPE_PROJECTS="$FIX/no-projects" transcript_run
 check excluded
 check not_measured
@@ -781,16 +788,16 @@ check measured
 # A removed native worktree relies on the recorded remote, so apply the same
 # complete-value requirement there and retain the legitimate historical case.
 nul_worktree="$FIX/home/codex/worktrees/nul/corpus"
-jq -cn --arg p "$nul_worktree" '{type:"session_meta",payload:{cwd:$p,git:{repository_url:("https://github.com/devantler-tech/monorepo.git"+"\u0000")}}}' > "$FIX/home/codex/sessions/scope.jsonl"
-printf '%s\n' '{"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":"NUL_ADMISSION_CANARY"}]}}' >> "$FIX/home/codex/sessions/scope.jsonl"
+jq -cn --arg p "$nul_worktree" '{type:"session_meta",payload:{cwd:$p,git:{repository_url:("https://github.com/devantler-tech/monorepo.git"+"\u0000")}}}' >"$FIX/home/codex/sessions/scope.jsonl"
+printf '%s\n' '{"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":"NUL_ADMISSION_CANARY"}]}}' >>"$FIX/home/codex/sessions/scope.jsonl"
 SCOPE_PROJECTS="$FIX/no-projects" transcript_run
 check excluded
 check not_measured
 # The same allow-list refuses every control character, not only the ones a
 # past finding named: a tab in a cwd is not a real recorded folder either.
 tab_cwd="$(printf '%s\tx' "$FIX/corpus/allowed")"
-jq -cn --arg p "$tab_cwd" '{type:"session_meta",payload:{cwd:$p}}' > "$FIX/home/codex/sessions/scope.jsonl"
-printf '%s\n' '{"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":"NUL_ADMISSION_CANARY"}]}}' >> "$FIX/home/codex/sessions/scope.jsonl"
+jq -cn --arg p "$tab_cwd" '{type:"session_meta",payload:{cwd:$p}}' >"$FIX/home/codex/sessions/scope.jsonl"
+printf '%s\n' '{"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":"NUL_ADMISSION_CANARY"}]}}' >>"$FIX/home/codex/sessions/scope.jsonl"
 SCOPE_PROJECTS="$FIX/no-projects" transcript_run
 check excluded
 check not_measured
