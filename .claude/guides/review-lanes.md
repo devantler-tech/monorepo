@@ -371,7 +371,7 @@ result at the current head — self-promotion is forbidden before that. Request 
   | --- | --- | --- | --- |
   | 1 | CodeRabbit | **free only on a public repository, for a PR a user account opened** (below), and **one included review at a time**, refilled on a stated timer | `@coderabbitai review` — or `@coderabbitai full review` to escape the incremental wedge |
   | 2 | Codex | **weekly** limit | `@codex review` (optional focus suffix: `@codex review for <topic>`) |
-  | 3 | Cursor Bugbot | **monthly** limit | **`@cursor review`, in a comment containing NOTHING else** — see the carve-out below |
+  | 3 | Cursor Bugbot | **monthly** limit, for PRs authored by the individual account | **`@cursor review`, in a comment containing NOTHING else** — see the carve-out below |
 
   🔴 **Use CodeRabbit only where it is free** (maintainer direction 2026-12-08, which withdraws his
   answer on monorepo#5347: no CodeRabbit seats, plan upgrades or other CodeRabbit spend). Request it
@@ -389,6 +389,14 @@ result at the current head — self-promotion is forbidden before that. Request 
   its evidence, so it needs no request and no `cr:no-gate` record. Never ask the maintainer to assign a
   CodeRabbit seat, upgrade the plan or turn on usage-based reviews, and never turn on a paid CodeRabbit
   feature yourself.
+
+  **Use Bugbot for the individual account's PRs.** The portfolio installation serves PRs opened by
+  `devantler` and accepts a request from that account. The request lock checks the current PR author
+  and caller before reserving a Bugbot request. Exit 3 means the request is ineligible. For an
+  ineligible PR author, record the author as evidence that Bugbot is unavailable for that PR and
+  apply the existing *Local review round* conditions when all other lanes are unavailable. A failed
+  or uncertain read still returns exit 2. Existing review findings still need resolution.
+  [Provider refusal on an App-authored PR](https://github.com/devantler-tech/update-agent-skills-action/pull/27#issuecomment-7531448337).
 
   Every request is repository-visible and current-head-bound. **Put the request marker in the SAME
   disclosed comment as the trigger** — `<!-- review-request-head: <full headRefOid> provider=<cr|codex> -->` —
