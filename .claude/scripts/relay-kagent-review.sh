@@ -16,8 +16,8 @@ repo=devantler-tech/monorepo
 repo_id=786274843
 owner_id=26203420
 [[ ${GITHUB_REPOSITORY:-} == "$repo" && ${GITHUB_REF:-} == refs/heads/main &&
-   ${GITHUB_REF_PROTECTED:-} == true && ${GITHUB_EVENT_NAME:-} == repository_dispatch &&
-   ${GITHUB_RUN_ATTEMPT:-} == 1 ]] || skip dispatch
+  ${GITHUB_REF_PROTECTED:-} == true && ${GITHUB_EVENT_NAME:-} == repository_dispatch &&
+  ${GITHUB_RUN_ATTEMPT:-} == 1 ]] || skip dispatch
 [[ -r ${GITHUB_EVENT_PATH:-} ]] || unknown event
 
 if envelope=$(jq -ser --arg repo "$repo" --argjson repo_id "$repo_id" '
@@ -47,7 +47,7 @@ IFS=$'\t' read -r number comment_id sender_id sender_login <<<"$envelope"
 github() { gh api --hostname github.com "$@"; }
 source_comment=$(github "repos/$repo/issues/comments/$comment_id") || unknown request-comment
 if request=$(jq -ser --arg issue "https://api.github.com/repos/$repo/issues/$number" \
-    --argjson id "$comment_id" --argjson sender "$sender_id" --arg login "$sender_login" '
+  --argjson id "$comment_id" --argjson sender "$sender_id" --arg login "$sender_login" '
     def instant: type == "string" and ((try (fromdateiso8601 | todateiso8601) catch null) == .);
     if length != 1 then error("incomplete comment response") else .[0] end
     | if type != "object" or .id != $id or (.issue_url | type != "string" or length == 0) or
@@ -149,7 +149,7 @@ locked_at=$(jq -ser --arg sha "$lock_sha" --arg head "$head" --arg provider "$pr
 posted_at=$(jq -nr --arg time "$created_at" '$time|fromdateiso8601') || unknown timestamp
 now=$(date -u +%s)
 [[ "$locked_at" =~ ^[1-9][0-9]{8,10}$ ]] || unknown lock
-(( locked_at <= posted_at && posted_at <= now && now - locked_at < 1800 )) || skip lock-expired
+((locked_at <= posted_at && posted_at <= now && now - locked_at < 1800)) || skip lock-expired
 
 pages() {
   github --method GET --paginate --slurp "$1" -f per_page=100 |
@@ -211,13 +211,13 @@ review_status=0
 review_record=$(bash "$here/review-no-gate-guard.sh" --input - --head "$head" --provider "$provider" \
   <<<"$review_input") || review_status=$?
 case "$review_status" in
-  0) ;;
-  1)
-    if grep -Fq "REVIEWED $provider@$head GREEN " <<<"$review_record"; then skip review-record; fi
-    # Allow a fresh round only after a disclosed, same-head resolution by the
-    # requesting App or the maintainer. The guard still checks later reviews.
-    round_start=$(jq -r --arg head "$head" --arg provider "$provider" --arg created "$created_at" \
-      --argjson sender "$sender_id" --arg login "$sender_login" --argjson owner "$owner_id" '
+0) ;;
+1)
+  if grep -Fq "REVIEWED $provider@$head GREEN " <<<"$review_record"; then skip review-record; fi
+  # Allow a fresh round only after a disclosed, same-head resolution by the
+  # requesting App or the maintainer. The guard still checks later reviews.
+  round_start=$(jq -r --arg head "$head" --arg provider "$provider" --arg created "$created_at" \
+    --argjson sender "$sender_id" --arg login "$sender_login" --argjson owner "$owner_id" '
       [.[] | select((.user.id == $sender and .user.login == $login and .user.type == "Bot") or
           (.user.id == $owner and .user.login == "devantler" and .user.type == "User"))
         | select(.created_at == .updated_at and .created_at < $created)
@@ -228,17 +228,17 @@ case "$review_status" in
           any($lines[2:][]; test("[^[:space:]]")))
         | .created_at] | max // ""
     ' <<<"$comments" 2>/dev/null) || unknown 'review record'
-    [[ -n "$round_start" ]] || skip review-record
-    review_status=0
-    bash "$here/review-no-gate-guard.sh" --input - --head "$head" --provider "$provider" \
-      --round-start "$round_start" <<<"$review_input" >/dev/null || review_status=$?
-    case "$review_status" in
-      0) ;;
-      1) skip review-record ;;
-      *) unknown 'review record' ;;
-    esac
-    ;;
+  [[ -n "$round_start" ]] || skip review-record
+  review_status=0
+  bash "$here/review-no-gate-guard.sh" --input - --head "$head" --provider "$provider" \
+    --round-start "$round_start" <<<"$review_input" >/dev/null || review_status=$?
+  case "$review_status" in
+  0) ;;
+  1) skip review-record ;;
   *) unknown 'review record' ;;
+  esac
+  ;;
+*) unknown 'review record' ;;
 esac
 
 [[ ${KAGENT_REVIEW_WRITER:-} =~ ^github_pat_[A-Za-z0-9_]+$ ]] || skip writer-unavailable
@@ -247,7 +247,7 @@ GH_TOKEN="$KAGENT_REVIEW_WRITER" github user |
   unknown writer
 require_eligible_pull_request head-moved
 now=$(date -u +%s)
-(( now - locked_at < 1800 )) || skip lock-expired
+((now - locked_at < 1800)) || skip lock-expired
 
 body=$(bash "$here/review-request-comment.sh" --provider "$provider" --head "$head" --relay-source "$comment_id") ||
   unknown request-format
@@ -255,7 +255,7 @@ delivered=$(jq -n --arg body "$body" '{body:$body}' |
   GH_TOKEN="$KAGENT_REVIEW_WRITER" github --method POST "repos/$repo/issues/$number/comments" --input -) ||
   unknown delivery
 if ! jq -es --arg body "$body" --arg issue "https://api.github.com/repos/$repo/issues/$number" \
-    --argjson owner_id "$owner_id" 'length == 1 and (.[0] |
+  --argjson owner_id "$owner_id" 'length == 1 and (.[0] |
       (.id | type == "number" and . > 0 and . == floor) and .body == $body and .issue_url == $issue and
       .user.id == $owner_id and .user.login == "devantler" and .user.type == "User")' \
   <<<"$delivered" >/dev/null 2>&1; then

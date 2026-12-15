@@ -34,7 +34,10 @@ trap on_test_exit EXIT
 
 failures=0
 pass() { printf 'ok   — %s\n' "$1"; }
-fail() { printf 'FAIL — %s\n' "$1"; failures=$((failures + 1)); }
+fail() {
+  printf 'FAIL — %s\n' "$1"
+  failures=$((failures + 1))
+}
 check() { if [[ "$2" == "$3" ]]; then pass "$1"; else fail "$1 (expected '$2', got '$3')"; fi; }
 
 bare="$tmp/remote.git"
@@ -85,8 +88,10 @@ run() { # <args…> — sets out and rc
 }
 
 # --- dry-run deletes nothing -------------------------------------------------
-t1="$(new_tip 1)"; echo closed >"$tmp/state/1"
-t2="$(new_tip 2)"; echo open >"$tmp/state/2"
+t1="$(new_tip 1)"
+echo closed >"$tmp/state/1"
+t2="$(new_tip 2)"
+echo open >"$tmp/state/2"
 run
 check "dry-run exit 0" 0 "$rc"
 check "dry-run reports the closed tip" 1 "$(grep -c "^WOULD-REMOVE 1 closed $t1$" <<<"$out")"
@@ -100,7 +105,7 @@ check "open tip kept" "$t2" "$(remote_tip 2)"
 check "open tip reported" 1 "$(grep -c '^KEEP 2 open$' <<<"$out")"
 
 # --- an unreadable issue is never read as closed -----------------------------
-t3="$(new_tip 3)"   # no state file → the fake gh fails
+t3="$(new_tip 3)" # no state file → the fake gh fails
 run --apply
 check "failed read exits 2" 2 "$rc"
 check "failed-read tip kept" "$t3" "$(remote_tip 3)"
@@ -108,14 +113,16 @@ check "failed read reported" 1 "$(grep -c '^UNKNOWN 3 issue read failed$' <<<"$o
 git -C "$work" push --quiet origin ":refs/heads/agent-claim/3"
 
 # --- an unexpected state is never read as closed -----------------------------
-t4="$(new_tip 4)"; echo "" >"$tmp/state/4"
+t4="$(new_tip 4)"
+echo "" >"$tmp/state/4"
 run --apply
 check "unexpected state exits 2" 2 "$rc"
 check "unexpected-state tip kept" "$t4" "$(remote_tip 4)"
 git -C "$work" push --quiet origin ":refs/heads/agent-claim/4"
 
 # --- a tip re-acquired after the read survives (compare-and-swap) ------------
-t5="$(new_tip 5)"; echo closed >"$tmp/state/5"
+t5="$(new_tip 5)"
+echo closed >"$tmp/state/5"
 run --apply
 check "raced removal exits 1" 1 "$rc"
 check "raced removal reported" 1 "$(grep -c "^RACED 5 $t5$" <<<"$out")"
@@ -129,7 +136,8 @@ out="$("$tool" --repo devantler-tech/example --repo-dir "$work" --remote nowhere
 check "failed listing exits 2" 2 "$rc"
 
 # --- --repo must name the repository the tips live in --------------------------
-t6="$(new_tip 6)"; echo closed >"$tmp/state/6"
+t6="$(new_tip 6)"
+echo closed >"$tmp/state/6"
 rc=0
 out="$("$tool" --repo devantler-tech/other --repo-dir "$work" --apply 2>&1)" || rc=$?
 check "mismatched --repo exits 2" 2 "$rc"
@@ -142,7 +150,8 @@ check "matching --repo removes the closed tip" "" "$(remote_tip 6)"
 # url.*.pushInsteadOf) would judge one repository's tips and delete another's.
 other="$tmp/other.git"
 git init --quiet --bare "$other"
-t7="$(new_tip 7)"; echo closed >"$tmp/state/7"
+t7="$(new_tip 7)"
+echo closed >"$tmp/state/7"
 git -C "$work" config remote.origin.pushurl "$other"
 rc=0
 out="$("$tool" --repo devantler-tech/example --repo-dir "$work" --apply 2>&1)" || rc=$?
@@ -165,7 +174,8 @@ run --apply
 check "matching push destination removes the closed tip" "" "$(remote_tip 7)"
 
 # --- a non-GitHub effective URL has no identity unless explicitly vouched for --
-t8="$(new_tip 8)"; echo closed >"$tmp/state/8"
+t8="$(new_tip 8)"
+echo closed >"$tmp/state/8"
 rc=0
 out="$(env -u AGENT_CLAIM_SWEEP_TRUSTED_REMOTE "$tool" --repo devantler-tech/example --repo-dir "$work" --apply 2>&1)" || rc=$?
 check "unvouched local target exits 2" 2 "$rc"

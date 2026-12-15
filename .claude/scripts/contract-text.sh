@@ -20,16 +20,35 @@ mode=text
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 while [ $# -gt 0 ]; do
   case "$1" in
-    --files) mode=files; shift ;;
-    --root) [ $# -ge 2 ] || { echo "contract-text: --root needs a value" >&2; exit 2; }; root="$2"; shift 2 ;;
-    *) echo "usage: contract-text.sh [--files] [--root <repo-root>]" >&2; exit 2 ;;
+  --files)
+    mode=files
+    shift
+    ;;
+  --root)
+    [ $# -ge 2 ] || {
+      echo "contract-text: --root needs a value" >&2
+      exit 2
+    }
+    root="$2"
+    shift 2
+    ;;
+  *)
+    echo "usage: contract-text.sh [--files] [--root <repo-root>]" >&2
+    exit 2
+    ;;
   esac
 done
 
 agents="$root/AGENTS.md"
 guides_dir="$root/.claude/guides"
-[ -r "$agents" ] || { echo "contract-text: cannot read $agents" >&2; exit 2; }
-[ -d "$guides_dir" ] || { echo "contract-text: no guides directory at $guides_dir" >&2; exit 2; }
+[ -r "$agents" ] || {
+  echo "contract-text: cannot read $agents" >&2
+  exit 2
+}
+[ -d "$guides_dir" ] || {
+  echo "contract-text: no guides directory at $guides_dir" >&2
+  exit 2
+}
 
 # Guides named by the index, in order: every `.claude/guides/<name>.md` link inside the
 # "## Agent guides" section, first occurrence only.
@@ -45,17 +64,26 @@ indexed="$(awk '
     }
   }
 ' "$agents")"
-[ -n "$indexed" ] || { echo "contract-text: AGENTS.md has no '## Agent guides' index linking .claude/guides/" >&2; exit 2; }
+[ -n "$indexed" ] || {
+  echo "contract-text: AGENTS.md has no '## Agent guides' index linking .claude/guides/" >&2
+  exit 2
+}
 
 problems=0
 while IFS= read -r path; do
-  [ -r "$root/$path" ] || { echo "contract-text: indexed guide is missing: $path" >&2; problems=1; }
+  [ -r "$root/$path" ] || {
+    echo "contract-text: indexed guide is missing: $path" >&2
+    problems=1
+  }
 done <<<"$indexed"
 for file in "$guides_dir"/*.md; do
   [ -e "$file" ] || continue
   path=".claude/guides/$(basename "$file")"
   grep -Fxq "$path" <<<"$indexed" ||
-    { echo "contract-text: guide is not in the AGENTS.md index, so no agent will find it: $path" >&2; problems=1; }
+    {
+      echo "contract-text: guide is not in the AGENTS.md index, so no agent will find it: $path" >&2
+      problems=1
+    }
 done
 [ "$problems" -eq 0 ] || exit 2
 

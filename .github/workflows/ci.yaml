@@ -110,10 +110,11 @@ jobs:
               # job's own wiring still runs the guards it gates.
               - '.github/workflows/ci.yaml'
             bash-parse-guard:
-              # The sweep parses every tracked .sh/.bash file, so any change to
+              # The sweep parses every tracked shell script or library, so any change to
               # one must run it.
               - '**/*.sh'
               - '**/*.bash'
+              - '**/*.shlib'
               # Self-gate on the workflow too, so a change that breaks this
               # job's own wiring still runs the test it gates.
               - '.github/workflows/ci.yaml'
@@ -1232,7 +1233,7 @@ jobs:
   # No checkout or candidate code receives this narrowly scoped token.
   workflow-startup:
     name: Check workflow startup
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     needs:
       - affected-plan
@@ -1244,7 +1245,7 @@ jobs:
       actions: read
     steps:
       - name: Inspect workflow startup metadata
-        uses: devantler-tech/.github/actions/aggregate-job-checks@c397bbc3bee9ec3fc5c87570ec957664f2a39df9 # v26.10.3
+        uses: devantler-tech/.github/actions/aggregate-job-checks@3584c9fc7bcc8e16ee9127a336a25789e53c1f3e # v26.12.11
         with:
           check-name: Workflow startup snapshot
           check-workflow-startup: "true"
@@ -1291,6 +1292,7 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           SHARD: ${{ matrix.shard }}
+          AGENT_TELEMETRY_TEST_WORKERS: "4"
         run: |
           if [ "${SHARD}" -eq 0 ]; then
             echo 'No affected test suites on either OS'
@@ -1303,7 +1305,7 @@ jobs:
 
   status:
     name: "CI - Required Checks"
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     if: always()
     needs:
       - affected-plan
@@ -1334,7 +1336,7 @@ jobs:
     permissions: {}
     steps:
       - name: Check job results
-        uses: devantler-tech/.github/actions/aggregate-job-checks@c397bbc3bee9ec3fc5c87570ec957664f2a39df9 # v26.10.3
+        uses: devantler-tech/.github/actions/aggregate-job-checks@3584c9fc7bcc8e16ee9127a336a25789e53c1f3e # v26.12.11
         with:
           job-results: >-
             ${{ needs.affected-plan.result }}

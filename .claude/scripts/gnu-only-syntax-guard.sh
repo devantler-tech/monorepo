@@ -34,7 +34,7 @@
 # GNU (for example a Linux-only CI step). Only a real comment counts, never quoted data.
 #
 # Usage: gnu-only-syntax-guard.sh [FILE...]
-#   With no FILE, scans every bash-shebanged .claude/scripts/*.sh except this guard and its test,
+#   With no FILE, scans Bash scripts and libraries in .claude/scripts, except this guard and its test,
 #   whose fixtures contain the flagged constructs on purpose.
 # Exit: 0 no finding, 1 findings (one `path:line: rule: text` each), 2 unknown (usage error, an
 # unreadable, empty or unterminated file, nothing to scan, or any abort before the scan finished).
@@ -64,26 +64,26 @@ unknown() {
 files=()
 if [[ $# -gt 0 ]]; then
   case "$1" in
-    -h | --help)
-      sed -n '2,39p' "${BASH_SOURCE[0]}"
-      gnu_only_guard_finished=1
-      exit 0
-      ;;
-    -*) unknown "unknown option: $1" ;;
+  -h | --help)
+    sed -n '2,39p' "${BASH_SOURCE[0]}"
+    gnu_only_guard_finished=1
+    exit 0
+    ;;
+  -*) unknown "unknown option: $1" ;;
   esac
   files=("$@")
 else
-  for f in "$script_dir"/*.sh; do
+  for f in "$script_dir"/*.sh "$script_dir"/*.shlib; do
     [[ -e "$f" ]] || continue
     case "$(basename "$f")" in
-      gnu-only-syntax-guard.sh | gnu-only-syntax-guard.test.sh) continue ;;
+    gnu-only-syntax-guard.sh | gnu-only-syntax-guard.test.sh) continue ;;
     esac
     # A candidate that cannot be read might be a bash script with a finding: never skip it.
     [[ -f "$f" && -r "$f" ]] || unknown "cannot read $f"
     first_line=""
     IFS= read -r first_line <"$f" || [[ -n "$first_line" ]] || unknown "cannot read a shebang from $f"
     case "$first_line" in
-      '#!'*bash*) files+=("$f") ;;
+    '#!'*bash*) files+=("$f") ;;
     esac
   done
 fi
@@ -99,8 +99,8 @@ for f in "${files[@]}"; do
   [[ -s "$f" ]] || unknown "$f is empty — nothing was examined"
   # awk reads an operand shaped like `name=value` as an assignment, not a file; `./` prevents that.
   case "$f" in
-    /*) operands+=("$f") ;;
-    *) operands+=("./$f") ;;
+  /*) operands+=("$f") ;;
+  *) operands+=("./$f") ;;
   esac
 done
 
@@ -376,11 +376,11 @@ scanned=0
 findings=""
 while IFS= read -r row; do
   case "$row" in
-    S$'\t'*) scanned=$((scanned + 1)) ;;
-    F$'\t'*) findings+="${row#F$'\t'}"$'\n' ;;
-    U$'\t'*) unknown "${row#U$'\t'}" ;;
-    '') ;;
-    *) unknown "unexpected scanner output: $row" ;;
+  S$'\t'*) scanned=$((scanned + 1)) ;;
+  F$'\t'*) findings+="${row#F$'\t'}"$'\n' ;;
+  U$'\t'*) unknown "${row#U$'\t'}" ;;
+  '') ;;
+  *) unknown "unexpected scanner output: $row" ;;
   esac
 done <<<"$scan"
 [[ $scanned -eq ${#operands[@]} ]] ||

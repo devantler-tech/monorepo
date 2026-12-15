@@ -90,13 +90,11 @@ Record the numbers with their window. A figure without its window cannot be tren
 
 Sort each candidate into exactly one bucket — the bucket determines whether it is even allowed:
 
-| Bucket | Test | Allowed? |
-|---|---|---|
-| **Waste** | removing it costs the maintainer *nothing he would notice* | ✅ propose |
-| **Rate** | identical capability, lower unit price | ✅ propose |
-| **Rightsizing** | provisioned far above *measured* usage, with headroom kept | ✅ propose |
-| **Non-want** | he no longer wants the outcome | ⚠️ **ask** — never assume |
-| **Downgrade** | saving comes from less of something wanted | 🔴 **reject — do not surface** |
+- **Waste** — removing it costs the maintainer *nothing he would notice*. ✅ propose.
+- **Rate** — identical capability, lower unit price. ✅ propose.
+- **Rightsizing** — provisioned far above *measured* usage, with headroom kept. ✅ propose.
+- **Non-want** — he no longer wants the outcome. ⚠️ **ask** — never assume.
+- **Downgrade** — saving comes from less of something wanted. 🔴 **reject — do not surface**.
 
 Rank the allowed ones by **annualised value × confidence**, and prefer the reversible one when two are
 close. Then, for each, ask:
@@ -130,13 +128,13 @@ a consideration folded into the ranking.
 
 ## 5. Act — route by kind
 
-| Kind of change | Where | How |
-|---|---|---|
-| Manifest / config / node shape | `platform` (or the owning repo) | draft PR, normal GitOps path |
-| Measurement or tooling fix | monorepo | draft PR |
-| Needs decomposition | owning repo | well-formed issue, boarded |
-| **Financial action** (buy, cancel, change plan, add credits, commit) | **the private channel in *Spend contract*** | ask; **never execute** |
-| **Decision only he can make** (still wanted? floor change?) | **the private channel in *Spend contract*** | ask |
+| Kind of change                                                       | Where                                       | How                          |
+|----------------------------------------------------------------------|---------------------------------------------|------------------------------|
+| Manifest / config / node shape                                       | `platform` (or the owning repo)             | draft PR, normal GitOps path |
+| Measurement or tooling fix                                           | monorepo                                    | draft PR                     |
+| Needs decomposition                                                  | owning repo                                 | well-formed issue, boarded   |
+| **Financial action** (buy, cancel, change plan, add credits, commit) | **the private channel in *Spend contract*** | ask; **never execute**       |
+| **Decision only he can make** (still wanted? floor change?)          | **the private channel in *Spend contract*** | ask                          |
 
 ⚠️ **That destination is currently UNRESOLVED, and that makes this half of the step DEFAULT-OFF.**
 The only Slack channel in the workspace is public, and financial detail must never go there. So while

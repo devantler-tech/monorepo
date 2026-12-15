@@ -39,7 +39,10 @@ on_exit() {
 }
 trap on_exit EXIT
 "${repo_root}/.claude/scripts/contract-text.sh" >"${constitution}" ||
-  { echo "portfolio surveyor contract: FAIL — cannot assemble the agent contract" >&2; exit 1; }
+  {
+    echo "portfolio surveyor contract: FAIL — cannot assemble the agent contract" >&2
+    exit 1
+  }
 maintenance_skill="${repo_root}/.claude/skills/portfolio-maintenance/SKILL.md"
 monorepo_skill="${repo_root}/.claude/skills/products/monorepo/SKILL.md"
 product_engineering_skill="${repo_root}/.claude/skills/product-engineering/SKILL.md"
@@ -75,7 +78,7 @@ grep -Fq 'The bare logins `botantler-1` and `botantler-2` and lookalikes are not
 ! grep -Fq '`ksail-bot[bot]`' "${repo_root}/AGENTS.md" ||
   fail "root execution trust still names the deleted ksail-bot App"
 
-if ! portfolio_surveyor_filter="$(\
+if ! portfolio_surveyor_filter="$(
   awk '
     /^            portfolio-surveyor:/ { inblock = 1; found_start = 1; next }
     inblock && /^            [a-z0-9-]+:/ { found_end = 1; exit }
@@ -150,7 +153,7 @@ mapped_product_cards="$({
   awk -F '|' '
     /^## Portfolio map$/ { in_map = 1; next }
     /^## Stack map$/ { exit }
-    in_map && /^\|/ {
+    in_map {
       if ($0 ~ /\*\*archived /) next
       if (match($0, /\[product card\]\(\.?\/?\.claude\/skills\/products\/([^\/]+)\/SKILL\.md\)/)) {
         match_str = substr($0, RSTART, RLENGTH)
@@ -159,6 +162,7 @@ mapped_product_cards="$({
         print match_str
         next
       }
+      if ($0 !~ /^\|/) next
       repo = $3
       gsub(/^ +| +$/, "", repo)
       if (repo ~ /^`devantler-tech\/[^`]+`/) {
@@ -166,7 +170,9 @@ mapped_product_cards="$({
         sub(/`.*/, "", repo)
         if (repo == ".github") next
         if (repo == "actions") { print "github-actions"; next }
-        if (repo == "agent-plugins") { print "agent-plugins"; next }
+        if (repo ~ /^(agent-plugins|setup-agent-skills-action|update-agent-skills-action|guard-installed-skill-edits-action)$/) {
+          print "agent-plugins"; next
+        }
         if (repo ~ /-template$/) { print "templates"; next }
         if (repo == "wedding-app" || repo == "ascoachingogvaner" || repo == "unifi") { print "applications"; next }
         print repo
@@ -297,8 +303,8 @@ require_trust_rule() {
   section="$(trust_section "$1" "$2")"
   [[ -n "${section}" ]] || fail "$1 has no '$2' section, so its botantler rule cannot be checked"
   case "${section}" in
-    *"$3"*) ;;
-    *) fail "the '$2' section of $1 does not name both botantler Apps: missing '$3'" ;;
+  *"$3"*) ;;
+  *) fail "the '$2' section of $1 does not name both botantler Apps: missing '$3'" ;;
   esac
 }
 # shellcheck disable=SC2016
@@ -433,8 +439,8 @@ grep -Fq 'candidate-only `botantler-1[bot]` and `botantler-2[bot]` updater rows'
 surveyor_flat="$(tr '\n' ' ' <"${surveyor}" | tr -s ' ')"
 # shellcheck disable=SC2016
 case "${surveyor_flat}" in
-  *'A `botantler-1[bot]` or `botantler-2[bot]` PR that does not match that shape is simply an ordinary trusted-author PR'*) ;;
-  *) fail "surveyor does not send a non-candidate PR from either botantler App down the ordinary trusted-author path" ;;
+*'A `botantler-1[bot]` or `botantler-2[bot]` PR that does not match that shape is simply an ordinary trusted-author PR'*) ;;
+*) fail "surveyor does not send a non-candidate PR from either botantler App down the ordinary trusted-author path" ;;
 esac
 # The branch/title predicate selects a CLASSIFIER candidate. Letting it also gate whether the row is
 # deepened at all leaves a non-matching botantler PR declared statically reviewable and mergeable
@@ -784,9 +790,9 @@ awk '
   END { if (!seen_start || !seen_end) exit 2; exit found ? 0 : 1 }
 ' "${surveyor}" || status_step_rc=$?
 case "${status_step_rc}" in
-  0) ;;
-  1) fail "surveyor Status field-id step does not say a REST option name is an object read as .name.raw" ;;
-  *) fail "surveyor Status field-id step boundaries not found — cannot check the .name.raw rule" ;;
+0) ;;
+1) fail "surveyor Status field-id step does not say a REST option name is an object read as .name.raw" ;;
+*) fail "surveyor Status field-id step boundaries not found — cannot check the .name.raw rule" ;;
 esac
 # An org-wide PR search that also asks for merge state or checks often comes back as an HTML page
 # (`invalid character '<'`): 38 of the surveyor's 57 such calls failed, 2026-10-16 → 10-22, after the
@@ -810,9 +816,9 @@ heavy_rule_rc() {
 heavy_rc=0
 heavy_rule_rc "${surveyor}" || heavy_rc=$?
 case "${heavy_rc}" in
-  0) ;;
-  1) fail "surveyor PR-enumeration paragraph does not forbid heavy fields in an org-wide search (monorepo#4492)" ;;
-  *) fail "surveyor PR-enumeration paragraph boundaries not found — cannot check the org-wide search rule" ;;
+0) ;;
+1) fail "surveyor PR-enumeration paragraph does not forbid heavy fields in an org-wide search (monorepo#4492)" ;;
+*) fail "surveyor PR-enumeration paragraph boundaries not found — cannot check the org-wide search rule" ;;
 esac
 heavy_mutant="$(mktemp)"
 awk '{ sub(/\*\*Never put merge state, checks,/, "Put merge state, checks,") } { print }' "${surveyor}" >"${heavy_mutant}"
@@ -1013,7 +1019,6 @@ classifier_rc() {
   fi
   return "${rc}"
 }
-
 
 expect_exempt() {
   local name="$1"
@@ -1264,7 +1269,6 @@ expect_not_release_exempt \
   "${ksail_files}" \
   "${ksail_commits}"
 
-
 expect_review_required \
   "agent-plugins skill-only update" \
   "agent-plugins" \
@@ -1346,43 +1350,43 @@ per_skill_args=(agent-plugins app/botantler-1 "${per_skill_branch}" "${per_skill
 # monorepo#4531: the same App now combines generated metadata into one signed follow-up.
 # It must remain review-required (3), including when no desired-state digest changed.
 signed_metadata=$(jq -c --arg sha "$per_skill_head" '
-  .sha=$sha | .message="chore(deps): refresh plugin metadata for synced content"' <<< "$per_skill_sync")
+  .sha=$sha | .message="chore(deps): refresh plugin metadata for synced content"' <<<"$per_skill_sync")
 signed_metadata_commits=$(printf '%s\n' "$per_skill_sync" "$signed_metadata" | per_skill_commits)
-signed_metadata_files=$(jq -c '. + ["plugins/agentic-engineering/CHANGELOG.md"]' <<< "$per_skill_files")
+signed_metadata_files=$(jq -c '. + ["plugins/agentic-engineering/CHANGELOG.md"]' <<<"$per_skill_files")
 expect_review_required "App-signed combined skill metadata requires semantic review" \
   "${per_skill_args[@]}" "$signed_metadata_files" "$signed_metadata_commits"
 expect_review_required "App-signed combined metadata without a moved digest" \
   "${per_skill_args[@]}" \
-  "$(jq -c 'map(select(endswith(".desired-state.json")|not))' <<< "$signed_metadata_files")" \
+  "$(jq -c 'map(select(endswith(".desired-state.json")|not))' <<<"$signed_metadata_files")" \
   "$signed_metadata_commits"
 for field in author_login author_name author_email committer_login committer_name committer_email; do
   expect_review_gated "combined metadata with incorrect $field" \
     "${per_skill_args[@]}" "$signed_metadata_files" \
-    "$(jq -c --arg field "$field" '.[-1][$field]="other"' <<< "$signed_metadata_commits")"
+    "$(jq -c --arg field "$field" '.[-1][$field]="other"' <<<"$signed_metadata_commits")"
 done
 expect_review_gated "unsigned combined metadata" "${per_skill_args[@]}" "$signed_metadata_files" \
-  "$(jq -c '.[-1].verified=false' <<< "$signed_metadata_commits")"
+  "$(jq -c '.[-1].verified=false' <<<"$signed_metadata_commits")"
 expect_review_gated "combined metadata without native signature evidence" "${per_skill_args[@]}" "$signed_metadata_files" \
-  "$(jq -c 'del(.[-1].verified)' <<< "$signed_metadata_commits")"
+  "$(jq -c 'del(.[-1].verified)' <<<"$signed_metadata_commits")"
 expect_review_gated "combined metadata following a legacy unsigned sync" "${per_skill_args[@]}" "$signed_metadata_files" \
-  "$(jq -c --argjson legacy "$(jq -c '.[0]' <<< "$agent_plugins_skills_commits")" \
-    '.[0] |= (. + ($legacy | del(.sha,.message)))' <<< "$signed_metadata_commits" | jq -c 'del(.[0].verified)')"
+  "$(jq -c --argjson legacy "$(jq -c '.[0]' <<<"$agent_plugins_skills_commits")" \
+    '.[0] |= (. + ($legacy | del(.sha,.message)))' <<<"$signed_metadata_commits" | jq -c 'del(.[0].verified)')"
 expect_review_gated "duplicate combined metadata" "${per_skill_args[@]}" "$signed_metadata_files" \
-  "$(jq -c '. + [.[-1]]' <<< "$signed_metadata_commits")"
+  "$(jq -c '. + [.[-1]]' <<<"$signed_metadata_commits")"
 expect_review_gated "combined metadata mixed with a legacy digest" "${per_skill_args[@]}" "$signed_metadata_files" \
-  "$(jq -c --argjson digest "$per_skill_digest" '.[:1]+[$digest]+.[1:]' <<< "$signed_metadata_commits" | with_commit_dates)"
+  "$(jq -c --argjson digest "$per_skill_digest" '.[:1]+[$digest]+.[1:]' <<<"$signed_metadata_commits" | with_commit_dates)"
 expect_review_gated "combined metadata missing release notes" "${per_skill_args[@]}" "$per_skill_files" "$signed_metadata_commits"
 expect_review_gated "combined metadata with unrelated code" "${per_skill_args[@]}" \
-  "$(jq -c '. + ["scripts/unrelated.sh"]' <<< "$signed_metadata_files")" "$signed_metadata_commits"
+  "$(jq -c '. + ["scripts/unrelated.sh"]' <<<"$signed_metadata_files")" "$signed_metadata_commits"
 # monorepo#4928: the bump also writes the plugin's Codex manifest (agent-plugins#685's file set).
 expect_review_required "combined metadata with the plugin's Codex manifest" "${per_skill_args[@]}" \
-  "$(jq -c '. + ["plugins/agentic-engineering/.codex-plugin/plugin.json"]' <<< "$signed_metadata_files")" \
+  "$(jq -c '. + ["plugins/agentic-engineering/.codex-plugin/plugin.json"]' <<<"$signed_metadata_files")" \
   "$signed_metadata_commits"
 expect_review_gated "combined metadata with another plugin's Codex manifest" "${per_skill_args[@]}" \
-  "$(jq -c '. + ["plugins/ksail/.codex-plugin/plugin.json"]' <<< "$signed_metadata_files")" \
+  "$(jq -c '. + ["plugins/ksail/.codex-plugin/plugin.json"]' <<<"$signed_metadata_files")" \
   "$signed_metadata_commits"
 expect_review_gated "combined metadata with a Codex file that is not the manifest" "${per_skill_args[@]}" \
-  "$(jq -c '. + ["plugins/agentic-engineering/.codex-plugin/mcp.json"]' <<< "$signed_metadata_files")" \
+  "$(jq -c '. + ["plugins/agentic-engineering/.codex-plugin/mcp.json"]' <<<"$signed_metadata_files")" \
   "$signed_metadata_commits"
 
 expect_review_required "agent-plugins per-skill update" \
@@ -1794,7 +1798,6 @@ rmdir "${no_jq_path}"
 # repository, so it must reach the same verdict, never a "not exempt" the arms never examined
 # (monorepo#3140).
 expect_exempt "owner-qualified repo" "devantler-tech/platform" "${updater_args[@]:1}" "${platform_signed_commits}" "${allowed_skills_owners}"
-
 
 expect_review_required \
   "KSail App-signed update touching a third-party skill" \
@@ -2567,6 +2570,18 @@ grep -Fq 'shared tip alone is enough' "${surveyor}" ||
 # shellcheck disable=SC2016 # literal ownership-token command in the procedure contract
 grep -Fq '`.claude/scripts/agent-claim.sh retire <issue> "$claim_sha" --repo-dir <product-path>`' "${maintenance_skill}" ||
   fail "the delivery procedure does not retire the exact claim SHA with the repository-qualified helper"
+# Keep the API transport beside the delivery claim commands. The kagent lane cannot use
+# the git transport because its sandbox has no signing key (monorepo#5039).
+delivery_claim_step="$(awk '
+  /^7[.] \*\*Resolve the next issue by the ladder\*\*/ { in_step = 1 }
+  in_step && /^8[.] \*\*Capture new finds as issues\*\*/ { complete = 1; exit }
+  in_step { print }
+  END { if (!complete) exit 1 }
+' "${maintenance_skill}")" ||
+  fail "could not extract the delivery claim step from the portfolio-maintenance skill (#5039)"
+# shellcheck disable=SC2016 # literal backticks in the Markdown instruction
+grep -Fq 'The kagent lane writes `--transport api --repo <owner>/<repo>` in' <<<"${delivery_claim_step}" ||
+  fail "the delivery claim step does not name the kagent lane's API claim transport (#5039)"
 
 # Same-repo PR-body claim filter (#2250) — echoed at every site that tells a run how to decide
 # "no open PR". `-R` scopes the PR *list* to this repo, but a body can still name a foreign
@@ -2622,7 +2637,7 @@ classified=" ${first_shard[*]} "
 second_shard=()
 for candidate in "${stable_queue[@]}"; do
   case "${classified}" in
-    *" ${candidate} "*) continue ;;
+  *" ${candidate} "*) continue ;;
   esac
   second_shard+=("${candidate}")
   [ "${#second_shard[@]}" -eq 8 ] && break
@@ -2796,7 +2811,7 @@ fi
 pr_view_forbidden='reviewThreads merged baseRepository authorAssociation commentsCount isPullRequest isLocked repository isInMergeQueue'
 search_forbidden='reviewThreads merged baseRepository mergedAt headRefName headRefOid headRepository mergeStateStatus reviewDecision statusCheckRollup files commits reviews latestReviews mergeable mergeCommit'
 
-surveyor_flat="$(tr '\n' ' ' < "${surveyor}" | tr -s ' ')"
+surveyor_flat="$(tr '\n' ' ' <"${surveyor}" | tr -s ' ')"
 
 # Emit `<surface>\t<field-list>` for every prescribed command. The gap between
 # the subcommand and its --json list must not contain another `gh `, so a list
@@ -2812,15 +2827,15 @@ json_specs="$(printf '%s' "${surveyor_flat}" | perl -ne '
 while IFS="$(printf '\t')" read -r surface fields; do
   [ -n "${surface}" ] || continue
   case "${surface}" in
-    'pr view'|'issue view') forbidden="${pr_view_forbidden}" ;;
-    'search prs'|'search issues') forbidden="${search_forbidden}" ;;
-    *) continue ;;
+  'pr view' | 'issue view') forbidden="${pr_view_forbidden}" ;;
+  'search prs' | 'search issues') forbidden="${search_forbidden}" ;;
+  *) continue ;;
   esac
   for bad in ${forbidden}; do
     case ",${fields}," in
-      *",${bad},"*)
-        fail "surveyor overlay prescribes 'gh ${surface} --json ${fields}', but '${bad}' is not a valid ${surface} field — it fails at runtime with 'Unknown JSON field' (#2498)"
-        ;;
+    *",${bad},"*)
+      fail "surveyor overlay prescribes 'gh ${surface} --json ${fields}', but '${bad}' is not a valid ${surface} field — it fails at runtime with 'Unknown JSON field' (#2498)"
+      ;;
     esac
   done
 done <<EOF
@@ -3155,7 +3170,6 @@ grep -Fq 'the reminder defers to the user' "${constitution}" ||
 grep -Fq 'never by letting the routine disclosure outrank it' "${constitution}" ||
   fail "AGENTS.md must reject resolving #3157 by flipping marker precedence (#3157)"
 
-
 # The two literals are NOT symmetric, and collapsing them is the P1 Codex caught on #2767: only the
 # interactive literal is decisive. `Generated by the` also appears on maintainer-interactive PRs, so
 # it corroborates the orchestrator's creation record rather than replacing it — the surveyor keeps
@@ -3176,7 +3190,6 @@ grep -Fq 'never grep a bolded form' "${surveyor}" ||
 
 grep -Fq 'Generated **with** [Claude Code]' "${surveyor}" &&
   fail "surveyor must not quote the interactive literal in a bolded form that matches no real body (#2762)"
-
 
 # Both literals use IDENTICAL matching syntax (a structural line, with fenced content NOT suppressed
 # -- see the no-fence-state decision below); only the ownership
@@ -3218,7 +3231,6 @@ grep -Fq 'not** a synonym for the maintainer' "${surveyor}" ||
 
 grep -Fq 'resolves it from its creation record' "${surveyor}" ||
   fail "surveyor must route the \`none\` case to the orchestrator's creation record (#2762)"
-
 
 # NO fenced-block suppression. Six review rounds each found one more container spelling past a fence
 # detector, and a 1029-body portfolio differential (2026-08-11) showed the whole state machine changes
@@ -3338,44 +3350,50 @@ grep -Fq 'TestBodyStartAnchorWouldFail' "${_classifier_test}" ||
 # four-space-indented example markup is read as the real thing.
 ownership_split() {
   local ln="$1" n c
-  OWN_CONTENT=''; OWN_CODE=0
+  OWN_CONTENT=''
+  OWN_CODE=0
   while :; do
     n=0
     while :; do
       c="${ln:0:1}"
       case "${c}" in
-        ' ')  n=$((n + 1)) ;;
-        '	') n=$((n + 4)) ;;
-        *) break ;;
+      ' ') n=$((n + 1)) ;;
+      '	') n=$((n + 4)) ;;
+      *) break ;;
       esac
       ln="${ln:1}"
-      [ "${n}" -ge 4 ] && { OWN_CODE=1; break; }
+      [ "${n}" -ge 4 ] && {
+        OWN_CODE=1
+        break
+      }
     done
     [ "${OWN_CODE}" -eq 1 ] && break
     case "${ln}" in
-      '>'*)
-        ln="${ln#>}"
-        # One space OR tab is the blockquote's own separator. Consuming only the space would leave a
-        # tab to be counted as four columns by the indentation cap, so a tab-separated blockquote
-        # would read as an indented code block and its marker would be MISSED -- the dangerous
-        # direction, since a missed interactive marker makes the maintainer's PR look like ours.
-        case "${ln}" in
-          ' '*|'	'*) ln="${ln:1}" ;;
-        esac
-        continue ;;
-      '-'' '*|'-''	'*|'*'' '*|'*''	'*)
-        # Consume the list marker AND its separator, for the same reason the
-        # blockquote branch above does: leaving a TAB behind lets the next pass
-        # count it as four columns, read the line as an indented code block, and
-        # discard the marker. The fix was applied to `>` and not here, so
-        # `-<tab>🤖 Generated with [Claude Code]` -- a list-wrapped interactive
-        # disclosure -- was classified `routine`, i.e. the maintainer's PR read
-        # as ours. That is the expensive direction, so both branches must agree.
-        ln="${ln:1}"
-        case "${ln}" in
-          ' '*|'	'*) ln="${ln:1}" ;;
-        esac
-        continue ;;
+    '>'*)
+      ln="${ln#>}"
+      # One space OR tab is the blockquote's own separator. Consuming only the space would leave a
+      # tab to be counted as four columns by the indentation cap, so a tab-separated blockquote
+      # would read as an indented code block and its marker would be MISSED -- the dangerous
+      # direction, since a missed interactive marker makes the maintainer's PR look like ours.
+      case "${ln}" in
+      ' '* | '	'*) ln="${ln:1}" ;;
+      esac
+      continue
+      ;;
+    '-'' '* | '-''	'* | '*'' '* | '*''	'*)
+      # Consume the list marker AND its separator, for the same reason the
+      # blockquote branch above does: leaving a TAB behind lets the next pass
+      # count it as four columns, read the line as an indented code block, and
+      # discard the marker. The fix was applied to `>` and not here, so
+      # `-<tab>🤖 Generated with [Claude Code]` -- a list-wrapped interactive
+      # disclosure -- was classified `routine`, i.e. the maintainer's PR read
+      # as ours. That is the expensive direction, so both branches must agree.
+      ln="${ln:1}"
+      case "${ln}" in
+      ' '* | '	'*) ln="${ln:1}" ;;
+      esac
+      continue
+      ;;
     esac
     break
   done
@@ -3400,25 +3418,28 @@ ownership_scan() {
 
     case "${content}" in '🤖'*) content="${content#🤖}" ;; esac
     while [ -n "${content}" ]; do
-      case "${content}" in ' '*|'	'*) content="${content#?}" ;; *) break ;; esac
+      case "${content}" in ' '* | '	'*) content="${content#?}" ;; *) break ;; esac
     done
     case "${content}" in
-      'Generated with [Claude Code]'*) inter=1 ;;
-      'Generated by the'*) routine=1 ;;
+    'Generated with [Claude Code]'*) inter=1 ;;
+    'Generated by the'*) routine=1 ;;
     esac
     # Process substitution, never a pipe: a piped `while` runs in a subshell, so `inter` and
     # `routine` would be set there and discarded, and every body would classify `none`. Measured:
     # a counter incremented in a piped loop reads 0 afterwards and 2 through process substitution.
   done < <(printf '%s\n' "${body}")
-  OWN_INTER="${inter}"; OWN_ROUTINE="${routine}"
+  OWN_INTER="${inter}"
+  OWN_ROUTINE="${routine}"
 }
 
 ownership_fixture() {
   ownership_scan "$1"
   # `interactive` wins ties: reading the maintainer's PR as ours licenses an unrequested mutation,
   # while the reverse merely parks one of ours until a human looks.
-  if [ "${OWN_INTER}" -eq 1 ]; then printf 'interactive\n'
-  elif [ "${OWN_ROUTINE}" -eq 1 ]; then printf 'routine\n'
+  if [ "${OWN_INTER}" -eq 1 ]; then
+    printf 'interactive\n'
+  elif [ "${OWN_ROUTINE}" -eq 1 ]; then
+    printf 'routine\n'
   else printf 'none\n'; fi
 }
 
@@ -3432,12 +3453,12 @@ INTER_LINE='> \xf0\x9f\xa4\x96 Generated with [Claude Code](https://claude.com/c
 
 expect_class interactive "${INTER_LINE}" 'leading marker line (#2985 shape)'
 expect_class interactive "text\n\xf0\x9f\xa4\x96 Generated with [Claude Code](https://x)" 'trailing marker line (#3034 shape)'
-expect_class routine     "### Motivation\n\n- ${ROUTINE_LINE}" 'disclosure under the org template heading'
-expect_class routine     "${ROUTINE_LINE}\n\nbody" 'canonical routine disclosure'
-expect_class none        'no marker at all here' 'unmarked body'
+expect_class routine "### Motivation\n\n- ${ROUTINE_LINE}" 'disclosure under the org template heading'
+expect_class routine "${ROUTINE_LINE}\n\nbody" 'canonical routine disclosure'
+expect_class none 'no marker at all here' 'unmarked body'
 # the false-positive shape this PR closed: a bare substring match reads prose ABOUT the convention as
 # a disclosure, so a PR discussing it parks itself HANDS-OFF forever. Line structure is what fixes it.
-expect_class routine     "${ROUTINE_LINE}\n\nwe match Generated with [Claude Code] inline" 'marker quoted mid-sentence must NOT win'
+expect_class routine "${ROUTINE_LINE}\n\nwe match Generated with [Claude Code] inline" 'marker quoted mid-sentence must NOT win'
 
 # `interactive wins` is the fail-safe for a body carrying BOTH markers. No live PR carries both, so it
 # is LATENT — which is exactly why it needs a fixture: nothing else fails if it is removed. Without
@@ -3450,8 +3471,8 @@ expect_class interactive "${INTER_LINE}\n\n${ROUTINE_LINE}" 'both markers, inter
 # Markdown-bold text is NOT a marker line. `[\s>*\-]*` accepted `**` as a prefix, so a bolded literal
 # in ordinary prose classified as a disclosure — the same false-positive family as the mid-sentence
 # and fenced cases, and the reason the contract says the literals carry no emphasis (CodeRabbit).
-expect_class none    '**Generated with [Claude Code](https://x)**' 'BOLD interactive text is not a marker'
-expect_class none    '**Generated by the Agentic Engineer**'       'BOLD routine text is not a marker'
+expect_class none '**Generated with [Claude Code](https://x)**' 'BOLD interactive text is not a marker'
+expect_class none '**Generated by the Agentic Engineer**' 'BOLD routine text is not a marker'
 
 # THE ACCEPTED COST, pinned deliberately so a later round cannot read it as a bug and "fix" it. With
 # no fence state, a body that FENCES an example of the interactive literal classifies `interactive`
@@ -3501,13 +3522,13 @@ echo "portfolio surveyor contract: all assertions passed"
 # All four share one shape: a takeover decision resting on a value that is either unreadable, not
 # actually fetched, or produced by the acting run itself. Each is pinned in the surface that has to
 # carry it, and each fails on its own.
-constitution_flat="$(tr '\n' ' ' < "${constitution}" | tr -s ' ')"
+constitution_flat="$(tr '\n' ' ' <"${constitution}" | tr -s ' ')"
 
 # (1) The acting lane's own push must not read as a rival. Pin BOTH halves: the table row's exclusion,
 #     and the survey field that makes it applicable without re-deriving the lane.
 case "${constitution_flat}" in
-  *'within the last **~2h**, **by anyone but you**'*) ;;
-  *) fail "AGENTS.md active-work row still counts the acting lane's own push as someone else's" ;;
+*'within the last **~2h**, **by anyone but you**'*) ;;
+*) fail "AGENTS.md active-work row still counts the acting lane's own push as someone else's" ;;
 esac
 #     The lane ALONE is not enough: it names a namespace shared with the Agent Improver, which is the
 #     very case (2) below says must stay live. The consumer's rule is a match on branch and sha, so
@@ -3533,8 +3554,8 @@ if [ "${active_templates}" -ne "${active_with_identity}" ]; then
   fail "an active= template omits the branch+sha identity (${active_with_identity}/${active_templates} carry it), so the consumer cannot attribute a push to its own run"
 fi
 case "${surveyor_flat}" in
-  *'The branch and sha are part of the SIGNAL, not left to be cross-referenced'*) ;;
-  *) fail "the surveyor does not state that the push identity travels in the signal itself" ;;
+*'The branch and sha are part of the SIGNAL, not left to be cross-referenced'*) ;;
+*) fail "the surveyor does not state that the push identity travels in the signal itself" ;;
 esac
 #     NEGATIVE assertion: the retired lane-plus-creation-record discount must not survive alongside
 #     the branch+sha rule. Carrying both is worse than carrying only the old one, because a consumer
@@ -3551,23 +3572,24 @@ for retired_grant in \
   'authorises discounting' \
   'authorizes discounting'; do
   case "${surveyor_flat}" in
-    *"${retired_grant}"*)
-      fail "the retired namespace-plus-creation-record discount is still authorised alongside the branch+sha rule (matched: ${retired_grant})" ;;
+  *"${retired_grant}"*)
+    fail "the retired namespace-plus-creation-record discount is still authorised alongside the branch+sha rule (matched: ${retired_grant})"
+    ;;
   esac
 done
 #     The positive binding above is the real protection: this negative is defence-in-depth and cannot
 #     be made reword-proof by enumeration, which is why the discount condition is also asserted
 #     positively below.
 case "${surveyor_flat}" in
-  *'only when that exact branch and sha are ones THIS RUN pushed'*) ;;
-  *) fail "the surveyor does not scope the discount to what this run actually pushed" ;;
+*'only when that exact branch and sha are ones THIS RUN pushed'*) ;;
+*) fail "the surveyor does not scope the discount to what this run actually pushed" ;;
 esac
 
 # (2) `pushed:unknown` must be defined AND expiring — live-forever parks the PR, idle authorises a
 #     takeover on data the survey admits it could not read.
 case "${surveyor_flat}" in
-  *'counts as LIVE while the PR'*'own newest observable timestamp (`updatedAt`) is inside the ~2h window, and stops counting once that elapses'*) ;;
-  *) fail "the surveyor leaves pushed:unknown without an expiring ownership meaning" ;;
+*'counts as LIVE while the PR'*'own newest observable timestamp (`updatedAt`) is inside the ~2h window, and stops counting once that elapses'*) ;;
+*) fail "the surveyor leaves pushed:unknown without an expiring ownership meaning" ;;
 esac
 
 # (3) A thread-only human reply must be read from the FLAT REST surface. Nesting `comments` inside the
@@ -3575,73 +3597,73 @@ esac
 #     comments silently drops its newest — exactly where a live human reply sits. A bounded `first:`/
 #     `last:` window has the same hole one size along, so the fix is the surface, not the page size.
 case "${surveyor_flat}" in
-  *'repos/<owner>/<repo>/pulls/<n>/comments" --paginate'*) ;;
-  *) fail "the surveyor does not read thread replies from the flat, fully-drainable REST surface" ;;
+*'repos/<owner>/<repo>/pulls/<n>/comments" --paginate'*) ;;
+*) fail "the surveyor does not read thread replies from the flat, fully-drainable REST surface" ;;
 esac
 case "${surveyor_flat}" in
-  *'GraphQL paginates a nested connection **per thread**'*) ;;
-  *) fail "the surveyor does not record why nesting the comments connection is unsafe" ;;
+*'GraphQL paginates a nested connection **per thread**'*) ;;
+*) fail "the surveyor does not record why nesting the comments connection is unsafe" ;;
 esac
 # ...and the SECOND consumer of that query. Narrowing the GraphQL thread query to `isResolved` broke
 # the candidate-maintainer-comment path, which still said to take thread replies from it — recreating
 # the same incomplete-data condition one section over. That path is the maintainer's control channel,
 # so a dropped reply is direction never acted on, not merely a delayed takeover.
 case "${surveyor_flat}" in
-  *'gh api "repos/devantler-tech/<repo>/pulls/<n>/comments" --paginate'*) ;;
-  *) fail "the candidate-comment path does not read thread replies from the flat REST endpoint" ;;
+*'gh api "repos/devantler-tech/<repo>/pulls/<n>/comments" --paginate'*) ;;
+*) fail "the candidate-comment path does not read thread replies from the flat REST endpoint" ;;
 esac
 case "${surveyor_flat}" in
-  *'Both other reads remain required — a maintainer steer can live in any of the three'*) ;;
-  *) fail "the candidate-comment path does not require ALL THREE candidate-comment surfaces" ;;
+*'Both other reads remain required — a maintainer steer can live in any of the three'*) ;;
+*) fail "the candidate-comment path does not require ALL THREE candidate-comment surfaces" ;;
 esac
 
 # (4) `nothing_on_fire: true` alongside undeepened PRs asserts health the survey never measured.
 case "${surveyor_flat}" in
-  *'nothing_on_fire: <true|false|unknown>'*) ;;
-  *) fail "the digest cannot express an unassessed portfolio" ;;
+*'nothing_on_fire: <true|false|unknown>'*) ;;
+*) fail "the digest cannot express an unassessed portfolio" ;;
 esac
 case "${surveyor_flat}" in
-  *'false for a known CI/PR fire or any mandatory-query failure except the step-4 classifier'*'unknown for classifier-only failure with no known fire'*'`NOT-DEEPENED (budget)`, `NOT-DEEPENED (next-shard)`, or `DISCOVERY-TRUNCATED (prs, 300 cap)` means unassessed fire evidence'*) ;;
-  *) fail "the digest does not preserve classifier-only unknown while keeping known fire, other mandatory failures, and unassessed PR coverage correctly ordered" ;;
+*'false for a known CI/PR fire or any mandatory-query failure except the step-4 classifier'*'unknown for classifier-only failure with no known fire'*'`NOT-DEEPENED (budget)`, `NOT-DEEPENED (next-shard)`, or `DISCOVERY-TRUNCATED (prs, 300 cap)` means unassessed fire evidence'*) ;;
+*) fail "the digest does not preserve classifier-only unknown while keeping known fire, other mandatory failures, and unassessed PR coverage correctly ordered" ;;
 esac
 # A survey that tries to deepen the whole portfolio before returning can spend the complete dispatch
 # on joins and deliver no candidate to the writer. Bound the expensive shard, preserve global UNKNOWN,
 # and make the already-deepened rows explicitly usable instead of treating the remainder as a global
 # mutation lock.
 case "${surveyor_flat}" in
-  *'at most eight actionable PRs per digest'*) ;;
-  *) fail "the surveyor still attempts an unbounded all-PR deepening pass before returning" ;;
+*'at most eight actionable PRs per digest'*) ;;
+*) fail "the surveyor still attempts an unbounded all-PR deepening pass before returning" ;;
 esac
 case "${surveyor_flat}" in
-  *'After eight candidate deepening attempts, whether each join succeeded or failed'*) ;;
-  *) fail "failed joins can still evade the eight-candidate deepening bound" ;;
+*'After eight candidate deepening attempts, whether each join succeeded or failed'*) ;;
+*) fail "failed joins can still evade the eight-candidate deepening bound" ;;
 esac
 case "${surveyor_flat}" in
-  *'NOT-DEEPENED (next-shard)'*) ;;
-  *) fail "the digest cannot distinguish deliberate bounded deferral from API-budget exhaustion" ;;
+*'NOT-DEEPENED (next-shard)'*) ;;
+*) fail "the digest cannot distinguish deliberate bounded deferral from API-budget exhaustion" ;;
 esac
 case "${surveyor_flat}" in
-  *'deepened rows remain candidate-actionable'*) ;;
-  *) fail "the surveyor still lets an incomplete later shard freeze fully joined candidates" ;;
+*'deepened rows remain candidate-actionable'*) ;;
+*) fail "the surveyor still lets an incomplete later shard freeze fully joined candidates" ;;
 esac
 case "${surveyor_flat}" in
-  *'issue descent remains blocked'*) ;;
-  *) fail "the surveyor can descend into issues while the higher-priority PR queue is incomplete" ;;
+*'issue descent remains blocked'*) ;;
+*) fail "the surveyor can descend into issues while the higher-priority PR queue is incomplete" ;;
 esac
 # Truncated discovery is unassessed coverage exactly as an undeepened PR is, so both must drive the
 # health field — but only the PR one. Pinning the issue row's EXCLUSION matters as much: issues are
 # rungs 2-4, so letting them set `unknown` would report a backlog gap as portfolio breakage and pin
 # the ladder at rung 0 on every survey above the cap.
 case "${surveyor_flat}" in
-  *'the issue-truncation row never affects this field'*) ;;
-  *) fail "truncated issue discovery may still drive nothing_on_fire, mislabelling a backlog gap as breakage" ;;
+*'the issue-truncation row never affects this field'*) ;;
+*) fail "truncated issue discovery may still drive nothing_on_fire, mislabelling a backlog gap as breakage" ;;
 esac
 # The rows themselves must exist in the emitted grammar, or the fallback above requires output the
 # digest has no shape for — the same promised-but-unemittable defect this round is closing elsewhere.
 for truncation_row in 'DISCOVERY-TRUNCATED (prs, 300 cap)' 'DISCOVERY-TRUNCATED (issues, 300 cap)'; do
   case "${surveyor_flat}" in
-    *"- ${truncation_row}"*) ;;
-    *) fail "the digest grammar defines no ${truncation_row} row, so truncation cannot be reported" ;;
+  *"- ${truncation_row}"*) ;;
+  *) fail "the digest grammar defines no ${truncation_row} row, so truncation cannot be reported" ;;
   esac
 done
 
@@ -3672,12 +3694,12 @@ fi
 #      true at the same instant, never emitted — is gone. That authorises the takeover the signal
 #      exists to prevent, which is the same defect shape as (6), one level up.
 case "${surveyor_flat}" in
-  *'emit EVERY signal that holds, `+`-joined'*) ;;
-  *) fail "the active= field does not state that every holding signal is emitted, so a one-of encoding can drop a live signal the consumer needed" ;;
+*'emit EVERY signal that holds, `+`-joined'*) ;;
+*) fail "the active= field does not state that every holding signal is emitted, so a one-of encoding can drop a live signal the consumer needed" ;;
 esac
 case "${surveyor_flat}" in
-  *'the consumer discounts some of them'*) ;;
-  *) fail "the active= field does not say the consumer discounts some alternatives, which is why a strongest-only encoding is lossy" ;;
+*'the consumer discounts some of them'*) ;;
+*) fail "the active= field does not say the consumer discounts some alternatives, which is why a strongest-only encoding is lossy" ;;
 esac
 
 # (6b) The deepened read must refresh the two fields that are NOT derivable from the head SHA.
@@ -3692,43 +3714,43 @@ if [ -z "${deepen_read}" ]; then
 fi
 for _field in updatedAt title; do
   case "${deepen_read}" in
-    *",${_field},"*) ;;
-    *) fail "the deepened per-PR read omits ${_field}, so a value that changes without the head SHA is consumed from the stale org-search snapshot" ;;
+  *",${_field},"*) ;;
+  *) fail "the deepened per-PR read omits ${_field}, so a value that changes without the head SHA is consumed from the stale org-search snapshot" ;;
   esac
 done
 case "${surveyor_flat}" in
-  *'SUPERSEDES the org-search value'*) ;;
-  *) fail "the surveyor does not state that deepened fields supersede the org-search snapshot" ;;
+*'SUPERSEDES the org-search value'*) ;;
+*) fail "the surveyor does not state that deepened fields supersede the org-search snapshot" ;;
 esac
 
 # (7) A same-repository branch outside the registered agent namespaces (`deps/agent-skills-update`, a
 #     release branch) had NO legal <lane> value, though those PRs are inside the takeover test.
 case "${surveyor_flat}" in
-  *'`base` for any other same-repository branch'*) ;;
-  *) fail "the surveyor defines no lane token for a same-repo branch outside the agent namespaces, so a trusted-bot push cannot be reported" ;;
+*'`base` for any other same-repository branch'*) ;;
+*) fail "the surveyor defines no lane token for a same-repo branch outside the agent namespaces, so a trusted-bot push cannot be reported" ;;
 esac
 
 # (8) `merge-group:` was unreachable: the queue's checks run on a synthetic ref, so neither
 #     statusCheckRollup nor autoMergeRequest can supply it, and no query was prescribed.
 case "${surveyor_flat}" in
-  *'mergeQueue(branch:"main")'*) ;;
-  *) fail "the surveyor promises a merge-group signal but prescribes no query that can produce it" ;;
+*'mergeQueue(branch:"main")'*) ;;
+*) fail "the surveyor promises a merge-group signal but prescribes no query that can produce it" ;;
 esac
 case "${surveyor_flat}" in
-  *'`autoMergeRequest` stays **`null` while queued**'*) ;;
-  *) fail "the surveyor does not record why autoMergeRequest cannot stand in for the merge-queue read" ;;
+*'`autoMergeRequest` stays **`null` while queued**'*) ;;
+*) fail "the surveyor does not record why autoMergeRequest cannot stand in for the merge-queue read" ;;
 esac
 
 # (9) Truncated discovery must not claim a fire nobody observed. `false` asserts live breakage, which
 #     pins the ladder at rung 0 on every survey while the portfolio sits above the cap; and truncated
 #     ISSUE discovery is lower-rung work that must not touch the health field at all.
 case "${surveyor_flat}" in
-  *'`DISCOVERY-TRUNCATED (prs, 300 cap)` and set `nothing_on_fire: unknown`'*) ;;
-  *) fail "truncated PR discovery still claims an observed fire instead of an unassessed portfolio" ;;
+*'`DISCOVERY-TRUNCATED (prs, 300 cap)` and set `nothing_on_fire: unknown`'*) ;;
+*) fail "truncated PR discovery still claims an observed fire instead of an unassessed portfolio" ;;
 esac
 case "${surveyor_flat}" in
-  *'Truncated ISSUE discovery is reported SEPARATELY and never touches `nothing_on_fire` at all'*) ;;
-  *) fail "truncated issue discovery still feeds the health field, mislabelling a backlog gap as breakage" ;;
+*'Truncated ISSUE discovery is reported SEPARATELY and never touches `nothing_on_fire` at all'*) ;;
+*) fail "truncated issue discovery still feeds the health field, mislabelling a backlog gap as breakage" ;;
 esac
 
 # (10) The fork-activity read is an authenticated GET against a repository OUTSIDE the portfolio,
@@ -3737,12 +3759,12 @@ esac
 #      is defined as EXPIRING, so a fork degrades to a weaker self-clearing value rather than either
 #      an unauthorized read or a permanent park.
 case "${surveyor_flat}" in
-  *'NEVER a fork'*) ;;
-  *) fail "the surveyor may still read a fork's activity, breaching the portfolio boundary" ;;
+*'NEVER a fork'*) ;;
+*) fail "the surveyor may still read a fork's activity, breaching the portfolio boundary" ;;
 esac
 case "${surveyor_flat}" in
-  *'compare the owner to `devantler-tech`, and read activity'*) ;;
-  *) fail "the surveyor does not gate the activity read on the head repo being in-scope" ;;
+*'compare the owner to `devantler-tech`, and read activity'*) ;;
+*) fail "the surveyor does not gate the activity read on the head repo being in-scope" ;;
 esac
 
 echo "portfolio surveyor contract: promised-but-unemittable signal assertions passed"
@@ -3753,8 +3775,8 @@ echo "portfolio surveyor contract: promised-but-unemittable signal assertions pa
 #     HUMAN comment, so without a body there is no disclosure marker to apply and an agent's own
 #     inline reply parks the PR against a signal the routine produced itself.
 case "${surveyor_flat}" in
-  *'\(.user.login)\t\(.created_at)\t\(.pull_request_review_id)\t\(.in_reply_to_id)\t\(.body)'*) ;;
-  *) fail "the flat comment read discards the body, its parent review id or its reply marker, so the disclosure test cannot be applied" ;;
+*'\(.user.login)\t\(.created_at)\t\(.pull_request_review_id)\t\(.in_reply_to_id)\t\(.body)'*) ;;
+*) fail "the flat comment read discards the body, its parent review id or its reply marker, so the disclosure test cannot be applied" ;;
 esac
 
 # (5b) An inline review comment carries no disclosure of its own — a review round puts it on the
@@ -3763,50 +3785,50 @@ esac
 #      side parks the PR behind a "human" comment the routine wrote (monorepo#2835). Pin parent-review
 #      attribution in both consumers and its one-way asymmetry.
 case "${surveyor_flat}" in
-  *'attributing an inline comment by its **parent review**'*) ;;
-  *) fail "the active-work human-comment read does not attribute an inline comment by its parent review (monorepo#2835)" ;;
+*'attributing an inline comment by its **parent review**'*) ;;
+*) fail "the active-work human-comment read does not attribute an inline comment by its parent review (monorepo#2835)" ;;
 esac
 case "${surveyor_flat}" in
-  *'🔴 **An inline comment is attributed by its PARENT REVIEW** (monorepo#2835)'*) ;;
-  *) fail "the candidate-comment sweep does not attribute an inline comment by its parent review (monorepo#2835)" ;;
+*'🔴 **An inline comment is attributed by its PARENT REVIEW** (monorepo#2835)'*) ;;
+*) fail "the candidate-comment sweep does not attribute an inline comment by its parent review (monorepo#2835)" ;;
 esac
 # shellcheck disable=SC2016 # Backticks are literal Markdown contract text.
 case "${surveyor_flat}" in
-  *'When the review named by its `pull_request_review_id` is by the same login and its body carries that prefix, a top-level comment is agent output;'*) ;;
-  *) fail "parent-review attribution is not bound to the same login and the structural disclosure prefix" ;;
+*'When the review named by its `pull_request_review_id` is by the same login and its body carries that prefix, a top-level comment is agent output;'*) ;;
+*) fail "parent-review attribution is not bound to the same login and the structural disclosure prefix" ;;
 esac
 # A maintainer reply inside a thread the agent opened must not inherit the agent's review disclosure.
 # shellcheck disable=SC2016 # Backticks are literal Markdown contract text.
 case "${surveyor_flat}" in
-  *'a reply (`in_reply_to_id` set) is judged by its own body.'*) ;;
-  *) fail "a reply inherits its thread's parent-review disclosure, so a maintainer reply in an agent thread reads as agent output" ;;
+*'a reply (`in_reply_to_id` set) is judged by its own body.'*) ;;
+*) fail "a reply inherits its thread's parent-review disclosure, so a maintainer reply in an agent thread reads as agent output" ;;
 esac
 case "${surveyor_flat}" in
-  *'An absent or undisclosed parent leaves the comment to the checks here — this only ever moves a comment from maintainer to agent.'*) ;;
-  *) fail "parent-review attribution does not preserve the one-way asymmetry (an undisclosed parent must never demote a maintainer comment)" ;;
+*'An absent or undisclosed parent leaves the comment to the checks here — this only ever moves a comment from maintainer to agent.'*) ;;
+*) fail "parent-review attribution does not preserve the one-way asymmetry (an undisclosed parent must never demote a maintainer comment)" ;;
 esac
 
 # (6) A lane is NOT one writer: the Agent Improver shares each machine-local namespace, so discounting
 #     a push on lane + creation record alone discards a live SIBLING push and licenses writing over
 #     work in progress.
 case "${surveyor_flat}" in
-  *'match it against the pushes you made this run'*) ;;
-  *) fail "the own-push discount keys on the lane rather than on what this run actually pushed" ;;
+*'match it against the pushes you made this run'*) ;;
+*) fail "the own-push discount keys on the lane rather than on what this run actually pushed" ;;
 esac
 case "${constitution_flat}" in
-  *'Lane membership is not enough, because a lane is not one writer'*) ;;
-  *) fail "AGENTS.md lets lane membership alone discount a push, discarding sibling activity" ;;
+*'Lane membership is not enough, because a lane is not one writer'*) ;;
+*) fail "AGENTS.md lets lane membership alone discount a push, discarding sibling activity" ;;
 esac
 
 # (7) `--match-head-commit` pins the ARMING, not the later auto-merge, so the widest exposure window
 #     is unprotected. The contract previously claimed the pin closed it; that claim was withdrawn.
 case "${constitution_flat}" in
-  *'the thing being allowed is the **arming**, not the later merge'*) ;;
-  *) fail "AGENTS.md does not state that --match-head-commit fails to cover the auto-merge window" ;;
+*'the thing being allowed is the **arming**, not the later merge'*) ;;
+*) fail "AGENTS.md does not state that --match-head-commit fails to cover the auto-merge window" ;;
 esac
 case "${constitution_flat}" in
-  *'the arming is never the completion'*) ;;
-  *) fail "AGENTS.md does not require confirming what actually landed after arming auto-merge" ;;
+*'the arming is never the completion'*) ;;
+*) fail "AGENTS.md does not require confirming what actually landed after arming auto-merge" ;;
 esac
 
 echo "portfolio surveyor contract: takeover-signal round-2 assertions passed"
@@ -3819,12 +3841,12 @@ echo "portfolio surveyor contract: takeover-signal round-2 assertions passed"
 #     Keying the check on it would fire on every valid merge, and a guard that always fires is one
 #     people learn to ignore.
 case "${constitution_flat}" in
-  *'compare **`headRefOid`** to'*) ;;
-  *) fail "the post-arm confirmation does not compare headRefOid" ;;
+*'compare **`headRefOid`** to'*) ;;
+*) fail "the post-arm confirmation does not compare headRefOid" ;;
 esac
 case "${constitution_flat}" in
-  *'Compare `headRefOid`, NOT `mergeCommit`'*) ;;
-  *) fail "the contract does not warn that mergeCommit is not a source-head identity field" ;;
+*'Compare `headRefOid`, NOT `mergeCommit`'*) ;;
+*) fail "the contract does not warn that mergeCommit is not a source-head identity field" ;;
 esac
 
 # (9) …and it must WAIT for `state: MERGED`. Read straight after arming — the natural next step —
@@ -3834,12 +3856,12 @@ esac
 #     land after the run ends, and a merged PR leaves the open-PR enumeration, so an unconfirmed
 #     arming is never revisited unless it is carried forward explicitly.
 case "${constitution_flat}" in
-  *'The comparison counts ONLY once `state` reads `MERGED`'*) ;;
-  *) fail "the post-arm confirmation can be satisfied by a read taken while the PR is still OPEN" ;;
+*'The comparison counts ONLY once `state` reads `MERGED`'*) ;;
+*) fail "the post-arm confirmation can be satisfied by a read taken while the PR is still OPEN" ;;
 esac
 case "${constitution_flat}" in
-  *'no longer contains it'*) ;;
-  *) fail "the contract does not require carrying an unconfirmed arming forward past the open-PR enumeration" ;;
+*'no longer contains it'*) ;;
+*) fail "the contract does not require carrying an unconfirmed arming forward past the open-PR enumeration" ;;
 esac
 
 # (10) A review-waived (exit-0) programmed PR is NEVER merged with `--auto`, even though botantler-1
@@ -3859,24 +3881,24 @@ esac
 #      overlay went on authorising the arming. The exclusion is the property; the merge command is
 #      its consequence and is pinned separately below.
 case "${constitution_flat}" in
-  *'A review-waived (exit-0) programmed PR is NEVER merged with `--auto`'*) ;;
-  *) fail "a conditional classifier exemption may still be armed with --auto and inherited by an unevaluated head" ;;
+*'A review-waived (exit-0) programmed PR is NEVER merged with `--auto`'*) ;;
+*) fail "a conditional classifier exemption may still be armed with --auto and inherited by an unevaluated head" ;;
 esac
 case "${constitution_flat}" in
-  *'re-run the classifier at the current head'*) ;;
-  *) fail "the contract does not require re-running the classifier at the head it actually merges" ;;
+*'re-run the classifier at the current head'*) ;;
+*) fail "the contract does not require re-running the classifier at the head it actually merges" ;;
 esac
 # The reason must be stated for ANY strategy, not just squash. An earlier version said "every merge
 # here is a squash", which contradicts the merge-queue section below it — that path deliberately drops
 # `--squash` because the queue picks the strategy — and would have left the check looking optional
 # wherever the claim visibly did not hold.
 case "${constitution_flat}" in
-  *'not a source-head identity field under ANY merge strategy'*) ;;
-  *) fail "the mergeCommit warning is scoped to one merge strategy, so it does not cover merge-queue repos" ;;
+*'not a source-head identity field under ANY merge strategy'*) ;;
+*) fail "the mergeCommit warning is scoped to one merge strategy, so it does not cover merge-queue repos" ;;
 esac
 case "${constitution_flat}" in
-  *'`--squash` is deliberately dropped because the queue chooses the strategy'*) ;;
-  *) fail "the contract does not reconcile the mergeCommit rule with the merge-queue path" ;;
+*'`--squash` is deliberately dropped because the queue chooses the strategy'*) ;;
+*) fail "the contract does not reconcile the mergeCommit rule with the merge-queue path" ;;
 esac
 
 echo "portfolio surveyor contract: post-arm confirmation assertions passed"
@@ -3890,12 +3912,12 @@ echo "portfolio surveyor contract: post-arm confirmation assertions passed"
 # so the completed merge_group conclusion cannot ride on `active=`, which means "leave it alone".
 # The queue's checks run on a synthetic ref, so no head-level rollup can substitute.
 case "${surveyor_flat}" in
-  *'merge_group_result=<conclusion>@<runId>@<runCreatedAt>'*) ;;
-  *) fail "the surveyor emits no completed merge_group result, so an eviction is invisible to the consumer that requires it" ;;
+*'merge_group_result=<conclusion>@<runId>@<runCreatedAt>'*) ;;
+*) fail "the surveyor emits no completed merge_group result, so an eviction is invisible to the consumer that requires it" ;;
 esac
 case "${surveyor_flat}" in
-  *'emitted whether or not the PR is currently queued'*) ;;
-  *) fail "the completed merge_group result is not required independently of the ownership signal" ;;
+*'emitted whether or not the PR is currently queued'*) ;;
+*) fail "the completed merge_group result is not required independently of the ownership signal" ;;
 esac
 grep -Fq 'merge_group_result=' "${surveyor}" ||
   fail "the digest row grammar carries no merge_group_result field for the consumer to read"
@@ -3904,12 +3926,12 @@ grep -Fq 'merge_group_result=' "${surveyor}" ||
 # discovery pass to `devantler`-authored PRs leaves it unenforceable on bot and external PRs: after
 # the generic ~2h activity signal lapses, a live `do not merge` disappears from the digest entirely.
 case "${surveyor_flat}" in
-  *'The open-PR half is author-agnostic'*) ;;
-  *) fail "maintainer-comment discovery is still author-scoped, so a blocker on a bot or external PR is never surfaced" ;;
+*'The open-PR half is author-agnostic'*) ;;
+*) fail "maintainer-comment discovery is still author-scoped, so a blocker on a bot or external PR is never surfaced" ;;
 esac
 case "${surveyor_flat}" in
-  *'every actionable open PR already enumerated for the pentad'*) ;;
-  *) fail "the widened maintainer-comment sweep does not reuse the enumerated pentad set" ;;
+*'every actionable open PR already enumerated for the pentad'*) ;;
+*) fail "the widened maintainer-comment sweep does not reuse the enumerated pentad set" ;;
 esac
 
 echo "portfolio surveyor contract: producer-for-every-consumer assertions passed"
@@ -3929,24 +3951,24 @@ grep -Fq 'merge-group-result' "${maintenance_skill}" &&
 external_row="$(grep -F 'EXTERNAL/Copilot — NEVER-RUN-LOCALLY' "${surveyor}" || true)"
 [ -n "${external_row}" ] || fail "the external/Copilot digest row is missing entirely"
 case "${external_row}" in
-  *'merge_group_result=<<conclusion>@<runId>@<runCreatedAt>|stale@<runId>|none>'*) ;;
-  *) fail "the external/Copilot row omits merge_group_result, so an eviction there is invisible" ;;
+*'merge_group_result=<<conclusion>@<runId>@<runCreatedAt>|stale@<runId>|none>'*) ;;
+*) fail "the external/Copilot row omits merge_group_result, so an eviction there is invisible" ;;
 esac
 case "${external_row}" in
-  *'rd=<APPROVED|CHANGES_REQUESTED:'*) ;;
-  *) fail "the external/Copilot row omits rd=, so a human CHANGES_REQUESTED is lost once the activity window expires" ;;
+*'rd=<APPROVED|CHANGES_REQUESTED:'*) ;;
+*) fail "the external/Copilot row omits rd=, so a human CHANGES_REQUESTED is lost once the activity window expires" ;;
 esac
 
 # A merge queue changes the strategy, never the closed three-author `--auto` list.
 case "${constitution_flat}" in
-  *'A merge queue does NOT widen who may use `--auto`'*) ;;
-  *) fail "the merge-queue path can still push a non-App author through auto-merge" ;;
+*'A merge queue does NOT widen who may use `--auto`'*) ;;
+*) fail "the merge-queue path can still push a non-App author through auto-merge" ;;
 esac
 
 # The surveyor must not re-promise the updater auto-merge eligibility the contract withdrew.
 case "${surveyor_flat}" in
-  *'a review-waived PR is never merged with `--auto`'*) ;;
-  *) fail "the surveyor does not record that the exit-0 updater exemption excludes auto-merge" ;;
+*'a review-waived PR is never merged with `--auto`'*) ;;
+*) fail "the surveyor does not record that the exit-0 updater exemption excludes auto-merge" ;;
 esac
 
 echo "portfolio surveyor contract: round-8 field-consistency assertions passed"
@@ -3955,8 +3977,8 @@ echo "portfolio surveyor contract: round-8 field-consistency assertions passed"
 # result to WHEN it ran, the newest completed run keeps reporting an eviction the PR has already
 # answered, and the consumer re-diagnoses or blocks a ready PR on every run.
 case "${surveyor_flat}" in
-  *'Bind the result to WHEN it ran'*) ;;
-  *) fail "the merge_group result is not bound in time, so a repaired eviction blocks forever" ;;
+*'Bind the result to WHEN it ran'*) ;;
+*) fail "the merge_group result is not bound in time, so a repaired eviction blocks forever" ;;
 esac
 
 # ...and the reason it is bound in TIME rather than by head: a merge_group run's `headSha` is the
@@ -3965,29 +3987,29 @@ esac
 # objects). A `headSha == headRefOid` test therefore reports EVERY completed run as stale, hiding
 # the queue failures this field exists to surface and re-permitting the blind re-queue.
 case "${surveyor_flat}" in
-  *'is NOT the contributing PR'*'head'*) ;;
-  *) fail "the surveyor does not record that merge_group headSha is the synthetic queue commit, so the stale test can be rebuilt on it" ;;
+*'is NOT the contributing PR'*'head'*) ;;
+*) fail "the surveyor does not record that merge_group headSha is the synthetic queue commit, so the stale test can be rebuilt on it" ;;
 esac
 
 # A top-level COMMENTED review body is neither an issue comment nor an inline comment, so the two
 # prescribed reads miss a maintainer `do not merge` entirely; it then carries only the expiring
 # activity signal and no rd=CHANGES_REQUESTED, and the PR merges over a live instruction.
 case "${surveyor_flat}" in
-  *'THREE surfaces, not two'*) ;;
-  *) fail "maintainer review BODIES are still unswept, so a persistent requirement there expires silently" ;;
+*'THREE surfaces, not two'*) ;;
+*) fail "maintainer review BODIES are still unswept, so a persistent requirement there expires silently" ;;
 esac
 
 # behaviour_observed gates an external PR's merge, and the deepening read cannot tell whether a green
 # check exercised the change — so a guess is either an unobserved merge or a parked contribution.
 case "${surveyor_flat}" in
-  *'Name the EVIDENCE, or emit `unknown`'*) ;;
-  *) fail "behaviour_observed can still be guessed from data that cannot support the classification" ;;
+*'Name the EVIDENCE, or emit `unknown`'*) ;;
+*) fail "behaviour_observed can still be guessed from data that cannot support the classification" ;;
 esac
 
 # A title edit changes no commit, so the head pin cannot catch it — and the squash subject is the title.
 case "${constitution_flat}" in
-  *'`title` is in that list because the head pin does NOT cover it'*) ;;
-  *) fail "the merge preflight does not re-validate the title, so a late edit can corrupt the changelog" ;;
+*'`title` is in that list because the head pin does NOT cover it'*) ;;
+*) fail "the merge preflight does not re-validate the title, so a late edit can corrupt the changelog" ;;
 esac
 
 # The bundled definition replaced "Drop hits from archived repos" with the residual-scope rule:
@@ -4076,8 +4098,8 @@ _aggregation_cmd=$(sed -n '/is the reference shape/,/^  ```$/p' <<<"${_safety_bl
 [ "$(wc -l <<<"${_aggregation_cmd}" | tr -d ' ')" = "1" ] ||
   fail "the aggregation reference block must hold exactly one command line (#3444)"
 case "${_aggregation_cmd}" in
-  "  gh api graphql --paginate --slurp "*"| jq -ce '"*'error("QUERY-UNKNOWN: incomplete or malformed issue aggregation input")'*'error("QUERY-UNKNOWN: issue aggregation query failed")'*) ;;
-  *) fail "the aggregation reference command must be the admitted forge read piped into jq with both fail-closed branches (#3444)" ;;
+"  gh api graphql --paginate --slurp "*"| jq -ce '"*'error("QUERY-UNKNOWN: incomplete or malformed issue aggregation input")'*'error("QUERY-UNKNOWN: issue aggregation query failed")'*) ;;
+*) fail "the aggregation reference command must be the admitted forge read piped into jq with both fail-closed branches (#3444)" ;;
 esac
 unset _aggregation_cmd
 echo "portfolio surveyor contract: round-10 admitted-call-shape assertions passed"
@@ -4478,8 +4500,11 @@ _holder_contract_error() {
     '`self:` is your own session and parks nothing' \
     '**`unknown:` is never "no live holder"**'; do
     case "${flat}" in
-      *"${clause}"*) ;;
-      *) echo "the active-work contract must say: ${clause}"; return ;;
+    *"${clause}"*) ;;
+    *)
+      echo "the active-work contract must say: ${clause}"
+      return
+      ;;
     esac
   done
 }
@@ -4498,8 +4523,8 @@ for _clause in \
   'any PR with a live `active=` signal or `holder=live:` `ACTIVELY-OWNED`' \
   'Carries the same deepened pentad, `active=`, `holder=`, merge_group_result='; do
   case "${surveyor_flat}" in
-    *"${_clause}"*) ;;
-    *) fail "portfolio-surveyor.md must say: ${_clause} (monorepo#3067)" ;;
+  *"${_clause}"*) ;;
+  *) fail "portfolio-surveyor.md must say: ${_clause} (monorepo#3067)" ;;
   esac
 done
 
@@ -4543,8 +4568,11 @@ _required_gate_error() {
     '`unknown:<reason>`, a failed call or a missing `required=` line is `QUERY-UNKNOWN … failed=checks:<reason>`, **never `green`**' \
     'no ordinary failing check (`managed-failing` alone does not count), no missing, failing or pending required gate, it is not CONFLICTING'; do
     case "${flat}" in
-      *"${clause}"*) ;;
-      *) echo "portfolio-surveyor.md must say: ${clause}"; return ;;
+    *"${clause}"*) ;;
+    *)
+      echo "portfolio-surveyor.md must say: ${clause}"
+      return
+      ;;
     esac
   done
 }

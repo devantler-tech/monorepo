@@ -147,7 +147,7 @@ monorepo checkout would retype the same-numbered **monorepo** issue instead.
 deserves a type rather than a label, and it is why the type tells you what "next" looks like:
 
 | Type | What it is | The definition-of-done it implies |
-|---|---|---|
+| --- | --- | --- |
 | **Epic** | Strategic item | **Decomposed into sub-issues, never implemented directly**; closes when its children do |
 | **Feature** | New user-visible capability | Feature-flag-first, default-off, **tested in BOTH states**, docs in the same PR |
 | **Bug** | A defect | **RED/GREEN reproduction proof** |
@@ -210,7 +210,7 @@ status is invisible in board layout and unsortable in triage, which defeats the 
 ladder mirrors the agent's actual lifecycle, so every state answers "what's next":**
 
 | Status | Entry condition | What's next |
-|---|---|---|
+| --- | --- | --- |
 | **✅ Done** | Acceptance criteria validated, outcome decided | — |
 | **📊 Verifying** | **Merged**, and a post-merge check can be run **now** (the release is out, the measurement date has arrived) | Verify it actually works E2E; measure a Kata's signal; then decide. If only a wait this lane cannot end remains, return the card to Ready (see below) |
 | **🚀 Ready to Merge** | Green review at head, all checks green, nothing unresolved | Self-promote and merge |

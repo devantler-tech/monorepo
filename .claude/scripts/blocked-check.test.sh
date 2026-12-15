@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-inputs: .claude/plugin-consumption/agent-instances.json
 # test-inputs: .claude/scripts/forge-read-go/** .claude/scripts/forge-read.sh
 # test-inputs: .claude/scripts/go-helper-build.sh .github/workflows/ci.yaml
 # Behaviour tests for blocked-check.sh (monorepo#5051) against a fake gh.
@@ -61,7 +62,10 @@ run() {
   "${subject}" --org o >"${tmp}/out" 2>"${tmp}/err" || status=$?
   echo "${status}"
 }
-has() { grep -Fqx -- "$1" "${tmp}/out" || { cat "${tmp}/out" "${tmp}/err" >&2; fail "missing row: $1"; }; }
+has() { grep -Fqx -- "$1" "${tmp}/out" || {
+  cat "${tmp}/out" "${tmp}/err" >&2
+  fail "missing row: $1"
+}; }
 
 # Issues: open native blocker parks, all-closed strands, none is missing.
 page 3 "[$(issue r 1 1 1),$(issue r 2 0 2),$(issue r 3 0 0)]" >"${tmp}/issues.json"
@@ -78,14 +82,15 @@ if grep -q 'blockedBy(' "${tmp}/calls"; then fail "the check read blocker nodes,
 page 1 "[$(issue r 1 1 1)]" >"${tmp}/issues.json"
 printf 'OPEN\n' >"${tmp}/state-r-50"
 printf 'CLOSED\n' >"${tmp}/state-r-51"
-page 7 "[
+page 8 "[
   $(pr r 10 2 "[$(comment devantler "${D}"$'\n\nBlocked by o/r#50'),$(comment someone 'Blocked by o/r#51')]"),
   $(pr r 11 1 "[$(comment devantler "${D}"$'\n\nBlocked by o/r#51')]"),
   $(pr r 12 1 "[$(comment devantler 'Blocked by o/r#50')]"),
   $(pr r 13 1 "[$(comment devantler "${D}"$'\n\nBlocked by elsewhere/r#50')]"),
   $(pr r 14 2 "[$(comment devantler "${D}"$'\n\nBlocked by o/r#50'),$(comment devantler "${D}"$'\n\nBlocked by o/r#50')]"),
   $(pr r 15 1 "[$(comment devantler "${D}"$'\n\nBlocked by o/r#9')]"),
-  $(pr r 16 1 "[$(comment devantler "${D}"$'\r\n\r\nBlocked by o/r#50\r')]")
+  $(pr r 16 1 "[$(comment devantler "${D}"$'\r\n\r\nBlocked by o/r#50\r')]"),
+  $(pr r 17 1 "[$(comment botantler-1 "${D}"$'\n\nBlocked by o/r#50')]")
 ]" >"${tmp}/prs.json"
 [ "$(run)" = 1 ] || fail "PR findings must exit 1"
 has 'PARKED      o/r#10  o/r#50'
@@ -95,7 +100,7 @@ has 'MISSING     o/r#13'
 has 'DUPLICATE   o/r#14'
 has 'MISSING     o/r#15  (record names o/r#9, which is not an issue)'
 has 'PARKED      o/r#16  o/r#50'
-
+has 'MISSING     o/r#17'
 
 # Dependency-bot PRs parked over 14 days need a current route: a Re-check date within 14 days.
 page 0 '[]' >"${tmp}/issues.json"
@@ -111,11 +116,14 @@ has 'PARKED      o/r#21  o/r#50'
 has 'STRANDED    o/r#22  o/r#50 (no current route, parked 20d)'
 has 'PARKED      o/r#23  o/r#50'
 
-
 # Waits: an open Wait for or maintainer-ask issue needs a trusted check within 7 days.
 wait_issue() { jq -nc --arg r "$1" --argjson n "$2" --argjson age "$3" --argjson c "$4" --arg t "${5:-Wait for: x}" '{number:$n,title:$t,
   createdAt:((now - $age*86400) | strftime("%Y-%m-%dT%H:%M:%SZ")),repository:{nameWithOwner:("o/"+$r)},comments:{nodes:$c}}'; }
-checked() { jq -nc --arg a "$1" --arg b "$2" --argjson d "$3" '{author:{login:$a},body:$b,updatedAt:((now - $d*86400) | strftime("%Y-%m-%dT%H:%M:%SZ"))}'; }
+checked() {
+  jq -nc --arg a "$1" --arg b "$2" --argjson d "$3" --arg kind "${4:-User}" '
+    {author:{login:$a,__typename:$kind},body:$b,
+     updatedAt:((now - $d*86400) | strftime("%Y-%m-%dT%H:%M:%SZ"))}'
+}
 page 0 '[]' >"${tmp}/issues.json"
 page 0 '[]' >"${tmp}/prs.json"
 page 4 "[$(wait_issue r 59 20 '[]' 'perf: pull requests wait for an hour'),$(wait_issue r 60 20 '[]'),$(wait_issue r 61 20 "[$(checked devantler "${D}"$'\n\nChecked: still open.' 2)]"),$(wait_issue r 62 20 "[$(checked someone 'looks shipped' 1)]")]" >"${tmp}/waits.json"
@@ -139,6 +147,33 @@ has 'STALE       o/r#63  last checked 20d ago'
 [ "$(grep -c 'o/r#64' "${tmp}/out")" = 1 ] || fail "an issue that is both a wait and an ask must be reported once"
 if grep -q 'o/monorepo#72' "${tmp}/out"; then fail "an ask whose check comment was edited a day ago was reported stale"; fi
 if grep -Eq 'o/r#6[03] .*ask:' "${tmp}/out"; then fail "a wait row carries the ask text"; fi
+rm -f "${tmp}/waits.json" "${tmp}/asks.json"
+
+# Registered Apps may date their own issue's structured receipt, including edits.
+page 10 "[
+  $(wait_issue r 81 20 "[$(checked botantler-1 "${D}"$'\n\n<!-- wait-check: r#81 -->\n\nChecked: still waiting.' 1 Bot)]"),
+  $(wait_issue r 82 20 "[$(checked botantler-2 "${D}"$'\r\n\r\n<!-- wait-check: o/r#82 -->\r\n' 2 Bot)]"),
+  $(wait_issue r 83 20 "[$(checked botantler-1 "${D}"$'\n\n<!-- wait-check: r#83 -->' 10 Bot)]"),
+  $(wait_issue r 84 20 "[$(checked botantler-2-lookalike "${D}"$'\n\n<!-- wait-check: r#84 -->' 1 Bot)]"),
+  $(wait_issue r 85 20 "[$(checked botantler-1 "${D}"$'\n\n<!-- wait-check: r#85 -->' 1 User)]"),
+  $(wait_issue r 86 20 "[$(checked botantler-1 "${D}"$'\n\nChecked: still waiting.' 1 Bot)]"),
+  $(wait_issue r 87 20 "[$(checked botantler-1 "${D}"$'\n\n<!-- wait-check: elsewhere/r#87 -->' 1 Bot)]"),
+  $(wait_issue r 88 20 "[$(checked botantler-2 "${D}"$'\n\n<!-- wait-check: r#881 -->' 1 Bot)]"),
+  $(wait_issue r 89 20 "[$(checked botantler-2 $'Checked: still waiting.\n\n<!-- wait-check: r#89 -->' 1 Bot)]"),
+  $(wait_issue r 91 20 "[$(checked botantler-2 "${D}"$'\n\n<!-- wait-check: r#91 -->\n<!-- wait-check: other#91 -->' 1 Bot)]")
+]" >"${tmp}/waits.json"
+page 1 "[$(wait_issue r 90 20 "[$(checked botantler-1 "${D}"$'\n\n<!-- wait-check: r#90 -->' 1 Bot)]")]" >"${tmp}/asks.json"
+[ "$(run)" = 1 ] || fail "stale or invalid App receipts must leave their wait due"
+for n in 81 82; do
+  if grep -Fq "o/r#${n} " "${tmp}/out"; then
+    fail "a fresh registered App receipt did not count for o/r#${n}"
+  fi
+done
+has 'STALE       o/r#83  last checked 10d ago'
+for n in 84 85 86 87 88 89 91; do
+  has "STALE       o/r#${n}  last checked 20d ago"
+done
+has "STALE       o/r#90  last checked 20d ago${ask_row}"
 rm -f "${tmp}/waits.json" "${tmp}/asks.json"
 
 # A PR cannot be parked on the issue it closes, and the route is read from the record comment itself.
@@ -179,15 +214,18 @@ esac
 EOF
 chmod +x "${tmp}/gh2"
 BLOCKED_CHECK_GH="${tmp}/gh2" "${subject}" --org o >/dev/null 2>&1 && fail "an unreadable blocker state must not pass"
-status=0; BLOCKED_CHECK_GH="${tmp}/gh2" "${subject}" --org o >/dev/null 2>&1 || status=$?
+status=0
+BLOCKED_CHECK_GH="${tmp}/gh2" "${subject}" --org o >/dev/null 2>&1 || status=$?
 [ "${status}" = 2 ] || fail "an unreadable blocker state must be UNKNOWN, got ${status}"
 page 1 "[$(pr r 10 101 '[]')]" >"${tmp}/prs.json"
 [ "$(run)" = 2 ] || fail "a thread longer than one page must be UNKNOWN"
 
 # Usage.
-status=0; "${subject}" >/dev/null 2>&1 || status=$?
+status=0
+"${subject}" >/dev/null 2>&1 || status=$?
 [ "${status}" = 2 ] || fail "a missing --org must be a usage error"
-status=0; "${subject}" --org 'o/../x' >/dev/null 2>&1 || status=$?
+status=0
+"${subject}" --org 'o/../x' >/dev/null 2>&1 || status=$?
 [ "${status}" = 2 ] || fail "a malformed org must be a usage error"
 
 finished=1

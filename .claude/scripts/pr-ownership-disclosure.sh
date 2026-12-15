@@ -60,32 +60,32 @@ die() {
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --input)
-      [ $# -ge 2 ] || die "--input needs a value"
-      input="$2"
-      shift 2
-      ;;
-    --enforce)
-      enforce="--enforce"
-      shift
-      ;;
-    --repo)
-      [ $# -ge 2 ] || die "--repo needs a value"
-      repo="$2"
-      shift 2
-      ;;
-    --pr)
-      [ $# -ge 2 ] || die "--pr needs a value"
-      pr="$2"
-      shift 2
-      ;;
-    -h|--help)
-      sed -n '3,40p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
-      exit 0
-      ;;
-    *)
-      die "unknown argument: $1"
-      ;;
+  --input)
+    [ $# -ge 2 ] || die "--input needs a value"
+    input="$2"
+    shift 2
+    ;;
+  --enforce)
+    enforce="--enforce"
+    shift
+    ;;
+  --repo)
+    [ $# -ge 2 ] || die "--repo needs a value"
+    repo="$2"
+    shift 2
+    ;;
+  --pr)
+    [ $# -ge 2 ] || die "--pr needs a value"
+    pr="$2"
+    shift 2
+    ;;
+  -h | --help)
+    sed -n '3,40p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    exit 0
+    ;;
+  *)
+    die "unknown argument: $1"
+    ;;
   esac
 done
 

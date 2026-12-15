@@ -15,7 +15,10 @@ set -euo pipefail
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 SCRIPT="$SCRIPT_DIR/portfolio-map-drift.sh"
-[ -f "$SCRIPT" ] || { echo "FAIL: script not found at $SCRIPT" >&2; exit 1; }
+[ -f "$SCRIPT" ] || {
+  echo "FAIL: script not found at $SCRIPT" >&2
+  exit 1
+}
 
 TMP=$(mktemp -d)
 # Bash 3.2 hands an EXIT trap $?=0 after a `set -u` abort, so reaching the end is the only way a
@@ -35,7 +38,10 @@ trap cleanup EXIT
 fails=0
 asserts=0
 # note_fail records one failed assertion and keeps going, so one run reports every failure.
-note_fail() { echo "FAIL: $1" >&2; fails=$(( fails + 1 )); }
+note_fail() {
+  echo "FAIL: $1" >&2
+  fails=$((fails + 1))
+}
 
 # mkroot <gitmodules-body> <agents-body> [exclusions-body] — build a fixture superproject; prints its dir.
 # Each call gets its own directory: mkroot runs in a command substitution, so a counter incremented
@@ -53,7 +59,7 @@ mkroot() {
 # expect <name> <want-exit> <want-pattern|-> <dir> — run the check and assert exit code and output.
 expect() {
   local name=$1 want=$2 pattern=$3 dir=$4 out rc
-  asserts=$(( asserts + 1 ))
+  asserts=$((asserts + 1))
   set +e
   out=$(bash "$SCRIPT" --root "$dir" 2>&1)
   rc=$?
@@ -111,7 +117,7 @@ clean_out=$(bash "$SCRIPT" --root "$d")
 if grep -q 'devantler/devantler\|profile' <<<"$clean_out"; then
   note_fail "another owner's submodule was checked"
 fi
-asserts=$(( asserts + 1 ))
+asserts=$((asserts + 1))
 
 # RED: platform sits in the Repo column of a table in a LATER section, which must not count.
 d=$(mkroot "$MODULES" "$MAP_KSAIL_ONLY")
@@ -196,13 +202,13 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 census_core=$(awk '/^## Portfolio map/{f=1;next} /^## /{f=0} f' "$REPO_ROOT/AGENTS.md" | tr '\n' ' ' | tr -s ' ')
 census_guide=$(awk '/^> \*\*The census is the live org, not this table\.\*\*/{f=1} f&&/^$/{exit} f' \
   "$REPO_ROOT/.claude/guides/work-selection.md" | tr '\n' ' ' | tr -s ' ')
-asserts=$(( asserts + 1 ))
+asserts=$((asserts + 1))
 if [ -z "$census_core" ]; then
   note_fail "AGENTS.md has no Portfolio map section to check the census rule in"
 elif [[ "$census_core" != *"work-selection.md#portfolio-scope--visibility-and-archived-repositories"* ]]; then
   note_fail "AGENTS.md Portfolio map no longer links the guide section that defines the census"
 fi
-asserts=$(( asserts + 1 ))
+asserts=$((asserts + 1))
 if [ -z "$census_guide" ]; then
   note_fail "work-selection guide lost its 'The census is the live org' rule"
 elif [[ "$census_guide" != *"inside every health, PR and issue census, whether or not it has a row here"* ]] ||
@@ -211,7 +217,7 @@ elif [[ "$census_guide" != *"inside every health, PR and issue census, whether o
 fi
 
 # The real repository must be clean: every tracked devantler-tech submodule is mapped or excluded.
-asserts=$(( asserts + 1 ))
+asserts=$((asserts + 1))
 if ! out=$(bash "$SCRIPT" 2>&1); then
   note_fail "the repository's own Portfolio map drifts: $out"
 fi

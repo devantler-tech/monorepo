@@ -163,7 +163,7 @@ account posture" as private runtime state it must never carry into an artifact. 
 half of it, so the split is by **granularity**, exactly as it already is for a security finding:
 
 | Publishable — this is what triage acts on | Private operator notes only |
-|---|---|
+| --- | --- |
 | the **cause class**: `quota/billing`, `credentials/auth`, `runtime/config`, `unknown` | exact reset or retry timestamps |
 | that a named lane or provider is degraded, and since when | quota, credit, or balance figures |
 | whether the remedy is **agent-actionable or maintainer-only** | plan, tier, or subscription identity |

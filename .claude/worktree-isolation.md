@@ -43,7 +43,7 @@ probe-verified all of them** — repairing live linked worktrees in place (see *
 below). Current state:
 
 | Submodule | shared `core.worktree` | `extensions.worktreeConfig` | State |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `applications/ascoachingogvaner` | ~~set~~ → unset | true | ✅ fixed & verified 2026-06-25 |
 | `applications/ksail` | ~~set~~ → unset | true | ⚠️ **REGRESSED 2026-07-14** — re-fixed & verified (see *Regression watch*) |
 | `applications/unifi` | ~~set~~ → unset | true | ✅ fixed & verified 2026-06-25 |

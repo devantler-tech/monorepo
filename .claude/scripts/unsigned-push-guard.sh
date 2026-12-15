@@ -43,7 +43,10 @@
 set -euo pipefail
 
 PROG="$(basename "$0")"
-unknown() { printf '%s: UNKNOWN — %s\n' "$PROG" "$*" >&2; exit 2; }
+unknown() {
+  printf '%s: UNKNOWN — %s\n' "$PROG" "$*" >&2
+  exit 2
+}
 
 [ $# -ge 1 ] && [ $# -le 2 ] || unknown "usage: $PROG <repo-dir> [<base>]"
 repo="$1"
@@ -55,8 +58,8 @@ base="${2:-$(git -C "$repo" rev-parse --abbrev-ref --symbolic-full-name '@{upstr
   git -C "$repo" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null ||
   echo origin/main)}"
 
-git --no-replace-objects -C "$repo" rev-parse --verify --quiet "${base}^{commit}" >/dev/null \
-  || unknown "base does not resolve to a commit: $base"
+git --no-replace-objects -C "$repo" rev-parse --verify --quiet "${base}^{commit}" >/dev/null ||
+  unknown "base does not resolve to a commit: $base"
 
 # Capture first and check the status: piping `git log` straight into the loop would take the
 # loop's exit status, so a failed read would print nothing and look like an all-signed range.
@@ -73,7 +76,7 @@ has_signature_header() {
   while IFS= read -r line; do
     [ -n "$line" ] || return 1
     case "$line" in
-      'gpgsig '* | 'gpgsig-sha256 '*) return 0 ;;
+    'gpgsig '* | 'gpgsig-sha256 '*) return 0 ;;
     esac
   done <<EOF
 $object
@@ -88,15 +91,20 @@ while IFS=' ' read -r sha class; do
   [ -n "$sha" ] || continue
   examined=$((examined + 1))
   case "$class" in
-    N)
-      if has_signature_header "$sha"; then
-        unverified=$((unverified + 1)); printf 'UNVERIFIED %s\n' "$sha"
-      else
-        findings=$((findings + 1)); printf 'UNSIGNED  %s\n' "$sha"
-      fi
-      ;;
-    B) findings=$((findings + 1)); printf 'BAD-SIG   %s\n' "$sha" ;;
-    '') unknown "no signature class reported for $sha" ;;
+  N)
+    if has_signature_header "$sha"; then
+      unverified=$((unverified + 1))
+      printf 'UNVERIFIED %s\n' "$sha"
+    else
+      findings=$((findings + 1))
+      printf 'UNSIGNED  %s\n' "$sha"
+    fi
+    ;;
+  B)
+    findings=$((findings + 1))
+    printf 'BAD-SIG   %s\n' "$sha"
+    ;;
+  '') unknown "no signature class reported for $sha" ;;
   esac
 done <<EOF
 $log

@@ -82,7 +82,10 @@ unset GIT_TRACE GIT_TRACE_SETUP GIT_TRACE_PERFORMANCE GIT_TRACE2 GIT_TRACE_PACKE
 # is an optional speed-up; a stale one only makes git warn, and a warning fails the read.
 rgit() { git -c core.fsmonitor=false -c core.untrackedCache=false -c core.commitGraph=false "$@"; }
 
-die() { printf 'worktree-submodule-inventory: %s\n' "$1" >&2; exit 2; }
+die() {
+  printf 'worktree-submodule-inventory: %s\n' "$1" >&2
+  exit 2
+}
 
 # physical_path <dir> — canonical path from the kernel, so two spellings of one directory
 # compare equal on a case-insensitive filesystem (same reason as worktree-cleanup.sh).
@@ -91,8 +94,8 @@ physical_path() { (cd "$1" 2>/dev/null && /bin/pwd -P); }
 file_mtime() {
   local m
   m=$(stat -c %Y "$1" 2>/dev/null || true)
-  case "$m" in ''|*[!0-9]*) m=$(stat -f %m "$1" 2>/dev/null || true) ;; esac
-  case "$m" in ''|*[!0-9]*) return 1 ;; esac
+  case "$m" in '' | *[!0-9]*) m=$(stat -f %m "$1" 2>/dev/null || true) ;; esac
+  case "$m" in '' | *[!0-9]*) return 1 ;; esac
   printf '%s\n' "$m"
 }
 
@@ -101,27 +104,49 @@ MIN_IDLE_DAYS=0
 TIPS=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --min-idle-days)
-      [ $# -ge 2 ] || die "--min-idle-days needs a value"
-      MIN_IDLE_DAYS=$2; shift 2 ;;
-    --tips) TIPS=1; shift ;;
-    -h|--help) sed -n '2,66p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    -*) die "unknown option: $1" ;;
-    *) [ -z "$ROOT" ] || die "exactly one <worktree-root> is expected"
-       ROOT=$1; shift ;;
+  --min-idle-days)
+    [ $# -ge 2 ] || die "--min-idle-days needs a value"
+    MIN_IDLE_DAYS=$2
+    shift 2
+    ;;
+  --tips)
+    TIPS=1
+    shift
+    ;;
+  -h | --help)
+    sed -n '2,66p' "$0" | sed 's/^# \{0,1\}//'
+    exit 0
+    ;;
+  -*) die "unknown option: $1" ;;
+  *)
+    [ -z "$ROOT" ] || die "exactly one <worktree-root> is expected"
+    ROOT=$1
+    shift
+    ;;
   esac
 done
 [ -n "$ROOT" ] || die "usage: worktree-submodule-inventory.sh <worktree-root> [--min-idle-days N] [--tips]"
-case "$MIN_IDLE_DAYS" in ''|*[!0-9]*) die "--min-idle-days must be a non-negative integer" ;; esac
+case "$MIN_IDLE_DAYS" in '' | *[!0-9]*) die "--min-idle-days must be a non-negative integer" ;; esac
 [ -d "$ROOT" ] || die "not a directory: $ROOT"
 ROOT=$(physical_path "$ROOT") || die "cannot resolve the worktree root"
 NOW=$(date +%s)
 
-worktrees=0; entries=0; unreadable=0; skipped=0; below_age=0; n_tips=0
-n_modified=0; n_nested=0; n_untracked=0; n_unpushed=0; n_local_only=0; n_ignored=0; n_clean=0
+worktrees=0
+entries=0
+unreadable=0
+skipped=0
+below_age=0
+n_tips=0
+n_modified=0
+n_nested=0
+n_untracked=0
+n_unpushed=0
+n_local_only=0
+n_ignored=0
+n_clean=0
 
 unreadable_row() { # worktree submodule why
-  unreadable=$((unreadable+1))
+  unreadable=$((unreadable + 1))
   printf 'UNREADABLE\t%s\t%s\t%s\n' "$1" "$2" "$3"
 }
 
@@ -135,7 +160,7 @@ idle_days() {
   done
   [ "$newest" -gt 0 ] || return 1
   [ "$newest" -le "$NOW" ] || newest=$NOW
-  printf '%s\n' $(( (NOW - newest) / 86400 ))
+  printf '%s\n' $(((NOW - newest) / 86400))
 }
 
 # held_tips <git-dir> <head> -> prints "<sha> <kind> <ref|-> <commits>" for each commit that
@@ -152,25 +177,31 @@ held_tips() {
     END { for (i = 1; i <= count; i++) if (!(order[i] in parent)) print order[i] }') || return 1
   [ -n "$tips" ] || return 1
   refs=$(rgit --git-dir="$g" for-each-ref \
-            --format='%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end) %(refname)' 2>/dev/null) \
-    || return 1
+    --format='%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end) %(refname)' 2>/dev/null) ||
+    return 1
   stashes=''
   if rgit --git-dir="$g" show-ref --verify --quiet refs/stash 2>/dev/null; then
     stashes=$(rgit --git-dir="$g" log -g --format=%H refs/stash 2>/dev/null) || return 1
   fi
   while IFS= read -r sha; do
-    case "$sha" in ''|*[!0-9a-f]*) return 1 ;; esac
+    case "$sha" in '' | *[!0-9a-f]*) return 1 ;; esac
     ref=$(printf '%s\n' "$refs" | awk -v s="$sha" '$1 == s && index($2, "refs/heads/") == 1 { print substr($2, 12); exit }')
-    if [ -n "$ref" ]; then kind=branch
-    elif grep -qx "$sha" <<<"$stashes"; then kind=stash; ref=-
+    if [ -n "$ref" ]; then
+      kind=branch
+    elif grep -qx "$sha" <<<"$stashes"; then
+      kind=stash
+      ref=-
     else
       ref=$(printf '%s\n' "$refs" | awk -v s="$sha" '$1 == s && index($2, "refs/remotes/") != 1 { print $2; exit }')
-      if [ -n "$ref" ]; then kind=ref; else kind=reflog; ref=-; fi
+      if [ -n "$ref" ]; then kind=ref; else
+        kind=reflog
+        ref=-
+      fi
     fi
     n=$(rgit --git-dir="$g" rev-list --count "$sha" --not --remotes "$head" 2>/dev/null) || return 1
-    case "$n" in ''|0|*[!0-9]*) return 1 ;; esac
+    case "$n" in '' | 0 | *[!0-9]*) return 1 ;; esac
     printf '%s %s %s %s\n' "$sha" "$kind" "$ref" "$n"
-  done <<< "$tips"
+  done <<<"$tips"
 }
 
 # own_worktree_state <entry-dir> <inner-dir> -> for an untracked directory that is one of
@@ -198,19 +229,21 @@ own_worktree_state() {
   hidden=$(rgit -C "$inner" ls-files -v 2>/dev/null | awk '/^[a-zS] / { n++ } END { print n + 0 }') || return 2
   [ "$hidden" = 0 ] || return 1
   status=$(rgit -C "$inner" status --porcelain -z --untracked-files=all --ignored=matching \
-             --ignore-submodules=none 2>&1 \
-           | tr '\0\n' '\n\001') || return 2
+    --ignore-submodules=none 2>&1 |
+    tr '\0\n' '\n\001') || return 2
   case "$status" in *$'\001'*) return 2 ;; esac
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     [ "${line:0:2}" = '!!' ] || return 1
     rest=${line:3}
     case "$rest" in
-      */) found=$(find "$inner/${rest%/}" -name .git -print -quit 2>/dev/null) || return 2
-          [ -z "$found" ] || return 1 ;;
+    */)
+      found=$(find "$inner/${rest%/}" -name .git -print -quit 2>/dev/null) || return 2
+      [ -z "$found" ] || return 1
+      ;;
     esac
-    n=$((n+1))
-  done <<< "$status"
+    n=$((n + 1))
+  done <<<"$status"
   idle=$(idle_days "$ig") || return 2
   printf '%s %s\n' "$n" "$idle"
 }
@@ -224,112 +257,177 @@ classify_entry() {
 
   # `git -C` on a directory whose own .git is broken answers for the PARENT repository, so
   # a broken submodule would read as the parent's state. Require git to name this directory.
-  real=$(physical_path "$dir") || { unreadable_row "$label" "$path" "cannot resolve the directory"; return 0; }
-  top=$(rgit -C "$dir" rev-parse --show-toplevel 2>/dev/null) \
-    || { unreadable_row "$label" "$path" "not a readable repository"; return 0; }
-  top=$(physical_path "$top") || { unreadable_row "$label" "$path" "cannot resolve its top level"; return 0; }
-  [ "$top" = "$real" ] \
-    || { unreadable_row "$label" "$path" "git resolves it to another working tree"; return 0; }
-  g=$(rgit -C "$dir" rev-parse --absolute-git-dir 2>/dev/null) \
-    || { unreadable_row "$label" "$path" "cannot find its git directory"; return 0; }
-  head=$(rgit -C "$dir" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null) \
-    || { unreadable_row "$label" "$path" "HEAD is not a commit"; return 0; }
+  real=$(physical_path "$dir") || {
+    unreadable_row "$label" "$path" "cannot resolve the directory"
+    return 0
+  }
+  top=$(rgit -C "$dir" rev-parse --show-toplevel 2>/dev/null) ||
+    {
+      unreadable_row "$label" "$path" "not a readable repository"
+      return 0
+    }
+  top=$(physical_path "$top") || {
+    unreadable_row "$label" "$path" "cannot resolve its top level"
+    return 0
+  }
+  [ "$top" = "$real" ] ||
+    {
+      unreadable_row "$label" "$path" "git resolves it to another working tree"
+      return 0
+    }
+  g=$(rgit -C "$dir" rev-parse --absolute-git-dir 2>/dev/null) ||
+    {
+      unreadable_row "$label" "$path" "cannot find its git directory"
+      return 0
+    }
+  head=$(rgit -C "$dir" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null) ||
+    {
+      unreadable_row "$label" "$path" "HEAD is not a commit"
+      return 0
+    }
 
   # -z never quotes a path; NUL becomes the record separator and a real newline \001, so a
   # path holding a newline is detected instead of being split into two records.
   # `git status` hides a tracked file marked assume-unchanged or skip-worktree, edited or
   # not, so such a mark means the status below cannot vouch for the working tree.
-  hidden=$(rgit -C "$dir" ls-files -v 2>/dev/null | awk '/^[a-zS] / { n++ } END { print n + 0 }') \
-    || { unreadable_row "$label" "$path" "cannot list its tracked files"; return 0; }
-  [ "$hidden" = 0 ] \
-    || { unreadable_row "$label" "$path" "tracked files are hidden from git status"; return 0; }
+  hidden=$(rgit -C "$dir" ls-files -v 2>/dev/null | awk '/^[a-zS] / { n++ } END { print n + 0 }') ||
+    {
+      unreadable_row "$label" "$path" "cannot list its tracked files"
+      return 0
+    }
+  [ "$hidden" = 0 ] ||
+    {
+      unreadable_row "$label" "$path" "tracked files are hidden from git status"
+      return 0
+    }
 
   # stderr joins the stream on purpose: git only WARNS about a directory it may not open and
   # still exits 0, and a warning line carries a newline, so the guard below rejects it.
   # --ignored=matching: an ignored file dies with the worktree too, and an ignored directory
   # can hold a whole repository.
   status=$(rgit -C "$dir" status --porcelain -z --untracked-files=all --ignored=matching \
-             --ignore-submodules=none 2>&1 \
-           | tr '\0\n' '\n\001') \
-    || { unreadable_row "$label" "$path" "cannot read its status"; return 0; }
+    --ignore-submodules=none 2>&1 |
+    tr '\0\n' '\n\001') ||
+    {
+      unreadable_row "$label" "$path" "cannot read its status"
+      return 0
+    }
   case "$status" in
-    *$'\001'*) unreadable_row "$label" "$path" "git warned about the read, or a path holds a newline"; return 0 ;;
+  *$'\001'*)
+    unreadable_row "$label" "$path" "git warned about the read, or a path holds a newline"
+    return 0
+    ;;
   esac
   # Drop the rename/copy SOURCE that -z emits as its own field.
   status=$(printf '%s\n' "$status" | awk 'skip { skip = 0; next } { print } /^([RC].|.[RC]) / { skip = 1 }')
   while IFS= read -r line; do
     [ -n "$line" ] || continue
-    code=${line:0:2}; rest=${line:3}
+    code=${line:0:2}
+    rest=${line:3}
     case "$code" in
-      '??')
-        # git lists an untracked repository as one directory entry and does not descend.
-        case "$rest" in
-          */) if [ ! -e "$dir/${rest%/}/.git" ]; then untracked=$((untracked+1))
-              elif own=$(own_worktree_state "$dir" "$dir/${rest%/}"); then
-                # One of this repository's own worktrees holding no file of its own: its
-                # ignored files die with the entry, its commits are counted below.
-                ignored=$((ignored + ${own%% *})); own_idle=${own##* }
-                if [ -z "$inner_idle" ] || [ "$own_idle" -lt "$inner_idle" ]; then inner_idle=$own_idle; fi
-              elif [ "$?" -eq 2 ]; then
-                unreadable_row "$label" "$path" "cannot read a worktree of its own"; return 0
-              else nested=$((nested+1)); fi ;;
-          *)  untracked=$((untracked+1)) ;;
-        esac ;;
-      '!!')
-        # An ignored directory is listed whole, so a repository can sit anywhere below it.
-        case "$rest" in
-          */) inner=$(find "$dir/${rest%/}" -name .git -print -quit 2>/dev/null) \
-                || { unreadable_row "$label" "$path" "cannot search an ignored directory"; return 0; }
-              if [ -n "$inner" ]; then nested=$((nested+1)); else ignored=$((ignored+1)); fi ;;
-          *)  ignored=$((ignored+1)) ;;
-        esac ;;
-      *) modified=$((modified+1)) ;;
+    '??')
+      # git lists an untracked repository as one directory entry and does not descend.
+      case "$rest" in
+      */) if [ ! -e "$dir/${rest%/}/.git" ]; then
+        untracked=$((untracked + 1))
+      elif own=$(own_worktree_state "$dir" "$dir/${rest%/}"); then
+        # One of this repository's own worktrees holding no file of its own: its
+        # ignored files die with the entry, its commits are counted below.
+        ignored=$((ignored + ${own%% *}))
+        own_idle=${own##* }
+        if [ -z "$inner_idle" ] || [ "$own_idle" -lt "$inner_idle" ]; then inner_idle=$own_idle; fi
+      elif [ "$?" -eq 2 ]; then
+        unreadable_row "$label" "$path" "cannot read a worktree of its own"
+        return 0
+      else nested=$((nested + 1)); fi ;;
+      *) untracked=$((untracked + 1)) ;;
+      esac
+      ;;
+    '!!')
+      # An ignored directory is listed whole, so a repository can sit anywhere below it.
+      case "$rest" in
+      */)
+        inner=$(find "$dir/${rest%/}" -name .git -print -quit 2>/dev/null) ||
+          {
+            unreadable_row "$label" "$path" "cannot search an ignored directory"
+            return 0
+          }
+        if [ -n "$inner" ]; then nested=$((nested + 1)); else ignored=$((ignored + 1)); fi
+        ;;
+      *) ignored=$((ignored + 1)) ;;
+      esac
+      ;;
+    *) modified=$((modified + 1)) ;;
     esac
-  done <<< "$status"
+  done <<<"$status"
 
-  unpushed=$(rgit --git-dir="$g" rev-list --count "$head" --not --remotes 2>/dev/null) \
-    || { unreadable_row "$label" "$path" "cannot count unpushed commits"; return 0; }
-  local_only=$(rgit --git-dir="$g" rev-list --count --all --reflog --not --remotes 2>/dev/null) \
-    || { unreadable_row "$label" "$path" "cannot count local-only commits"; return 0; }
-  case "$unpushed$local_only" in ''|*[!0-9]*)
-    unreadable_row "$label" "$path" "a commit count is not a number"; return 0 ;;
+  unpushed=$(rgit --git-dir="$g" rev-list --count "$head" --not --remotes 2>/dev/null) ||
+    {
+      unreadable_row "$label" "$path" "cannot count unpushed commits"
+      return 0
+    }
+  local_only=$(rgit --git-dir="$g" rev-list --count --all --reflog --not --remotes 2>/dev/null) ||
+    {
+      unreadable_row "$label" "$path" "cannot count local-only commits"
+      return 0
+    }
+  case "$unpushed$local_only" in '' | *[!0-9]*)
+    unreadable_row "$label" "$path" "a commit count is not a number"
+    return 0
+    ;;
   esac
-  idle=$(idle_days "$g") || { unreadable_row "$label" "$path" "cannot read its last-write time"; return 0; }
+  idle=$(idle_days "$g") || {
+    unreadable_row "$label" "$path" "cannot read its last-write time"
+    return 0
+  }
   # A worktree of its own that was written more recently makes the entry that recent.
   if [ -n "$inner_idle" ] && [ "$inner_idle" -lt "$idle" ]; then idle=$inner_idle; fi
 
-  if   [ "$modified"   -gt 0 ]; then class=modified
-  elif [ "$nested"     -gt 0 ]; then class=nested
-  elif [ "$untracked"  -gt 0 ]; then class=untracked
-  elif [ "$unpushed"   -gt 0 ]; then class=unpushed
-  elif [ "$local_only" -gt 0 ]; then class=local-only
-  elif [ "$ignored"    -gt 0 ]; then class=ignored
-  else class=clean
+  if [ "$modified" -gt 0 ]; then
+    class=modified
+  elif [ "$nested" -gt 0 ]; then
+    class=nested
+  elif [ "$untracked" -gt 0 ]; then
+    class=untracked
+  elif [ "$unpushed" -gt 0 ]; then
+    class=unpushed
+  elif [ "$local_only" -gt 0 ]; then
+    class=local-only
+  elif [ "$ignored" -gt 0 ]; then
+    class=ignored
+  else
+    class=clean
   fi
 
-  if [ "$idle" -lt "$MIN_IDLE_DAYS" ]; then below_age=$((below_age+1)); return 0; fi
+  if [ "$idle" -lt "$MIN_IDLE_DAYS" ]; then
+    below_age=$((below_age + 1))
+    return 0
+  fi
   # Read the tips before the ENTRY row is printed, so a failed read leaves no half entry.
   if [ "$TIPS" = 1 ] && [ "$local_only" -gt "$unpushed" ]; then
-    tips=$(held_tips "$g" "$head") \
-      || { unreadable_row "$label" "$path" "cannot name the commits it holds away from HEAD"; return 0; }
+    tips=$(held_tips "$g" "$head") ||
+      {
+        unreadable_row "$label" "$path" "cannot name the commits it holds away from HEAD"
+        return 0
+      }
   fi
-  entries=$((entries+1))
+  entries=$((entries + 1))
   case "$class" in
-    modified)   n_modified=$((n_modified+1)) ;;
-    nested)     n_nested=$((n_nested+1)) ;;
-    untracked)  n_untracked=$((n_untracked+1)) ;;
-    unpushed)   n_unpushed=$((n_unpushed+1)) ;;
-    local-only) n_local_only=$((n_local_only+1)) ;;
-    ignored)    n_ignored=$((n_ignored+1)) ;;
-    clean)      n_clean=$((n_clean+1)) ;;
+  modified) n_modified=$((n_modified + 1)) ;;
+  nested) n_nested=$((n_nested + 1)) ;;
+  untracked) n_untracked=$((n_untracked + 1)) ;;
+  unpushed) n_unpushed=$((n_unpushed + 1)) ;;
+  local-only) n_local_only=$((n_local_only + 1)) ;;
+  ignored) n_ignored=$((n_ignored + 1)) ;;
+  clean) n_clean=$((n_clean + 1)) ;;
   esac
   printf 'ENTRY\t%s\t%s\t%s\tidle_days=%s\thead=%s\tunpushed=%s\tlocal_only=%s\tmodified=%s\tuntracked=%s\tnested=%s\tignored=%s\n' \
     "$label" "$path" "$class" "$idle" "$head" "$unpushed" "$local_only" "$modified" "$untracked" "$nested" "$ignored"
   [ -n "$tips" ] || return 0
   while read -r t_sha t_kind t_ref t_n; do
-    n_tips=$((n_tips+1))
+    n_tips=$((n_tips + 1))
     printf 'TIP\t%s\t%s\ttip=%s\tkind=%s\tref=%s\tcommits=%s\n' "$label" "$path" "$t_sha" "$t_kind" "$t_ref" "$t_n"
-  done <<< "$tips"
+  done <<<"$tips"
 }
 
 # submodule_paths <worktree> -> prints each path .gitmodules names or the index records as a
@@ -342,11 +440,11 @@ submodule_paths() {
     [ -f "$wt/.gitmodules" ] && [ -r "$wt/.gitmodules" ] || return 1
     # -z prints `key<newline>value<NUL>`, so a submodule NAME holding a space cannot shift
     # the value. Exit 1 means no key matched.
-    named=$(git config -z -f "$wt/.gitmodules" --get-regexp '^submodule\..*\.path$' 2>/dev/null \
-            | tr '\0\n' '\n\001') || rc=$?
+    named=$(git config -z -f "$wt/.gitmodules" --get-regexp '^submodule\..*\.path$' 2>/dev/null |
+      tr '\0\n' '\n\001') || rc=$?
     [ "$rc" -le 1 ] || return 1
-    named=$(printf '%s\n' "$named" | awk -F'\001' 'NF == 0 { next } NF != 2 { bad = 1 } { print $2 } END { exit bad }') \
-      || return 1
+    named=$(printf '%s\n' "$named" | awk -F'\001' 'NF == 0 { next } NF != 2 { bad = 1 } { print $2 } END { exit bad }') ||
+      return 1
   fi
   links=$(rgit -C "$wt" ls-files -s -z 2>/dev/null | tr '\0\n' '\n\001') || return 1
   case "$links" in *$'\001'*) return 1 ;; esac
@@ -361,25 +459,44 @@ submodule_paths() {
 # directory it may not search, and a symbolic link can lead out of the worktree.
 locate_submodule() {
   local cur=$1 rest=$2 comp
-  SUB_DIR=''; SUB_WHY=''
+  SUB_DIR=''
+  SUB_WHY=''
   case "$rest" in
-    /*)      SUB_WHY="the path is absolute"; return 2 ;;
-    *$'\t'*) SUB_WHY="the path holds a tab"; return 2 ;;
+  /*)
+    SUB_WHY="the path is absolute"
+    return 2
+    ;;
+  *$'\t'*)
+    SUB_WHY="the path holds a tab"
+    return 2
+    ;;
   esac
   while [ -n "$rest" ]; do
     comp=${rest%%/*}
     case "$rest" in */*) rest=${rest#*/} ;; *) rest='' ;; esac
     case "$comp" in
-      '') continue ;;
-      .|..) SUB_WHY="the path does not stay inside the worktree"; return 2 ;;
+    '') continue ;;
+    . | ..)
+      SUB_WHY="the path does not stay inside the worktree"
+      return 2
+      ;;
     esac
-    if [ ! -r "$cur" ] || [ ! -x "$cur" ]; then SUB_WHY="no permission to read ${cur##*/}"; return 2; fi
+    if [ ! -r "$cur" ] || [ ! -x "$cur" ]; then
+      SUB_WHY="no permission to read ${cur##*/}"
+      return 2
+    fi
     cur="$cur/$comp"
-    if [ -L "$cur" ]; then SUB_WHY="a path component is a symbolic link"; return 2; fi
+    if [ -L "$cur" ]; then
+      SUB_WHY="a path component is a symbolic link"
+      return 2
+    fi
     [ -e "$cur" ] || return 1
     [ -d "$cur" ] || return 1
   done
-  if [ ! -r "$cur" ] || [ ! -x "$cur" ]; then SUB_WHY="no permission to read the directory"; return 2; fi
+  if [ ! -r "$cur" ] || [ ! -x "$cur" ]; then
+    SUB_WHY="no permission to read the directory"
+    return 2
+  fi
   SUB_DIR=$cur
   return 0
 }
@@ -390,47 +507,77 @@ for wt in "$ROOT"/*/; do
   label=${wt##*/}
   # A link to a worktree would list it twice, once under each name.
   if [ -L "$wt" ]; then
-    skipped=$((skipped+1)); printf 'SKIP\t%s\t%s\n' "$label" "a symbolic link"; continue
+    skipped=$((skipped + 1))
+    printf 'SKIP\t%s\t%s\n' "$label" "a symbolic link"
+    continue
   fi
   # `-e` cannot tell an absent .git from one it may not look at.
   if [ ! -r "$wt" ] || [ ! -x "$wt" ]; then
-    unreadable_row "$label" "-" "no permission to read the directory"; continue
+    unreadable_row "$label" "-" "no permission to read the directory"
+    continue
   fi
   if [ ! -e "$wt/.git" ]; then
-    skipped=$((skipped+1)); printf 'SKIP\t%s\t%s\n' "$label" "not a git worktree"; continue
+    skipped=$((skipped + 1))
+    printf 'SKIP\t%s\t%s\n' "$label" "not a git worktree"
+    continue
   fi
-  wt_real=$(physical_path "$wt") || { unreadable_row "$label" "-" "cannot resolve the worktree"; continue; }
-  wt_top=$(rgit -C "$wt" rev-parse --show-toplevel 2>/dev/null) \
-    || { unreadable_row "$label" "-" "not a readable worktree"; continue; }
-  wt_top=$(physical_path "$wt_top") || { unreadable_row "$label" "-" "cannot resolve its top level"; continue; }
-  [ "$wt_top" = "$wt_real" ] \
-    || { unreadable_row "$label" "-" "git resolves it to another working tree"; continue; }
-  worktrees=$((worktrees+1))
-  paths=$(submodule_paths "$wt") || { unreadable_row "$label" "-" "cannot list its submodules"; continue; }
+  wt_real=$(physical_path "$wt") || {
+    unreadable_row "$label" "-" "cannot resolve the worktree"
+    continue
+  }
+  wt_top=$(rgit -C "$wt" rev-parse --show-toplevel 2>/dev/null) ||
+    {
+      unreadable_row "$label" "-" "not a readable worktree"
+      continue
+    }
+  wt_top=$(physical_path "$wt_top") || {
+    unreadable_row "$label" "-" "cannot resolve its top level"
+    continue
+  }
+  [ "$wt_top" = "$wt_real" ] ||
+    {
+      unreadable_row "$label" "-" "git resolves it to another working tree"
+      continue
+    }
+  worktrees=$((worktrees + 1))
+  paths=$(submodule_paths "$wt") || {
+    unreadable_row "$label" "-" "cannot list its submodules"
+    continue
+  }
   seen_dirs=''
   while IFS= read -r path; do
     [ -n "$path" ] || continue
-    rc=0; locate_submodule "$wt_real" "$path" || rc=$?
+    rc=0
+    locate_submodule "$wt_real" "$path" || rc=$?
     case "$rc" in
-      0) ;;
-      1) continue ;;
-      *) unreadable_row "$label" "$path" "$SUB_WHY"; continue ;;
+    0) ;;
+    1) continue ;;
+    *)
+      unreadable_row "$label" "$path" "$SUB_WHY"
+      continue
+      ;;
     esac
     # A populated submodule has its own .git entry; an unpopulated one holds nothing.
     # A directory with content but no usable .git is a broken checkout, not an empty one.
     if [ ! -e "$SUB_DIR/.git" ]; then
-      content=$(ls -A "$SUB_DIR" 2>/dev/null) \
-        || { unreadable_row "$label" "$path" "cannot list the directory"; continue; }
+      content=$(ls -A "$SUB_DIR" 2>/dev/null) ||
+        {
+          unreadable_row "$label" "$path" "cannot list the directory"
+          continue
+        }
       [ -z "$content" ] || unreadable_row "$label" "$path" "holds files but no git directory"
       continue
     fi
     # Two spellings of one directory (`sub` and `sub/`, or another letter case) are one entry.
-    sub_real=$(physical_path "$SUB_DIR") \
-      || { unreadable_row "$label" "$path" "cannot resolve the directory"; continue; }
+    sub_real=$(physical_path "$SUB_DIR") ||
+      {
+        unreadable_row "$label" "$path" "cannot resolve the directory"
+        continue
+      }
     case "$seen_dirs" in *$'\n'"$sub_real"$'\n'*) continue ;; esac
     seen_dirs="$seen_dirs"$'\n'"$sub_real"$'\n'
     classify_entry "$label" "$path" "$SUB_DIR"
-  done <<< "$paths"
+  done <<<"$paths"
 done
 
 tips_field=''

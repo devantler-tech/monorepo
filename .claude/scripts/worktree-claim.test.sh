@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test-inputs: .claude/guides/** .claude/scripts/contract-text.sh
-# test-inputs: .claude/scripts/worktree-claim-lib.sh .claude/scripts/worktree-cleanup.sh
+# test-inputs: .claude/scripts/worktree-claim-lib.shlib .claude/scripts/worktree-cleanup.sh
 # test-inputs: .claude/scripts/run-affected-tests.sh
 # test-inputs: .claude/skills/portfolio-maintenance/SKILL.md .github/workflows/ci.yaml AGENTS.md
 #
@@ -11,7 +11,7 @@ set -Eeuo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 script="$here/worktree-claim.sh"
 cleanup_script="$here/worktree-cleanup.sh"
-shared_lib="$here/worktree-claim-lib.sh"
+shared_lib="$here/worktree-claim-lib.shlib"
 root_contract="$here/../guides/git-and-worktrees.md"
 maintenance_contract="$here/../skills/portfolio-maintenance/SKILL.md"
 workflow_contract="$here/../../.github/workflows/ci.yaml"
@@ -36,14 +36,16 @@ check() {
   local name="$1" want="$2" got="$3" hay="${4:-}" needle="${5:-}"
   if [ "$want" != "$got" ]; then
     printf 'FAIL %s: expected exit %s, got %s\n' "$name" "$want" "$got" >&2
-    fail=$((fail + 1)); return
+    fail=$((fail + 1))
+    return
   fi
   # Here-string, not `printf | grep -q`: under `pipefail` grep exits at the first match and the
   # writer dies with EPIPE, so a LONGER haystack makes the pipeline report failure on a needle it
   # actually found. That turns a passing assertion into a size-dependent flake.
   if [ -n "$needle" ] && ! grep -qF -- "$needle" <<<"$hay"; then
     printf 'FAIL %s: output missing %q\n  got: %s\n' "$name" "$needle" "$hay" >&2
-    fail=$((fail + 1)); return
+    fail=$((fail + 1))
+    return
   fi
   printf 'ok   %s\n' "$name"
   pass=$((pass + 1))
@@ -1493,7 +1495,10 @@ git -C "$stale" update-ref "$stale_ref" "$stale_blob"
 rc=0
 out="$("$script" acquire "$stale" "session-after-crash" 2>&1)" || rc=$?
 check "acquire recovers stale process lock" 0 "$rc" "$out" "owner=session-after-crash"
-check "recovered lock ref is released" 1 "$(git -C "$stale" rev-parse -q --verify "$stale_ref" >/dev/null 2>&1; echo $?)"
+check "recovered lock ref is released" 1 "$(
+  git -C "$stale" rev-parse -q --verify "$stale_ref" >/dev/null 2>&1
+  echo $?
+)"
 
 # ── concurrent stale-lock recovery is compare-and-swap safe ────────────────────────
 stale_race="$tmp/stale-race-wt"
@@ -1672,8 +1677,8 @@ check "contracts require a per-run unique owner token" 0 "$contract_rc"
 # ── the claim and cleanup commands must share one mutex protocol ──────────────────
 shared_rc=0
 [ -f "$shared_lib" ] || shared_rc=1
-grep -qF 'worktree-claim-lib.sh' "$script" || shared_rc=1
-grep -qF 'worktree-claim-lib.sh' "$cleanup_script" || shared_rc=1
+grep -qF 'worktree-claim-lib.shlib' "$script" || shared_rc=1
+grep -qF 'worktree-claim-lib.shlib' "$cleanup_script" || shared_rc=1
 grep -qF 'WORKTREE_CLAIM_LOCK_REF_PREFIX' "$shared_lib" 2>/dev/null || shared_rc=1
 grep -qF 'worktree_claim_lock_acquire()' "$shared_lib" 2>/dev/null || shared_rc=1
 check "claim and cleanup source one mutex protocol" 0 "$shared_rc"
@@ -2364,7 +2369,7 @@ git -C "$remote_consumer" branch -D "claim-existing-remote" >/dev/null 2>&1 || t
 git -C "$remote_consumer" update-ref -d "refs/remotes/origin/claim-existing-remote"
 check "remote-branch fixture starts with no local and no tracking ref" 0 0 \
   "$(git -C "$remote_consumer" for-each-ref --format='%(refname)' \
-      'refs/heads/claim-existing-remote' 'refs/remotes/origin/claim-existing-remote' | wc -l | tr -d ' ')" "0"
+    'refs/heads/claim-existing-remote' 'refs/remotes/origin/claim-existing-remote' | wc -l | tr -d ' ')" "0"
 
 remote_rc=0
 remote_out="$("$script" add \
@@ -2650,7 +2655,7 @@ git clone -q --single-branch --branch main "$narrowfetch_origin" "$narrowfetch_c
 # pass even when the refspec DOES map the PR branch, i.e. vacuous in the one direction it must catch.
 check "precondition: the consumer's refspec does NOT map the PR branch" 0 \
   "$(grep -qF 'refs/heads/*' \
-     <<<"$(git -C "$narrowfetch_consumer" config remote.origin.fetch)" && echo 1 || echo 0)"
+    <<<"$(git -C "$narrowfetch_consumer" config remote.origin.fetch)" && echo 1 || echo 0)"
 
 narrowfetch_rc=0
 narrowfetch_out="$("$script" add \
@@ -2691,9 +2696,9 @@ git -C "$behindfail_seed" commit --allow-empty -qm "v2"
 git -C "$behindfail_seed" push -q origin "claim-behindfail"
 check "precondition: local and cached agree while origin has moved on" 0 \
   "$([ "$(git -C "$behindfail_consumer" rev-parse claim-behindfail)" \
-     = "$(git -C "$behindfail_consumer" rev-parse refs/remotes/origin/claim-behindfail)" ] &&
-     [ "$(git -C "$behindfail_consumer" rev-parse claim-behindfail)" \
-     != "$(git -C "$behindfail_origin" rev-parse claim-behindfail)" ] && echo 0 || echo 1)"
+    = "$(git -C "$behindfail_consumer" rev-parse refs/remotes/origin/claim-behindfail)" ] &&
+    [ "$(git -C "$behindfail_consumer" rev-parse claim-behindfail)" \
+      != "$(git -C "$behindfail_origin" rev-parse claim-behindfail)" ] && echo 0 || echo 1)"
 
 behindfail_rc=0
 behindfail_out="$(PATH="$fetchfail_stub:$PATH" "$script" add \
@@ -2738,8 +2743,8 @@ git -C "$nocache_consumer" config remote.origin.fetch '+refs/heads/*:refs/remote
 git -C "$nocache_consumer" branch "claim-nocache" main
 check "precondition: a local branch exists with no tracking ref" 0 \
   "$(git -C "$nocache_consumer" show-ref --verify --quiet refs/heads/claim-nocache &&
-     ! git -C "$nocache_consumer" show-ref --verify --quiet refs/remotes/origin/claim-nocache &&
-     echo 0 || echo 1)"
+    ! git -C "$nocache_consumer" show-ref --verify --quiet refs/remotes/origin/claim-nocache &&
+    echo 0 || echo 1)"
 
 nocache_rc=0
 nocache_out="$(PATH="$fetchfail_stub:$PATH" "$script" add \
@@ -2786,9 +2791,9 @@ git -C "$behindstale_consumer" branch "claim-behindstale" "$behindstale_v1"
 git -C "$behindstale_origin" update-ref -d refs/heads/claim-behindstale
 check "precondition: behind is measurable while origin no longer has the branch" 0 \
   "$([ "$(git -C "$behindstale_consumer" rev-list --count \
-       claim-behindstale..refs/remotes/origin/claim-behindstale)" = "1" ] &&
-     ! git -C "$behindstale_origin" show-ref --verify --quiet refs/heads/claim-behindstale &&
-     echo 0 || echo 1)"
+    claim-behindstale..refs/remotes/origin/claim-behindstale)" = "1" ] &&
+    ! git -C "$behindstale_origin" show-ref --verify --quiet refs/heads/claim-behindstale &&
+    echo 0 || echo 1)"
 
 behindstale_rc=0
 behindstale_out="$(PATH="$fetchfail_stub:$PATH" "$script" add \
@@ -2834,8 +2839,8 @@ pinfail_consumer="$tmp/pinfail-consumer"
 git clone -q "$pinfail_origin" "$pinfail_consumer"
 check "precondition: cached tracking ref present and no local branch (pinned path)" 0 \
   "$(git -C "$pinfail_consumer" show-ref --verify --quiet refs/remotes/origin/claim-pinfail &&
-     ! git -C "$pinfail_consumer" show-ref --verify --quiet refs/heads/claim-pinfail &&
-     echo 0 || echo 1)"
+    ! git -C "$pinfail_consumer" show-ref --verify --quiet refs/heads/claim-pinfail &&
+    echo 0 || echo 1)"
 cat >"$pinfail_consumer/.git/hooks/post-checkout" <<'HOOK'
 #!/bin/sh
 echo "post-checkout refuses this checkout" >&2

@@ -43,14 +43,28 @@ set -uo pipefail
 CLUSTER="prod"
 INPUT=""
 
-die() { printf 'prod-kube-context: %s\n' "$1" >&2; exit 2; }
+die() {
+  printf 'prod-kube-context: %s\n' "$1" >&2
+  exit 2
+}
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --cluster) [ $# -ge 2 ] || die "--cluster needs a value"; CLUSTER="$2"; shift 2 ;;
-    --input)   [ $# -ge 2 ] || die "--input needs a value";   INPUT="$2";   shift 2 ;;
-    -h|--help) sed -n '2,45p' "$0"; exit 0 ;;
-    *) die "unknown argument: $1" ;;
+  --cluster)
+    [ $# -ge 2 ] || die "--cluster needs a value"
+    CLUSTER="$2"
+    shift 2
+    ;;
+  --input)
+    [ $# -ge 2 ] || die "--input needs a value"
+    INPUT="$2"
+    shift 2
+    ;;
+  -h | --help)
+    sed -n '2,45p' "$0"
+    exit 0
+    ;;
+  *) die "unknown argument: $1" ;;
   esac
 done
 
@@ -65,8 +79,8 @@ fi
 
 # A malformed payload must be UNKNOWN, never an empty candidate list -- those are different facts
 # and only one of them is safe to report as "no prod context".
-printf '%s' "$raw" | jq -e . >/dev/null 2>&1 \
-  || die "kubeconfig did not parse as JSON; check 'kubectl config view -o json' output"
+printf '%s' "$raw" | jq -e . >/dev/null 2>&1 ||
+  die "kubeconfig did not parse as JSON; check 'kubectl config view -o json' output"
 
 candidates=$(printf '%s' "$raw" | jq -r --arg c "$CLUSTER" '
   (.contexts // [])
@@ -79,13 +93,13 @@ if [ -z "$candidates" ]; then
   die "no context targets cluster '$CLUSTER'. List what exists with 'kubectl config get-contexts', then add or rename one."
 fi
 
-total=$(printf '%s\n' "$candidates" | grep -c . )
+total=$(printf '%s\n' "$candidates" | grep -c .)
 
 # The scoped tier is identified by its CREDENTIAL (authinfo), not by the context's display name:
 # the name is cosmetic and can be set to anything, while the user is what actually decides the
 # privilege the read runs with.
 scoped=$(printf '%s\n' "$candidates" | awk -F'\t' 'tolower($2) ~ /^oidc/ { print $1 }')
-scoped_n=$(printf '%s\n' "$scoped" | grep -c . )
+scoped_n=$(printf '%s\n' "$scoped" | grep -c .)
 
 if [ "$scoped_n" -eq 1 ]; then
   printf '%s\n' "$scoped"

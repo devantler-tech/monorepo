@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-inputs: **/*.bash **/*.sh .github/workflows/ci.yaml
+# test-inputs: **/*.bash **/*.sh **/*.shlib .github/workflows/ci.yaml
 # Self-test for bash-parse-guard.sh (monorepo#3172).
 #
 # Every "must flag" fixture has a twin that differs only in the syntax error, so a control
@@ -33,7 +33,10 @@ trap cleanup EXIT
 
 fails=0
 pass() { echo "  ok   $1"; }
-fail() { echo "  FAIL $1" >&2; fails=$((fails + 1)); }
+fail() {
+  echo "  FAIL $1" >&2
+  fails=$((fails + 1))
+}
 check() { # <name> <condition-result yes|no> [detail]
   if [ "$2" = yes ]; then pass "$1"; else fail "$1${3:+ — $3}"; fi
 }
@@ -91,6 +94,12 @@ run "$r"
 check "an unparseable tracked .bash is a finding" \
   "$([ "$rc" -eq 1 ] && [[ "$out" == *"lib/helpers.bash does not parse"* ]] && echo yes || echo no)" "rc=$rc: $out"
 
+r="$(mkrepo broken-library)"
+addf "$r" lib/helpers.shlib "${broken[@]}"
+run "$r"
+check "a source-only library must also parse" \
+  "$([ "$rc" -eq 1 ] && [[ "$out" == *"lib/helpers.shlib does not parse"* ]] && echo yes || echo no)" "rc=$rc: $out"
+
 r="$(mkrepo spaced)"
 addf "$r" "a dir/my script.sh" "${broken[@]}"
 addf "$r" ok.sh "${parses[@]}"
@@ -102,7 +111,7 @@ r="$(mkrepo other-ext)"
 addf "$r" ok.sh "${parses[@]}"
 addf "$r" notes.txt "${broken[@]}"
 run "$r"
-check "a file that is not .sh or .bash is not parsed" "$([ "$rc" -eq 0 ] && echo yes || echo no)" "rc=$rc: $out"
+check "a text file is outside the shell parse check" "$([ "$rc" -eq 0 ] && echo yes || echo no)" "rc=$rc: $out"
 
 r="$(mkrepo untracked)"
 addf "$r" ok.sh "${parses[@]}"

@@ -67,7 +67,10 @@ edit_green() { # edit_green <jq-expression-over-.body> <out-file>
     "${fixture}" >"$2"
 }
 
-[ -s "${fixture}" ] || { echo "FAIL fixture missing or empty: ${fixture}" >&2; exit 1; }
+[ -s "${fixture}" ] || {
+  echo "FAIL fixture missing or empty: ${fixture}" >&2
+  exit 1
+}
 
 # RED: the digest's behaviour this replaces. It reported platform#3001 with no qualifying review
 # while the clean round sat at the head; the real object is there and fully shaped.
@@ -197,7 +200,10 @@ jq --arg h "${green_head}" '
 expect "newer round with findings at the head" 1 "FINDINGS 1" "${green_head}" "${tmp}/newer-findings.json"
 
 # `gh api --paginate` emits one array per page; both pages are read.
-{ jq '[.[0], .[1]]' "${fixture}"; jq '[.[2], .[3]]' "${fixture}"; } >"${tmp}/paged.json"
+{
+  jq '[.[0], .[1]]' "${fixture}"
+  jq '[.[2], .[3]]' "${fixture}"
+} >"${tmp}/paged.json"
 expect "two concatenated pages" 0 "GREEN self@${green_head}" "${green_head}" "${tmp}/paged.json"
 
 # Unreadable and unparseable input judges nothing, rather than reading as "no round found".
@@ -209,7 +215,10 @@ printf 'null\n' >"${tmp}/null.json"
 expect "null input" 2 "" "${green_head}" "${tmp}/null.json"
 jq '.[0]' "${fixture}" >"${tmp}/object.json"
 expect "a bare review object instead of an array" 2 "" "${green_head}" "${tmp}/object.json"
-{ jq '.' "${fixture}"; printf '{"message":"Bad credentials"}\n'; } >"${tmp}/array-then-object.json"
+{
+  jq '.' "${fixture}"
+  printf '{"message":"Bad credentials"}\n'
+} >"${tmp}/array-then-object.json"
 expect "an error object after a page" 2 "" "${green_head}" "${tmp}/array-then-object.json"
 expect "missing input file" 2 "" "${green_head}" "${tmp}/does-not-exist.json"
 expect "abbreviated head" 2 "" "${green_head:0:10}" "${fixture}"
@@ -250,8 +259,10 @@ for f in "${fixture}" "${tmp}/newer-findings.json" "${tmp}/no-disclosure.json" "
   done
 done
 # Two pages, as `--paginate` emits them, are both read.
-{ gql_page "${green_head}" 4 true '.[0:3]' "${fixture}"
-  gql_page "${green_head}" 4 false '.[3:]' "${fixture}"; } >"${tmp}/json-paged.json"
+{
+  gql_page "${green_head}" 4 true '.[0:3]' "${fixture}"
+  gql_page "${green_head}" 4 false '.[3:]' "${fixture}"
+} >"${tmp}/json-paged.json"
 expect_json "graphql: two complete pages" 0 "GREEN self@${green_head}" "${tmp}/json-paged.json"
 # Completeness (CodeRabbit and Codex on #3546): the pipe reports this helper's status, not gh's, so a
 # read that stopped part-way must never be judged. The first page alone of that passing read is the
@@ -262,17 +273,23 @@ gql_page "${green_head}" 4 false '.[0:3]' "${fixture}" >"${tmp}/json-short.json"
 expect_json "graphql: fewer reviews than totalCount" 2 "" "${tmp}/json-short.json"
 gql_page "${green_head}" 4 true '.' "${fixture}" >"${tmp}/json-next.json"
 expect_json "graphql: the last page says more follow" 2 "" "${tmp}/json-next.json"
-{ gql_page "${green_head}" 4 true '.[0:3]' "${fixture}"
-  gql_page "${green_head}" 5 false '.[3:]' "${fixture}"; } >"${tmp}/json-counts.json"
+{
+  gql_page "${green_head}" 4 true '.[0:3]' "${fixture}"
+  gql_page "${green_head}" 5 false '.[3:]' "${fixture}"
+} >"${tmp}/json-counts.json"
 expect_json "graphql: pages disagree on totalCount" 2 "" "${tmp}/json-counts.json"
 # One ablation per remaining conjunct, against that passing two-page input.
-{ gql_page "${green_head}" 4 true '.[0:3]' "${fixture}"
-  gql_page "${other_head}" 4 false '.[3:]' "${fixture}"; } >"${tmp}/json-mixed.json"
+{
+  gql_page "${green_head}" 4 true '.[0:3]' "${fixture}"
+  gql_page "${other_head}" 4 false '.[3:]' "${fixture}"
+} >"${tmp}/json-mixed.json"
 expect_json "graphql: pages disagree on the head" 2 "" "${tmp}/json-mixed.json"
 gql_page "${green_head:0:10}" 4 false '.' "${fixture}" >"${tmp}/json-abbrev.json"
 expect_json "graphql: abbreviated head" 2 "" "${tmp}/json-abbrev.json"
-{ gql_page "${green_head}" 4 true '.[0:3]' "${fixture}"
-  echo '{"errors":[{"message":"rate limited"}]}'; } >"${tmp}/json-error.json"
+{
+  gql_page "${green_head}" 4 true '.[0:3]' "${fixture}"
+  echo '{"errors":[{"message":"rate limited"}]}'
+} >"${tmp}/json-error.json"
 expect_json "graphql: an error object after a page" 2 "" "${tmp}/json-error.json"
 jq -c '.' "${fixture}" >"${tmp}/json-bare.json"
 expect_json "graphql: bare REST pages with no head" 2 "" "${tmp}/json-bare.json"

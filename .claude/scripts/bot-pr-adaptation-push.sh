@@ -73,18 +73,18 @@ refuse() {
 repo='' pr='' repo_dir='' commit='' remote=origin
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --repo | --pr | --repo-dir | --commit | --remote)
-      [ "$#" -ge 2 ] || unknown "$1 needs a value"
-      case "$1" in
-        --repo) repo=$2 ;;
-        --pr) pr=$2 ;;
-        --repo-dir) repo_dir=$2 ;;
-        --commit) commit=$2 ;;
-        --remote) remote=$2 ;;
-      esac
-      shift 2
-      ;;
-    *) unknown "unexpected argument: $1" ;;
+  --repo | --pr | --repo-dir | --commit | --remote)
+    [ "$#" -ge 2 ] || unknown "$1 needs a value"
+    case "$1" in
+    --repo) repo=$2 ;;
+    --pr) pr=$2 ;;
+    --repo-dir) repo_dir=$2 ;;
+    --commit) commit=$2 ;;
+    --remote) remote=$2 ;;
+    esac
+    shift 2
+    ;;
+  *) unknown "unexpected argument: $1" ;;
   esac
 done
 
@@ -111,9 +111,9 @@ remote_url=$(git -C "$repo_dir" config --get-all "remote.${remote}.pushurl" 2>/d
   unknown "remote ${remote} has more than one URL; this helper pushes to exactly one"
 remote_slug=''
 case "$remote_url" in
-  https://github.com/*) remote_slug=${remote_url#https://github.com/} ;;
-  git@github.com:*) remote_slug=${remote_url#git@github.com:} ;;
-  ssh://git@github.com/*) remote_slug=${remote_url#ssh://git@github.com/} ;;
+https://github.com/*) remote_slug=${remote_url#https://github.com/} ;;
+git@github.com:*) remote_slug=${remote_url#git@github.com:} ;;
+ssh://git@github.com/*) remote_slug=${remote_url#ssh://git@github.com/} ;;
 esac
 remote_slug=${remote_slug%/}
 remote_slug=${remote_slug%.git}
@@ -166,8 +166,8 @@ parse_pr() {
 parse_pr "$(read_pr)"
 [ "$pr_state" = OPEN ] || refuse "${repo}#${pr} is ${pr_state}, not open"
 case " $BOT_AUTHORS " in
-  *" $pr_author "*) ;;
-  *) refuse "${repo}#${pr} is authored by ${pr_author}, not a dependency bot" ;;
+*" $pr_author "*) ;;
+*) refuse "${repo}#${pr} is authored by ${pr_author}, not a dependency bot" ;;
 esac
 [ "$pr_cross" = false ] || refuse "${repo}#${pr} comes from a fork"
 # The branch name is the bot's, so it is data: it reaches git only as a full ref, and only when

@@ -17,7 +17,10 @@ set -euo pipefail
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 SCRIPT="$SCRIPT_DIR/hypothesis-id-reserve.sh"
 GUIDE="$SCRIPT_DIR/../guides/durable-memory.md"
-[ -f "$SCRIPT" ] || { echo "FAIL: script not found at $SCRIPT" >&2; exit 1; }
+[ -f "$SCRIPT" ] || {
+  echo "FAIL: script not found at $SCRIPT" >&2
+  exit 1
+}
 
 FIX=$(mktemp -d)
 hypothesis_id_reserve_test_finished=0
@@ -33,9 +36,16 @@ cleanup() {
 }
 trap cleanup EXIT
 
-pass=0; fail=0
-ok() { echo "  ok   $1"; pass=$((pass + 1)); }
-bad() { echo "  FAIL $1" >&2; fail=$((fail + 1)); }
+pass=0
+fail=0
+ok() {
+  echo "  ok   $1"
+  pass=$((pass + 1))
+}
+bad() {
+  echo "  FAIL $1" >&2
+  fail=$((fail + 1))
+}
 
 # run <case dir> <args...> — runs the helper; leaves stdout in $out, stderr in $err, status in $rc.
 run() {
@@ -58,7 +68,7 @@ reserved_count() { find "$1" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' '
 
 echo "== the next identifier =="
 store="$FIX/store.md"
-printf '%s\n' '## SETTLED H70 · H76 — archived' '## H93 (opened 2026-10-06) — a signature' '### H94 — another' 'Upper bounds H8653/60, H898/10 and H120 in running text' > "$store"
+printf '%s\n' '## SETTLED H70 · H76 — archived' '## H93 (opened 2026-10-06) — a signature' '### H94 — another' 'Upper bounds H8653/60, H898/10 and H120 in running text' >"$store"
 res="$FIX/res"
 
 run --reservations "$res" --owner run-a --scan "$store"
@@ -78,18 +88,18 @@ expect "a reservation above the store wins" 0 H121
 
 echo "== what counts as an identifier =="
 words="$FIX/words.md"
-printf '%s\n' '# SHA256 H2O xH999 H12345678 h500 H_700 H44' '## (H45), [H46]' '### CH47' '####### H300 has seven marks' '#H400 has no space' ' # H500 is indented' > "$words"
+printf '%s\n' '# SHA256 H2O xH999 H12345678 h500 H_700 H44' '## (H45), [H46]' '### CH47' '####### H300 has seven marks' '#H400 has no space' ' # H500 is indented' >"$words"
 run --reservations "$FIX/res-words" --owner run-a --scan "$words"
 expect "only a whole-word H<n> in a heading counts" 0 H47
 
 zeros="$FIX/zeros.md"
-printf '%s\n' '## H007 and H08' > "$zeros"
+printf '%s\n' '## H007 and H08' >"$zeros"
 run --reservations "$FIX/res-zeros" --owner run-a --scan "$zeros"
 expect "leading zeros are read as decimal" 0 H9
 
 echo "== running text is not read =="
 prose="$FIX/prose.md"
-printf '%s\n' '## H89 — a signature' 'UpperboundsH8653/60,H87a11/30,H898/10 NOT-YET-DUE' 'see H500' > "$prose"
+printf '%s\n' '## H89 — a signature' 'UpperboundsH8653/60,H87a11/30,H898/10 NOT-YET-DUE' 'see H500' >"$prose"
 run --reservations "$FIX/res-prose" --owner run-a --scan "$prose"
 expect "an identifier run together with a figure is not read as a larger one" 0 H90
 run --reservations "$FIX/res-atleast" --owner run-a --scan "$prose" --at-least 500
@@ -97,7 +107,7 @@ expect "--at-least raises the floor" 0 H501
 run --reservations "$FIX/res-atleast-low" --owner run-a --scan "$prose" --at-least 3
 expect "--at-least never lowers it" 0 H90
 only_prose="$FIX/only-prose.md"
-printf '%s\n' 'H12 is mentioned, never in a heading' > "$only_prose"
+printf '%s\n' 'H12 is mentioned, never in a heading' >"$only_prose"
 run --reservations "$FIX/res-only-prose" --owner run-a --scan "$only_prose"
 expect "a store with no identifier in a heading is unknown" 2 ""
 run --reservations "$FIX/res-only-prose" --owner run-a --scan "$only_prose" --at-least 12
@@ -105,7 +115,7 @@ expect "--at-least stands in for it" 0 H13
 
 echo "== several stores =="
 sibling="$FIX/sibling.md"
-printf '%s\n' '### Hypotheses / next run — H101' > "$sibling"
+printf '%s\n' '### Hypotheses / next run — H101' >"$sibling"
 run --reservations "$FIX/res-two" --owner run-a --scan "$store" --scan "$sibling"
 expect "the highest across every store" 0 H102
 run --reservations "$FIX/res-two-b" --owner run-a --scan "$sibling" --scan "$store"
@@ -126,7 +136,7 @@ run --reservations "$FIX/res-dir" --owner run-a --scan "$FIX/a-directory.md"
 expect "a store that is a directory" 2 ""
 
 empty="$FIX/empty.md"
-: > "$empty"
+: >"$empty"
 run --reservations "$FIX/res-empty" --owner run-a --scan "$empty"
 expect "no identifier anywhere" 2 ""
 case "$err" in *"no identifier found"*) ok "an empty store is named as the cause" ;; *) bad "an empty store gave the wrong reason: $err" ;; esac
@@ -147,7 +157,7 @@ if [ "$(id -u)" -ne 0 ]; then
   expect "an unwritable reservations directory" 2 ""
   chmod 755 "$FIX/res-readonly"
 
-  : > "$FIX/unreadable.md"
+  : >"$FIX/unreadable.md"
   chmod 000 "$FIX/unreadable.md"
   run --reservations "$FIX/res-unreadable" --owner run-a --scan "$FIX/unreadable.md" --scan "$store"
   expect "an unreadable store beside a readable one" 2 ""
@@ -156,7 +166,7 @@ else
   echo "  skip permission cases (running as root)"
 fi
 
-: > "$FIX/res-is-a-file"
+: >"$FIX/res-is-a-file"
 run --reservations "$FIX/res-is-a-file" --owner run-a --scan "$store"
 expect "a reservations path that is a file" 2 ""
 
@@ -189,19 +199,21 @@ callers=16
 i=0
 while [ "$i" -lt "$callers" ]; do
   i=$((i + 1))
-  ( bash "$SCRIPT" --reservations "$race" --owner "run-$i" --scan "$store" > "$FIX/race-$i.out" 2> "$FIX/race-$i.err"
-    echo "$?" > "$FIX/race-$i.rc" ) &
+  (
+    bash "$SCRIPT" --reservations "$race" --owner "run-$i" --scan "$store" >"$FIX/race-$i.out" 2>"$FIX/race-$i.err"
+    echo "$?" >"$FIX/race-$i.rc"
+  ) &
 done
 wait
 failed=0
 i=0
-: > "$FIX/race-ids"
+: >"$FIX/race-ids"
 while [ "$i" -lt "$callers" ]; do
   i=$((i + 1))
   if [ "$(cat "$FIX/race-$i.rc")" != 0 ]; then
     failed=$((failed + 1))
   fi
-  cat "$FIX/race-$i.out" >> "$FIX/race-ids"
+  cat "$FIX/race-$i.out" >>"$FIX/race-ids"
 done
 distinct=$(sort -u "$FIX/race-ids" | grep -c '^H[0-9][0-9]*$' || true)
 if [ "$failed" -eq 0 ] && [ "$distinct" -eq "$callers" ]; then
@@ -229,7 +241,7 @@ echo "== a racing mkdir must not grant the same reservation twice =="
 race_bin="$FIX/race-bin"
 mkdir "$race_bin" "$FIX/race-ready"
 real_mkdir=$(command -v mkdir)
-cat > "$race_bin/mkdir" <<'SH'
+cat >"$race_bin/mkdir" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 if [ "$#" -eq 1 ] && [ "$1" = "$HYPOTHESIS_RACE_RES/H95" ]; then
@@ -254,15 +266,15 @@ for racer in 1 2; do
     PATH="$race_bin:$PATH" HYPOTHESIS_REAL_MKDIR="$real_mkdir" \
       HYPOTHESIS_RACE_RES="$race_res" HYPOTHESIS_RACE_READY="$FIX/race-ready" \
       bash "$SCRIPT" --reservations "$race_res" --owner "forced-$racer" --scan "$store" \
-      > "$FIX/forced-$racer.out" 2> "$FIX/forced-$racer.err" || rc=$?
-    printf '%s\n' "$rc" > "$FIX/forced-$racer.rc"
+      >"$FIX/forced-$racer.out" 2>"$FIX/forced-$racer.err" || rc=$?
+    printf '%s\n' "$rc" >"$FIX/forced-$racer.rc"
   ) &
 done
 wait
 ready_count=$(find "$FIX/race-ready" -type f | wc -l | tr -d ' ')
 forced_ids=$(cat "$FIX/forced-1.out" "$FIX/forced-2.out" | sort | tr '\n' ' ')
 if [ "$(cat "$FIX/forced-1.rc")" = 0 ] && [ "$(cat "$FIX/forced-2.rc")" = 0 ] &&
-   [ "$ready_count" = 2 ] && [ "$forced_ids" = 'H95 H96 ' ]; then
+  [ "$ready_count" = 2 ] && [ "$forced_ids" = 'H95 H96 ' ]; then
   ok "false-success mkdir still gives both callers distinct identifiers"
 else
   bad "false-success race failed: ready=$ready_count ids='$forced_ids'"

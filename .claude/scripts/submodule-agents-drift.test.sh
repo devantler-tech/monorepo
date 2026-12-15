@@ -26,7 +26,10 @@ export GIT_NO_LAZY_FETCH=1
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 SCRIPT="$SCRIPT_DIR/submodule-agents-drift.sh"
-[ -f "$SCRIPT" ] || { echo "FAIL: script not found at $SCRIPT" >&2; exit 1; }
+[ -f "$SCRIPT" ] || {
+  echo "FAIL: script not found at $SCRIPT" >&2
+  exit 1
+}
 
 TMP=$(mktemp -d)
 completed=0
@@ -45,7 +48,10 @@ trap on_exit EXIT
 fails=0
 asserts=0
 # note_fail records one failed assertion and keeps going, so one run reports every failure.
-note_fail() { echo "FAIL: $1" >&2; fails=$(( fails + 1 )); }
+note_fail() {
+  echo "FAIL: $1" >&2
+  fails=$((fails + 1))
+}
 
 # git_q runs git with fixture-stable identity and settings, so the host's config cannot change a result.
 git_q() { git -c init.defaultBranch=main -c user.name=t -c user.email=t@e -c commit.gpgsign=false "$@"; }
@@ -73,9 +79,9 @@ mkproduct() {
     body=${spec#*::}
     rm -f "$work/$file"
     case "$body" in
-      -) ;;
-      '->'*) ln -s "${body#->}" "$work/$file" ;;
-      *) mkdir -p "$(dirname "$work/$file")" && printf '%s\n' "$body" >"$work/$file" ;;
+    -) ;;
+    '->'*) ln -s "${body#->}" "$work/$file" ;;
+    *) mkdir -p "$(dirname "$work/$file")" && printf '%s\n' "$body" >"$work/$file" ;;
     esac
   done
   git_q -C "$work" add -A
@@ -131,19 +137,19 @@ run_check_strict() {
 
 # expect_rc asserts the exit status of the last run_check: 0 clean, 1 drift, 2 unknown.
 expect_rc() {
-  asserts=$(( asserts + 1 ))
+  asserts=$((asserts + 1))
   [ "$RC" -eq "$2" ] || note_fail "$1: expected exit $2, got $RC; output: $OUT"
 }
 
 # expect_line asserts the output has a line matching the given pattern.
 expect_line() {
-  asserts=$(( asserts + 1 ))
+  asserts=$((asserts + 1))
   grep -qE "$2" <<<"$OUT" || note_fail "$1: expected a line matching /$2/; output: $OUT"
 }
 
 # expect_no_line asserts the output has no line matching the given pattern.
 expect_no_line() {
-  asserts=$(( asserts + 1 ))
+  asserts=$((asserts + 1))
   if grep -qE "$2" <<<"$OUT"; then
     note_fail "$1: expected no line matching /$2/; output: $OUT"
   fi
@@ -302,13 +308,13 @@ expect_rc "not a git repository" 2
 set +e
 resolved=$(bash "$SCRIPT" --resolve-url git@github.com:devantler-tech/ksail.git 2>&1)
 set -e
-asserts=$(( asserts + 1 ))
+asserts=$((asserts + 1))
 [ "$resolved" = "https://github.com/devantler-tech/ksail.git" ] || note_fail "ssh url rewrite: got '$resolved'"
 
 set +e
 resolved=$(bash "$SCRIPT" --resolve-url /srv/remotes/devantler-tech/x.git 2>&1)
 set -e
-asserts=$(( asserts + 1 ))
+asserts=$((asserts + 1))
 [ "$resolved" = "/srv/remotes/devantler-tech/x.git" ] || note_fail "local url passthrough: got '$resolved'"
 
 # --- 11. Redirects are never followed, on the fetch or on the lazy blob read. -----------------
@@ -316,13 +322,13 @@ asserts=$(( asserts + 1 ))
 # lazily from the same remote. File-transport fixtures cannot issue HTTP redirects, so the guard is
 # asserted on the script: both remote git commands must refuse redirects.
 redirect_guards=$(grep -c -- '-c http.followRedirects=false' "$SCRIPT" || true)
-asserts=$(( asserts + 1 ))
+asserts=$((asserts + 1))
 [ "$redirect_guards" -ge 2 ] ||
   note_fail "redirect guard: expected http.followRedirects=false on the fetch and the blob read, found $redirect_guards"
 
 # --- 12. Every tool must be able to load the instructions whole (#5356). ----------------------
 # filler <bytes> prints text that mkproduct writes as a file of exactly <bytes> bytes.
-filler() { head -c "$(( $1 - 1 ))" /dev/zero | tr '\0' 'x'; }
+filler() { head -c "$(($1 - 1))" /dev/zero | tr '\0' 'x'; }
 
 # check_load <label> <name> <want-rc> <want-line> <agents-content> [<path>::<content>]...
 check_load() {

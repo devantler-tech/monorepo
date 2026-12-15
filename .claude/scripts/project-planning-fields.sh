@@ -10,7 +10,10 @@
 # option identities are read separately from the linked organization issue field.
 set -euo pipefail
 
-unknown() { echo "project-planning-fields: UNKNOWN $*" >&2; exit 2; }
+unknown() {
+  echo "project-planning-fields: UNKNOWN $*" >&2
+  exit 2
+}
 [ "$#" -eq 2 ] && [ "$1" = --input ] || unknown 'usage: --input <JSON-file|->'
 command -v jq >/dev/null 2>&1 || unknown 'jq is required'
 if [ "$2" = - ]; then

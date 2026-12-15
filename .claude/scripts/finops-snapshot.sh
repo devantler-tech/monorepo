@@ -29,22 +29,53 @@
 #    without its provenance eventually gets quoted as one that has it.
 set -uo pipefail
 
-WINDOW="3d"; CONTEXT=""; TOP="12"; PF=1; PORT="19003"
-NS="opencost"; SVC="svc/opencost"; API_PORT="9003"
+WINDOW="3d"
+CONTEXT=""
+TOP="12"
+PF=1
+PORT="19003"
+NS="opencost"
+SVC="svc/opencost"
+API_PORT="9003"
 
-die() { printf 'finops-snapshot: %s\n' "$1" >&2; exit 2; }
+die() {
+  printf 'finops-snapshot: %s\n' "$1" >&2
+  exit 2
+}
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --window)  [ $# -ge 2 ] || die "--window needs a value"; WINDOW="$2"; shift 2 ;;
-    --context) [ $# -ge 2 ] || die "--context needs a value"; CONTEXT="$2"; shift 2 ;;
-    --top)     [ $# -ge 2 ] || die "--top needs a value"; TOP="$2"; shift 2 ;;
-    --port)    [ $# -ge 2 ] || die "--port needs a value"; PORT="$2"; shift 2 ;;
-    --no-port-forward) PF=0; shift ;;
-    # Print the whole header block, not a hard-coded line range: the range was
-    # already stale once, silently truncating --help when the header grew.
-    -h|--help) sed -n '2,/^[^#]/p' "$0" | sed '$d'; exit 0 ;;
-    *) die "unknown argument: $1 (see --help)" ;;
+  --window)
+    [ $# -ge 2 ] || die "--window needs a value"
+    WINDOW="$2"
+    shift 2
+    ;;
+  --context)
+    [ $# -ge 2 ] || die "--context needs a value"
+    CONTEXT="$2"
+    shift 2
+    ;;
+  --top)
+    [ $# -ge 2 ] || die "--top needs a value"
+    TOP="$2"
+    shift 2
+    ;;
+  --port)
+    [ $# -ge 2 ] || die "--port needs a value"
+    PORT="$2"
+    shift 2
+    ;;
+  --no-port-forward)
+    PF=0
+    shift
+    ;;
+  # Print the whole header block, not a hard-coded line range: the range was
+  # already stale once, silently truncating --help when the header grew.
+  -h | --help)
+    sed -n '2,/^[^#]/p' "$0" | sed '$d'
+    exit 0
+    ;;
+  *) die "unknown argument: $1 (see --help)" ;;
   esac
 done
 
@@ -53,14 +84,14 @@ done
 # back as an empty payload, but a unit the API accepts and this script scales
 # DIFFERENTLY is far worse — it prints a confident, wrong number. `w` used to be
 # accepted here and scaled as weeks; OpenCost does not document it, so it is out.
-case "$WINDOW" in ''|*[!0-9dhm]*) die "--window must look like 3d / 24h / 30m — OpenCost units are d/h/m only (got: $WINDOW)" ;; esac
+case "$WINDOW" in '' | *[!0-9dhm]*) die "--window must look like 3d / 24h / 30m — OpenCost units are d/h/m only (got: $WINDOW)" ;; esac
 case "$WINDOW" in *[0-9]) die "--window needs a unit suffix: d, h or m (got: $WINDOW)" ;; esac
 case "$WINDOW" in [dhm]*) die "--window needs a number before the unit (got: $WINDOW)" ;; esac
-case "$TOP" in ''|*[!0-9]*) die "--top must be a positive integer (got: $TOP)" ;; esac
+case "$TOP" in '' | *[!0-9]*) die "--top must be a positive integer (got: $TOP)" ;; esac
 
 command -v kubectl >/dev/null 2>&1 || die "kubectl not found"
-command -v jq      >/dev/null 2>&1 || die "jq not found"
-command -v curl    >/dev/null 2>&1 || die "curl not found"
+command -v jq >/dev/null 2>&1 || die "jq not found"
+command -v curl >/dev/null 2>&1 || die "curl not found"
 
 # Resolve the context unless the caller pinned one. Hard-coding a name here was the bug in
 # monorepo#3122: the literal `admin@prod` does not exist on the agent host, so every run died at its
@@ -70,8 +101,8 @@ command -v curl    >/dev/null 2>&1 || die "curl not found"
 # outcome it can produce.
 if [ -z "$CONTEXT" ]; then
   SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-  CONTEXT=$("$SCRIPT_DIR/prod-kube-context.sh") \
-    || die "could not resolve a kube context; pass --context explicitly (see 'kubectl config get-contexts')"
+  CONTEXT=$("$SCRIPT_DIR/prod-kube-context.sh") ||
+    die "could not resolve a kube context; pass --context explicitly (see 'kubectl config get-contexts')"
 fi
 
 # Days in the window, for the /month projection. Pure shell arithmetic on the
@@ -83,18 +114,22 @@ fi
 #    every projected figure by the ratio of the two readings: `30m` read as months
 #    scaled a 30-MINUTE sample as if it were 900 days, understating /mo by ~43000x.
 #    A wrong number that looks clean is this script's stated worst output.
-WNUM="${WINDOW%[dhm]}"; WSUF="${WINDOW##*[0-9]}"
+WNUM="${WINDOW%[dhm]}"
+WSUF="${WINDOW##*[0-9]}"
 case "$WSUF" in
-  d) DAYS="$WNUM" ;;
-  h) DAYS=$(awk -v n="$WNUM" 'BEGIN{printf "%.6f", n/24}') ;;
-  m) DAYS=$(awk -v n="$WNUM" 'BEGIN{printf "%.6f", n/1440}') ;;
-  *) die "unhandled --window unit '${WSUF}' — refusing to project from an unknown scale" ;;
+d) DAYS="$WNUM" ;;
+h) DAYS=$(awk -v n="$WNUM" 'BEGIN{printf "%.6f", n/24}') ;;
+m) DAYS=$(awk -v n="$WNUM" 'BEGIN{printf "%.6f", n/1440}') ;;
+*) die "unhandled --window unit '${WSUF}' — refusing to project from an unknown scale" ;;
 esac
 SCALE=$(awk -v d="$DAYS" 'BEGIN{ if (d>0) printf "%.6f", 30/d; else print 0 }')
 [ "$SCALE" = "0" ] && die "--window ${WINDOW} yielded a zero scale factor — refusing to print 0.00/mo from a broken window"
 
 PF_PID=""
-cleanup() { [ -n "$PF_PID" ] && kill "$PF_PID" 2>/dev/null; return 0; }
+cleanup() {
+  [ -n "$PF_PID" ] && kill "$PF_PID" 2>/dev/null
+  return 0
+}
 # Registered BEFORE the port-forward starts, so a signal mid-setup still reaps it.
 trap cleanup EXIT HUP INT TERM
 
@@ -108,7 +143,8 @@ if [ "$PF" -eq 1 ]; then
   ready=0
   for _ in 1 2 3 4 5 6 7 8 9 10; do
     if curl -sf -o /dev/null --max-time 2 "${BASE}/allocation/compute?window=1h" 2>/dev/null; then
-      ready=1; break
+      ready=1
+      break
     fi
     sleep 1
   done
@@ -122,8 +158,8 @@ ALLOC=$(curl -sf --max-time 60 \
 # Validate the SHAPE before trusting any number. A malformed payload must fail
 # loudly: a clean-looking 0.00 from a broken measurement is the most dangerous
 # output this script could produce.
-printf '%s' "$ALLOC" | jq -e '.data[0] | type == "object"' >/dev/null 2>&1 \
-  || die "malformed OpenCost payload (no .data[0] object) — UNMEASURED, not zero"
+printf '%s' "$ALLOC" | jq -e '.data[0] | type == "object"' >/dev/null 2>&1 ||
+  die "malformed OpenCost payload (no .data[0] object) — UNMEASURED, not zero"
 
 echo "════════════════════════════════════════════════════════════════"
 echo " FINOPS SNAPSHOT — window ${WINDOW} — generated $(date -u '+%Y-%m-%dT%H:%M:%SZ')"

@@ -64,8 +64,8 @@ unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
   GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX GIT_NAMESPACE
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-# shellcheck source=worktree-claim-lib.sh
-. "$SCRIPT_DIR/worktree-claim-lib.sh" || {
+# shellcheck source=worktree-claim-lib.shlib
+. "$SCRIPT_DIR/worktree-claim-lib.shlib" || {
   echo "worktree-claim: cannot load shared claim protocol" >&2
   exit 2
 }
@@ -131,7 +131,10 @@ discard_pending_worktree() {
   local note="$PENDING_NOTE" created="" oid="" what rc=0
   PENDING_NOTE=""
   if [ -r "$note" ]; then
-    { IFS= read -r created || true; IFS= read -r oid || true; } <"$note"
+    {
+      IFS= read -r created || true
+      IFS= read -r oid || true
+    } <"$note"
   fi
   rm -f "$note"
   [ "$created" = "created" ] || [ -n "$oid" ] || return 0
@@ -143,9 +146,9 @@ discard_pending_worktree() {
   branch_op_lock_run "$repo" --timeout-sec "${BRANCH_OP_LOCK_TIMEOUT_SEC:-120}" -- \
     remove_new_worktree "$repo" "$wt" "$branch" "$oid" "$created" "$owner" || rc=$?
   case "$rc" in
-    0) echo "worktree-claim: removed $what" >&2 ;;
-    5) echo "worktree-claim: left $wt in place with its branch $branch: another session claimed it first" >&2 ;;
-    *) echo "worktree-claim: could not remove $what; remove it before reusing $branch" >&2 ;;
+  0) echo "worktree-claim: removed $what" >&2 ;;
+  5) echo "worktree-claim: left $wt in place with its branch $branch: another session claimed it first" >&2 ;;
+  *) echo "worktree-claim: could not remove $what; remove it before reusing $branch" >&2 ;;
   esac
 }
 # remove_new_worktree removes <wt> when the note says `add` created it, then the branch `add` created
@@ -201,9 +204,9 @@ acquire_lock() {
   local wt=$1 rc=0
   worktree_claim_lock_acquire "$wt" || rc=$?
   case "$rc" in
-    0) ;;
-    1) fail "timed out waiting for ownership lock: $wt" ;;
-    *) fail "malformed, unreadable, or unavailable ownership lock: $wt" ;;
+  0) ;;
+  1) fail "timed out waiting for ownership lock: $wt" ;;
+  *) fail "malformed, unreadable, or unavailable ownership lock: $wt" ;;
   esac
   [ "$WORKTREE_CLAIM_LOCK_RECOVERED" -eq 1 ] &&
     echo "worktree-claim: recovered stale ownership lock: $WORKTREE_CLAIM_LOCK_REF" >&2
@@ -242,9 +245,9 @@ read_marker() {
   # shellcheck disable=SC2034
   while IFS='=' read -r key val; do
     case "$key" in
-      owner) MARKER_OWNER="$val" ;;
-      created_at) MARKER_CREATED_AT="$val" ;;
-      serves) MARKER_SERVES="${MARKER_SERVES}${val}"$'\n' ;;
+    owner) MARKER_OWNER="$val" ;;
+    created_at) MARKER_CREATED_AT="$val" ;;
+    serves) MARKER_SERVES="${MARKER_SERVES}${val}"$'\n' ;;
     esac
   done <"$marker"
 }
@@ -260,7 +263,7 @@ self_and_ancestors() {
     parent="$(ps -o ppid= -p "$pid" 2>/dev/null)" || break
     parent="${parent//[[:space:]]/}"
     case "$parent" in
-      '' | *[!0-9]* | 0 | "$pid") break ;;
+    '' | *[!0-9]* | 0 | "$pid") break ;;
     esac
     pid=$parent
     hops=$((hops + 1))
@@ -282,18 +285,18 @@ worktree_occupant() {
   self=$'\n'"$(self_and_ancestors)"$'\n'
   while IFS= read -r line; do
     case "$line" in
-      p*) pid=${line#p} ;;
-      n*)
-        cwd=${line#n}
-        [ "$cwd" = "$target" ] || [ "${cwd#"$target"/}" != "$cwd" ] || continue
-        case "$self" in
-          *$'\n'"$pid"$'\n'*) ;;
-          *)
-            printf '%s\n' "$pid"
-            return 0
-            ;;
-        esac
+    p*) pid=${line#p} ;;
+    n*)
+      cwd=${line#n}
+      [ "$cwd" = "$target" ] || [ "${cwd#"$target"/}" != "$cwd" ] || continue
+      case "$self" in
+      *$'\n'"$pid"$'\n'*) ;;
+      *)
+        printf '%s\n' "$pid"
+        return 0
         ;;
+      esac
+      ;;
     esac
   done <<<"$raw"
   return 1
@@ -305,12 +308,12 @@ unmarked_tree_is_idle() {
   local wt=$1 occupant rc=0
   occupant="$(worktree_occupant "$wt")" || rc=$?
   case "$rc" in
-    0)
-      echo "worktree-claim: LIVE unmarked occupant pid=$occupant is working in $wt — stand down" >&2
-      return 1
-      ;;
-    1) return 0 ;;
-    *) fail "cannot tell whether a process is working in unmarked worktree $wt (lsof missing, failed, or listed nothing) — stand down; a worktree created with \`worktree-claim.sh add\` carries a marker and needs no process check" ;;
+  0)
+    echo "worktree-claim: LIVE unmarked occupant pid=$occupant is working in $wt — stand down" >&2
+    return 1
+    ;;
+  1) return 0 ;;
+  *) fail "cannot tell whether a process is working in unmarked worktree $wt (lsof missing, failed, or listed nothing) — stand down; a worktree created with \`worktree-claim.sh add\` carries a marker and needs no process check" ;;
   esac
 }
 
@@ -365,8 +368,8 @@ cmd_acquire() {
   fi
   if [ -n "$serves" ]; then
     case $'\n'"$kept" in
-      *$'\n'"$serves"$'\n'*) ;;
-      *) kept="${kept}${serves}"$'\n' ;;
+    *$'\n'"$serves"$'\n'*) ;;
+    *) kept="${kept}${serves}"$'\n' ;;
     esac
   fi
   write_marker "$wt" "$owner" "$kept"
@@ -419,19 +422,19 @@ warn_if_local_branch_is_behind() {
   # unpushed work and says nothing about staleness.
   behind="$(git -C "$repo" rev-list --count "refs/heads/$branch..refs/remotes/origin/$branch" 2>/dev/null)" || return 0
   case "$behind" in
-    '' | 0)
-      # Only the ZERO answer is uninformative here, and only when the refresh failed; say so instead
-      # of returning the silence that means "current". (The non-zero answer has its own failed-refresh
-      # arm below — it is reportable, but not as verified origin state.)
-      #
-      # Spelled as an `if`, not `[ ... ] && cmd`: under `set -e` that AND-list exits non-zero whenever
-      # the test is FALSE, and a standalone list in statement position is not an exempt context — so
-      # the common case (refresh succeeded) would abort the claim.
-      if [ "$fetch_rc" -ne 0 ]; then
-        base_freshness_unknown "origin/$branch (refresh failed)"
-      fi
-      return 0
-      ;;
+  '' | 0)
+    # Only the ZERO answer is uninformative here, and only when the refresh failed; say so instead
+    # of returning the silence that means "current". (The non-zero answer has its own failed-refresh
+    # arm below — it is reportable, but not as verified origin state.)
+    #
+    # Spelled as an `if`, not `[ ... ] && cmd`: under `set -e` that AND-list exits non-zero whenever
+    # the test is FALSE, and a standalone list in statement position is not an exempt context — so
+    # the common case (refresh succeeded) would abort the claim.
+    if [ "$fetch_rc" -ne 0 ]; then
+      base_freshness_unknown "origin/$branch (refresh failed)"
+    fi
+    return 0
+    ;;
   esac
 
   # A count is only origin's state when the ref it was measured against was actually refreshed. On a
@@ -498,7 +501,7 @@ worktree_registered() {
   [ -n "$wt_phys" ] || return 1
   while IFS= read -r -d '' entry; do
     case "$entry" in
-      "worktree "?*) [ "$(physical_path "${entry#worktree }" 2>/dev/null)" != "$wt_phys" ] || return 0 ;;
+    "worktree "?*) [ "$(physical_path "${entry#worktree }" 2>/dev/null)" != "$wt_phys" ] || return 0 ;;
     esac
   done < <(git -C "$repo" worktree list --porcelain -z 2>/dev/null)
   return 1
@@ -547,92 +550,92 @@ add_worktree_on() {
   remote_tip="${ls_out%%[![:xdigit:]]*}"
 
   case "$ls_rc" in
-    0)
-      # Exists on origin. Refresh the tracking ref so we attach to the CURRENT tip rather than a
-      # stale one, then attach. A fetch failure here still leaves a usable lineage below.
-      #
-      # KEEP the status. A SUCCESSFUL fetch is itself the freshness proof — it wrote the ref from
-      # origin just now — so it must outrank the `ls-remote` snapshot taken moments earlier. Judging
-      # freshness by comparing the two instead reports a false "could not refresh / STALE" whenever
-      # origin advanced between the two calls: the fetch retrieved the NEWER tip, the worktree
-      # attached to it, and the operator was told to re-fetch something already current.
-      local fetch_rc=0
-      bounded_remote "$WORKTREE_CLAIM_REMOTE_TIMEOUT_SECS" \
-        git -C "$repo" fetch --quiet origin \
-        "+refs/heads/$branch:refs/remotes/origin/$branch" 2>/dev/null || fetch_rc=$?
-      # The fetch is advisory, but the attach below is NOT: it names `origin/$branch`, so if the
-      # fetch failed and nothing cached that ref, `worktree add --track` dies on
-      # `invalid reference` and `add` FAILS — remote state deciding whether `add` succeeds, which
-      # is the property the `*)` arm below is written to preserve. `ls-remote` succeeding and the
-      # fetch failing is not exotic: `bounded_remote` gives the fetch a short timeout, so a merely
-      # SLOW remote trips it while the network is fine, and a branch this checkout has never
-      # fetched has no cached ref to fall back on — exactly the resume-an-open-PR case `add` gained
-      # this arm for.
-      if ! git -C "$repo" show-ref --verify --quiet "refs/remotes/origin/$branch"; then
-        # We KNOW the branch exists on origin (ls-remote said so) and we could not retrieve it, so
-        # creating it locally forks a real PR branch. Say that precisely rather than reusing the
-        # `*)` wording, which reports the opposite situation (origin unreachable, existence
-        # unknown). The claim protocol compares the remote tip by SHA before pushing, so the fork
-        # is caught there — the same safety net the `*)` arm relies on.
-        echo "worktree-claim: NOTE '$branch' EXISTS on origin but could not be fetched; creating it" >&2
-        echo "worktree-claim:      locally from HEAD — this is a FORK, not a resume. Re-fetch and" >&2
-        echo "worktree-claim:      reset onto origin/$branch before committing or pushing." >&2
-        git -C "$repo" worktree add -b "$branch" "$wt"
-        return
-      fi
-      # A cached ref EXISTS — but existence is not freshness. Only a FAILED fetch leaves that in
-      # doubt: the ref is then whatever the last successful fetch wrote, and attaching to it resumes
-      # the PR at an obsolete head. `ls-remote` already told us origin's tip, so compare and say so
-      # when they differ. Advisory like everything else here: it never decides whether `add`
-      # succeeds. After a successful fetch there is nothing to compare — the ref IS origin's tip.
-      local cached_tip=""
-      cached_tip="$(git -C "$repo" rev-parse --verify --quiet "refs/remotes/origin/$branch")" || cached_tip=""
-      if [ "$fetch_rc" -ne 0 ] && [ -n "$remote_tip" ] && [ -n "$cached_tip" ] && [ "$remote_tip" != "$cached_tip" ]; then
-        echo "worktree-claim: NOTE could not refresh '$branch'; the cached origin/$branch is STALE" >&2
-        echo "worktree-claim:      (cached ${cached_tip%"${cached_tip#??????????}"} vs origin ${remote_tip%"${remote_tip#??????????}"}). Attaching to the cached tip —" >&2
-        echo "worktree-claim:      re-fetch and reset before committing, or this resumes an old head." >&2
-      fi
-      # PIN the starting point to the immutable SHA we just verified, and create the worktree from
-      # THAT rather than from the symbolic `origin/$branch`.
-      #
-      # Two defects close together here. Git resolves a symbolic starting point when `worktree add`
-      # runs, not when the comparison above completed, so a sibling fetch landing in that gap moves
-      # the ref and the worktree is silently created at a commit nothing verified. And `--track`
-      # requires the starting point to be a ref git considers a trackable remote branch, which it is
-      # not in a single-branch clone or any checkout whose `remote.origin.fetch` does not map this
-      # branch — the explicit fetch above still creates the ref, but the add is refused with
-      # `cannot set up tracking information` and no worktree exists.
-      #
-      # A SHA answers both: it cannot move, and it needs no tracking metadata to be a valid base.
-      pinned_tip="$cached_tip"
-      ;;
-    2)
-      # origin answered and does not have this branch — genuinely new work.
+  0)
+    # Exists on origin. Refresh the tracking ref so we attach to the CURRENT tip rather than a
+    # stale one, then attach. A fetch failure here still leaves a usable lineage below.
+    #
+    # KEEP the status. A SUCCESSFUL fetch is itself the freshness proof — it wrote the ref from
+    # origin just now — so it must outrank the `ls-remote` snapshot taken moments earlier. Judging
+    # freshness by comparing the two instead reports a false "could not refresh / STALE" whenever
+    # origin advanced between the two calls: the fetch retrieved the NEWER tip, the worktree
+    # attached to it, and the operator was told to re-fetch something already current.
+    local fetch_rc=0
+    bounded_remote "$WORKTREE_CLAIM_REMOTE_TIMEOUT_SECS" \
+      git -C "$repo" fetch --quiet origin \
+      "+refs/heads/$branch:refs/remotes/origin/$branch" 2>/dev/null || fetch_rc=$?
+    # The fetch is advisory, but the attach below is NOT: it names `origin/$branch`, so if the
+    # fetch failed and nothing cached that ref, `worktree add --track` dies on
+    # `invalid reference` and `add` FAILS — remote state deciding whether `add` succeeds, which
+    # is the property the `*)` arm below is written to preserve. `ls-remote` succeeding and the
+    # fetch failing is not exotic: `bounded_remote` gives the fetch a short timeout, so a merely
+    # SLOW remote trips it while the network is fine, and a branch this checkout has never
+    # fetched has no cached ref to fall back on — exactly the resume-an-open-PR case `add` gained
+    # this arm for.
+    if ! git -C "$repo" show-ref --verify --quiet "refs/remotes/origin/$branch"; then
+      # We KNOW the branch exists on origin (ls-remote said so) and we could not retrieve it, so
+      # creating it locally forks a real PR branch. Say that precisely rather than reusing the
+      # `*)` wording, which reports the opposite situation (origin unreachable, existence
+      # unknown). The claim protocol compares the remote tip by SHA before pushing, so the fork
+      # is caught there — the same safety net the `*)` arm relies on.
+      echo "worktree-claim: NOTE '$branch' EXISTS on origin but could not be fetched; creating it" >&2
+      echo "worktree-claim:      locally from HEAD — this is a FORK, not a resume. Re-fetch and" >&2
+      echo "worktree-claim:      reset onto origin/$branch before committing or pushing." >&2
       git -C "$repo" worktree add -b "$branch" "$wt"
       return
-      ;;
-    *)
-      # Could not ask. A stale tracking ref is still this branch's own lineage, so prefer it over a
-      # fork and say plainly that its freshness is unverified.
-      if git -C "$repo" show-ref --verify --quiet "refs/remotes/origin/$branch"; then
-        base_freshness_unknown "origin/$branch (remote lookup failed)"
-        # Pin here too. This arm attaches to the cached ref, so it carries the same re-resolution
-        # race and the same `--track` refspec constraint as the arm above.
-        pinned_tip="$(git -C "$repo" rev-parse --verify --quiet "refs/remotes/origin/$branch")" || pinned_tip=""
-      else
-        # Nothing to attach to and no way to ask. Creating the branch stays the behaviour here
-        # BECAUSE remote state must never decide whether `add` succeeds — that is a pinned property
-        # of this helper (four "advisory, not fatal" assertions), and failing would block ordinary
-        # new-branch work during any network hiccup. Announce the ambiguity instead of hiding it: the
-        # claim protocol independently compares the remote tip by SHA before pushing, so a fork is
-        # caught there rather than silently kept.
-        echo "worktree-claim: NOTE could not reach origin to check whether '$branch' already exists;" >&2
-        echo "worktree-claim:      creating it locally — VERIFY the remote tip before pushing, because" >&2
-        echo "worktree-claim:      an existing remote branch would be forked, not resumed." >&2
-        git -C "$repo" worktree add -b "$branch" "$wt"
-        return
-      fi
-      ;;
+    fi
+    # A cached ref EXISTS — but existence is not freshness. Only a FAILED fetch leaves that in
+    # doubt: the ref is then whatever the last successful fetch wrote, and attaching to it resumes
+    # the PR at an obsolete head. `ls-remote` already told us origin's tip, so compare and say so
+    # when they differ. Advisory like everything else here: it never decides whether `add`
+    # succeeds. After a successful fetch there is nothing to compare — the ref IS origin's tip.
+    local cached_tip=""
+    cached_tip="$(git -C "$repo" rev-parse --verify --quiet "refs/remotes/origin/$branch")" || cached_tip=""
+    if [ "$fetch_rc" -ne 0 ] && [ -n "$remote_tip" ] && [ -n "$cached_tip" ] && [ "$remote_tip" != "$cached_tip" ]; then
+      echo "worktree-claim: NOTE could not refresh '$branch'; the cached origin/$branch is STALE" >&2
+      echo "worktree-claim:      (cached ${cached_tip%"${cached_tip#??????????}"} vs origin ${remote_tip%"${remote_tip#??????????}"}). Attaching to the cached tip —" >&2
+      echo "worktree-claim:      re-fetch and reset before committing, or this resumes an old head." >&2
+    fi
+    # PIN the starting point to the immutable SHA we just verified, and create the worktree from
+    # THAT rather than from the symbolic `origin/$branch`.
+    #
+    # Two defects close together here. Git resolves a symbolic starting point when `worktree add`
+    # runs, not when the comparison above completed, so a sibling fetch landing in that gap moves
+    # the ref and the worktree is silently created at a commit nothing verified. And `--track`
+    # requires the starting point to be a ref git considers a trackable remote branch, which it is
+    # not in a single-branch clone or any checkout whose `remote.origin.fetch` does not map this
+    # branch — the explicit fetch above still creates the ref, but the add is refused with
+    # `cannot set up tracking information` and no worktree exists.
+    #
+    # A SHA answers both: it cannot move, and it needs no tracking metadata to be a valid base.
+    pinned_tip="$cached_tip"
+    ;;
+  2)
+    # origin answered and does not have this branch — genuinely new work.
+    git -C "$repo" worktree add -b "$branch" "$wt"
+    return
+    ;;
+  *)
+    # Could not ask. A stale tracking ref is still this branch's own lineage, so prefer it over a
+    # fork and say plainly that its freshness is unverified.
+    if git -C "$repo" show-ref --verify --quiet "refs/remotes/origin/$branch"; then
+      base_freshness_unknown "origin/$branch (remote lookup failed)"
+      # Pin here too. This arm attaches to the cached ref, so it carries the same re-resolution
+      # race and the same `--track` refspec constraint as the arm above.
+      pinned_tip="$(git -C "$repo" rev-parse --verify --quiet "refs/remotes/origin/$branch")" || pinned_tip=""
+    else
+      # Nothing to attach to and no way to ask. Creating the branch stays the behaviour here
+      # BECAUSE remote state must never decide whether `add` succeeds — that is a pinned property
+      # of this helper (four "advisory, not fatal" assertions), and failing would block ordinary
+      # new-branch work during any network hiccup. Announce the ambiguity instead of hiding it: the
+      # claim protocol independently compares the remote tip by SHA before pushing, so a fork is
+      # caught there rather than silently kept.
+      echo "worktree-claim: NOTE could not reach origin to check whether '$branch' already exists;" >&2
+      echo "worktree-claim:      creating it locally — VERIFY the remote tip before pushing, because" >&2
+      echo "worktree-claim:      an existing remote branch would be forked, not resumed." >&2
+      git -C "$repo" worktree add -b "$branch" "$wt"
+      return
+    fi
+    ;;
   esac
 
   # Both surviving arms resolved the tip to an immutable SHA. Fall back to the symbolic ref only if
@@ -682,9 +685,9 @@ physical_path() {
   resolved="$(cd "$probe" && pwd -P)"
   for comp in ${tail[@]+"${tail[@]}"}; do
     case "$comp" in
-      . | '') ;;
-      ..) resolved="$(dirname -- "$resolved")" ;;
-      *) resolved="${resolved%/}/$comp" ;;
+    . | '') ;;
+    ..) resolved="$(dirname -- "$resolved")" ;;
+    *) resolved="${resolved%/}/$comp" ;;
     esac
   done
   printf '%s\n' "$resolved"
@@ -715,8 +718,8 @@ refuse_other_directory() {
 refuse_symlinked_submodule_path() {
   local path="$1" rest comp prefix="" parent top rel name
   case "$path" in
-    /*) ;;
-    *) path="$PWD/$path" ;;
+  /*) ;;
+  *) path="$PWD/$path" ;;
   esac
   rest="${path#/}"
   # Components are applied the way `cd` applies them: `..` removes the previous component, symlink or not.
@@ -728,11 +731,11 @@ refuse_symlinked_submodule_path() {
       rest="${rest#*/}"
     fi
     case "$comp" in
-      '' | .) continue ;;
-      ..)
-        prefix="${prefix%/*}"
-        continue
-        ;;
+    '' | .) continue ;;
+    ..)
+      prefix="${prefix%/*}"
+      continue
+      ;;
     esac
     prefix="$prefix/$comp"
     [ -L "$prefix" ] || continue
@@ -795,25 +798,25 @@ redact_url() {
 redact_url_segment() {
   local url="$1" scheme="" authority rest
   case "$url" in
-    *://*)
-      scheme="${url%%://*}://"
-      url="${url#*://}"
-      ;;
+  *://*)
+    scheme="${url%%://*}://"
+    url="${url#*://}"
+    ;;
   esac
   authority="${url%%/*}"
   rest="${url#"$authority"}"
   case "$authority" in
-    *@*) authority="***@${authority##*@}" ;;
+  *@*) authority="***@${authority##*@}" ;;
   esac
   case "$authority$rest" in
-    *\?* | *\#*)
-      rest="$authority$rest"
-      authority=""
-      rest="${rest%%[?#]*}?***"
-      ;;
+  *\?* | *\#*)
+    rest="$authority$rest"
+    authority=""
+    rest="${rest%%[?#]*}?***"
+    ;;
   esac
   case "$rest" in
-    *://*) rest="${rest%%://*}$(redact_url_segment "://${rest#*://}")" ;;
+  *://*) rest="${rest%%://*}$(redact_url_segment "://${rest#*://}")" ;;
   esac
   printf '%s%s%s\n' "$scheme" "$authority" "$rest"
 }
@@ -828,11 +831,11 @@ redact_url_segment() {
 resolve_submodule_url() {
   local super="$1" url="$2" path="$3" branch remote configured base sep="/" relative=0 before result up rest
   case "$url" in
-    ./* | ../*) ;;
-    *)
-      printf '%s\n' "$url"
-      return 0
-      ;;
+  ./* | ../*) ;;
+  *)
+    printf '%s\n' "$url"
+    return 0
+    ;;
   esac
   branch="$(git -C "$super" symbolic-ref --short -q HEAD 2>/dev/null)" || branch=""
   remote="origin"
@@ -840,7 +843,7 @@ resolve_submodule_url() {
   # name with a newline names no configured remote, so it is refused rather than resolved.
   if [ -n "$branch" ] && IFS= read -r -d '' configured < <(git -C "$super" config -z --get "branch.$branch.remote" 2>/dev/null); then
     case "$configured" in
-      *$'\n'*) return 3 ;;
+    *$'\n'*) return 3 ;;
     esac
     remote="$configured"
   fi
@@ -852,7 +855,7 @@ resolve_submodule_url() {
     base=""
   fi
   case "$base" in
-    *$'\n'*) return 3 ;;
+  *$'\n'*) return 3 ;;
   esac
   [ -n "$base" ] || base="$super"
   base="${base%/}"
@@ -862,37 +865,37 @@ resolve_submodule_url() {
   if [ "${base#/}" = "$base" ] && { [ "$before" = "$base" ] || [ "${before#*/}" != "$before" ]; }; then
     relative=1
     case "$base" in
-      ./* | ../*) ;;
-      *) base="./$base" ;;
+    ./* | ../*) ;;
+    *) base="./$base" ;;
     esac
   fi
   while :; do
     case "$url" in
-      ./*) url="${url#./}" ;;
-      ../*)
-        url="${url#../}"
-        # As git does: drop the last component at the last '/', and only when none is left at the
-        # last ':' (an scp-like host), after which the join uses ':'. A ':' inside a path is data.
-        # With neither left, an absolute remote becomes `.`, and a relative one, or `.`, is an error.
-        if [ "${base%/*}" != "$base" ]; then
-          base="${base%/*}"
-        elif [ "${base%:*}" != "$base" ]; then
-          base="${base%:*}"
-          sep=":"
-        elif [ "$relative" -eq 1 ] || [ "$base" = "." ]; then
-          return 0
-        else
-          base="."
-        fi
-        ;;
-      *) break ;;
+    ./*) url="${url#./}" ;;
+    ../*)
+      url="${url#../}"
+      # As git does: drop the last component at the last '/', and only when none is left at the
+      # last ':' (an scp-like host), after which the join uses ':'. A ':' inside a path is data.
+      # With neither left, an absolute remote becomes `.`, and a relative one, or `.`, is an error.
+      if [ "${base%/*}" != "$base" ]; then
+        base="${base%/*}"
+      elif [ "${base%:*}" != "$base" ]; then
+        base="${base%:*}"
+        sep=":"
+      elif [ "$relative" -eq 1 ] || [ "$base" = "." ]; then
+        return 0
+      else
+        base="."
+      fi
+      ;;
+    *) break ;;
     esac
   done
   result="$base$sep$url"
   # Then, as `git submodule sync` writes it: without a trailing '/' or a leading `./`, and, when the
   # remote is a relative path, relative to the submodule's own directory instead of the superproject.
   case "$url" in
-    */) result="${result%/}" ;;
+  */) result="${result%/}" ;;
   esac
   result="${result#./}"
   if [ "$relative" -eq 1 ]; then
@@ -915,29 +918,29 @@ registering_superproject() {
   local common="$1" rest="$1" parent name tree
   while :; do
     case "$rest" in
-      */modules/*) ;;
-      *) return 1 ;;
+    */modules/*) ;;
+    *) return 1 ;;
     esac
     parent="${rest%/modules/*}"
     name="${common#"$parent"/modules/}"
     case "$parent" in
-      */.git) tree="${parent%/.git}" ;;
-      *)
-        # A linked worktree's admin directory names its working tree in `gitdir`; a submodule's git
-        # directory names it in core.worktree.
-        if [ -f "$parent/gitdir" ]; then
-          tree="$(cat "$parent/gitdir" 2>/dev/null)" || tree=""
-          tree="${tree%/.git}"
-        else
-          IFS= read -r -d '' tree < <(git config -z -f "$parent/config" --get core.worktree 2>/dev/null) || tree=""
-        fi
-        case "$tree" in
-          '') ;;
-          /*) ;;
-          *) tree="$parent/$tree" ;;
-        esac
-        [ -z "$tree" ] || tree="$(resolved_dir "$tree")" || tree=""
-        ;;
+    */.git) tree="${parent%/.git}" ;;
+    *)
+      # A linked worktree's admin directory names its working tree in `gitdir`; a submodule's git
+      # directory names it in core.worktree.
+      if [ -f "$parent/gitdir" ]; then
+        tree="$(cat "$parent/gitdir" 2>/dev/null)" || tree=""
+        tree="${tree%/.git}"
+      else
+        IFS= read -r -d '' tree < <(git config -z -f "$parent/config" --get core.worktree 2>/dev/null) || tree=""
+      fi
+      case "$tree" in
+      '') ;;
+      /*) ;;
+      *) tree="$parent/$tree" ;;
+      esac
+      [ -z "$tree" ] || tree="$(resolved_dir "$tree")" || tree=""
+      ;;
     esac
     if [ -n "$tree" ] && git config -f "$tree/.gitmodules" --get "submodule.$name.path" >/dev/null 2>&1; then
       printf '%s\n%s\n' "$tree" "$name"
@@ -988,7 +991,7 @@ superproject_owns() {
   super_git="$(git -C "$super" rev-parse --absolute-git-dir 2>/dev/null)" || return 1
   super_git="$(resolved_dir "$super_git")" || return 1
   case "$common" in
-    "$super_git"/modules/*) return 0 ;;
+  "$super_git"/modules/*) return 0 ;;
   esac
   return 1
 }
@@ -1028,8 +1031,8 @@ submodule_name_under() {
   while IFS= read -r -d '' record; do
     path="${record#*$'\n'}"
     case "$path" in
-      "$rel" | "$rel"/*) ;;
-      *) continue ;;
+    "$rel" | "$rel"/*) ;;
+    *) continue ;;
     esac
     record="${record%%$'\n'*}"
     record="${record#submodule.}"
@@ -1062,8 +1065,8 @@ checkout_unproven() {
   git --git-dir="$common" ls-files -z -t >/dev/null 2>&1 || return 0
   while IFS= read -r -d '' entry; do
     case "$entry" in
-      "H "*) ;;
-      *) continue ;;
+    "H "*) ;;
+    *) continue ;;
     esac
     path="${entry#H }"
     listed=$((listed + 1))
@@ -1075,15 +1078,15 @@ checkout_unproven() {
       actual="${stat_line%% *}"
       links="${stat_line#* }"
       case "$recorded$actual$links" in
-        '' | *[!0-9]*) ;;
-        *)
-          # The index keeps the low 32 bits of the inode number. A hard link shares the inode, so only a
-          # file with no other name is the one the index recorded.
-          if [ -n "$recorded" ] && [ -n "$actual" ] && [ "$recorded" -ne 0 ] && [ "$links" = 1 ] &&
-            [ "$((actual % 4294967296))" -eq "$recorded" ]; then
-            return 1
-          fi
-          ;;
+      '' | *[!0-9]*) ;;
+      *)
+        # The index keeps the low 32 bits of the inode number. A hard link shares the inode, so only a
+        # file with no other name is the one the index recorded.
+        if [ -n "$recorded" ] && [ -n "$actual" ] && [ "$recorded" -ne 0 ] && [ "$links" = 1 ] &&
+          [ "$((actual % 4294967296))" -eq "$recorded" ]; then
+          return 1
+        fi
+        ;;
       esac
     fi
     [ "$listed" -lt 50 ] || break
@@ -1119,18 +1122,18 @@ origin_config_own() {
   [ "$rc" -le 1 ] || return 0
   while IFS= read -r -d '' scope && IFS= read -r -d '' origin && IFS= read -r -d '' entry; do
     case "$scope" in
-      local | worktree) ;;
-      *) seen+=("$scope" "$origin" "$entry") ;;
+    local | worktree) ;;
+    *) seen+=("$scope" "$origin" "$entry") ;;
     esac
   done <"$probe/.claim-probe-entries"
   while IFS= read -r -d '' scope && IFS= read -r -d '' origin && IFS= read -r -d '' entry; do
     case "$scope" in
-      local | worktree)
-        case "$entry" in
-          "remote.origin.url"$'\n'"$url" | "remote.origin.pushurl"$'\n'"$url") continue ;;
-        esac
-        return 0
-        ;;
+    local | worktree)
+      case "$entry" in
+      "remote.origin.url"$'\n'"$url" | "remote.origin.pushurl"$'\n'"$url") continue ;;
+      esac
+      return 0
+      ;;
     esac
     while [ "$i" -lt "${#seen[@]}" ] && { [ "${seen[i]}" != "$scope" ] || [ "${seen[i + 1]}" != "$origin" ] || [ "${seen[i + 2]}" != "$entry" ]; }; do
       i=$((i + 3))
@@ -1148,7 +1151,7 @@ probe_shares_scope() {
   local probe="$1" repo="$2" dir anchor
   dir="$(cd "$probe" 2>/dev/null && pwd -P)" || return 0
   case "$dir/" in
-    */.git/*) return 0 ;;
+  */.git/*) return 0 ;;
   esac
   for anchor in \
     "$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null)" \
@@ -1157,7 +1160,7 @@ probe_shares_scope() {
     [ -n "$anchor" ] || continue
     anchor="$(cd "$anchor" 2>/dev/null && pwd -P)" || continue
     case "$dir/" in
-      "$anchor"/*) return 0 ;;
+    "$anchor"/*) return 0 ;;
     esac
   done
   return 1
@@ -1194,10 +1197,10 @@ origin_redirects() (
   trap '[ -z "$probe" ] || rm -rf "$probe"' EXIT
   trap '[ -z "$probe" ] || rm -rf "$probe"; exit 2' HUP INT TERM PIPE
   case "$url" in
-    *$'\n'*)
-      echo "unverifiable"
-      return 0
-      ;;
+  *$'\n'*)
+    echo "unverifiable"
+    return 0
+    ;;
   esac
   probe="$(mktemp -d "${TMPDIR:-/tmp}/worktree-claim-probe.XXXXXX")" || {
     echo "unverifiable"
@@ -1330,7 +1333,7 @@ refuse_foreign_submodule_origin_checked() {
     # files the index was written from.
     if [ -z "$main" ]; then
       case "$common" in
-        */.git) main="${common%/.git}" ;;
+      */.git) main="${common%/.git}" ;;
       esac
       if [ -n "$main" ] && checkout_unproven "$main" "$common"; then
         main=""
@@ -1348,8 +1351,8 @@ refuse_foreign_submodule_origin_checked() {
       fi
     fi
     case "$main" in
-      '' | /*) ;;
-      *) main="$common/$main" ;;
+    '' | /*) ;;
+    *) main="$common/$main" ;;
     esac
     [ -z "$main" ] || main="$(resolved_dir "$main")" || main=""
     # core.worktree can name any directory. It names this repository's primary checkout only when that
@@ -1376,12 +1379,12 @@ refuse_foreign_submodule_origin_checked() {
     if [ -z "$name" ] && [ -n "$common" ]; then
       inplace=""
       case "$common" in
-        */.git) inplace="${common%/.git}" ;;
-        *)
-          if [ "$(git config -f "$common/config" --type=bool --get core.bare 2>/dev/null)" = "true" ]; then
-            inplace="$common"
-          fi
-          ;;
+      */.git) inplace="${common%/.git}" ;;
+      *)
+        if [ "$(git config -f "$common/config" --type=bool --get core.bare 2>/dev/null)" = "true" ]; then
+          inplace="$common"
+        fi
+        ;;
       esac
       if [ -n "$inplace" ] && found="$(registration_around "$inplace")"; then
         super="${found%%$'\n'*}"
@@ -1395,71 +1398,71 @@ refuse_foreign_submodule_origin_checked() {
     # Without a main checkout, the shared git directory's own path still records which superproject
     # registered it, and under which name.
     case "$common" in
-      */.git/modules/* | */.git/worktrees/*/modules/*)
-        # A submodule's git directory records its checkout in core.worktree. One that records none is a
-        # separate git directory that merely sits under modules/, so its path proves no registration.
-        [ -n "$worktree" ] || refuse_unlocated_main "$repo_abs" "$common"
-        ;;
-      *)
-        # A standalone repository may keep its git directory elsewhere and point core.worktree back at
-        # its checkout; nothing registers it, so there is nothing to check. A git directory under another
-        # git directory's `modules/` is a submodule's, wherever core.worktree points, and a core.worktree
-        # that names a checkout which no longer exists may be one too, so neither is waved through.
-        if [ -z "$worktree" ]; then
-          # Without core.worktree, a git directory kept outside its checkout (--separate-git-dir)
-          # records no main checkout at all, so a linked worktree cannot show whether that checkout sits
-          # at a registered submodule path. The main checkout itself is where git just looked, and a
-          # bare repository has none.
-          [ -z "$main" ] || return 0
-          gitdir="$(git -C "$repo_abs" rev-parse --absolute-git-dir 2>/dev/null)" || gitdir=""
-          [ -z "$gitdir" ] || gitdir="$(cd "$gitdir" 2>/dev/null && pwd -P)" || gitdir=""
-          common_phys="$(cd "$common" 2>/dev/null && pwd -P)" || common_phys=""
-          if [ -n "$gitdir" ] && [ "$gitdir" = "$common_phys" ]; then
-            return 0
-          fi
-          [ "$(git config -f "$common/config" --type=bool --get core.bare 2>/dev/null)" != "true" ] || return 0
-          refuse_unlocated_main "$repo_abs" "$common"
+    */.git/modules/* | */.git/worktrees/*/modules/*)
+      # A submodule's git directory records its checkout in core.worktree. One that records none is a
+      # separate git directory that merely sits under modules/, so its path proves no registration.
+      [ -n "$worktree" ] || refuse_unlocated_main "$repo_abs" "$common"
+      ;;
+    *)
+      # A standalone repository may keep its git directory elsewhere and point core.worktree back at
+      # its checkout; nothing registers it, so there is nothing to check. A git directory under another
+      # git directory's `modules/` is a submodule's, wherever core.worktree points, and a core.worktree
+      # that names a checkout which no longer exists may be one too, so neither is waved through.
+      if [ -z "$worktree" ]; then
+        # Without core.worktree, a git directory kept outside its checkout (--separate-git-dir)
+        # records no main checkout at all, so a linked worktree cannot show whether that checkout sits
+        # at a registered submodule path. The main checkout itself is where git just looked, and a
+        # bare repository has none.
+        [ -z "$main" ] || return 0
+        gitdir="$(git -C "$repo_abs" rev-parse --absolute-git-dir 2>/dev/null)" || gitdir=""
+        [ -z "$gitdir" ] || gitdir="$(cd "$gitdir" 2>/dev/null && pwd -P)" || gitdir=""
+        common_phys="$(cd "$common" 2>/dev/null && pwd -P)" || common_phys=""
+        if [ -n "$gitdir" ] && [ "$gitdir" = "$common_phys" ]; then
+          return 0
         fi
-        # A .git file can point any directory at this git directory, so the checkout core.worktree
-        # names proves nothing when looked for from a linked worktree. It is trusted only from the
-        # primary checkout itself, where git resolves to this directory, or for a worktree `add` has
-        # just created from a checkout it checked.
-        if ! under_git_modules "$common" && [ -n "$main" ]; then
-          gitdir="$(git -C "$repo_abs" rev-parse --absolute-git-dir 2>/dev/null)" || gitdir=""
-          [ -z "$gitdir" ] || gitdir="$(resolved_dir "$gitdir")" || gitdir=""
-          common_phys="$(resolved_dir "$common")" || common_phys=""
-          if [ -n "$gitdir" ] && [ "$gitdir" = "$common_phys" ]; then
-            return 0
-          fi
-          if [ -n "$verified" ] && [ "$main" = "$(resolved_dir "$verified" || true)" ]; then
-            return 0
-          fi
+        [ "$(git config -f "$common/config" --type=bool --get core.bare 2>/dev/null)" != "true" ] || return 0
+        refuse_unlocated_main "$repo_abs" "$common"
+      fi
+      # A .git file can point any directory at this git directory, so the checkout core.worktree
+      # names proves nothing when looked for from a linked worktree. It is trusted only from the
+      # primary checkout itself, where git resolves to this directory, or for a worktree `add` has
+      # just created from a checkout it checked.
+      if ! under_git_modules "$common" && [ -n "$main" ]; then
+        gitdir="$(git -C "$repo_abs" rev-parse --absolute-git-dir 2>/dev/null)" || gitdir=""
+        [ -z "$gitdir" ] || gitdir="$(resolved_dir "$gitdir")" || gitdir=""
+        common_phys="$(resolved_dir "$common")" || common_phys=""
+        if [ -n "$gitdir" ] && [ "$gitdir" = "$common_phys" ]; then
+          return 0
         fi
-        echo "worktree-claim: $repo_abs shares a git directory with a separate checkout, but no superproject registers it." >&2
-        echo "  Its origin cannot be checked against a .gitmodules entry, so it is not claimed." >&2
-        echo "  If it is a submodule, run this from a checkout inside its superproject instead;" >&2
-        echo "  otherwise run this from the repository's own checkout." >&2
-        exit 1
-        ;;
+        if [ -n "$verified" ] && [ "$main" = "$(resolved_dir "$verified" || true)" ]; then
+          return 0
+        fi
+      fi
+      echo "worktree-claim: $repo_abs shares a git directory with a separate checkout, but no superproject registers it." >&2
+      echo "  Its origin cannot be checked against a .gitmodules entry, so it is not claimed." >&2
+      echo "  If it is a submodule, run this from a checkout inside its superproject instead;" >&2
+      echo "  otherwise run this from the repository's own checkout." >&2
+      exit 1
+      ;;
     esac
     if found="$(registering_superproject "$common")"; then
       super="${found%%$'\n'*}"
       name="${found#*$'\n'}"
     else
       case "$common" in
-        */.git/worktrees/*/modules/*)
-          # A submodule of a linked superproject worktree: <top>/.git/worktrees/<id>/modules/<name>.
-          super="${common%%/.git/worktrees/*}"
-          admin="${common#"$super"/.git/worktrees/}"
-          name="${admin#*/modules/}"
-          admin="$super/.git/worktrees/${admin%%/*}"
-          super="$(cat "$admin/gitdir" 2>/dev/null)" || super=""
-          super="${super%/.git}"
-          ;;
-        *)
-          super="${common%%/.git/modules/*}"
-          name="${common#*/.git/modules/}"
-          ;;
+      */.git/worktrees/*/modules/*)
+        # A submodule of a linked superproject worktree: <top>/.git/worktrees/<id>/modules/<name>.
+        super="${common%%/.git/worktrees/*}"
+        admin="${common#"$super"/.git/worktrees/}"
+        name="${admin#*/modules/}"
+        admin="$super/.git/worktrees/${admin%%/*}"
+        super="$(cat "$admin/gitdir" 2>/dev/null)" || super=""
+        super="${super%/.git}"
+        ;;
+      *)
+        super="${common%%/.git/modules/*}"
+        name="${common#*/.git/modules/}"
+        ;;
       esac
     fi
     IFS= read -r -d '' rel < <(git config -z -f "$super/.gitmodules" --get "submodule.$name.path" 2>/dev/null) || rel="$name"
@@ -1472,8 +1475,8 @@ refuse_foreign_submodule_origin_checked() {
     IFS= read -r -d '' raw < <(git config -z -f "$super/.gitmodules" --get "submodule.$name.url" 2>/dev/null) || raw=""
   fi
   case "$raw" in
-    '' | *$'\n'*) ;;
-    *) expected="$(resolve_submodule_url "$super" "$raw" "$rel")" || resolved=$? ;;
+  '' | *$'\n'*) ;;
+  *) expected="$(resolve_submodule_url "$super" "$raw" "$rel")" || resolved=$? ;;
   esac
   # Every configured url and pushurl of origin must be the registered URL itself. Values are read
   # NUL-delimited, because a value can contain a newline.
@@ -1485,24 +1488,26 @@ refuse_foreign_submodule_origin_checked() {
     else
       foreign=1
     fi
-  done < <(git -C "$repo_abs" config -z --get-all remote.origin.url 2>/dev/null
-    git -C "$repo_abs" config -z --get-all remote.origin.pushurl 2>/dev/null || true)
+  done < <(
+    git -C "$repo_abs" config -z --get-all remote.origin.url 2>/dev/null
+    git -C "$repo_abs" config -z --get-all remote.origin.pushurl 2>/dev/null || true
+  )
   # A setting that applies only to this repository can still send fetch and push elsewhere.
   # A comparison that did not finish is not a clean one.
   if [ "$matched" -gt 0 ] && [ "$foreign" -eq 0 ]; then
     checked=0
     while IFS= read -r setting; do
       case "$setting" in
-        '') ;;
-        checked) checked=1 ;;
-        pack:*)
-          packs="$packs${packs:+, }${setting#pack:}"
-          foreign=1
-          ;;
-        *)
-          redirects="$redirects${redirects:+, }$setting"
-          foreign=1
-          ;;
+      '') ;;
+      checked) checked=1 ;;
+      pack:*)
+        packs="$packs${packs:+, }${setting#pack:}"
+        foreign=1
+        ;;
+      *)
+        redirects="$redirects${redirects:+, }$setting"
+        foreign=1
+        ;;
       esac
     done < <(origin_redirects "$repo_abs" "$expected")
     if [ "$checked" -eq 0 ]; then
@@ -1522,15 +1527,15 @@ refuse_foreign_submodule_origin_checked() {
   for selector in "${selectors[@]}"; do
     IFS= read -r -d '' push_remote < <(git -C "$repo_abs" config -z --get "$selector" 2>/dev/null) || continue
     case "$push_remote" in
-      origin) ;;
-      '')
-        pushto="<empty, from $selector>"
-        foreign=1
-        ;;
-      *)
-        pushto="$(redact_url "${push_remote//$'\n'/\\n}")"
-        foreign=1
-        ;;
+    origin) ;;
+    '')
+      pushto="<empty, from $selector>"
+      foreign=1
+      ;;
+    *)
+      pushto="$(redact_url "${push_remote//$'\n'/\\n}")"
+      foreign=1
+      ;;
     esac
     break
   done
@@ -1588,17 +1593,17 @@ refuse_unwritable_location() {
   wt_phys="$(physical_path "$1")"
   cwd="$(pwd -P)"
   case "$cwd" in
-    */.claude/worktrees/*) ;;
-    *) return 0 ;;
+  */.claude/worktrees/*) ;;
+  *) return 0 ;;
   esac
   shared_root="${cwd%%/.claude/worktrees/*}"
   rest="${cwd#"$shared_root"/.claude/worktrees/}"
   slug="${rest%%/*}"
   session_root="$shared_root/.claude/worktrees/$slug"
   case "$wt_phys" in
-    "$session_root" | "$session_root"/*) return 0 ;;
-    "$shared_root"/*) ;;
-    *) return 0 ;;
+  "$session_root" | "$session_root"/*) return 0 ;;
+  "$shared_root"/*) ;;
+  *) return 0 ;;
   esac
   echo "worktree-claim: $wt_phys is outside this session's worktree $session_root." >&2
   echo "  The session write guard refuses edits there, so the new worktree could never be changed." >&2
@@ -1617,16 +1622,16 @@ cmd_add() {
   repo_abs="$(cd "$repo" && pwd -P)" || fail "cannot resolve repo path: $repo"
   [ "$repo_abs" -ef "$repo" ] || refuse_other_directory repo "$repo" "$repo_abs"
   case "$wt" in
-    /*) ;;
-    *) wt="$repo_abs/$wt" ;;
+  /*) ;;
+  *) wt="$repo_abs/$wt" ;;
   esac
   # Refused before anything is created: a path whose newline is dropped on resolution could not be
   # resolved again to take the new worktree back.
   case "$wt" in
-    *$'\n'*)
-      echo "worktree-claim: the new worktree path $(shquote "${wt//$'\n'/\\n}") contains a newline; it is not created." >&2
-      exit 1
-      ;;
+  *$'\n'*)
+    echo "worktree-claim: the new worktree path $(shquote "${wt//$'\n'/\\n}") contains a newline; it is not created." >&2
+    exit 1
+    ;;
   esac
   if [ -e "$wt" ]; then
     fail "worktree path already exists: $wt"
@@ -1720,17 +1725,17 @@ WORKTREE_CLAIM_REMOTE_TIMEOUT_SECS="${WORKTREE_CLAIM_REMOTE_TIMEOUT_SECS:-$WORKT
 # ("integer expression expected") with status 2, which inside an `if` is indistinguishable from a
 # clean false and would fail OPEN. Digits-only is established first, so the length test is safe.
 case "$WORKTREE_CLAIM_REMOTE_TIMEOUT_SECS" in
-  *[!0-9]* | '') worktree_claim_timeout_usable=no ;;
-  *[1-9]*)
-    if [ "${#WORKTREE_CLAIM_REMOTE_TIMEOUT_SECS}" -le 4 ] &&
-      [ "$WORKTREE_CLAIM_REMOTE_TIMEOUT_SECS" -ge 1 ] &&
-      [ "$WORKTREE_CLAIM_REMOTE_TIMEOUT_SECS" -le 3600 ]; then
-      worktree_claim_timeout_usable=yes
-    else
-      worktree_claim_timeout_usable=no
-    fi
-    ;;
-  *) worktree_claim_timeout_usable=no ;;
+*[!0-9]* | '') worktree_claim_timeout_usable=no ;;
+*[1-9]*)
+  if [ "${#WORKTREE_CLAIM_REMOTE_TIMEOUT_SECS}" -le 4 ] &&
+    [ "$WORKTREE_CLAIM_REMOTE_TIMEOUT_SECS" -ge 1 ] &&
+    [ "$WORKTREE_CLAIM_REMOTE_TIMEOUT_SECS" -le 3600 ]; then
+    worktree_claim_timeout_usable=yes
+  else
+    worktree_claim_timeout_usable=no
+  fi
+  ;;
+*) worktree_claim_timeout_usable=no ;;
 esac
 if [ "$worktree_claim_timeout_usable" = no ]; then
   echo "worktree-claim: NOTE ignoring unusable WORKTREE_CLAIM_REMOTE_TIMEOUT_SECS=" \
@@ -1785,8 +1790,8 @@ bounded_remote() {
   if [ -z "$variant" ] || [ "$variant" = auto ]; then
     program="${base_ssh%% *}"
     case "${program##*/}" in
-      ssh) variant=ssh ;;
-      *) variant=other ;;
+    ssh) variant=ssh ;;
+    *) variant=other ;;
     esac
   fi
   # Job control gives the background command its OWN process group, which is what makes the whole
@@ -2030,29 +2035,29 @@ main() {
   local mode="$1"
   shift
   case "$mode" in
-    add)
-      [ $# -eq 4 ] || usage
-      cmd_add "$1" "$2" "$3" "$4"
-      ;;
-    check)
+  add)
+    [ $# -eq 4 ] || usage
+    cmd_add "$1" "$2" "$3" "$4"
+    ;;
+  check)
+    [ $# -eq 2 ] || usage
+    cmd_check "$1" "$2"
+    ;;
+  acquire)
+    if [ $# -eq 4 ] && [ "$3" = "--serves" ]; then
+      cmd_acquire "$1" "$2" "" "$4"
+    else
       [ $# -eq 2 ] || usage
-      cmd_check "$1" "$2"
-      ;;
-    acquire)
-      if [ $# -eq 4 ] && [ "$3" = "--serves" ]; then
-        cmd_acquire "$1" "$2" "" "$4"
-      else
-        [ $# -eq 2 ] || usage
-        cmd_acquire "$1" "$2"
-      fi
-      ;;
-    mark)
-      [ $# -eq 2 ] || usage
-      cmd_mark "$1" "$2"
-      ;;
-    *)
-      usage
-      ;;
+      cmd_acquire "$1" "$2"
+    fi
+    ;;
+  mark)
+    [ $# -eq 2 ] || usage
+    cmd_mark "$1" "$2"
+    ;;
+  *)
+    usage
+    ;;
   esac
 }
 

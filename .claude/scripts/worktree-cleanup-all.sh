@@ -38,20 +38,37 @@ unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
 
 # Positional arguments keep their old meaning and order; --lane may appear anywhere. An empty
 # positional still means its default, as it did before the lane selector existed.
-LANE=claude; P1=""; P2=""; P3=""; npos=0
+LANE=claude
+P1=""
+P2=""
+P3=""
+npos=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --lane)
-      [ "$#" -ge 2 ] || { printf 'worktree-cleanup-all: --lane needs a value (claude or codex)\n' >&2; exit 2; }
-      LANE=$2; shift 2; continue ;;
-    --lane=*) LANE=${1#--lane=}; shift; continue ;;
+  --lane)
+    [ "$#" -ge 2 ] || {
+      printf 'worktree-cleanup-all: --lane needs a value (claude or codex)\n' >&2
+      exit 2
+    }
+    LANE=$2
+    shift 2
+    continue
+    ;;
+  --lane=*)
+    LANE=${1#--lane=}
+    shift
+    continue
+    ;;
   esac
   npos=$((npos + 1))
   case "$npos" in
-    1) P1=$1 ;;
-    2) P2=$1 ;;
-    3) P3=$1 ;;
-    *) printf "worktree-cleanup-all: unexpected argument '%s'\n" "$1" >&2; exit 2 ;;
+  1) P1=$1 ;;
+  2) P2=$1 ;;
+  3) P3=$1 ;;
+  *)
+    printf "worktree-cleanup-all: unexpected argument '%s'\n" "$1" >&2
+    exit 2
+    ;;
   esac
   shift
 done
@@ -61,33 +78,51 @@ SALVAGE_AGE_HOURS=${P3:-336}
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 SUT="$SCRIPT_DIR/worktree-cleanup.sh"
-[ -x "$SUT" ] || { printf 'worktree-cleanup-all: missing %s\n' "$SUT" >&2; exit 2; }
+[ -x "$SUT" ] || {
+  printf 'worktree-cleanup-all: missing %s\n' "$SUT" >&2
+  exit 2
+}
 # The nested pass honours a parent session's ownership marker with the same rules the
 # per-repo sweep applies to the parent itself.
-# shellcheck source=worktree-claim-lib.sh
-. "$SCRIPT_DIR/worktree-claim-lib.sh" \
-  || { printf 'worktree-cleanup-all: cannot load shared claim protocol\n' >&2; exit 2; }
+# shellcheck source=worktree-claim-lib.shlib
+. "$SCRIPT_DIR/worktree-claim-lib.shlib" ||
+  {
+    printf 'worktree-cleanup-all: cannot load shared claim protocol\n' >&2
+    exit 2
+  }
 
 # Validate arguments HERE, not only in the per-repo script. If no repository happens to
 # have a .claude/worktrees/ directory, every per-repo call returns before validating,
 # and a malformed launcher invocation (`worktree-cleanup-all.sh alpply 24`) would print
 # "done" and exit 0 — a misconfigured scheduled job that looks healthy.
 case "$MODE" in
-  apply|dry-run) ;;
-  *) printf "worktree-cleanup-all: invalid MODE '%s' (expected 'apply' or 'dry-run')\n" \
-       "$MODE" >&2; exit 2 ;;
+apply | dry-run) ;;
+*)
+  printf "worktree-cleanup-all: invalid MODE '%s' (expected 'apply' or 'dry-run')\n" \
+    "$MODE" >&2
+  exit 2
+  ;;
 esac
 case "$MIN_AGE_HOURS" in
-  ''|*[!0-9]*) printf "worktree-cleanup-all: min_age_hours must be a non-negative integer, got '%s'\n" \
-                 "$MIN_AGE_HOURS" >&2; exit 2 ;;
+'' | *[!0-9]*)
+  printf "worktree-cleanup-all: min_age_hours must be a non-negative integer, got '%s'\n" \
+    "$MIN_AGE_HOURS" >&2
+  exit 2
+  ;;
 esac
 case "$SALVAGE_AGE_HOURS" in
-  ''|*[!0-9]*) printf "worktree-cleanup-all: salvage_age_hours must be a non-negative integer, got '%s'\n" \
-                 "$SALVAGE_AGE_HOURS" >&2; exit 2 ;;
+'' | *[!0-9]*)
+  printf "worktree-cleanup-all: salvage_age_hours must be a non-negative integer, got '%s'\n" \
+    "$SALVAGE_AGE_HOURS" >&2
+  exit 2
+  ;;
 esac
 case "$LANE" in
-  claude|codex) ;;
-  *) printf "worktree-cleanup-all: invalid --lane '%s' (expected 'claude' or 'codex')\n" "$LANE" >&2; exit 2 ;;
+claude | codex) ;;
+*)
+  printf "worktree-cleanup-all: invalid --lane '%s' (expected 'claude' or 'codex')\n" "$LANE" >&2
+  exit 2
+  ;;
 esac
 
 # Resolve the reviewed consumer's portfolio before visiting any submodule checkout.
@@ -105,7 +140,8 @@ PORTFOLIO_REPOS=$(awk '
     }
   }
   END { if (!found) exit 2 }
-' "$PORTFOLIO_CONTRACT" 2>/dev/null); portfolio_rc=$?
+' "$PORTFOLIO_CONTRACT" 2>/dev/null)
+portfolio_rc=$?
 if [ "$portfolio_rc" -ne 0 ] || [ -z "$PORTFOLIO_REPOS" ]; then
   printf 'worktree-cleanup-all: cannot resolve the reviewed Portfolio map\n' >&2
   exit 2
@@ -115,23 +151,26 @@ fi
 portfolio_url_state() {
   local url=$1 slug owner repo
   case "$url" in
-    https://github.com/*) slug=${url#https://github.com/} ;;
-    git@github.com:*) slug=${url#git@github.com:} ;;
-    *) return 2 ;;
+  https://github.com/*) slug=${url#https://github.com/} ;;
+  git@github.com:*) slug=${url#git@github.com:} ;;
+  *) return 2 ;;
   esac
   slug=${slug%.git}
   case "$slug" in
-    */*) owner=${slug%%/*}; repo=${slug#*/} ;;
-    *) return 2 ;;
+  */*)
+    owner=${slug%%/*}
+    repo=${slug#*/}
+    ;;
+  *) return 2 ;;
   esac
-  case "$owner" in ''|*[!a-zA-Z0-9_.-]*) return 2 ;; esac
+  case "$owner" in '' | *[!a-zA-Z0-9_.-]*) return 2 ;; esac
   case "$repo" in
-    ''|*[!a-zA-Z0-9_.-]*) return 2 ;;
+  '' | *[!a-zA-Z0-9_.-]*) return 2 ;;
   esac
   [ "$owner" = devantler-tech ] || return 1
   while IFS= read -r slug; do
     [ "$repo" = "$slug" ] && return 0
-  done <<< "$PORTFOLIO_REPOS"
+  done <<<"$PORTFOLIO_REPOS"
   return 1
 }
 
@@ -152,7 +191,7 @@ excluded_submodule_present() {
   fi
   # The name becomes a path component below the git directory; one that could leave it is
   # not something this check can answer for.
-  case "/$name/" in //|*/../*|*/./*) return 0 ;; esac
+  case "/$name/" in // | */../* | */./*) return 0 ;; esac
   gitdir=$(git -C "$parent" rev-parse --absolute-git-dir 2>/dev/null) || return 0
   [ -n "$gitdir" ] || return 0
   if [ -e "$gitdir/modules/$name" ] || [ -L "$gitdir/modules/$name" ]; then return 0; fi
@@ -169,20 +208,22 @@ eligible_submodules() {
     return 2
   }
   if [ -L "$parent/.gitmodules" ] ||
-     { [ -e "$parent/.gitmodules" ] && [ ! -f "$parent/.gitmodules" ]; }; then
+    { [ -e "$parent/.gitmodules" ] && [ ! -f "$parent/.gitmodules" ]; }; then
     printf 'worktree-cleanup-all: unknown submodule eligibility (unsafe metadata file)\n' >&2
     return 2
   fi
   if [ ! -f "$parent/.gitmodules" ]; then
-    if grep -q '^160000 ' <<< "$index"; then
+    if grep -q '^160000 ' <<<"$index"; then
       printf 'worktree-cleanup-all: unknown submodule eligibility (gitlinks lack metadata)\n' >&2
       return 2
     fi
     return 0
   fi
   raw=$(git -C "$parent" config -f "$parent/.gitmodules" \
-    --get-regexp '^submodule\..*\.path$' 2>/dev/null); get_rc=$?
-  probe=$(git -C "$parent" config -f "$parent/.gitmodules" --list 2>/dev/null); probe_rc=$?
+    --get-regexp '^submodule\..*\.path$' 2>/dev/null)
+  get_rc=$?
+  probe=$(git -C "$parent" config -f "$parent/.gitmodules" --list 2>/dev/null)
+  probe_rc=$?
   if [ "$probe_rc" -ne 0 ] || { [ "$get_rc" -ne 0 ] && [ -n "$probe" ]; }; then
     printf 'worktree-cleanup-all: cannot list its submodules — .gitmodules is unreadable or malformed\n' >&2
     return 2
@@ -191,38 +232,53 @@ eligible_submodules() {
   # one metadata entry before any child may be visited, even after metadata deletion.
   while IFS= read -r entry; do
     case "$entry" in 160000\ *) ;; *) continue ;; esac
-    indexed_path=${entry#*$'\t'}; matches=0
+    indexed_path=${entry#*$'\t'}
+    matches=0
     while IFS= read -r record; do
       [ "${record#* }" != "$indexed_path" ] || matches=$((matches + 1))
-    done <<< "$raw"
+    done <<<"$raw"
     if [ "$matches" -ne 1 ]; then
       printf 'worktree-cleanup-all: unknown submodule eligibility (missing or ambiguous path metadata)\n' >&2
       return 2
     fi
-  done <<< "$index"
+  done <<<"$index"
   while IFS= read -r record; do
     [ -n "$record" ] || continue
-    key=${record%% *}; sub=${record#* }
-    url=$(git -C "$parent" config -f "$parent/.gitmodules" --get-all "${key%.path}.url" 2>/dev/null); url_rc=$?
+    key=${record%% *}
+    sub=${record#* }
+    url=$(git -C "$parent" config -f "$parent/.gitmodules" --get-all "${key%.path}.url" 2>/dev/null)
+    url_rc=$?
     if [ "$url_rc" -ne 0 ] || [ "$(printf '%s\n' "$url" | grep -c .)" -ne 1 ]; then
       printf 'worktree-cleanup-all: unknown submodule eligibility (missing or ambiguous URL)\n' >&2
       return 2
     fi
-    portfolio_url_state "$url"; state=$?
+    portfolio_url_state "$url"
+    state=$?
     case "$state" in
-      1) if [ "$recursive" -eq 0 ]; then
-           printf '### SKIP %s (outside the reviewed Portfolio map)\n' "$sub" >&2
-         elif name=${key#submodule.}; excluded_submodule_present "$parent" "$sub" "${name%.path}"; then
-           printf '### SKIP %s (outside the reviewed Portfolio map)\n' "$sub" >&2
-           retain_parent "$retain"
-         else
-           printf '### SKIP %s (outside the reviewed Portfolio map; not checked out here)\n' "$sub" >&2
-         fi
-         continue ;;
-      2) printf 'worktree-cleanup-all: unknown submodule eligibility (unrecognized URL)\n' >&2; return 2 ;;
+    1)
+      if [ "$recursive" -eq 0 ]; then
+        printf '### SKIP %s (outside the reviewed Portfolio map)\n' "$sub" >&2
+      elif
+        name=${key#submodule.}
+        excluded_submodule_present "$parent" "$sub" "${name%.path}"
+      then
+        printf '### SKIP %s (outside the reviewed Portfolio map)\n' "$sub" >&2
+        retain_parent "$retain"
+      else
+        printf '### SKIP %s (outside the reviewed Portfolio map; not checked out here)\n' "$sub" >&2
+      fi
+      continue
+      ;;
+    2)
+      printf 'worktree-cleanup-all: unknown submodule eligibility (unrecognized URL)\n' >&2
+      return 2
+      ;;
     esac
     child="$parent/$sub"
-    if [ "$recursive" -eq 0 ]; then ELIGIBLE="${ELIGIBLE}$child"$'\n'; continue; fi
+    if [ "$recursive" -eq 0 ]; then
+      ELIGIBLE="${ELIGIBLE}$child"$'\n'
+      continue
+    fi
     [ -e "$child" ] || continue
     if [ -L "$child" ]; then
       printf '### SKIP %s (submodule path is a symlink — refusing to follow it)\n' "$sub" >&2
@@ -233,10 +289,14 @@ eligible_submodules() {
     [ -e "$child/.git" ] || continue
     real=$(cd "$child" 2>/dev/null && pwd -P) || return 2
     case "$real" in
-      "$parent"/?*) ;;
-      *) printf '### SKIP %s (escapes its session worktree)\n' "$sub" >&2; continue ;;
+    "$parent"/?*) ;;
+    *)
+      printf '### SKIP %s (escapes its session worktree)\n' "$sub" >&2
+      continue
+      ;;
     esac
-    stage=$(git -C "$parent" ls-files --stage -- ":(literal)$sub" 2>/dev/null); stage_rc=$?
+    stage=$(git -C "$parent" ls-files --stage -- ":(literal)$sub" 2>/dev/null)
+    stage_rc=$?
     [ "$stage_rc" -eq 0 ] || return 2
     if [ "$(printf '%s\n' "$stage" | grep -c .)" -ne 1 ] ||
       [ "$(printf '%s' "$stage" | cut -f2-)" != "$sub" ] ||
@@ -246,7 +306,7 @@ eligible_submodules() {
     fi
     ELIGIBLE="${ELIGIBLE}$real"$'\n'
     eligible_submodules "$real" 1 "$retain" || return 2
-  done <<< "$raw"
+  done <<<"$raw"
   return 0
 }
 
@@ -254,25 +314,34 @@ eligible_submodules() {
 # (the scheduled launcher does exactly that); otherwise it is two levels up from
 # .claude/scripts.
 if [ -n "${WORKTREE_CLEANUP_ROOT:-}" ]; then
-  ROOT=$(cd "$WORKTREE_CLEANUP_ROOT" 2>/dev/null && pwd -P) \
-    || { printf 'worktree-cleanup-all: WORKTREE_CLEANUP_ROOT not a directory: %s\n' \
-         "$WORKTREE_CLEANUP_ROOT" >&2; exit 2; }
+  ROOT=$(cd "$WORKTREE_CLEANUP_ROOT" 2>/dev/null && pwd -P) ||
+    {
+      printf 'worktree-cleanup-all: WORKTREE_CLEANUP_ROOT not a directory: %s\n' \
+        "$WORKTREE_CLEANUP_ROOT" >&2
+      exit 2
+    }
 else
   ROOT=$(cd "$SCRIPT_DIR/../.." && pwd -P)
 fi
 # When this script runs from inside a session worktree, sweep the MAIN checkout, not
 # the worktree copy — otherwise the sweep only ever sees its own nested tree.
 case "$ROOT" in
-  */.claude/worktrees/*) ROOT=${ROOT%%/.claude/worktrees/*} ;;
+*/.claude/worktrees/*) ROOT=${ROOT%%/.claude/worktrees/*} ;;
 esac
 # Use rev-parse's OUTPUT, not just its status. It walks upward, so a root pointing at
 # some subdirectory of the checkout passes the check while ROOT stays wrong — the
 # wrapper then finds no worktree dir and no .gitmodules, prints "done" and exits 0
 # having swept nothing.
-ROOT_TOPLEVEL=$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null) \
-  || { printf 'worktree-cleanup-all: not a git repository: %s\n' "$ROOT" >&2; exit 2; }
-ROOT_TOPLEVEL=$(cd "$ROOT_TOPLEVEL" && pwd -P) \
-  || { printf 'worktree-cleanup-all: cannot resolve toplevel of %s\n' "$ROOT" >&2; exit 2; }
+ROOT_TOPLEVEL=$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null) ||
+  {
+    printf 'worktree-cleanup-all: not a git repository: %s\n' "$ROOT" >&2
+    exit 2
+  }
+ROOT_TOPLEVEL=$(cd "$ROOT_TOPLEVEL" && pwd -P) ||
+  {
+    printf 'worktree-cleanup-all: cannot resolve toplevel of %s\n' "$ROOT" >&2
+    exit 2
+  }
 if [ "$ROOT_TOPLEVEL" != "$ROOT" ]; then
   printf 'worktree-cleanup-all: %s is not a repository root (its root is %s) — using the root\n' \
     "$ROOT" "$ROOT_TOPLEVEL" >&2
@@ -282,29 +351,32 @@ fi
 # even sit under the main checkout — names its main checkout through its common git
 # directory. Sweep that. A layout that proves nothing (a submodule's modules/ gitdir, a
 # separate git dir) leaves ROOT as it was.
-if ! COMMON=$(git -C "$ROOT" rev-parse --git-common-dir 2>/dev/null) \
-   || ! COMMON=$(cd "$ROOT" && cd "$COMMON" && pwd -P); then
+if ! COMMON=$(git -C "$ROOT" rev-parse --git-common-dir 2>/dev/null) ||
+  ! COMMON=$(cd "$ROOT" && cd "$COMMON" && pwd -P); then
   printf 'worktree-cleanup-all: cannot resolve the common git directory of %s\n' "$ROOT" >&2
   exit 2
 fi
 case "$COMMON" in
-  */.git)
-    MAIN=${COMMON%/.git}
-    if ! MAIN_TOPLEVEL=$(git -C "$MAIN" rev-parse --show-toplevel 2>/dev/null) \
-       || ! MAIN_TOPLEVEL=$(cd "$MAIN_TOPLEVEL" && pwd -P); then
-      MAIN_TOPLEVEL=""
-    fi
-    if [ "$MAIN" != "$ROOT" ] && [ "$MAIN_TOPLEVEL" = "$MAIN" ]; then
-      printf 'worktree-cleanup-all: %s is a linked worktree — using its main checkout %s\n' \
-        "$ROOT" "$MAIN" >&2
-      ROOT=$MAIN
-    fi
-    ;;
+*/.git)
+  MAIN=${COMMON%/.git}
+  if ! MAIN_TOPLEVEL=$(git -C "$MAIN" rev-parse --show-toplevel 2>/dev/null) ||
+    ! MAIN_TOPLEVEL=$(cd "$MAIN_TOPLEVEL" && pwd -P); then
+    MAIN_TOPLEVEL=""
+  fi
+  if [ "$MAIN" != "$ROOT" ] && [ "$MAIN_TOPLEVEL" = "$MAIN" ]; then
+    printf 'worktree-cleanup-all: %s is a linked worktree — using its main checkout %s\n' \
+      "$ROOT" "$MAIN" >&2
+    ROOT=$MAIN
+  fi
+  ;;
 esac
 
 MANIFEST_DIR="$HOME/.claude/worktree-cleanup-manifests"
 [ "$LANE" = claude ] || MANIFEST_DIR="$MANIFEST_DIR/$LANE"
-mkdir -p "$MANIFEST_DIR" || { printf 'cannot create %s\n' "$MANIFEST_DIR" >&2; exit 2; }
+mkdir -p "$MANIFEST_DIR" || {
+  printf 'cannot create %s\n' "$MANIFEST_DIR" >&2
+  exit 2
+}
 TS=$(date -u +%Y%m%dT%H%M%SZ)
 CODEX_APP_ROOT=${WORKTREE_CLEANUP_CODEX_APP_ROOT:-$HOME/.codex/worktrees}
 
@@ -346,13 +418,21 @@ repository_sweep_ready() {
   # let the scheduled wrapper print "done" and exit 0 with that repo never swept. A nested
   # pass (on_fail=continue) records the failure instead, for the reason given further down.
   toplevel=$(git -C "$path" rev-parse --show-toplevel 2>/dev/null) || {
-    if [ "$on_fail" = continue ]; then nested_failed "cannot resolve repository at $path"; return 1; fi
+    if [ "$on_fail" = continue ]; then
+      nested_failed "cannot resolve repository at $path"
+      return 1
+    fi
     printf 'worktree-cleanup-all: ABORTING — cannot resolve repository at %s\n' "$path" >&2
-    exit 2; }
+    exit 2
+  }
   expected=$(cd "$path" && pwd -P) || {
-    if [ "$on_fail" = continue ]; then nested_failed "cannot resolve physical path of $path"; return 1; fi
+    if [ "$on_fail" = continue ]; then
+      nested_failed "cannot resolve physical path of $path"
+      return 1
+    fi
     printf 'worktree-cleanup-all: ABORTING — cannot resolve physical path of %s\n' "$path" >&2
-    exit 2; }
+    exit 2
+  }
   if [ "$toplevel" != "$expected" ]; then
     # Both conditions land here and both must SKIP, but they are NOT the same finding
     # and their remedies are opposite, so they are reported apart. Discriminate on the
@@ -379,33 +459,45 @@ sweep() { # <repo_path> [worktree_root, empty = worktree-cleanup.sh's default] [
   # "$ROOT" is QUOTED: unquoted it is a glob pattern, so a root path containing
   # [, * or ? would strip the wrong prefix (or none) and mislabel the manifest.
   local rel=${path#"$ROOT"/}
-  if [ "$path" = "$ROOT" ]; then rel="(root)"; label=monorepo
+  if [ "$path" = "$ROOT" ]; then
+    rel="(root)"
+    label=monorepo
   else
     # A nested pass's path runs through a lane's worktree root: .claude/worktrees/ or
     # .codex/worktrees/ (the root's, or a submodule's), or the Codex app's worktree dir outside
     # the checkout, whose path stays absolute. Drop those segments and the leading slash: a
     # leading dot or slash would make every such manifest a hidden file or an absolute path.
     case "$rel" in
-      /*|*.claude/worktrees/*|*.codex/worktrees/*)
-        label="nested-$(printf '%s' "${rel#/}" \
-          | sed -e 's#\.claude/worktrees/##g' -e 's#\.codex/worktrees/##g' | tr '/' '-')" ;;
-      *) label=$(printf '%s' "$rel" | tr '/' '-') ;;
+    /* | *.claude/worktrees/* | *.codex/worktrees/*)
+      label="nested-$(printf '%s' "${rel#/}" |
+        sed -e 's#\.claude/worktrees/##g' -e 's#\.codex/worktrees/##g' | tr '/' '-')"
+      ;;
+    *) label=$(printf '%s' "$rel" | tr '/' '-') ;;
     esac
   fi
-  if [ -n "$wt_root" ]; then printf '\n### %s  [%s]\n' "$rel" "$wt_root"
+  if [ -n "$wt_root" ]; then
+    printf '\n### %s  [%s]\n' "$rel" "$wt_root"
   else printf '\n### %s\n' "$rel"; fi
   # The per-repository cleanliness gates inspect descendants. Retain candidates
   # containing excluded repositories BEFORE those gates can enter them, in either lane.
   local scope_root=${wt_root:-$path/.claude/worktrees} registered candidate candidate_real
   if [ -d "$scope_root" ]; then
     scope_root=$(cd "$scope_root" && pwd -P) || {
-      if [ "$on_fail" = continue ]; then nested_failed "cannot resolve worktree root $scope_root"; return 0; fi
+      if [ "$on_fail" = continue ]; then
+        nested_failed "cannot resolve worktree root $scope_root"
+        return 0
+      fi
       printf 'worktree-cleanup-all: ABORTING — cannot resolve worktree root %s\n' "$scope_root" >&2
-      exit 2; }
+      exit 2
+    }
     registered=$(git -C "$path" worktree list --porcelain 2>/dev/null) || {
-      if [ "$on_fail" = continue ]; then nested_failed "cannot list worktrees of $path"; return 0; fi
+      if [ "$on_fail" = continue ]; then
+        nested_failed "cannot list worktrees of $path"
+        return 0
+      fi
       printf 'worktree-cleanup-all: ABORTING — cannot list worktrees of %s\n' "$path" >&2
-      exit 2; }
+      exit 2
+    }
     while IFS= read -r candidate; do
       case "$candidate" in worktree\ *) candidate=${candidate#worktree } ;; *) continue ;; esac
       candidate_real=$(cd "$candidate" 2>/dev/null && pwd -P) || continue
@@ -415,7 +507,7 @@ sweep() { # <repo_path> [worktree_root, empty = worktree-cleanup.sh's default] [
         retain_parent "$candidate_real"
         nested_failed "unknown submodule eligibility in a cleanup candidate"
       fi
-    done <<< "$registered"
+    done <<<"$registered"
   fi
   # Capture the sweep's OWN status, not the pipeline's tail. An infrastructure abort
   # (lsof, worktree list, manifest write) must not be reported as a successful sweep by
@@ -426,7 +518,8 @@ sweep() { # <repo_path> [worktree_root, empty = worktree-cleanup.sh's default] [
   local out rc
   out=$(WORKTREE_CLEANUP_WT_ROOT="$wt_root" WORKTREE_CLEANUP_RETAIN="$RETAIN" \
     WORKTREE_CLEANUP_BRANCH_NAMESPACE="$BRANCH_NAMESPACE" \
-    "$SUT" "$path" "$MANIFEST_DIR/$label-$TS.tsv" "$MODE" "$MIN_AGE_HOURS" "$salvage" 2>&1); rc=$?
+    "$SUT" "$path" "$MANIFEST_DIR/$label-$TS.tsv" "$MODE" "$MIN_AGE_HOURS" "$salvage" 2>&1)
+  rc=$?
   # dry-run writes no manifest, so its per-worktree REAP/KEEP lines are the ONLY record
   # of what an apply run would touch — never truncate them. apply has the manifest, so
   # a summary is enough there.
@@ -470,7 +563,7 @@ nested_session_is_live() { # <physical session worktree>
   while IFS= read -r cwd; do
     [ -n "$cwd" ] || continue
     if [ "$cwd" = "$wt_real" ] || [ "${cwd#"$wt_real"/}" != "$cwd" ]; then return 0; fi
-  done <<< "$NESTED_LIVE"
+  done <<<"$NESTED_LIVE"
   return 1
 }
 
@@ -490,15 +583,22 @@ handoff_reaped_refs() {
   local repo=$1 wt_real=$2 sub_real=$3 sub_gitdir wt_gitdir refs rel durable durable_real
   local durable_gitdir ref sha
   sub_gitdir=$(git -C "$sub_real" rev-parse --absolute-git-dir 2>/dev/null) || {
-    HANDOFF_NOTE="cannot resolve the nested repository"; return 1; }
+    HANDOFF_NOTE="cannot resolve the nested repository"
+    return 1
+  }
   refs=$(git --git-dir="$sub_gitdir" for-each-ref --format='%(refname) %(objectname)' \
-           refs/reaped/ 2>/dev/null) || { HANDOFF_NOTE="cannot list its refs/reaped"; return 1; }
+    refs/reaped/ 2>/dev/null) || {
+    HANDOFF_NOTE="cannot list its refs/reaped"
+    return 1
+  }
   [ -n "$refs" ] || return 0
   wt_gitdir=$(git -C "$wt_real" rev-parse --absolute-git-dir 2>/dev/null) || {
-    HANDOFF_NOTE="cannot resolve the session's admin directory"; return 1; }
+    HANDOFF_NOTE="cannot resolve the session's admin directory"
+    return 1
+  }
   case "$sub_gitdir" in
-    "$wt_gitdir"/?*) ;;
-    *) return 0 ;;   # not under the parent's admin directory, so it outlives the parent
+  "$wt_gitdir"/?*) ;;
+  *) return 0 ;; # not under the parent's admin directory, so it outlives the parent
   esac
   rel=${sub_real#"$wt_real"/}
   durable="$repo/$rel"
@@ -507,22 +607,34 @@ handoff_reaped_refs() {
     return 1
   fi
   durable_real=$(cd "$durable" 2>/dev/null && pwd -P) || {
-    HANDOFF_NOTE="cannot resolve $durable"; return 1; }
+    HANDOFF_NOTE="cannot resolve $durable"
+    return 1
+  }
   if [ "$(git -C "$durable_real" rev-parse --show-toplevel 2>/dev/null)" != "$durable_real" ]; then
-    HANDOFF_NOTE="$rel is not a repository of its own in ${repo#"$ROOT"/}"; return 1
+    HANDOFF_NOTE="$rel is not a repository of its own in ${repo#"$ROOT"/}"
+    return 1
   fi
   durable_gitdir=$(git -C "$durable_real" rev-parse --absolute-git-dir 2>/dev/null) || {
-    HANDOFF_NOTE="cannot resolve the repository of $durable_real"; return 1; }
+    HANDOFF_NOTE="cannot resolve the repository of $durable_real"
+    return 1
+  }
   case "$durable_gitdir" in
-    "$wt_gitdir"|"$wt_gitdir"/*) HANDOFF_NOTE="its only copy is inside the session"; return 1 ;;
+  "$wt_gitdir" | "$wt_gitdir"/*)
+    HANDOFF_NOTE="its only copy is inside the session"
+    return 1
+    ;;
   esac
   git --git-dir="$durable_gitdir" fetch --quiet --no-tags --no-write-fetch-head \
     "$sub_gitdir" 'refs/reaped/*:refs/reaped/*' 2>/dev/null || {
-    HANDOFF_NOTE="could not copy refs/reaped into $durable_real"; return 1; }
+    HANDOFF_NOTE="could not copy refs/reaped into $durable_real"
+    return 1
+  }
   while read -r ref sha; do
     [ "$(git --git-dir="$durable_gitdir" rev-parse -q --verify "$ref^{commit}" 2>/dev/null)" = "$sha" ] || {
-      HANDOFF_NOTE="$ref did not arrive in $durable_real"; return 1; }
-  done <<< "$refs"
+      HANDOFF_NOTE="$ref did not arrive in $durable_real"
+      return 1
+    }
+  done <<<"$refs"
 }
 
 # sweep_nested_submodule_worktrees <repo> [session_root] — sweep the worktrees nested in the
@@ -549,20 +661,30 @@ sweep_nested_submodule_worktrees() {
   local subs sub sub_real sub_wts
   [ -d "$session_root" ] || return 0
   session_real=$(cd "$session_root" 2>/dev/null && pwd -P) || {
-    nested_failed "cannot resolve $session_root"; return 0; }
+    nested_failed "cannot resolve $session_root"
+    return 0
+  }
   wts=$(git -C "$repo" worktree list --porcelain 2>/dev/null) || {
-    nested_failed "cannot list the worktrees of $repo"; return 0; }
+    nested_failed "cannot list the worktrees of $repo"
+    return 0
+  }
   while IFS= read -r wt; do
     [ -n "$wt" ] || continue
     # A registration whose directory is gone has nothing nested to sweep.
     [ -d "$wt" ] || continue
-    wt_real=$(cd "$wt" 2>/dev/null && pwd -P) || { nested_failed "cannot resolve $wt"; continue; }
+    wt_real=$(cd "$wt" 2>/dev/null && pwd -P) || {
+      nested_failed "cannot resolve $wt"
+      continue
+    }
     case "$wt_real" in
-      "$session_real"/?*) ;;
-      *) continue ;;          # the main checkout, or a worktree outside the session root
+    "$session_real"/?*) ;;
+    *) continue ;; # the main checkout, or a worktree outside the session root
     esac
-    nested_live_cwds || { retain_parent "$wt_real"
-      nested_failed "cannot read live process CWDs (lsof) for $wt_real"; continue; }
+    nested_live_cwds || {
+      retain_parent "$wt_real"
+      nested_failed "cannot read live process CWDs (lsof) for $wt_real"
+      continue
+    }
     if nested_session_is_live "$wt_real"; then
       printf '\n### SKIP %s (a live process works inside it — its nested worktrees are left alone)\n' \
         "${wt_real#"$ROOT"/}"
@@ -584,28 +706,41 @@ sweep_nested_submodule_worktrees() {
         printf '\n### SKIP %s (submodule path is a symlink — refusing to follow it)\n' "${sub#"$ROOT"/}"
         continue
       fi
-      sub_real=$(cd "$sub" 2>/dev/null && pwd -P) || { retain_parent "$wt_real"
-        nested_failed "cannot resolve $sub"; continue; }
+      sub_real=$(cd "$sub" 2>/dev/null && pwd -P) || {
+        retain_parent "$wt_real"
+        nested_failed "cannot resolve $sub"
+        continue
+      }
       case "$sub_real" in
-        "$wt_real"/?*) ;;
-        *) printf '\n### SKIP %s (escapes its session worktree: %s)\n' "${sub#"$ROOT"/}" "$sub_real"
-           continue ;;
+      "$wt_real"/?*) ;;
+      *)
+        printf '\n### SKIP %s (escapes its session worktree: %s)\n' "${sub#"$ROOT"/}" "$sub_real"
+        continue
+        ;;
       esac
       # An aliased child can enumerate another repository before sweep() gets
       # its chance to refuse it. Keep the parent until its recovery refs can
       # be inspected and handed off through the child's own repository.
-      repository_sweep_ready "$sub_real" continue || { retain_parent "$wt_real"; continue; }
+      repository_sweep_ready "$sub_real" continue || {
+        retain_parent "$wt_real"
+        continue
+      }
       # Sweep only a repository that has a linked worktree to sweep. The emptied
       # .claude/worktrees stays behind after a reap, and would otherwise cost a full per-repo
       # pass (lsof, worktree list) on every later run.
       sub_wts=$(git -C "$sub_real" worktree list --porcelain 2>/dev/null) || {
         retain_parent "$wt_real"
-        nested_failed "cannot list the worktrees of ${sub_real#"$ROOT"/}"; continue; }
-      if [ "$(grep -c '^worktree ' <<< "$sub_wts")" -gt 1 ]; then
+        nested_failed "cannot list the worktrees of ${sub_real#"$ROOT"/}"
+        continue
+      }
+      if [ "$(grep -c '^worktree ' <<<"$sub_wts")" -gt 1 ]; then
         # Recheck after submodule enumeration: a process may have entered the
         # parent since the earlier check, and this call is about to delete below it.
-        nested_live_cwds || { retain_parent "$wt_real"
-          nested_failed "cannot refresh live process CWDs (lsof) for $wt_real"; break; }
+        nested_live_cwds || {
+          retain_parent "$wt_real"
+          nested_failed "cannot refresh live process CWDs (lsof) for $wt_real"
+          break
+        }
         if nested_session_is_live "$wt_real"; then
           printf '\n### SKIP %s (a live process works inside it — its nested worktrees are left alone)\n' \
             "${wt_real#"$ROOT"/}"
@@ -616,12 +751,16 @@ sweep_nested_submodule_worktrees() {
         # Check here, immediately before deleting, and treat a malformed marker as a claim.
         ownership_claim_state "$wt_real"
         case $? in
-          0) printf '\n### SKIP %s (active ownership claim: %s — its nested worktrees are left alone)\n' \
-               "${wt_real#"$ROOT"/}" "$CLAIM_DETAIL"
-             break ;;
-          2) printf '\n### SKIP %s (ambiguous ownership claim: %s — its nested worktrees are left alone)\n' \
-               "${wt_real#"$ROOT"/}" "$CLAIM_DETAIL"
-             break ;;
+        0)
+          printf '\n### SKIP %s (active ownership claim: %s — its nested worktrees are left alone)\n' \
+            "${wt_real#"$ROOT"/}" "$CLAIM_DETAIL"
+          break
+          ;;
+        2)
+          printf '\n### SKIP %s (ambiguous ownership claim: %s — its nested worktrees are left alone)\n' \
+            "${wt_real#"$ROOT"/}" "$CLAIM_DETAIL"
+          break
+          ;;
         esac
         sweep "$sub_real" "" 0 continue
       fi
@@ -633,8 +772,8 @@ sweep_nested_submodule_worktrees() {
         retain_parent "$wt_real"
         nested_failed "could not hand off the recovery refs of ${sub_real#"$ROOT"/}"
       fi
-    done <<< "$subs"
-  done <<< "$(printf '%s\n' "$wts" | awk '/^worktree /{print substr($0,10)}')"
+    done <<<"$subs"
+  done <<<"$(printf '%s\n' "$wts" | awk '/^worktree /{print substr($0,10)}')"
 }
 
 # sweep_root <repo_path> [worktree_root, empty = <repo_path>/.claude/worktrees] — first the
@@ -658,7 +797,7 @@ has_worktree_under() {
     case "$p" in worktree\ *) p=${p#worktree } ;; *) continue ;; esac
     p_real=$(cd "$p" 2>/dev/null && pwd -P) || p_real=$p
     case "$p_real" in "$root_real"/?*) return 0 ;; esac
-  done <<< "$list"
+  done <<<"$list"
   return 1
 }
 
@@ -674,19 +813,20 @@ has_worktree_under() {
 BRANCH_NAMESPACE=""
 sweep_lane() {
   case "$LANE" in
-    claude)
-      sweep_root "$1"
-      if [ "$1" != "$ROOT" ] && has_worktree_under "$1" "$ROOT/.claude/worktrees"; then
-        BRANCH_NAMESPACE=claude
-        sweep_root "$1" "$ROOT/.claude/worktrees"
-        BRANCH_NAMESPACE=""
-      fi
-      ;;
-    codex)
-      sweep_root "$1" "$1/.codex/worktrees"
-      if [ "$1" = "$ROOT" ]; then sweep_root "$1" "$CODEX_APP_ROOT"
-      else sweep_root "$1" "$ROOT/.codex/worktrees"; fi
-      ;;
+  claude)
+    sweep_root "$1"
+    if [ "$1" != "$ROOT" ] && has_worktree_under "$1" "$ROOT/.claude/worktrees"; then
+      BRANCH_NAMESPACE=claude
+      sweep_root "$1" "$ROOT/.claude/worktrees"
+      BRANCH_NAMESPACE=""
+    fi
+    ;;
+  codex)
+    sweep_root "$1" "$1/.codex/worktrees"
+    if [ "$1" = "$ROOT" ]; then
+      sweep_root "$1" "$CODEX_APP_ROOT"
+    else sweep_root "$1" "$ROOT/.codex/worktrees"; fi
+    ;;
   esac
 }
 
@@ -721,11 +861,14 @@ if [ -n "$submodules" ]; then
     fi
     sub_real=$(cd "$ROOT/$sub" 2>/dev/null && pwd -P) || {
       printf 'worktree-cleanup-all: ABORTING — %s exists but cannot be resolved\n' "$sub" >&2
-      exit 2; }
+      exit 2
+    }
     case "$sub_real" in
-      "$ROOT"/?*) ;;
-      *) printf '\n### SKIP %s (escapes the portfolio root: %s)\n' "$sub" "$sub_real"
-         continue ;;
+    "$ROOT"/?*) ;;
+    *)
+      printf '\n### SKIP %s (escapes the portfolio root: %s)\n' "$sub" "$sub_real"
+      continue
+      ;;
     esac
     # Containment is necessary but not sufficient: a stale or malformed .gitmodules entry
     # can name an ordinary nested repository inside ROOT, which is not a portfolio
@@ -738,7 +881,8 @@ if [ -n "$submodules" ]; then
     # pathspec metacharacters would otherwise validate a DIFFERENT index entry — `mods/[ab]`
     # matches a real `mods/a` gitlink — so the check would pass on one path while apply mode
     # swept the ordinary nested repository at the literal path.
-    stage=$(git -C "$ROOT" ls-files --stage -- ":(literal)$sub" 2>/dev/null); stage_rc=$?
+    stage=$(git -C "$ROOT" ls-files --stage -- ":(literal)$sub" 2>/dev/null)
+    stage_rc=$?
     if [ "$stage_rc" -ne 0 ]; then
       printf 'worktree-cleanup-all: ABORTING — cannot read the index to validate %s\n' "$sub" >&2
       exit 2
@@ -755,7 +899,7 @@ if [ -n "$submodules" ]; then
       continue
     fi
     sweep_lane "$sub_real"
-  done <<< "$submodules"
+  done <<<"$submodules"
 fi
 
 # ---------------------------------------------------------------------------
@@ -793,23 +937,32 @@ claim_sweep_portfolio() {
     return 0
   fi
   case "$min_hours:$retry_hours" in
-    *[!0-9:]* | :* | *:)
-      printf 'claims UNKNOWN: the claim-sweep intervals are not whole numbers of hours: %s\n' "$min_hours:$retry_hours"
-      return 2 ;;
+  *[!0-9:]* | :* | *:)
+    printf 'claims UNKNOWN: the claim-sweep intervals are not whole numbers of hours: %s\n' "$min_hours:$retry_hours"
+    return 2
+    ;;
   esac
-  [ -x "$sweep" ] || { printf 'claims UNKNOWN: the claim sweep %s is not executable\n' "$sweep"; return 2; }
+  [ -x "$sweep" ] || {
+    printf 'claims UNKNOWN: the claim sweep %s is not executable\n' "$sweep"
+    return 2
+  }
   now=$(date +%s 2>/dev/null) || now=''
-  case "$now" in '' | *[!0-9]*) printf 'claims UNKNOWN: cannot read the clock\n'; return 2 ;; esac
+  case "$now" in '' | *[!0-9]*)
+    printf 'claims UNKNOWN: cannot read the clock\n'
+    return 2
+    ;;
+  esac
   if [ -f "$stamp" ]; then
     last=$(cat "$stamp" 2>/dev/null) || last=''
     case "$last" in
-      '' | *[!0-9]*) ;; # An unreadable stamp sweeps again; it never skips.
-      *)
-        if [ $((now - last)) -lt $((min_hours * 3600)) ] && [ $((now - last)) -ge 0 ]; then
-          printf 'claims skipped: last complete %s sweep %sh ago (minimum %sh)\n' \
-            "$MODE" "$(((now - last) / 3600))" "$min_hours"
-          return 0
-        fi ;;
+    '' | *[!0-9]*) ;; # An unreadable stamp sweeps again; it never skips.
+    *)
+      if [ $((now - last)) -lt $((min_hours * 3600)) ] && [ $((now - last)) -ge 0 ]; then
+        printf 'claims skipped: last complete %s sweep %sh ago (minimum %sh)\n' \
+          "$MODE" "$(((now - last) / 3600))" "$min_hours"
+        return 0
+      fi
+      ;;
     esac
   fi
   # A failed attempt waits out its retry interval, reading nothing and still failing, so the
@@ -818,17 +971,18 @@ claim_sweep_portfolio() {
   if [ -f "$attempt" ]; then
     tried=$(cat "$attempt" 2>/dev/null) || tried=''
     case "$tried" in
-      '' | *[!0-9]*) ;;
-      *)
-        if [ $((now - tried)) -lt $((retry_hours * 3600)) ] && [ $((now - tried)) -ge 0 ]; then
-          printf 'claims skipped: the last %s attempt %sh ago did not finish cleanly; retrying after %sh\n' \
-            "$MODE" "$(((now - tried) / 3600))" "$retry_hours"
-          # Nothing is read, but the last result was not clean, and it still is not.
-          return 2
-        fi ;;
+    '' | *[!0-9]*) ;;
+    *)
+      if [ $((now - tried)) -lt $((retry_hours * 3600)) ] && [ $((now - tried)) -ge 0 ]; then
+        printf 'claims skipped: the last %s attempt %sh ago did not finish cleanly; retrying after %sh\n' \
+          "$MODE" "$(((now - tried) / 3600))" "$retry_hours"
+        # Nothing is read, but the last result was not clean, and it still is not.
+        return 2
+      fi
+      ;;
     esac
   fi
-  mkdir -p "$HOME/.claude" 2>/dev/null && printf '%s\n' "$now" > "$attempt" 2>/dev/null ||
+  mkdir -p "$HOME/.claude" 2>/dev/null && printf '%s\n' "$now" >"$attempt" 2>/dev/null ||
     printf 'claims: could not record the attempt time in %s\n' "$attempt"
   while IFS= read -r repo; do
     [ -n "$repo" ] || continue
@@ -844,10 +998,12 @@ claim_sweep_portfolio() {
     # transfer stalled below 1 KB/s for a minute is abandoned.
     if [ "$MODE" = apply ]; then
       out=$(GIT_TERMINAL_PROMPT=0 GH_PROMPT_DISABLED=1 GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60 \
-        "$sweep" --repo "devantler-tech/$repo" --repo-dir "$dir" --apply 2>&1); rc=$?
+        "$sweep" --repo "devantler-tech/$repo" --repo-dir "$dir" --apply 2>&1)
+      rc=$?
     else
       out=$(GIT_TERMINAL_PROMPT=0 GH_PROMPT_DISABLED=1 GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60 \
-        "$sweep" --repo "devantler-tech/$repo" --repo-dir "$dir" 2>&1); rc=$?
+        "$sweep" --repo "devantler-tech/$repo" --repo-dir "$dir" 2>&1)
+      rc=$?
     fi
     rm -rf "$dir"
     # Every tip that moves or cannot be judged is printed; tips kept on open issues are counted.
@@ -860,27 +1016,31 @@ claim_sweep_portfolio() {
     fi
     for field in kept removed raced failed unknown; do
       value=$(printf '%s\n' "$summary" | sed -n "s/.* $field=\([0-9][0-9]*\).*/\1/p")
-      case "$value" in '' | *[!0-9]*) value=1; field=unknown ;; esac
+      case "$value" in '' | *[!0-9]*)
+        value=1
+        field=unknown
+        ;;
+      esac
       case "$field" in
-        kept) kept=$((kept + value)) ;;
-        removed) removed=$((removed + value)) ;;
-        raced) raced=$((raced + value)) ;;
-        failed) failed=$((failed + value)) ;;
-        unknown) unknown=$((unknown + value)) ;;
+      kept) kept=$((kept + value)) ;;
+      removed) removed=$((removed + value)) ;;
+      raced) raced=$((raced + value)) ;;
+      failed) failed=$((failed + value)) ;;
+      unknown) unknown=$((unknown + value)) ;;
       esac
     done
     # A nonzero exit the summary does not explain is still not a clean sweep.
     if [ "$rc" -ne 0 ] && ! grep -Eq ' (raced|failed|unknown)=[1-9]' <<<"$summary"; then
       unknown=$((unknown + 1))
     fi
-  done <<< "$PORTFOLIO_REPOS"
+  done <<<"$PORTFOLIO_REPOS"
   [ "$MODE" = apply ] || printf '(dry-run: removed counts tips that WOULD be removed)\n'
   printf 'claims mode=%s repos=%s kept=%s removed=%s raced=%s failed=%s unknown=%s\n' \
     "$MODE" "$repos" "$kept" "$removed" "$raced" "$failed" "$unknown"
   if [ "$unknown" -ne 0 ] || [ "$failed" -ne 0 ] || [ "$raced" -ne 0 ] || [ "$repos" -eq 0 ]; then
     return 2
   fi
-  mkdir -p "$HOME/.claude" 2>/dev/null && printf '%s\n' "$now" > "$stamp" 2>/dev/null ||
+  mkdir -p "$HOME/.claude" 2>/dev/null && printf '%s\n' "$now" >"$stamp" 2>/dev/null ||
     printf 'claims: could not record the sweep time in %s; the next run sweeps again\n' "$stamp"
   rm -f "$attempt"
   return 0

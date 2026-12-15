@@ -86,29 +86,45 @@ on_exit() {
 }
 trap on_exit EXIT
 
-unknown() { printf '%s: UNKNOWN — %s\n' "$prog" "$1" >&2; exit 2; }
-finish() { lane_sweep_finished=1; exit "$1"; }
+unknown() {
+  printf '%s: UNKNOWN — %s\n' "$prog" "$1" >&2
+  exit 2
+}
+finish() {
+  lane_sweep_finished=1
+  exit "$1"
+}
 usage() { unknown "usage: worktree-lane-sweep.sh start|status --lane claude|codex"; }
 
 [ "$#" -ge 1 ] || usage
-cmd=$1; shift
-lane=""; id=""
+cmd=$1
+shift
+lane=""
+id=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --lane) [ "$#" -ge 2 ] || usage; lane=$2; shift 2 ;;
-    --id) [ "$cmd" = __supervise ] && [ "$#" -ge 2 ] || usage; id=$2; shift 2 ;;
-    *) usage ;;
+  --lane)
+    [ "$#" -ge 2 ] || usage
+    lane=$2
+    shift 2
+    ;;
+  --id)
+    [ "$cmd" = __supervise ] && [ "$#" -ge 2 ] || usage
+    id=$2
+    shift 2
+    ;;
+  *) usage ;;
   esac
 done
-case "$cmd" in start|status|__supervise) ;; *) usage ;; esac
+case "$cmd" in start | status | __supervise) ;; *) usage ;; esac
 # No default lane: a run sweeps only its own lane's worktrees and must say which that is.
 case "$lane" in
-  claude|codex) ;;
-  *) unknown "--lane must be claude or codex, got '$lane'" ;;
+claude | codex) ;;
+*) unknown "--lane must be claude or codex, got '$lane'" ;;
 esac
 
-script_dir=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P) \
-  || unknown "cannot resolve the script directory"
+script_dir=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P) ||
+  unknown "cannot resolve the script directory"
 self="$script_dir/worktree-lane-sweep.sh"
 self_name=${self##*/}
 sweeper="$script_dir/worktree-cleanup-all.sh"
@@ -160,16 +176,22 @@ SUPERVISOR_AGE_SECONDS=""
 elapsed_seconds() {
   local value=$1 days=0 hours=0 minutes=0 seconds=0 first second third
   case "$value" in
-    *-*) days=${value%%-*}; value=${value#*-} ;;
+  *-*)
+    days=${value%%-*}
+    value=${value#*-}
+    ;;
   esac
   IFS=: read -r first second third <<<"$value"
   if [ -n "${third:-}" ]; then
-    hours=$first; minutes=$second; seconds=$third
+    hours=$first
+    minutes=$second
+    seconds=$third
   else
-    minutes=$first; seconds=$second
+    minutes=$first
+    seconds=$second
   fi
   case "$days:$hours:$minutes:$seconds" in
-    *[!0-9:]*) return 1 ;;
+  *[!0-9:]*) return 1 ;;
   esac
   SUPERVISOR_AGE_SECONDS=$((10#$days * 86400 + 10#$hours * 3600 + 10#$minutes * 60 + 10#$seconds))
 }
@@ -192,14 +214,18 @@ supervisor_runs() {
     fi
     if [ "$listed_pid" = "$1" ]; then
       case "$command" in
-        *"/$self_name __supervise --lane $lane --id $2")
-          target_seen=1; target_elapsed=$elapsed
-          ;;
-        # A supervisor that has only just been started still shows the command line of the launcher
-        # it was forked from. It is about to be the supervisor, so it is running, not gone.
-        *"/$self_name start --lane $lane")
-          [ "$listed_pid" = "$$" ] || { target_seen=1; target_elapsed=$elapsed; }
-          ;;
+      *"/$self_name __supervise --lane $lane --id $2")
+        target_seen=1
+        target_elapsed=$elapsed
+        ;;
+      # A supervisor that has only just been started still shows the command line of the launcher
+      # it was forked from. It is about to be the supervisor, so it is running, not gone.
+      *"/$self_name start --lane $lane")
+        [ "$listed_pid" = "$$" ] || {
+          target_seen=1
+          target_elapsed=$elapsed
+        }
+        ;;
       esac
     fi
   done <<<"$process_table"
@@ -239,57 +265,76 @@ launcher_runs() {
 #   sweeper     worktree-cleanup-all.sh removing worktrees; CMD_LANE is the lane it resolves to
 #   cleanup     worktree-cleanup.sh removing one repository's worktrees, as a sweeper runs it
 # or to nothing: any other process, a dry run, and the launcher's own `start` and `status`.
-CMD_KIND=""; CMD_LANE=""; CMD_ID=""
+CMD_KIND=""
+CMD_LANE=""
+CMD_ID=""
 sweep_command() {
   local -a words
   local i=0 n word script="" positional=0 mode=""
-  CMD_KIND=""; CMD_LANE=""; CMD_ID=""
+  CMD_KIND=""
+  CMD_LANE=""
+  CMD_ID=""
   read -r -a words <<<"$1" || return 0
   n=${#words[@]}
   while [ "$i" -lt "$n" ] && [ -z "$script" ]; do
-    word=${words[$i]}; i=$((i + 1))
+    word=${words[$i]}
+    i=$((i + 1))
     case "$word" in
-      "$self_name"|*/"$self_name") script=launcher ;;
-      "$sweeper_name"|*/"$sweeper_name") script=sweeper ;;
-      "$cleanup_name"|*/"$cleanup_name") script=cleanup ;;
+    "$self_name" | */"$self_name") script=launcher ;;
+    "$sweeper_name" | */"$sweeper_name") script=sweeper ;;
+    "$cleanup_name" | */"$cleanup_name") script=cleanup ;;
     esac
   done
   case "$script" in
-    launcher)
-      if [ "$i" -ge "$n" ] || [ "${words[$i]}" != __supervise ]; then return 0; fi
+  launcher)
+    if [ "$i" -ge "$n" ] || [ "${words[$i]}" != __supervise ]; then return 0; fi
+    i=$((i + 1))
+    while [ "$i" -lt "$n" ]; do
+      word=${words[$i]}
       i=$((i + 1))
-      while [ "$i" -lt "$n" ]; do
-        word=${words[$i]}; i=$((i + 1))
-        [ "$i" -lt "$n" ] || break
-        case "$word" in
-          --lane) CMD_LANE=${words[$i]}; i=$((i + 1)) ;;
-          --id) CMD_ID=${words[$i]}; i=$((i + 1)) ;;
-        esac
-      done
-      CMD_KIND=supervisor
-      ;;
-    sweeper)
-      # --lane may stand anywhere, in either form, and is claude when absent. The first other
-      # argument is the mode, a dry run when absent, and only `apply` removes anything.
-      CMD_LANE=claude
-      while [ "$i" -lt "$n" ]; do
-        word=${words[$i]}; i=$((i + 1))
-        case "$word" in
-          --lane)
-            if [ "$i" -lt "$n" ]; then CMD_LANE=${words[$i]}; i=$((i + 1)); else CMD_LANE=""; fi
-            ;;
-          --lane=*) CMD_LANE=${word#--lane=} ;;
-          *) positional=$((positional + 1)); [ "$positional" -ne 1 ] || mode=$word ;;
-        esac
-      done
-      [ "$mode" != apply ] || CMD_KIND=sweeper
-      ;;
-    cleanup)
-      while [ "$i" -lt "$n" ]; do
-        [ "${words[$i]}" != apply ] || CMD_KIND=cleanup
+      [ "$i" -lt "$n" ] || break
+      case "$word" in
+      --lane)
+        CMD_LANE=${words[$i]}
         i=$((i + 1))
-      done
-      ;;
+        ;;
+      --id)
+        CMD_ID=${words[$i]}
+        i=$((i + 1))
+        ;;
+      esac
+    done
+    CMD_KIND=supervisor
+    ;;
+  sweeper)
+    # --lane may stand anywhere, in either form, and is claude when absent. The first other
+    # argument is the mode, a dry run when absent, and only `apply` removes anything.
+    CMD_LANE=claude
+    while [ "$i" -lt "$n" ]; do
+      word=${words[$i]}
+      i=$((i + 1))
+      case "$word" in
+      --lane)
+        if [ "$i" -lt "$n" ]; then
+          CMD_LANE=${words[$i]}
+          i=$((i + 1))
+        else CMD_LANE=""; fi
+        ;;
+      --lane=*) CMD_LANE=${word#--lane=} ;;
+      *)
+        positional=$((positional + 1))
+        [ "$positional" -ne 1 ] || mode=$word
+        ;;
+      esac
+    done
+    [ "$mode" != apply ] || CMD_KIND=sweeper
+    ;;
+  cleanup)
+    while [ "$i" -lt "$n" ]; do
+      [ "${words[$i]}" != apply ] || CMD_KIND=cleanup
+      i=$((i + 1))
+    done
+    ;;
   esac
   return 0
 }
@@ -298,8 +343,8 @@ sweep_command() {
 # cannot be read from a command line is not known to be the other one, so its process counts.
 other_lane() {
   case "$1" in
-    claude|codex) [ "$1" != "$lane" ] ;;
-    *) return 1 ;;
+  claude | codex) [ "$1" != "$lane" ] ;;
+  *) return 1 ;;
   esac
 }
 
@@ -317,10 +362,14 @@ other_lane() {
 # manifest it writes does, by where it lies: the claude lane's in this launcher's records
 # directory, another lane's in a directory of the lane's name below it. Only a cleanup writing
 # there counts, so one started for another home directory, as the tests do, blocks nothing.
-LIVE_SUPERVISORS=""; LIVE_SWEEPERS=""; LIVE_CLEANUPS=""
+LIVE_SUPERVISORS=""
+LIVE_SWEEPERS=""
+LIVE_CLEANUPS=""
 lane_processes() {
   local process_table listed_pid elapsed command self_seen=0
-  LIVE_SUPERVISORS=""; LIVE_SWEEPERS=""; LIVE_CLEANUPS=""
+  LIVE_SUPERVISORS=""
+  LIVE_SWEEPERS=""
+  LIVE_CLEANUPS=""
   process_table=$(ps -A -ww -o pid= -o etime= -o command= 2>/dev/null) || return 2
   [ -n "$process_table" ] || return 2
   while read -r listed_pid elapsed command; do
@@ -331,33 +380,33 @@ lane_processes() {
     fi
     sweep_command "$command"
     case "$CMD_KIND" in
-      supervisor)
-        if other_lane "$CMD_LANE"; then continue; fi
-        if [ -n "$1" ] && [ "$CMD_LANE" = "$lane" ] && [ "$CMD_ID" = "$1" ]; then continue; fi
-        LIVE_SUPERVISORS="$LIVE_SUPERVISORS $listed_pid"
-        ;;
-      sweeper)
-        if other_lane "$CMD_LANE"; then continue; fi
-        LIVE_SWEEPERS="$LIVE_SWEEPERS $listed_pid"
-        ;;
-      cleanup)
-        case "$lane" in
-          claude)
-            case "$command" in
-              *" $dir/codex/"*) continue ;;
-              *" $dir/"*) ;;
-              *) continue ;;
-            esac
-            ;;
-          *)
-            case "$command" in
-              *" $dir/$lane/"*) ;;
-              *) continue ;;
-            esac
-            ;;
+    supervisor)
+      if other_lane "$CMD_LANE"; then continue; fi
+      if [ -n "$1" ] && [ "$CMD_LANE" = "$lane" ] && [ "$CMD_ID" = "$1" ]; then continue; fi
+      LIVE_SUPERVISORS="$LIVE_SUPERVISORS $listed_pid"
+      ;;
+    sweeper)
+      if other_lane "$CMD_LANE"; then continue; fi
+      LIVE_SWEEPERS="$LIVE_SWEEPERS $listed_pid"
+      ;;
+    cleanup)
+      case "$lane" in
+      claude)
+        case "$command" in
+        *" $dir/codex/"*) continue ;;
+        *" $dir/"*) ;;
+        *) continue ;;
         esac
-        LIVE_CLEANUPS="$LIVE_CLEANUPS $listed_pid"
         ;;
+      *)
+        case "$command" in
+        *" $dir/$lane/"*) ;;
+        *) continue ;;
+        esac
+        ;;
+      esac
+      LIVE_CLEANUPS="$LIVE_CLEANUPS $listed_pid"
+      ;;
     esac
   done <<<"$process_table"
   [ "$self_seen" = 1 ] || return 2
@@ -374,9 +423,12 @@ process_group() {
 
 lock_is_stale() {
   local modified now_epoch
-  if modified=$(stat -f %m "$launch_lock" 2>/dev/null); then :
-  elif modified=$(stat -c %Y "$launch_lock" 2>/dev/null); then :
-  else return 2
+  if modified=$(stat -f %m "$launch_lock" 2>/dev/null); then
+    :
+  elif modified=$(stat -c %Y "$launch_lock" 2>/dev/null); then
+    :
+  else
+    return 2
   fi
   now_epoch=$(date +%s) || return 2
   [ $((now_epoch - modified)) -ge "$stale_lock_after_seconds" ]
@@ -397,20 +449,31 @@ lock_is_stale() {
 # lock_owner — follow the chain. OWNER_STATE is `none` (no record), `valid`, `malformed` (the last
 # record cannot be read as one) or `unknown` (too long to follow); OWNER_PID is a valid owner's pid
 # and OWNER_NEXT the one name the record after the last would carry.
-OWNER_STATE=""; OWNER_FILE=""; OWNER_PID=""; OWNER_NEXT=""
+OWNER_STATE=""
+OWNER_FILE=""
+OWNER_PID=""
+OWNER_NEXT=""
 lock_owner() {
   local file=$launch_lock_owner record hops=0
-  OWNER_STATE=none; OWNER_FILE=""; OWNER_PID=""; OWNER_NEXT=$file
+  OWNER_STATE=none
+  OWNER_FILE=""
+  OWNER_PID=""
+  OWNER_NEXT=$file
   while [ -e "$file" ] || [ -L "$file" ]; do
     hops=$((hops + 1))
-    if [ "$hops" -gt 64 ]; then OWNER_STATE=unknown; return 0; fi
+    if [ "$hops" -gt 64 ]; then
+      OWNER_STATE=unknown
+      return 0
+    fi
     OWNER_FILE=$file
-    if record_is_safe "$file" && record=$(cat -- "$file" 2>/dev/null) \
-      && [[ "$record" =~ $lock_owner_re ]]; then
-      OWNER_STATE=valid; OWNER_PID=${BASH_REMATCH[1]}
+    if record_is_safe "$file" && record=$(cat -- "$file" 2>/dev/null) &&
+      [[ "$record" =~ $lock_owner_re ]]; then
+      OWNER_STATE=valid
+      OWNER_PID=${BASH_REMATCH[1]}
       OWNER_NEXT="$launch_lock/takeover.${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
     else
-      OWNER_STATE=malformed; OWNER_PID=""
+      OWNER_STATE=malformed
+      OWNER_PID=""
       OWNER_NEXT="$file.next"
     fi
     file=$OWNER_NEXT
@@ -420,26 +483,27 @@ lock_owner() {
 acquire_launch_lock() {
   local made=0 refusal="" state target tmp="$dir/cleanup-$lane.launch.owner.tmp.$$"
   if mkdir -- "$launch_lock" 2>/dev/null; then
-    made=1; target=$launch_lock_owner
+    made=1
+    target=$launch_lock_owner
   else
     lock_owner
     target=$OWNER_NEXT
     case "$OWNER_STATE" in
-      valid)
-        if launcher_runs "$OWNER_PID"; then state=0; else state=$?; fi
-        case "$state" in
-          0) unknown "another $lane sweep launcher (pid $OWNER_PID) holds $launch_lock" ;;
-          1) ;;
-          *) unknown "cannot read the process table completely to verify launcher pid $OWNER_PID" ;;
-        esac
-        ;;
-      none|malformed)
-        # No owner to ask the process table about, so only age shows the lock was abandoned: a
-        # launcher that has just made the directory has not written its record yet.
-        lock_is_stale \
-          || unknown "launcher lock $launch_lock has no readable owner record and is not old enough to recover"
-        ;;
-      *) unknown "launcher lock $launch_lock holds more owner records than can be followed" ;;
+    valid)
+      if launcher_runs "$OWNER_PID"; then state=0; else state=$?; fi
+      case "$state" in
+      0) unknown "another $lane sweep launcher (pid $OWNER_PID) holds $launch_lock" ;;
+      1) ;;
+      *) unknown "cannot read the process table completely to verify launcher pid $OWNER_PID" ;;
+      esac
+      ;;
+    none | malformed)
+      # No owner to ask the process table about, so only age shows the lock was abandoned: a
+      # launcher that has just made the directory has not written its record yet.
+      lock_is_stale ||
+        unknown "launcher lock $launch_lock has no readable owner record and is not old enough to recover"
+      ;;
+    *) unknown "launcher lock $launch_lock holds more owner records than can be followed" ;;
     esac
   fi
 
@@ -468,8 +532,8 @@ await_start_record() {
   while [ "$attempt" -lt 100 ]; do
     if record_is_safe "$started"; then
       record=$(cat -- "$started" 2>/dev/null) || record=""
-      if [[ "$record" =~ $started_re ]] \
-        && [ "${BASH_REMATCH[1]}" = "$id" ] && [ "${BASH_REMATCH[2]}" = "$$" ]; then
+      if [[ "$record" =~ $started_re ]] &&
+        [ "${BASH_REMATCH[1]}" = "$id" ] && [ "${BASH_REMATCH[2]}" = "$$" ]; then
         return 0
       fi
     fi
@@ -526,8 +590,8 @@ stop_supervised_sweep() {
   trap - TERM INT HUP
   stop_sweep_group
   printf '=== lane sweep %s stopped %s: exit 143 ===\n' "$id" "$(now)"
-  write_record "$finished" "id=$id rc=143 at=$(now)" \
-    || unknown "cannot record the stopped sweep $id in $finished"
+  write_record "$finished" "id=$id rc=143 at=$(now)" ||
+    unknown "cannot record the stopped sweep $id in $finished"
   runtime_cleanup=1
   finish 143
 }
@@ -540,8 +604,8 @@ if [ "$cmd" = __supervise ]; then
     runtime_dir="$dir/runtime-$lane-$id"
   fi
   await_start_record || unknown "start record handshake for sweep $id was not completed"
-  touch -- "$launch_lock/supervisor.$id" 2>/dev/null \
-    || unknown "the launcher that started sweep $id no longer holds $launch_lock, so nothing was swept"
+  touch -- "$launch_lock/supervisor.$id" 2>/dev/null ||
+    unknown "the launcher that started sweep $id no longer holds $launch_lock, so nothing was swept"
   printf '=== lane sweep %s started %s (lane %s) ===\n' "$id" "$(now)" "$lane"
   trap stop_supervised_sweep TERM INT HUP
   set -m
@@ -552,15 +616,15 @@ if [ "$cmd" = __supervise ]; then
   trap - TERM INT HUP
   runtime_cleanup=1
   printf '=== lane sweep %s finished %s: exit %s ===\n' "$id" "$(now)" "$rc"
-  write_record "$finished" "id=$id rc=$rc at=$(now)" \
-    || unknown "cannot record the end of sweep $id in $finished"
+  write_record "$finished" "id=$id rc=$rc at=$(now)" ||
+    unknown "cannot record the end of sweep $id in $finished"
   finish "$rc"
 fi
 
 # report_previous — print how the last recorded sweep ended and set VERDICT: ok, or one of
 # failed · unfinished · running · none (exit 1), or unknown for a record it cannot read (exit 2).
 VERDICT=""
-FINISHED_ID=""   # the sweep the records show finished, cleanly or not
+FINISHED_ID="" # the sweep the records show finished, cleanly or not
 bad_record() {
   printf '%s: UNKNOWN — %s; the last %s sweep cannot be judged\n' "$prog" "$1" "$lane" >&2
   VERDICT=unknown
@@ -574,13 +638,25 @@ report_previous() {
   local s f s_id s_pid s_at f_id f_rc f_at supervisor_state finish_record_bad=0
   if [ ! -e "$started" ]; then
     printf '%s: no %s sweep on record — nothing shows the lane was ever swept\n' "$prog" "$lane"
-    VERDICT=none; return 0
+    VERDICT=none
+    return 0
   fi
-  record_is_safe "$started" \
-    || { bad_record "non-regular or oversized sweep record in $started"; return 0; }
-  s=$(cat -- "$started" 2>/dev/null) || { bad_record "cannot read $started"; return 0; }
-  [[ "$s" =~ $started_re ]] || { bad_record "malformed sweep record in $started"; return 0; }
-  s_id=${BASH_REMATCH[1]}; s_pid=${BASH_REMATCH[2]}; s_at=${BASH_REMATCH[3]}
+  record_is_safe "$started" ||
+    {
+      bad_record "non-regular or oversized sweep record in $started"
+      return 0
+    }
+  s=$(cat -- "$started" 2>/dev/null) || {
+    bad_record "cannot read $started"
+    return 0
+  }
+  [[ "$s" =~ $started_re ]] || {
+    bad_record "malformed sweep record in $started"
+    return 0
+  }
+  s_id=${BASH_REMATCH[1]}
+  s_pid=${BASH_REMATCH[2]}
+  s_at=${BASH_REMATCH[3]}
   if [ -e "$finished" ]; then
     if ! record_is_safe "$finished"; then
       bad_record "non-regular or oversized sweep record in $finished"
@@ -592,7 +668,9 @@ report_previous() {
       bad_record "malformed sweep record in $finished"
       finish_record_bad=1
     else
-      f_id=${BASH_REMATCH[1]}; f_rc=${BASH_REMATCH[2]}; f_at=${BASH_REMATCH[3]}
+      f_id=${BASH_REMATCH[1]}
+      f_rc=${BASH_REMATCH[2]}
+      f_at=${BASH_REMATCH[3]}
       if [ "$f_id" = "$s_id" ]; then
         FINISHED_ID=$s_id
         if [ "$f_rc" = 0 ]; then
@@ -607,33 +685,34 @@ report_previous() {
       fi
     fi
   fi
-  if supervisor_runs "$s_pid" "$s_id"; then supervisor_state=0
+  if supervisor_runs "$s_pid" "$s_id"; then
+    supervisor_state=0
   else supervisor_state=$?; fi
   case "$supervisor_state" in
-    0)
-      if [ "$finish_record_bad" = 1 ]; then
-        printf '%s: not replacing the unreadable %s finish record while supervisor pid %s still runs\n' \
-          "$prog" "$lane" "$s_pid"
-        VERDICT="record-running"
-      elif (( SUPERVISOR_AGE_SECONDS >= stuck_after_seconds )); then
-        # shellcheck disable=SC2016  # the backticks are literal: they mark the command to run
-        printf '%s: the last %s sweep (%s, pid %s) is STUCK — its supervisor has run for six hours or more since %s; inspect %s, then if it is not making progress run `kill %s` and start again (a plain kill: the supervisor then stops its sweeper, which `kill -9` would leave running)\n' \
-          "$prog" "$lane" "$s_id" "$s_pid" "$s_at" "$log" "$s_pid"
-        VERDICT=stuck
-      else
-        printf '%s: the last %s sweep (%s, pid %s) has been running since %s and has not finished\n' \
-          "$prog" "$lane" "$s_id" "$s_pid" "$s_at"
-        VERDICT=running
-      fi
-      ;;
-    1)
-      if [ "$finish_record_bad" != 1 ]; then
-        printf '%s: the last %s sweep (%s) started at %s and NEVER FINISHED — its supervisor (pid %s) is gone without recording an end; see the end of %s\n' \
-          "$prog" "$lane" "$s_id" "$s_at" "$s_pid" "$log"
-        VERDICT=unfinished
-      fi
-      ;;
-    *) bad_process_read ;;
+  0)
+    if [ "$finish_record_bad" = 1 ]; then
+      printf '%s: not replacing the unreadable %s finish record while supervisor pid %s still runs\n' \
+        "$prog" "$lane" "$s_pid"
+      VERDICT="record-running"
+    elif ((SUPERVISOR_AGE_SECONDS >= stuck_after_seconds)); then
+      # shellcheck disable=SC2016  # the backticks are literal: they mark the command to run
+      printf '%s: the last %s sweep (%s, pid %s) is STUCK — its supervisor has run for six hours or more since %s; inspect %s, then if it is not making progress run `kill %s` and start again (a plain kill: the supervisor then stops its sweeper, which `kill -9` would leave running)\n' \
+        "$prog" "$lane" "$s_id" "$s_pid" "$s_at" "$log" "$s_pid"
+      VERDICT=stuck
+    else
+      printf '%s: the last %s sweep (%s, pid %s) has been running since %s and has not finished\n' \
+        "$prog" "$lane" "$s_id" "$s_pid" "$s_at"
+      VERDICT=running
+    fi
+    ;;
+  1)
+    if [ "$finish_record_bad" != 1 ]; then
+      printf '%s: the last %s sweep (%s) started at %s and NEVER FINISHED — its supervisor (pid %s) is gone without recording an end; see the end of %s\n' \
+        "$prog" "$lane" "$s_id" "$s_at" "$s_pid" "$log"
+      VERDICT=unfinished
+    fi
+    ;;
+  *) bad_process_read ;;
   esac
 }
 
@@ -645,7 +724,7 @@ if [ "$cmd" = start ]; then
 fi
 
 report_previous
-case "$VERDICT" in ok) rc=0 ;; unknown|process-unknown|record-running) rc=2 ;; *) rc=1 ;; esac
+case "$VERDICT" in ok) rc=0 ;; unknown | process-unknown | record-running) rc=2 ;; *) rc=1 ;; esac
 [ "$cmd" = start ] || finish "$rc"
 
 if [ "$VERDICT" = process-unknown ]; then
@@ -686,15 +765,15 @@ if [ -n "$LIVE_SWEEPERS" ]; then
       break
     fi
     case " $LIVE_SWEEPERS " in
-      *" $sweeper_group "*) ;;
-      *)
-        stop_groups=""
-        break
-        ;;
+    *" $sweeper_group "*) ;;
+    *)
+      stop_groups=""
+      break
+      ;;
     esac
     case "$stop_groups " in
-      *" -$sweeper_group "*) ;;
-      *) stop_groups="$stop_groups -$sweeper_group" ;;
+    *" -$sweeper_group "*) ;;
+    *) stop_groups="$stop_groups -$sweeper_group" ;;
     esac
   done
   if [ -n "$stop_groups" ]; then
@@ -729,20 +808,20 @@ for stale in "$dir/runtime-$lane-"*; do
 done
 new_id="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 # Resolve the target before detaching: this linked checkout may disappear (#4203).
-sweep_root=$(git -C "${WORKTREE_CLEANUP_ROOT:-$script_dir/../..}" rev-parse --show-toplevel 2>/dev/null) \
-  || unknown "cannot resolve the sweep's repository root"
+sweep_root=$(git -C "${WORKTREE_CLEANUP_ROOT:-$script_dir/../..}" rev-parse --show-toplevel 2>/dev/null) ||
+  unknown "cannot resolve the sweep's repository root"
 sweep_root=$(cd "$sweep_root" && pwd -P) || unknown "cannot resolve the sweep's physical root"
-if ! common=$(git -C "$sweep_root" rev-parse --git-common-dir 2>/dev/null) \
-  || ! common=$(cd "$sweep_root" && cd "$common" && pwd -P); then
+if ! common=$(git -C "$sweep_root" rev-parse --git-common-dir 2>/dev/null) ||
+  ! common=$(cd "$sweep_root" && cd "$common" && pwd -P); then
   unknown "cannot resolve the sweep's common git directory"
 fi
 case "$common" in
-  */.git)
-    main_root=${common%/.git}
-    if [ "$(git -C "$main_root" rev-parse --show-toplevel 2>/dev/null)" = "$main_root" ]; then
-      sweep_root=$main_root
-    fi
-    ;;
+*/.git)
+  main_root=${common%/.git}
+  if [ "$(git -C "$main_root" rev-parse --show-toplevel 2>/dev/null)" = "$main_root" ]; then
+    sweep_root=$main_root
+  fi
+  ;;
 esac
 # Capture only this sweep's executable dependencies and reviewed portfolio map.
 # Keep their relative layout, so no later helper read reaches back into the source.
@@ -753,20 +832,20 @@ mkdir -m 700 -- "$capture" || unknown "cannot reserve the sweep's runtime direct
 runtime_dir=$capture
 runtime_cleanup=1
 mkdir -p -- "$capture/.claude/scripts" || unknown "cannot create the runtime scripts directory"
-for helper in worktree-lane-sweep.sh worktree-cleanup-all.sh worktree-cleanup.sh worktree-claim-lib.sh \
+for helper in worktree-lane-sweep.sh worktree-cleanup-all.sh worktree-cleanup.sh worktree-claim-lib.shlib \
   agent-claim-sweep.sh agent-claim.sh; do
   source_file="$script_dir/$helper"
   target_file="$capture/.claude/scripts/$helper"
-  if [ ! -f "$source_file" ] || [ -L "$source_file" ] \
-    || ! cp -- "$source_file" "$target_file" || ! cmp -s -- "$source_file" "$target_file" \
-    || ! chmod 700 "$target_file"; then
+  if [ ! -f "$source_file" ] || [ -L "$source_file" ] ||
+    ! cp -- "$source_file" "$target_file" || ! cmp -s -- "$source_file" "$target_file" ||
+    ! chmod 700 "$target_file"; then
     unknown "cannot capture helper $helper unchanged"
   fi
 done
 source_file="$script_dir/../../AGENTS.md"
-if [ ! -f "$source_file" ] || [ -L "$source_file" ] \
-  || ! cp -- "$source_file" "$capture/AGENTS.md" || ! cmp -s -- "$source_file" "$capture/AGENTS.md" \
-  || ! chmod 600 "$capture/AGENTS.md"; then
+if [ ! -f "$source_file" ] || [ -L "$source_file" ] ||
+  ! cp -- "$source_file" "$capture/AGENTS.md" || ! cmp -s -- "$source_file" "$capture/AGENTS.md" ||
+  ! chmod 600 "$capture/AGENTS.md"; then
   unknown "cannot capture the reviewed portfolio map unchanged"
 fi
 self="$capture/.claude/scripts/worktree-lane-sweep.sh"
@@ -783,13 +862,13 @@ if ! write_record "$started" "id=$new_id pid=$pid at=$(now)"; then
 fi
 if await_supervisor "$pid" "$new_id"; then supervisor_said=0; else supervisor_said=$?; fi
 case "$supervisor_said" in
-  0) runtime_cleanup=0 ;; # the supervisor now owns its runtime copy
-  1) unknown "supervisor $new_id (pid $pid) ended before it began the sweep — see the end of $log" ;;
-  *)
-    kill "$pid" 2>/dev/null || true
-    wait "$pid" 2>/dev/null || true
-    unknown "supervisor $new_id (pid $pid) did not say it was running within ten seconds; it was stopped"
-    ;;
+0) runtime_cleanup=0 ;; # the supervisor now owns its runtime copy
+1) unknown "supervisor $new_id (pid $pid) ended before it began the sweep — see the end of $log" ;;
+*)
+  kill "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  unknown "supervisor $new_id (pid $pid) did not say it was running within ten seconds; it was stopped"
+  ;;
 esac
 printf '%s: started the %s sweep %s (pid %s) detached — its output appends to %s\n' \
   "$prog" "$lane" "$new_id" "$pid" "$log"

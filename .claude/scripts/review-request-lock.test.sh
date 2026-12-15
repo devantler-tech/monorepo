@@ -57,7 +57,10 @@ if [ -n "${GH_STUB_FAIL:-}" ] && [[ "${method} ${path}" == *${GH_STUB_FAIL}* ]];
   echo '{"message":"Server Error","status":"502"}'; echo "gh: Server Error (HTTP 502)" >&2; exit 1
 fi
 rest="${path#repos/o/r/}"
+rest="${rest#repos/devantler-tech/fixture/}"
 case "${method} ${rest}" in
+  "GET user")
+    printf '{"login":"%s","type":"User"}\n' "${GH_STUB_USER:-devantler}" ;;
   "POST git/tags")
     sha="$(printf 'tag %s %s' "$message" "$RANDOM$RANDOM" | shasum | cut -c1-40)"
     printf '%s' "$message" >"$store/objects/$sha"
@@ -95,7 +98,10 @@ case "${method} ${rest}" in
     f="$store/pulls/${rest#pulls/}"
     [ -f "$f" ] || { echo '{"message":"Not Found"}'; exit 1; }
     printf '%s\n' "${rest#pulls/}" >>"$store/pull-reads"
-    cat "$f"; echo ;;
+    cat "$f"; echo
+    if [ "${rest#pulls/}" = "${GH_STUB_PULL_HINT:-}" ]; then
+      echo "hint: use gh event listen to follow this open pull request" >&2
+    fi ;;
   *) echo "stub: unsupported ${method} ${path}" >&2; exit 1 ;;
 esac
 STUB
@@ -158,18 +164,23 @@ export AGENT_INSTANCES_FILE="$registry"
 race() {
   local n="$1" label="$2" pr="$3" h="$4" now="$5" prefix="$6" i
   for i in $(seq 1 "$n"); do
-    ( rc=0
+    (
+      rc=0
       REVIEW_LOCK_NOW="$now" "$lock" acquire --repo o/r --pr "$pr" --head "$h" --provider cr \
         --owner "${prefix}-$i" >"$tmp/${prefix}-$i.out" 2>&1 || rc=$?
-      echo "$rc" >"$tmp/${prefix}-$i.rc" ) &
+      echo "$rc" >"$tmp/${prefix}-$i.rc"
+    ) &
   done
   wait
   winners=0 losers=0 winner=""
   for i in $(seq 1 "$n"); do
     case "$(cat "$tmp/${prefix}-$i.rc")" in
-      0) winners=$((winners + 1)); winner="${prefix}-$i" ;;
-      1) losers=$((losers + 1)) ;;
-      *) bad "${label}: ${prefix}-$i exited unexpectedly: $(cat "$tmp/${prefix}-$i.out")" ;;
+    0)
+      winners=$((winners + 1))
+      winner="${prefix}-$i"
+      ;;
+    1) losers=$((losers + 1)) ;;
+    *) bad "${label}: ${prefix}-$i exited unexpectedly: $(cat "$tmp/${prefix}-$i.out")" ;;
     esac
   done
 }
@@ -190,6 +201,40 @@ REVIEW_LOCK_NOW=$((1000000 + 30 * 60)) acq "an expired lock is taken over as the
 [ "$(generations 7 "$head_a" | tr '\n' ' ')" = "1 2 " ] || bad "takeover rewrote generation 1 instead of creating generation 2"
 acq "a shorter --lease-minutes is honoured" 1 "lease=60s" 7 "$head_a" cr claude-run1 --lease-minutes 1
 REVIEW_LOCK_NOW=$((1000000 + 30 * 60 + 61)) acq "…and expires on it" 0 "ACQUIRED agent-review-lock/7/${head_a}/3" 7 "$head_a" cr claude-run1 --lease-minutes 1
+
+echo "portfolio Bugbot eligibility:"
+original_store=$store
+store="$store/portfolio"
+mkdir -p "$store/refs" "$store/objects" "$store/pulls"
+export GH_STUB_STORE="$store"
+bugbot_pr() {
+  jq -n --arg login "$2" --arg kind "$3" --arg head "$4" '
+    {state:"open",head:{sha:$head},base:{repo:{full_name:"devantler-tech/fixture"}},
+     user:{login:$login,type:$kind}}' >"$store/pulls/$1"
+}
+bugbot() {
+  local label="$1" rc="$2" want="$3" number="$4"
+  expect "$label" "$rc" "$want" acquire --repo devantler-tech/fixture --pr "$number" \
+    --head "$head_a" --provider bugbot --owner codex-test
+}
+bugbot_pr 70 devantler User "$head_a"
+bugbot_pr 71 'botantler-1[bot]' Bot "$head_a"
+bugbot_pr 72 external-contributor User "$head_a"
+bugbot_pr 73 devantler User "$head_b"
+bugbot_pr 74 devantler User "$head_a"
+bugbot "the account can request Bugbot on its own PR" 0 ACQUIRED 70
+bugbot "an App-authored PR is ineligible" 3 "accepts PRs authored by the Bugbot account" 71
+bugbot "another user in the organization is also ineligible" 3 "accepts PRs authored by the Bugbot account" 72
+bugbot "a moved head is unknown" 2 "current PR author" 73
+GH_STUB_USER=another-user bugbot "a different caller is ineligible" 3 "must come from the Bugbot account" 74
+GH_STUB_FAIL="GET user" bugbot "an unreadable identity is unknown" 2 "authenticated Bugbot account" 74
+for pr in 71 72 73 74; do
+  if has_lock "$pr" "$head_a"; then bad "Bugbot reserved a lock before eligibility was proven for #$pr"; fi
+done
+expect "Codex still locks an App-authored PR" 0 ACQUIRED acquire --repo devantler-tech/fixture \
+  --pr 71 --head "$head_a" --provider codex --owner codex-test
+store=$original_store
+export GH_STUB_STORE="$store"
 
 echo "provenance (monorepo#4264):"
 [ "$(lock_lane_of 7 "$head_a")" = claude ] || bad "the lock object does not record the requesting lane"
@@ -290,7 +335,8 @@ expect "dry-run lists closed-PR and superseded-head locks and keeps the live hea
 [[ "$(sort -n "$store/pull-reads")" == $'7\n8\n42' ]] ||
   bad "dry-run did not read each pull request exactly once across interleaved lock refs"
 has_lock 8 "$head_a" || bad "dry-run deleted a lock"
-expect "--apply deletes exactly those" 0 "kept=1 deleted=6" sweep --repo o/r --apply
+GH_STUB_PULL_HINT=7 expect "--apply preserves the current head even when gh prints a hint" \
+  0 "kept=1 deleted=6" sweep --repo o/r --apply
 ! has_lock 8 "$head_a" || bad "--apply left a closed PR's lock"
 ! has_lock 7 "$head_a" || bad "--apply left a superseded head's lock"
 has_lock 7 "$head_b" || bad "--apply deleted the live head's lock"
@@ -298,6 +344,9 @@ mkdir -p "$(lock_dir 11 "$head_a")"
 printf x >"$(lock_dir 11 "$head_a")/1"
 expect "an unreadable PR state is UNKNOWN, never swept" 2 "could not read PR #11" sweep --repo o/r --apply
 has_lock 11 "$head_a" || bad "a lock with an unknown PR state was deleted"
+printf 'open:truncated' >"$store/pulls/11"
+expect "a malformed open PR head is UNKNOWN, never swept" 2 "invalid head SHA" sweep --repo o/r --apply
+has_lock 11 "$head_a" || bad "a lock with an invalid PR head was deleted"
 
 review_lock_test_finished=1
 if [ "$fails" -gt 0 ]; then

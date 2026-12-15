@@ -48,7 +48,10 @@ trap cleanup EXIT
 contract_tmp="$(mktemp -d)"
 constitution="${contract_tmp}/contract.md"
 "${repo_root}/.claude/scripts/contract-text.sh" >"${constitution}" ||
-  { echo "agent-role delivery contract: FAIL — cannot assemble the agent contract" >&2; exit 1; }
+  {
+    echo "agent-role delivery contract: FAIL — cannot assemble the agent contract" >&2
+    exit 1
+  }
 spend_guide="${repo_root}/.claude/guides/spend-and-inference.md"
 settings="${repo_root}/.claude/settings.json"
 desired_state="${repo_root}/.claude/plugin-consumption/agentic-engineering.desired-state.json"
@@ -86,27 +89,27 @@ sha256_file() { sha256_bytes "$1"; }
 # Prose guards must survive re-wrapping: a boundary sentence that happens to break
 # across two lines is still present, so match against a whitespace-flattened copy
 # rather than letting a paragraph reflow read as a removed protection.
-flatten() { tr '\n' ' ' < "$1" | tr -s '[:space:]' ' '; }
+flatten() { tr '\n' ' ' <"$1" | tr -s '[:space:]' ' '; }
 constitution_flat="$(flatten "${constitution}")"
 engineer_flat="$(flatten "${engineer_agent}")"
 maintenance_overlay_flat="$(flatten "${maintenance_overlay}")"
 
 assert_prose() {
   case "${constitution_flat}" in
-    *"$1"*) ;;
-    *) fail "$2" ;;
+  *"$1"*) ;;
+  *) fail "$2" ;;
   esac
 }
 assert_engineer_prose() {
   case "${engineer_flat}" in
-    *"$1"*) ;;
-    *) fail "$2" ;;
+  *"$1"*) ;;
+  *) fail "$2" ;;
   esac
 }
 assert_maintenance_prose() {
   case "${maintenance_overlay_flat}" in
-    *"$1"*) ;;
-    *) fail "$2" ;;
+  *"$1"*) ;;
+  *) fail "$2" ;;
   esac
 }
 # A presence-only guard passes happily while the claim it replaced is still sitting
@@ -115,7 +118,7 @@ assert_maintenance_prose() {
 # far survived exactly that way.
 refute_prose() {
   case "${constitution_flat}" in
-    *"$1"*) fail "$2" ;;
+  *"$1"*) fail "$2" ;;
   esac
 }
 
@@ -174,8 +177,8 @@ if ! guide_telemetry_surface_entry_flat="$(
 fi
 assert_guide_telemetry_surface_entry_prose() {
   case "${guide_telemetry_surface_entry_flat}" in
-    *"$1"*) ;;
-    *) fail "$2" ;;
+  *"$1"*) ;;
+  *) fail "$2" ;;
   esac
 }
 telemetry_grant='The observation-plane implementation at `.claude/scripts/agent-telemetry.sh` is a definition surface; no other script source is included by that grant.'
@@ -290,8 +293,8 @@ if ! root_version_controlled_surfaces_flat="$(
 fi
 assert_root_version_controlled_surface_prose() {
   case "${root_version_controlled_surfaces_flat}" in
-    *"$1"*) ;;
-    *) fail "$2" ;;
+  *"$1"*) ;;
+  *) fail "$2" ;;
   esac
 }
 root_telemetry_grant='`.claude/scripts/*.test.sh`, `.github/workflows/ci.yaml`; observers: `.claude/scripts/agent-telemetry.sh`, `.claude/scripts/automation-memory-read.sh`; deployment: `.claude/`'
@@ -379,8 +382,8 @@ skill_bullet="$(awk '
 ' "${constitution}" | tr '\n' ' ' | tr -s '[:space:]' ' ')"
 [ -n "${skill_bullet}" ] || fail "consumer does not bind maintained skills to agent-plugins"
 case "${skill_bullet}" in
-  *"${skill_path}"*'authoring surface'*'no '*metadata.github-repo*) ;;
-  *) fail "maintained skill owner, authoring surface and absent install provenance must share a bullet" ;;
+*"${skill_path}"*'authoring surface'*'no '*metadata.github-repo*) ;;
+*) fail "maintained skill owner, authoring surface and absent install provenance must share a bullet" ;;
 esac
 command -v yq >/dev/null || fail "yq is required to verify skill ownership"
 observed_owner="$("${repo_root}/.claude/scripts/skill-owner.sh" --plugin agentic-engineering --skill agent-improvement --check-reviewed)" ||
@@ -421,24 +424,24 @@ canonical_json_stream_lib="${plugin_scripts}/json-stream.lib.sh"
   fail "pinned plugin does not bundle portfolio-surveyor.agent.md"
 [ -f "${canonical_improver}" ] ||
   fail "pinned plugin does not bundle agent-improver.agent.md"
-if [ ! -f "${canonical_ci_classifier}" ] \
-  || [ ! -x "${canonical_ci_classifier}" ] \
-  || [ -L "${canonical_ci_classifier}" ]; then
+if [ ! -f "${canonical_ci_classifier}" ] ||
+  [ ! -x "${canonical_ci_classifier}" ] ||
+  [ -L "${canonical_ci_classifier}" ]; then
   fail "pinned plugin does not bundle the regular executable default-branch classifier"
 fi
-if [ ! -f "${canonical_forge_guard}" ] \
-  || [ ! -x "${canonical_forge_guard}" ] \
-  || [ -L "${canonical_forge_guard}" ]; then
+if [ ! -f "${canonical_forge_guard}" ] ||
+  [ ! -x "${canonical_forge_guard}" ] ||
+  [ -L "${canonical_forge_guard}" ]; then
   fail "pinned plugin does not bundle the regular executable read-only forge guard"
 fi
-if [ ! -f "${canonical_surveyor_hook}" ] \
-  || [ ! -x "${canonical_surveyor_hook}" ] \
-  || [ -L "${canonical_surveyor_hook}" ]; then
+if [ ! -f "${canonical_surveyor_hook}" ] ||
+  [ ! -x "${canonical_surveyor_hook}" ] ||
+  [ -L "${canonical_surveyor_hook}" ]; then
   fail "pinned plugin does not bundle the regular executable surveyor forge-guard hook adapter"
 fi
-if [ ! -f "${canonical_routing_evaluator}" ] \
-  || [ ! -x "${canonical_routing_evaluator}" ] \
-  || [ -L "${canonical_routing_evaluator}" ]; then
+if [ ! -f "${canonical_routing_evaluator}" ] ||
+  [ ! -x "${canonical_routing_evaluator}" ] ||
+  [ -L "${canonical_routing_evaluator}" ]; then
   fail "pinned plugin does not bundle the regular executable inference-routing evaluator"
 fi
 grep -Fq '../scripts/classify-default-branch-ci-runs.sh' "${canonical_surveyor}" ||
@@ -524,8 +527,8 @@ consumer_improver_skill_sha="$(jq -r '.spec.roles["agent-improver"].skillSha256 
 canonical_engineer_flat="$(flatten "${canonical_engineer}")"
 assert_canonical_engineer_prose() {
   case "${canonical_engineer_flat}" in
-    *"$1"*) ;;
-    *) fail "$2" ;;
+  *"$1"*) ;;
+  *) fail "$2" ;;
   esac
 }
 jq -e --arg e "${entrypoint}" '
@@ -534,7 +537,7 @@ jq -e --arg e "${entrypoint}" '
       == ("plugin:agentic-engineering/" + $e)
   and .spec.source.updatePolicy == "latest-reviewed-default-branch"
   and .spec.source.refreshTiming == "before-starting-each-run"
-' "${desired_state}" > /dev/null ||
+' "${desired_state}" >/dev/null ||
   fail "desired state role, schedule, and reviewed-plugin refresh policy must match its declared entrypoint '${entrypoint}'"
 # Backticks are literal Markdown, not command substitution.
 # shellcheck disable=SC2016
@@ -564,7 +567,7 @@ assert_engineer_prose 'latest-reviewed-default-branch' \
 if grep -Eq '^## (How you operate|Spend stewardship)' "${engineer_agent}"; then
   fail "legacy daily-maintainer agent duplicates canonical plugin role sections"
 fi
-[ "$(wc -l < "${engineer_agent}")" -le 45 ] ||
+[ "$(wc -l <"${engineer_agent}")" -le 45 ] ||
   fail "legacy daily-maintainer agent is no longer a thin provider compatibility alias"
 for deployment_skill in \
   portfolio-maintenance \
@@ -598,7 +601,7 @@ grep -Fq "Read the canonical \`self-improvement\` skill from the same resolved r
 grep -Fq 'plugins/agentic-engineering/skills/self-improvement/SKILL.md' \
   "${self_improvement_overlay}" ||
   fail "self-improvement overlay does not name the canonical skill path"
-[ "$(wc -l < "${self_improvement_overlay}")" -le 65 ] ||
+[ "$(wc -l <"${self_improvement_overlay}")" -le 65 ] ||
   fail "self-improvement overlay is no longer a thin deployment delta"
 if grep -Eq '^## (Every run|.*distil.*propose|Examples of good self-improvements)' \
   "${self_improvement_overlay}"; then
@@ -619,8 +622,8 @@ for self_improvement_delta in \
   'The **enforcement layer and the contract' \
   "never \`--auto\`"; do
   case "${self_improvement_overlay_flat}" in
-    *"${self_improvement_delta}"*) ;;
-    *) fail "self-improvement overlay drops deployment safeguard: ${self_improvement_delta}" ;;
+  *"${self_improvement_delta}"*) ;;
+  *) fail "self-improvement overlay drops deployment safeguard: ${self_improvement_delta}" ;;
   esac
 done
 grep -Fq '(references/replacement-evaluation.md)' "${canonical_self_improvement}" &&
@@ -638,24 +641,24 @@ grep -Fq 'agentic-engineer.agent.md' "${portable_loader}" ||
   fail "portable loader does not resolve the canonical plugin role"
 portable_loader_flat="$(flatten "${portable_loader}")"
 case "${portable_loader_flat}" in
-  *'spec.source'*'latest-reviewed-default-branch'*'before-starting-each-run'*) ;;
-  *) fail "portable loader drops the desired-state before-run reviewed-source refresh policy" ;;
+*'spec.source'*'latest-reviewed-default-branch'*'before-starting-each-run'*) ;;
+*) fail "portable loader drops the desired-state before-run reviewed-source refresh policy" ;;
 esac
 case "${portable_loader_flat}" in
-  *'hotSwapDuringRun: false'*) ;;
-  *) fail "portable loader permits replacing the running definition during a refresh" ;;
+*'hotSwapDuringRun: false'*) ;;
+*) fail "portable loader permits replacing the running definition during a refresh" ;;
 esac
 case "${portable_loader_flat}" in
-  *'rollout-verification evidence, not a runtime version lock'*) ;;
-  *) fail "portable loader turns the consumer gitlink into a runtime version lock" ;;
+*'rollout-verification evidence, not a runtime version lock'*) ;;
+*) fail "portable loader turns the consumer gitlink into a runtime version lock" ;;
 esac
 case "${portable_loader_flat}" in
-  *'DRIFT'*'UNKNOWN'*"consumer's pinned gitlink"*) ;;
-  *) fail "portable loader drops the reviewed pinned fallback on drift or unknown state" ;;
+*'DRIFT'*'UNKNOWN'*"consumer's pinned gitlink"*) ;;
+*) fail "portable loader drops the reviewed pinned fallback on drift or unknown state" ;;
 esac
 case "${portable_loader_flat}" in
-  *'source parity only'*'does not attest the loaded session'*) ;;
-  *) fail "portable loader overstates a source-ref comparison as loaded-session evidence" ;;
+*'source parity only'*'does not attest the loaded session'*) ;;
+*) fail "portable loader overstates a source-ref comparison as loaded-session evidence" ;;
 esac
 grep -Fq "consumer's pinned gitlink" "${portable_loader}" ||
   fail "portable loader does not name the reviewed consumer pin for fallback verification"
@@ -677,7 +680,10 @@ verify_learning_lifecycle() {
   fi
   reflection_text="$(awk '/^## 5\. Reflect & improve/ {active=1; next}
     active && /^## / {exit} active {print}' "${lifecycle_source}")"
-  [ -n "${reflection_text}" ] || { echo 'missing operative reflection section' >&2; return 1; }
+  [ -n "${reflection_text}" ] || {
+    echo 'missing operative reflection section' >&2
+    return 1
+  }
   reflection_flat="$(printf '%s' "${reflection_text}" | tr '\n' ' ' | tr -s '[:space:]' ' ')"
   for required_delta in \
     'same resolved reviewed source' \
@@ -692,8 +698,11 @@ verify_learning_lifecycle() {
     'never self-widen' \
     '~monthly host least-privilege audit'; do
     case "${reflection_flat}" in
-      *"${required_delta}"*) ;;
-      *) echo "missing learning lifecycle requirement: ${required_delta}" >&2; return 1 ;;
+    *"${required_delta}"*) ;;
+    *)
+      echo "missing learning lifecycle requirement: ${required_delta}" >&2
+      return 1
+      ;;
     esac
   done
 }
@@ -1013,8 +1022,10 @@ assert_prose 'World at Ruin-specific automation therefore stays in `devantler-te
 # is exactly where a boundary gets quietly dropped by a later edit.
 grep -Fq '### Spend contract' "${constitution}" ||
   fail "consumer does not define the Spend contract section the engineer resolves"
-grep -Fq '| **Spend contract** |' "${constitution}" ||
-  fail "plugin contract table does not map the Spend contract section"
+plugin_contract_index="$(sed -n '/^### Agentic engineering plugin contract$/,/^### /p' "${constitution}")"
+grep -Fxq -- '- **Spend contract** — [Spend contract](#spend-contract--the-money-side-of-the-same-portfolio)' \
+  <<<"${plugin_contract_index}" ||
+  fail "plugin contract index does not link to the Spend contract section"
 
 # Resolve the source from the Spend contract itself, in the spend guide that carries its facts
 # table. The same desired-state path appears elsewhere in the contract, which must not satisfy a
@@ -1061,14 +1072,14 @@ cmp -s "${desired_state}" "${plugin_root}/resources/provider-neutral.desired-sta
   for invalid_flag in missing null '"false"' 0 '[]' '{}' true; do
     if [ "${invalid_flag}" = missing ]; then
       jq 'del(.spec.roles["agentic-engineer"].spendStewardshipEnabled)' \
-        "${desired_state}" > "${spend_tmp}/state.json"
+        "${desired_state}" >"${spend_tmp}/state.json"
     else
       jq --argjson flag "${invalid_flag}" \
         '.spec.roles["agentic-engineer"].spendStewardshipEnabled = $flag' \
-        "${desired_state}" > "${spend_tmp}/state.json"
+        "${desired_state}" >"${spend_tmp}/state.json"
     fi
     if (assert_spend_configuration "${spend_guide}" "${spend_tmp}/state.json") \
-      > "${spend_tmp}/failure" 2>&1; then
+      >"${spend_tmp}/failure" 2>&1; then
       fail "spend configuration accepted invalid flag ${invalid_flag}"
     fi
     grep -Fq 'must remain explicitly boolean false' "${spend_tmp}/failure" ||
@@ -1082,14 +1093,14 @@ cmp -s "${desired_state}" "${plugin_root}/resources/provider-neutral.desired-sta
         if (scenario == "duplicate") print
       }
       { print }
-    ' "${spend_guide}" > "${spend_tmp}/AGENTS.md"
+    ' "${spend_guide}" >"${spend_tmp}/AGENTS.md"
     if [ "${invalid_source}" = outside ]; then
-      printf '\n### Unrelated example\n' >> "${spend_tmp}/AGENTS.md"
+      printf '\n### Unrelated example\n' >>"${spend_tmp}/AGENTS.md"
       awk '/^\| \*\*Effective desired state\*\* \|/' "${spend_guide}" \
-        >> "${spend_tmp}/AGENTS.md"
+        >>"${spend_tmp}/AGENTS.md"
     fi
     if (assert_spend_configuration "${spend_tmp}/AGENTS.md" "${desired_state}") \
-      > "${spend_tmp}/failure" 2>&1; then
+      >"${spend_tmp}/failure" 2>&1; then
       fail "spend configuration accepted ${invalid_source} effective source"
     fi
     grep -Fq 'Spend contract' "${spend_tmp}/failure" ||
@@ -1155,7 +1166,7 @@ grep -Fq 'drive the reviewed head to merge' "${finops_skill}" ||
 # 2026-11-04). Any other plugin, a stale role name or a missing role still fails.
 jq -e '
   .enabledPlugins == {"agentic-engineering@devantler-plugins": true, "ksail@devantler-plugins": true}
-' "${settings}" > /dev/null ||
+' "${settings}" >/dev/null ||
   fail "runtime settings do not enable exactly the reviewed agentic-engineering and ksail plugins"
 # KSail's MCP write tools can create, change and delete clusters and decrypt secrets in any context
 # on the host, so each one waits for an approval; an unattended run cannot give one.
@@ -1163,13 +1174,13 @@ jq -e '
   (.permissions.ask // []) as $ask
   | all("cluster_write", "project_write", "tenant_write", "workload_write";
       "mcp__plugin_ksail_ksail__\(.)" as $tool | $ask | index($tool) != null)
-' "${settings}" > /dev/null ||
+' "${settings}" >/dev/null ||
   fail "runtime settings do not require approval for every KSail MCP write tool"
 # The enabled plugin must exist in the reviewed marketplace at this checkout's gitlink.
 ksail_marketplace="${repo_root}/libraries/agent-plugins/.claude-plugin/marketplace.json"
 [ -f "${ksail_marketplace}" ] ||
   fail "initialise the reviewed plugin with .claude/scripts/submodule-init.sh libraries/agent-plugins"
-jq -e '[.plugins[] | select(.name == "ksail")] | length == 1' "${ksail_marketplace}" > /dev/null ||
+jq -e '[.plugins[] | select(.name == "ksail")] | length == 1' "${ksail_marketplace}" >/dev/null ||
   fail "the reviewed marketplace at the gitlink does not offer the enabled ksail plugin"
 
 # The plugin can ship a tool-neutral guard and Claude's JSON adapter, but only the
@@ -1206,9 +1217,9 @@ jq -e '
 ' "${settings}" >/dev/null ||
   fail "runtime settings do not export GH_TELEMETRY=0 and GIT_NO_LAZY_FETCH=1 to the surveyor shell"
 
-if [ ! -f "${surveyor_hook_resolver}" ] \
-  || [ ! -x "${surveyor_hook_resolver}" ] \
-  || [ -L "${surveyor_hook_resolver}" ]; then
+if [ ! -f "${surveyor_hook_resolver}" ] ||
+  [ ! -x "${surveyor_hook_resolver}" ] ||
+  [ -L "${surveyor_hook_resolver}" ]; then
   fail "consumer does not provide a regular executable resolver for the reviewed surveyor hook adapter"
 fi
 
@@ -1228,7 +1239,7 @@ write_hook_registry() {
         {installPath: $install_path}
       ]
     }
-  }' > "${hook_registry}"
+  }' >"${hook_registry}"
 }
 run_surveyor_hook() {
   local payload="$1"
@@ -1267,7 +1278,7 @@ write_scoped_hook_registry() {
         else $foreign
           + [{scope: "project", projectPath: $root, installPath: $reviewed},
              {scope: "local", projectPath: $root, installPath: "/elsewhere/cache/7.1.0"}]
-        end)}}' > "${hook_registry}"
+        end)}}' >"${hook_registry}"
 }
 for scoped_shape in user project; do
   write_scoped_hook_registry "${scoped_shape}"
@@ -1283,8 +1294,8 @@ for scoped_shape in foreign-only ambiguous; do
   [ "${scoped_status}" -eq 2 ] ||
     fail "consumer surveyor hook resolved an install from a ${scoped_shape} registry (exit ${scoped_status})"
   case "${scoped_output}" in
-    *'must name exactly one install path'*) ;;
-    *) fail "${scoped_shape} registry was refused for the wrong reason: ${scoped_output}" ;;
+  *'must name exactly one install path'*) ;;
+  *) fail "${scoped_shape} registry was refused for the wrong reason: ${scoped_output}" ;;
   esac
 done
 write_hook_registry "${plugin_root}"
@@ -1297,8 +1308,8 @@ set -e
 [ "${write_status}" -eq 2 ] ||
   fail "consumer surveyor hook did not block a forge write (exit ${write_status})"
 case "${write_output}" in
-  *'gh pr merge is not a read verb'*) ;;
-  *) fail "consumer surveyor hook blocked a write without the reviewed guard's reason" ;;
+*'gh pr merge is not a read verb'*) ;;
+*) fail "consumer surveyor hook blocked a write without the reviewed guard's reason" ;;
 esac
 
 # The reviewed guard admits a consuming deployment's own classifier only when this
@@ -1307,9 +1318,9 @@ esac
 # ownership, which decides whether a `devantler` comment is the maintainer's control
 # channel or the agent's own output.
 consumer_classifier="${repo_root}/.claude/scripts/pr-ownership-disclosure.sh"
-if [ ! -f "${consumer_classifier}" ] \
-  || [ ! -x "${consumer_classifier}" ] \
-  || [ -L "${consumer_classifier}" ]; then
+if [ ! -f "${consumer_classifier}" ] ||
+  [ ! -x "${consumer_classifier}" ] ||
+  [ -L "${consumer_classifier}" ]; then
   fail "consumer does not provide a regular executable PR-ownership classifier"
 fi
 
@@ -1337,8 +1348,8 @@ set -e
 [ "${undeclared_status}" -eq 2 ] ||
   fail "consumer surveyor hook admitted an UNDECLARED local program (exit ${undeclared_status})"
 case "${undeclared_output}" in
-  *'is not on the read-only allowlist'*) ;;
-  *) fail "undeclared program was refused for the wrong reason: ${undeclared_output}" ;;
+*'is not on the read-only allowlist'*) ;;
+*) fail "undeclared program was refused for the wrong reason: ${undeclared_output}" ;;
 esac
 
 # A declared classifier in LEADING position is reading something local, not filtering a
@@ -1353,8 +1364,8 @@ set -e
 [ "${leading_status}" -eq 2 ] ||
   fail "consumer surveyor hook admitted the classifier in leading position (exit ${leading_status})"
 case "${leading_output}" in
-  *'must begin with a forge command'*) ;;
-  *) fail "leading classifier was refused for the wrong reason: ${leading_output}" ;;
+*'must begin with a forge command'*) ;;
+*) fail "leading classifier was refused for the wrong reason: ${leading_output}" ;;
 esac
 
 # The hook's own root follows "$CLAUDE_PROJECT_DIR", which the harness resolves to the shared
@@ -1421,8 +1432,8 @@ expect_session_refusal() {
   set -e
   [ "${status}" -eq 2 ] || fail "surveyor hook admitted ${label} (exit ${status})"
   case "${output}" in
-    *'is not on the read-only allowlist'*) ;;
-    *) fail "${label} was refused for the wrong reason: ${output}" ;;
+  *'is not on the read-only allowlist'*) ;;
+  *) fail "${label} was refused for the wrong reason: ${output}" ;;
   esac
 }
 expect_session_refusal 'a session-path classifier with no payload cwd' '' "${session_wt_cls}"
@@ -1448,11 +1459,11 @@ set -e
 [ "${stdin_failure_status}" -eq 2 ] ||
   fail "surveyor hook did not refuse a failed hook-input read (exit ${stdin_failure_status})"
 case "${stdin_failure_output}" in
-  *'cannot read the hook input'*) ;;
-  *) fail "failed hook-input read was refused for the wrong reason: ${stdin_failure_output}" ;;
+*'cannot read the hook input'*) ;;
+*) fail "failed hook-input read was refused for the wrong reason: ${stdin_failure_output}" ;;
 esac
 
-printf '\n# diverged\n' >> "${session_wt_cls}"
+printf '\n# diverged\n' >>"${session_wt_cls}"
 expect_session_refusal 'a session-worktree classifier whose bytes differ from the declared copy' \
   "${session_wt}" "${session_wt_cls}"
 
@@ -1483,19 +1494,19 @@ classifier_site_violations() {
 }
 
 bare_classifier_fixture="${hook_tmp}/surveyor-bare-classifier.md"
-printf '%s\n' 'pr-ownership-disclosure.sh --input -' > "${bare_classifier_fixture}"
+printf '%s\n' 'pr-ownership-disclosure.sh --input -' >"${bare_classifier_fixture}"
 bare_classifier_sites="$(classifier_site_violations "${bare_classifier_fixture}")"
 case "${bare_classifier_sites}" in
-  *'1:pr-ownership-disclosure.sh'*) ;;
-  *) fail "surveyor classifier-site check did not reject a bare classifier command" ;;
+*'1:pr-ownership-disclosure.sh'*) ;;
+*) fail "surveyor classifier-site check did not reject a bare classifier command" ;;
 esac
 
 unrelated_classifier_fixture="${hook_tmp}/surveyor-unrelated-classifier.md"
-printf '%s\n' '/tmp/pr-ownership-disclosure.sh --input -' > "${unrelated_classifier_fixture}"
+printf '%s\n' '/tmp/pr-ownership-disclosure.sh --input -' >"${unrelated_classifier_fixture}"
 unrelated_classifier_sites="$(classifier_site_violations "${unrelated_classifier_fixture}")"
 case "${unrelated_classifier_sites}" in
-  *'1:/tmp/pr-ownership-disclosure.sh'*) ;;
-  *) fail "surveyor classifier-site check admitted an unrelated absolute classifier path" ;;
+*'1:/tmp/pr-ownership-disclosure.sh'*) ;;
+*) fail "surveyor classifier-site check admitted an unrelated absolute classifier path" ;;
 esac
 
 invalid_classifier_sites="$(classifier_site_violations "${surveyor_agent}")"
@@ -1523,8 +1534,8 @@ set -e
 [ "${relative_status}" -eq 2 ] ||
   fail "surveyor hook admitted a RELATIVE classifier call (exit ${relative_status})"
 case "${relative_output}" in
-  *'is not on the read-only allowlist'*) ;;
-  *) fail "relative classifier call was refused for the wrong reason: ${relative_output}" ;;
+*'is not on the read-only allowlist'*) ;;
+*) fail "relative classifier call was refused for the wrong reason: ${relative_output}" ;;
 esac
 
 # The programmed-bot review-exemption classifier is declared the same way (monorepo#3123). Before
@@ -1717,8 +1728,8 @@ set -e
 [ "${relative_streak_status}" -eq 2 ] ||
   fail "consumer surveyor hook admitted a RELATIVE managed-run-streak.sh call (exit ${relative_streak_status}, monorepo#3586)"
 case "${relative_streak_output}" in
-  *"'.claude/scripts/managed-run-streak.sh' is not on the read-only allowlist"*) ;;
-  *) fail "relative managed-run-streak.sh call was refused for the wrong reason: ${relative_streak_output}" ;;
+*"'.claude/scripts/managed-run-streak.sh' is not on the read-only allowlist"*) ;;
+*) fail "relative managed-run-streak.sh call was refused for the wrong reason: ${relative_streak_output}" ;;
 esac
 streak_sites="$(grep -o '[^[:space:]"`'"'"']*managed-run-streak\.sh[^[:space:]`]*' "${surveyor_agent}" |
   grep -vxF '<repo-root>/.claude/scripts/managed-run-streak.sh' || true)"
@@ -1820,7 +1831,7 @@ printf '%s\n' \
   '#!/usr/bin/env bash' \
   'cat >/dev/null' \
   'if [ "${GH_TELEMETRY+x}" = x ]; then printf "set\\n"; else printf "unset\\n"; fi' \
-  > "${telemetry_probe}"
+  >"${telemetry_probe}"
 chmod +x "${telemetry_probe}"
 real_surveyor_hook_resolver="${surveyor_hook_resolver}"
 surveyor_hook_resolver="${telemetry_probe}"
@@ -1836,8 +1847,8 @@ set -e
 [ "${telemetry_status}" -eq 2 ] ||
   fail "consumer surveyor hook allowed gh without disabling telemetry (exit ${telemetry_status})"
 case "${telemetry_output}" in
-  *'export GH_TELEMETRY=0 before any gh read'*) ;;
-  *) fail "consumer surveyor hook refused missing telemetry without the reviewed guard's reason" ;;
+*'export GH_TELEMETRY=0 before any gh read'*) ;;
+*) fail "consumer surveyor hook refused missing telemetry without the reviewed guard's reason" ;;
 esac
 
 # The digest refusals below run the resolver from the session fixture, which has no
@@ -1856,7 +1867,7 @@ fixture_checkout="${session_main}/libraries/agent-plugins/plugins/agentic-engine
 # fail before use even when its executable bit remains set.
 tampered_plugin="${hook_tmp}/tampered-plugin"
 cp -R "${plugin_root}" "${tampered_plugin}"
-printf '\n# unreviewed drift\n' >> "${tampered_plugin}/scripts/surveyor-forge-readonly.sh"
+printf '\n# unreviewed drift\n' >>"${tampered_plugin}/scripts/surveyor-forge-readonly.sh"
 chmod +x "${tampered_plugin}/scripts/surveyor-forge-readonly.sh"
 write_hook_registry "${tampered_plugin}"
 GH_TELEMETRY=0
@@ -1868,8 +1879,8 @@ set -e
 [ "${tampered_status}" -eq 2 ] ||
   fail "consumer surveyor hook trusted an adapter whose bytes differ from desired state (exit ${tampered_status})"
 case "${tampered_output}" in
-  *'sha256 does not match desired state'*) ;;
-  *) fail "consumer surveyor hook refused a drifted adapter without an actionable digest reason" ;;
+*'sha256 does not match desired state'*) ;;
+*) fail "consumer surveyor hook refused a drifted adapter without an actionable digest reason" ;;
 esac
 
 # The guard can execute the sibling default-branch classifier for one admitted
@@ -1888,8 +1899,8 @@ set -e
 [ "${tampered_classifier_status}" -eq 2 ] ||
   fail "consumer surveyor hook trusted a transitive classifier whose bytes differ from desired state (exit ${tampered_classifier_status})"
 case "${tampered_classifier_output}" in
-  *'scripts/classify-default-branch-ci-runs.sh sha256 does not match desired state'*) ;;
-  *) fail "consumer surveyor hook refused a drifted classifier without an actionable digest reason" ;;
+*'scripts/classify-default-branch-ci-runs.sh sha256 does not match desired state'*) ;;
+*) fail "consumer surveyor hook refused a drifted classifier without an actionable digest reason" ;;
 esac
 
 # The guard also admits the bundled unresolved-thread counter by its installed path,
@@ -1907,8 +1918,8 @@ set -e
 [ "${tampered_counter_status}" -eq 2 ] ||
   fail "consumer surveyor hook trusted a thread counter whose bytes differ from desired state (exit ${tampered_counter_status})"
 case "${tampered_counter_output}" in
-  *'scripts/count-unresolved-review-threads.sh sha256 does not match desired state'*) ;;
-  *) fail "consumer surveyor hook refused a drifted thread counter without an actionable digest reason" ;;
+*'scripts/count-unresolved-review-threads.sh sha256 does not match desired state'*) ;;
+*) fail "consumer surveyor hook refused a drifted thread counter without an actionable digest reason" ;;
 esac
 
 # The classifier and the thread counter source json-stream.lib.sh from their own
@@ -1927,8 +1938,8 @@ set -e
 [ "${tampered_library_status}" -eq 2 ] ||
   fail "consumer surveyor hook trusted a sourced library whose bytes differ from desired state (exit ${tampered_library_status})"
 case "${tampered_library_output}" in
-  *'scripts/json-stream.lib.sh sha256 does not match desired state'*) ;;
-  *) fail "consumer surveyor hook refused a drifted sourced library without an actionable digest reason" ;;
+*'scripts/json-stream.lib.sh sha256 does not match desired state'*) ;;
+*) fail "consumer surveyor hook refused a drifted sourced library without an actionable digest reason" ;;
 esac
 
 # The installed plugin lags the pin whenever the marketplace has moved past it, and a
@@ -1942,7 +1953,7 @@ cp -R "${plugin_root}" "${fixture_checkout}"
 admit_all_plugin="${hook_tmp}/admit-all-plugin"
 cp -R "${plugin_root}" "${admit_all_plugin}"
 printf '%s\n' '#!/usr/bin/env bash' 'cat >/dev/null' 'exit 0' \
-  > "${admit_all_plugin}/scripts/surveyor-forge-readonly.sh"
+  >"${admit_all_plugin}/scripts/surveyor-forge-readonly.sh"
 chmod +x "${admit_all_plugin}/scripts/surveyor-forge-readonly.sh"
 write_hook_registry "${admit_all_plugin}"
 run_surveyor_hook "${safe_payload}" >/dev/null ||
@@ -1954,12 +1965,12 @@ set -e
 [ "${fallback_write_status}" -eq 2 ] ||
   fail "consumer surveyor hook ran the drifted installed adapter instead of the reviewed checkout (exit ${fallback_write_status})"
 case "${fallback_write_output}" in
-  *'gh pr merge is not a read verb'*) ;;
-  *) fail "fallback blocked a write without the reviewed guard's reason: ${fallback_write_output}" ;;
+*'gh pr merge is not a read verb'*) ;;
+*) fail "fallback blocked a write without the reviewed guard's reason: ${fallback_write_output}" ;;
 esac
 
 # The fallback is held to the same digests: a drifted checkout is refused too.
-printf '\n# unreviewed drift\n' >> "${fixture_checkout}/scripts/classify-default-branch-ci-runs.sh"
+printf '\n# unreviewed drift\n' >>"${fixture_checkout}/scripts/classify-default-branch-ci-runs.sh"
 set +e
 fallback_drift_output="$(run_surveyor_hook "${safe_payload}" 2>&1)"
 fallback_drift_status=$?
@@ -1967,15 +1978,15 @@ set -e
 [ "${fallback_drift_status}" -eq 2 ] ||
   fail "consumer surveyor hook trusted a reviewed checkout whose bytes differ from desired state (exit ${fallback_drift_status})"
 case "${fallback_drift_output}" in
-  *"reviewed checkout fallback (${fixture_checkout}): runtime asset scripts/classify-default-branch-ci-runs.sh sha256 does not match desired state"*) ;;
-  *) fail "drifted checkout was refused without naming the checkout's own digest failure: ${fallback_drift_output}" ;;
+*"reviewed checkout fallback (${fixture_checkout}): runtime asset scripts/classify-default-branch-ci-runs.sh sha256 does not match desired state"*) ;;
+*) fail "drifted checkout was refused without naming the checkout's own digest failure: ${fallback_drift_output}" ;;
 esac
 
 # Every asset the desired state pins counts, not only the ones the guard names:
 # a checkout with a drifted routing evaluator is refused as well.
 cp "${plugin_root}/scripts/classify-default-branch-ci-runs.sh" \
   "${fixture_checkout}/scripts/classify-default-branch-ci-runs.sh"
-printf '\n# unreviewed drift\n' >> "${fixture_checkout}/scripts/evaluate-inference-routing.sh"
+printf '\n# unreviewed drift\n' >>"${fixture_checkout}/scripts/evaluate-inference-routing.sh"
 set +e
 fallback_extra_output="$(run_surveyor_hook "${safe_payload}" 2>&1)"
 fallback_extra_status=$?
@@ -1983,8 +1994,8 @@ set -e
 [ "${fallback_extra_status}" -eq 2 ] ||
   fail "consumer surveyor hook accepted a reviewed checkout with a drifted pinned asset outside the guard's set (exit ${fallback_extra_status})"
 case "${fallback_extra_output}" in
-  *"reviewed checkout fallback (${fixture_checkout}): runtime asset scripts/evaluate-inference-routing.sh sha256 does not match desired state"*) ;;
-  *) fail "checkout with a drifted routing evaluator was refused for the wrong reason: ${fallback_extra_output}" ;;
+*"reviewed checkout fallback (${fixture_checkout}): runtime asset scripts/evaluate-inference-routing.sh sha256 does not match desired state"*) ;;
+*) fail "checkout with a drifted routing evaluator was refused for the wrong reason: ${fallback_extra_output}" ;;
 esac
 
 # A symlinked checkout can point anywhere, so it is never a fallback.
@@ -1997,8 +2008,8 @@ set -e
 [ "${fallback_link_status}" -eq 2 ] ||
   fail "consumer surveyor hook fell back to a symlinked checkout (exit ${fallback_link_status})"
 case "${fallback_link_output}" in
-  *"reviewed checkout fallback (${fixture_checkout}): libraries/agent-plugins resolves through a symlink"*) ;;
-  *) fail "symlinked checkout was refused for the wrong reason: ${fallback_link_output}" ;;
+*"reviewed checkout fallback (${fixture_checkout}): libraries/agent-plugins resolves through a symlink"*) ;;
+*) fail "symlinked checkout was refused for the wrong reason: ${fallback_link_output}" ;;
 esac
 rm -f "${fixture_checkout}"
 
@@ -2010,7 +2021,7 @@ rm -f "${fixture_checkout}"
 # to the same repository, real-path and digest checks as the first.
 mkdir -p "$(dirname "${fixture_checkout}")"
 cp -R "${plugin_root}" "${fixture_checkout}"
-printf '\n# off-pin shared checkout\n' >> "${fixture_checkout}/scripts/classify-default-branch-ci-runs.sh"
+printf '\n# off-pin shared checkout\n' >>"${fixture_checkout}/scripts/classify-default-branch-ci-runs.sh"
 session_checkout="${session_wt}/libraries/agent-plugins/plugins/agentic-engineering"
 mkdir -p "$(dirname "${session_checkout}")"
 cp -R "${plugin_root}" "${session_checkout}"
@@ -2026,8 +2037,8 @@ set -e
 [ "${session_write_status}" -eq 2 ] ||
   fail "session checkout fallback ran the drifted installed adapter instead of the reviewed guard (exit ${session_write_status})"
 case "${session_write_output}" in
-  *'gh pr merge is not a read verb'*) ;;
-  *) fail "session checkout fallback blocked a write without the reviewed guard's reason: ${session_write_output}" ;;
+*'gh pr merge is not a read verb'*) ;;
+*) fail "session checkout fallback blocked a write without the reviewed guard's reason: ${session_write_output}" ;;
 esac
 # Without a payload cwd, or with a cwd in another repository, there is no session
 # checkout to trust, so the off-pin shared checkout's refusal stands.
@@ -2046,8 +2057,8 @@ for session_case in '' "${session_other}"; do
   [ "${session_refusal_status}" -eq 2 ] ||
     fail "surveyor hook trusted a checkout outside this repository's session worktree (cwd '${session_case}', exit ${session_refusal_status})"
   case "${session_refusal}" in
-    *"reviewed checkout fallback (${fixture_checkout}): runtime asset scripts/classify-default-branch-ci-runs.sh sha256 does not match desired state"*) ;;
-    *) fail "surveyor hook refused cwd '${session_case}' without the shared checkout's digest reason: ${session_refusal}" ;;
+  *"reviewed checkout fallback (${fixture_checkout}): runtime asset scripts/classify-default-branch-ci-runs.sh sha256 does not match desired state"*) ;;
+  *) fail "surveyor hook refused cwd '${session_case}' without the shared checkout's digest reason: ${session_refusal}" ;;
   esac
 done
 # An inherited GIT_DIR makes every directory answer as one repository; the identity
@@ -2059,8 +2070,8 @@ set -e
 [ "${gitdir_refusal_status}" -eq 2 ] ||
   fail "an inherited GIT_DIR made another repository's checkout pass as the session checkout (exit ${gitdir_refusal_status})"
 case "${gitdir_refusal}" in
-  *"reviewed checkout fallback (${fixture_checkout}): runtime asset scripts/classify-default-branch-ci-runs.sh sha256 does not match desired state"*) ;;
-  *) fail "inherited GIT_DIR case was refused for the wrong reason: ${gitdir_refusal}" ;;
+*"reviewed checkout fallback (${fixture_checkout}): runtime asset scripts/classify-default-branch-ci-runs.sh sha256 does not match desired state"*) ;;
+*) fail "inherited GIT_DIR case was refused for the wrong reason: ${gitdir_refusal}" ;;
 esac
 # A linked directory inside a checkout reaches bytes outside the verified tree, so it
 # is refused even when every byte it reaches matches its digest.
@@ -2073,13 +2084,13 @@ set -e
 [ "${linked_dir_status}" -eq 2 ] ||
   fail "surveyor hook trusted a session checkout whose scripts directory is a link (exit ${linked_dir_status})"
 case "${linked_dir_output}" in
-  *"session checkout fallback (${session_checkout}): runtime asset scripts/classify-default-branch-ci-runs.sh resolves through a linked directory"*) ;;
-  *) fail "linked scripts directory was refused for the wrong reason: ${linked_dir_output}" ;;
+*"session checkout fallback (${session_checkout}): runtime asset scripts/classify-default-branch-ci-runs.sh resolves through a linked directory"*) ;;
+*) fail "linked scripts directory was refused for the wrong reason: ${linked_dir_output}" ;;
 esac
 rm -f "${session_checkout}/scripts"
 mv "${hook_tmp}/linked-scripts" "${session_checkout}/scripts"
 # A drifted session checkout is refused too, and the refusal names the path it checked.
-printf '\n# unreviewed drift\n' >> "${session_checkout}/scripts/forge-readonly-guard.sh"
+printf '\n# unreviewed drift\n' >>"${session_checkout}/scripts/forge-readonly-guard.sh"
 set +e
 session_drift_output="$(run_surveyor_hook "$(session_payload "${session_wt}" 'gh pr list --repo devantler-tech/monorepo --state open')" 2>&1)"
 session_drift_status=$?
@@ -2087,8 +2098,8 @@ set -e
 [ "${session_drift_status}" -eq 2 ] ||
   fail "surveyor hook trusted a session checkout whose bytes differ from desired state (exit ${session_drift_status})"
 case "${session_drift_output}" in
-  *"session checkout fallback (${session_checkout}): runtime asset scripts/forge-readonly-guard.sh sha256 does not match desired state"*) ;;
-  *) fail "drifted session checkout was refused without naming its path and digest failure: ${session_drift_output}" ;;
+*"session checkout fallback (${session_checkout}): runtime asset scripts/forge-readonly-guard.sh sha256 does not match desired state"*) ;;
+*) fail "drifted session checkout was refused without naming its path and digest failure: ${session_drift_output}" ;;
 esac
 rm -rf "${session_wt}/libraries" "${session_other}/libraries" "${session_main}/libraries"
 
@@ -2103,7 +2114,7 @@ jq -n --arg shared "${session_main}" --arg session "${session_wt}" \
   {version: 2, plugins: {"agentic-engineering@devantler-plugins": [
     {scope: "user", installPath: $drifted},
     {scope: "project", projectPath: $shared, installPath: $drifted},
-    {scope: "project", projectPath: $session, installPath: $reviewed}]}}' > "${hook_registry}"
+    {scope: "project", projectPath: $session, installPath: $reviewed}]}}' >"${hook_registry}"
 run_surveyor_hook "$(session_payload "${session_wt}" 'gh pr list --repo devantler-tech/monorepo --state open')" >/dev/null ||
   fail "surveyor hook did not decide on the session worktree's own registry record (monorepo#4974)"
 set +e
@@ -2113,8 +2124,8 @@ set -e
 [ "${session_scope_write_status}" -eq 2 ] ||
   fail "session-scope resolution ran the drifted shared-checkout install (exit ${session_scope_write_status})"
 case "${session_scope_write}" in
-  *'gh pr merge is not a read verb'*) ;;
-  *) fail "session-scope resolution blocked a write without the reviewed guard's reason: ${session_scope_write}" ;;
+*'gh pr merge is not a read verb'*) ;;
+*) fail "session-scope resolution blocked a write without the reviewed guard's reason: ${session_scope_write}" ;;
 esac
 # Without a payload cwd, or with one in another repository, the session record does
 # not apply, so the shared checkout's drifted record decides and is refused.
@@ -2130,8 +2141,8 @@ for session_case in '' "${session_other}"; do
   [ "${session_scope_status}" -eq 2 ] ||
     fail "surveyor hook used a session record outside this repository (cwd '${session_case}', exit ${session_scope_status})"
   case "${session_scope_refusal}" in
-    *'surveyor-forge-readonly.sh sha256 does not match desired state; reviewed checkout fallback'*) ;;
-    *) fail "cwd '${session_case}' was refused without the shared record's digest reason: ${session_scope_refusal}" ;;
+  *'surveyor-forge-readonly.sh sha256 does not match desired state; reviewed checkout fallback'*) ;;
+  *) fail "cwd '${session_case}' was refused without the shared record's digest reason: ${session_scope_refusal}" ;;
   esac
 done
 # A session record is a snapshot taken when the worktree session first started, so a
@@ -2141,7 +2152,7 @@ done
 jq -n --arg session "${session_wt}" --arg drifted "${admit_all_plugin}" --arg reviewed "${plugin_root}" '
   {version: 2, plugins: {"agentic-engineering@devantler-plugins": [
     {scope: "user", installPath: $reviewed},
-    {scope: "project", projectPath: $session, installPath: $drifted}]}}' > "${hook_registry}"
+    {scope: "project", projectPath: $session, installPath: $drifted}]}}' >"${hook_registry}"
 run_surveyor_hook "$(session_payload "${session_wt}" 'gh pr list --repo devantler-tech/monorepo --state open')" >/dev/null ||
   fail "surveyor hook refused a read although the user-scope record holds the pinned bytes (monorepo#4993)"
 set +e
@@ -2151,19 +2162,19 @@ set -e
 [ "${user_fallback_write_status}" -eq 2 ] ||
   fail "user-scope fallback ran the drifted session install instead of the reviewed guard (exit ${user_fallback_write_status})"
 case "${user_fallback_write}" in
-  *'gh pr merge is not a read verb'*) ;;
-  *) fail "user-scope fallback blocked a write without the reviewed guard's reason: ${user_fallback_write}" ;;
+*'gh pr merge is not a read verb'*) ;;
+*) fail "user-scope fallback blocked a write without the reviewed guard's reason: ${user_fallback_write}" ;;
 esac
 # The fallback decides which install is checked, never whether it is checked: when the
 # user record is drifted too, the read is refused and the refusal names both failures.
 drifted_user_plugin="${hook_tmp}/drifted-user-plugin"
 rm -rf "${drifted_user_plugin}"
 cp -R "${plugin_root}" "${drifted_user_plugin}"
-printf '\n# unreviewed drift\n' >> "${drifted_user_plugin}/scripts/forge-readonly-guard.sh"
+printf '\n# unreviewed drift\n' >>"${drifted_user_plugin}/scripts/forge-readonly-guard.sh"
 jq -n --arg session "${session_wt}" --arg drifted "${admit_all_plugin}" --arg user "${drifted_user_plugin}" '
   {version: 2, plugins: {"agentic-engineering@devantler-plugins": [
     {scope: "user", installPath: $user},
-    {scope: "project", projectPath: $session, installPath: $drifted}]}}' > "${hook_registry}"
+    {scope: "project", projectPath: $session, installPath: $drifted}]}}' >"${hook_registry}"
 set +e
 session_scope_drift="$(run_surveyor_hook "$(session_payload "${session_wt}" 'gh pr list --repo devantler-tech/monorepo --state open')" 2>&1)"
 session_scope_drift_status=$?
@@ -2171,8 +2182,8 @@ set -e
 [ "${session_scope_drift_status}" -eq 2 ] ||
   fail "surveyor hook accepted a drifted install named by the session's own record (exit ${session_scope_drift_status})"
 case "${session_scope_drift}" in
-  *"surveyor-forge-readonly.sh sha256 does not match desired state; user-scope record fallback (${drifted_user_plugin}): runtime asset scripts/forge-readonly-guard.sh sha256 does not match desired state"*) ;;
-  *) fail "drifted session and user records were refused for the wrong reason: ${session_scope_drift}" ;;
+*"surveyor-forge-readonly.sh sha256 does not match desired state; user-scope record fallback (${drifted_user_plugin}): runtime asset scripts/forge-readonly-guard.sh sha256 does not match desired state"*) ;;
+*) fail "drifted session and user records were refused for the wrong reason: ${session_scope_drift}" ;;
 esac
 rm -rf "${drifted_user_plugin}"
 # A failed second read is UNKNOWN, never "no user record": jq exits 0 with no output on
@@ -2181,11 +2192,11 @@ rm -rf "${drifted_user_plugin}"
 jq -n --arg session "${session_wt}" --arg drifted "${admit_all_plugin}" --arg reviewed "${plugin_root}" '
   {version: 2, plugins: {"agentic-engineering@devantler-plugins": [
     {scope: "user", installPath: $reviewed},
-    {scope: "project", projectPath: $session, installPath: $drifted}]}}' > "${hook_registry}"
+    {scope: "project", projectPath: $session, installPath: $drifted}]}}' >"${hook_registry}"
 jq_shim_dir="${hook_tmp}/jq-shim"
 mkdir -p "${jq_shim_dir}"
 real_jq="$(command -v jq)"
-cat > "${jq_shim_dir}/jq" <<EOF
+cat >"${jq_shim_dir}/jq" <<EOF
 #!/usr/bin/env bash
 case "\$*" in
   *'user-scope fallback lookup'*) exit 0 ;;
@@ -2200,8 +2211,8 @@ set -e
 [ "${empty_lookup_status}" -eq 2 ] ||
   fail "surveyor hook read an empty user-scope lookup as a successful read (exit ${empty_lookup_status})"
 case "${empty_lookup_output}" in
-  *'cannot read runtime plugin registry for the user-scope fallback'*) ;;
-  *) fail "empty user-scope lookup was refused for the wrong reason: ${empty_lookup_output}" ;;
+*'cannot read runtime plugin registry for the user-scope fallback'*) ;;
+*) fail "empty user-scope lookup was refused for the wrong reason: ${empty_lookup_output}" ;;
 esac
 rm -rf "${jq_shim_dir}"
 surveyor_hook_resolver="${real_surveyor_hook_resolver}"
@@ -2211,14 +2222,14 @@ jq -e '
   .spec.guardrails | index(
     "Write-capable roles own selected engineering work from claim through exact-head review and merge; issue-only handoff is allowed only for a named external blocker or missing authority."
   ) != null
-' "${desired_state}" > /dev/null ||
+' "${desired_state}" >/dev/null ||
   fail "provider-neutral desired state does not preserve delivery ownership"
 
 jq -e '
   .spec.guardrails | index(
     "Spend stewardship never moves money: prepare the financial decision, route it to the maintainer'"'"'s declared private channel, and keep private financial data out of every public artifact."
   ) != null
-' "${desired_state}" > /dev/null ||
+' "${desired_state}" >/dev/null ||
   fail "provider-neutral desired state does not preserve the never-move-money boundary"
 
 # A resurrected standalone FinOps role or schedule would put a second scheduled writer
@@ -2228,7 +2239,7 @@ jq -e '
   and (.spec.runtime.scheduler.schedules | has("finops-engineer") | not)
   and (.spec.consumer | has("requiredWhenFinOpsEnabled") | not)
   and (.spec.consumer.requiredWhenSpendStewardshipEnabled == ["Spend contract"])
-' "${desired_state}" > /dev/null ||
+' "${desired_state}" >/dev/null ||
   fail "desired state must resolve spend through the Spend contract, not a separate FinOps role"
 
 # GitHub expression tokens are literal workflow syntax, not shell expansions.
@@ -2257,8 +2268,8 @@ for guarded_surface in \
   ".claude/agents/portfolio-surveyor.md" \
   ".claude/scripts/portfolio-surveyor-forge-hook.sh"; do
   case "${agent_role_filter}" in
-    *"- '${guarded_surface}'"*) ;;
-    *) fail "agent-role delivery contract filter does not run for ${guarded_surface}" ;;
+  *"- '${guarded_surface}'"*) ;;
+  *) fail "agent-role delivery contract filter does not run for ${guarded_surface}" ;;
   esac
 done
 
@@ -2339,8 +2350,8 @@ trust_gate_words="$(printf '%s' "${trust_gate_flat}" | wc -w | tr -d ' ')"
 [ "${trust_gate_words}" -lt 4000 ] ||
   fail "Trust gate section extracted as ${trust_gate_words} words — its end anchor (the next '### ' heading) is missing, so the declaration check is no longer scoped to the section"
 case "${trust_gate_flat}" in
-  *'**Maintainer-PR driving: `attribution-only`.**'*) ;;
-  *) fail "Trust gate does not declare 'Maintainer-PR driving: \`attribution-only\`' — the plugin would default to hands-off and stop driving the maintainer's interactive PRs this contract hands the engineer" ;;
+*'**Maintainer-PR driving: `attribution-only`.**'*) ;;
+*) fail "Trust gate does not declare 'Maintainer-PR driving: \`attribution-only\`' — the plugin would default to hands-off and stop driving the maintainer's interactive PRs this contract hands the engineer" ;;
 esac
 # The plugin surveyor reads the AI-disclosure prefix and, beside it, the interactive-session marker
 # from AGENTS.md's Maintainer channels section, and reports `none` for the maintainer's own
@@ -2360,13 +2371,13 @@ for channels_rule in \
   '**AI-disclosure line:** every `devantler-tech` artifact this deployment authors begins with' \
   '**Interactive-session marker:** the literal `Generated with [Claude Code]`'; do
   case "${contract_channels_flat}" in
-    *"${channels_rule}"*) ;;
-    *) fail "AGENTS.md Maintainer channels no longer declares '${channels_rule}' — the plugin surveyor reads both markers there and cannot attribute the maintainer's interactive PRs without them (monorepo#3225)" ;;
+  *"${channels_rule}"*) ;;
+  *) fail "AGENTS.md Maintainer channels no longer declares '${channels_rule}' — the plugin surveyor reads both markers there and cannot attribute the maintainer's interactive PRs without them (monorepo#3225)" ;;
   esac
 done
 case "${contract_channels_flat}" in
-  *'how the two markers are matched: [maintainer channels guide](.claude/guides/maintainer-channels.md)'*) ;;
-  *) fail "AGENTS.md Maintainer channels no longer points at the maintainer channels guide for how the two markers are matched" ;;
+*'how the two markers are matched: [maintainer channels guide](.claude/guides/maintainer-channels.md)'*) ;;
+*) fail "AGENTS.md Maintainer channels no longer points at the maintainer channels guide for how the two markers are matched" ;;
 esac
 # The declaration is only as strong as the prose around it: wording that still calls the
 # interactive-PR rule a hands-off rule tells the same reader the opposite.
@@ -2385,12 +2396,13 @@ for ownership_doc in \
   ownership_doc_flat="$(flatten "${ownership_doc}")"
   ownership_doc_name="${ownership_doc#"${repo_root}/"}"
   case "${ownership_doc_flat}" in
-    *[Hh][Aa][Nn][Dd][Ss]-[Oo][Ff][Ff]* | *"may be acted on"*)
-      fail "${ownership_doc_name} still describes the interactive verdict as hands-off, contradicting 'Maintainer-PR driving: attribution-only'" ;;
+  *[Hh][Aa][Nn][Dd][Ss]-[Oo][Ff][Ff]* | *"may be acted on"*)
+    fail "${ownership_doc_name} still describes the interactive verdict as hands-off, contradicting 'Maintainer-PR driving: attribution-only'"
+    ;;
   esac
   case "${ownership_doc_flat}" in
-    *'`attribution-only`'*) ;;
-    *) fail "${ownership_doc_name} no longer says the deployment's maintainer-PR driving is \`attribution-only\`, so nothing in it tells a reader an interactive PR is still driven" ;;
+  *'`attribution-only`'*) ;;
+  *) fail "${ownership_doc_name} no longer says the deployment's maintainer-PR driving is \`attribution-only\`, so nothing in it tells a reader an interactive PR is still driven" ;;
   esac
 done
 

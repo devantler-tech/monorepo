@@ -124,6 +124,24 @@ assert_prose "${constitution}" 'post no CodeRabbit request and start the walk at
   "the contract does not say where the walk starts when CodeRabbit is not free"
 assert_prose "${constitution}" 'Never ask the maintainer to assign a CodeRabbit seat, upgrade the plan or turn on usage-based reviews' \
   "the contract does not forbid asking for CodeRabbit spend"
+# Codex answers a request only when a user account posts it (monorepo#5384): 0 of 19 App-posted
+# requests drew any reply from 5 to 12 December 2026. An App lane posts none, and its dead marker
+# must not stand for Codex at the head, or a host lane skips the one request Codex answers.
+assert_prose "${constitution}" 'Codex answers only a request a user account posts** (monorepo#5384)' \
+  "the contract does not say which identities Codex answers"
+assert_prose "${constitution}" 'So a run acting as a GitHub App, the kagent lane, posts no Codex request' \
+  "the contract still lets an App lane post a Codex request nobody answers"
+assert_prose "${constitution}" 'An App'"'"'s Codex request marker or `codex:no-gate` record is never a live request or a completed Codex step at that head' \
+  "the contract lets an unanswered App request stand for Codex at the head"
+assert_prose "${constitution}" '**Codex for a request only a GitHub App can post**' \
+  "the local review round does not count Codex as not delivering for an App's request"
+# The surveyor reports the same state the guide reasons about. If it still counts an App's Codex
+# marker as pending, or its expiry as a completed Codex step, a host lane reads the digest and skips
+# the one Codex request that would be answered, while a later user request must stay visible.
+assert_prose "${surveyor}" 'a `provider=codex` request marker whose author'"'"'s REST login ends in `[bot]`, and a `codex` no-gate record whose `request=` names such a comment, count toward neither `review_pending` nor `review_progress`' \
+  "the surveyor still counts an App-posted Codex request as pending or as a completed Codex step"
+assert_prose "${surveyor}" 'a later user-account Codex request at that head is pending as usual' \
+  "the surveyor's App-request filter could also hide a user-account Codex request at the same head"
 grep -Fq 'STOP on the first successful current-head review' "${constitution}" ||
   fail "constitution does not stop the loop after one provider succeeds"
 grep -Fq 'never request a second provider after the first success' "${constitution}" ||
@@ -439,13 +457,13 @@ strip_leading_html_comments() {
     guard=$((guard + 1))
     body="${body#"${body%%[![:space:]]*}"}"
     case "${body}" in
-      '<!--'*)
-        rest="${body#*-->}"
-        # No closing delimiter: an unterminated comment must not consume the rest of the body.
-        if [ "${rest}" = "${body}" ]; then break; fi
-        body="${rest}"
-        ;;
-      *) break ;;
+    '<!--'*)
+      rest="${body#*-->}"
+      # No closing delimiter: an unterminated comment must not consume the rest of the body.
+      if [ "${rest}" = "${body}" ]; then break; fi
+      body="${rest}"
+      ;;
+    *) break ;;
     esac
   done
   printf '%s' "${body}"
@@ -454,25 +472,25 @@ strip_leading_html_comments() {
 # The fixed rule: prefix-tolerant, but still ANCHORED — never a substring search.
 cr_body_identifies_as_review() {
   case "$(strip_leading_html_comments "$1")" in
-    '**Actionable comments posted:'*) return 0 ;;
-    '> [!CAUTION]'$'\n''> Some comments are outside the diff'*) return 0 ;;
-    *) return 1 ;;
+  '**Actionable comments posted:'*) return 0 ;;
+  '> [!CAUTION]'$'\n''> Some comments are outside the diff'*) return 0 ;;
+  *) return 1 ;;
   esac
 }
 
 # The rule as it stood before #2748, kept ONLY as the ablation below.
 cr_body_identifies_pre_2748() {
   case "$(strip_leading_html_comments "$1")" in
-    '**Actionable comments posted:'*) return 0 ;;
-    *) return 1 ;;
+  '**Actionable comments posted:'*) return 0 ;;
+  *) return 1 ;;
   esac
 }
 
 # The rule as it stood before #2819, kept ONLY as the ablation below.
 cr_body_identifies_pre_2819() {
   case "$1" in
-    '**Actionable comments posted:'*) return 0 ;;
-    *) return 1 ;;
+  '**Actionable comments posted:'*) return 0 ;;
+  *) return 1 ;;
   esac
 }
 
@@ -487,8 +505,9 @@ cr_body_identifies_as_review "${cr_hint_body}" ||
 
 cr_outside_diff_body="$(cat "${cr_outside_diff_fixture}")"
 case "${cr_outside_diff_body}" in
-  *'Actionable comments posted'*)
-    fail "the outside-diff fixture carries the marker, so it no longer reproduces #2748" ;;
+*'Actionable comments posted'*)
+  fail "the outside-diff fixture carries the marker, so it no longer reproduces #2748"
+  ;;
 esac
 if cr_body_identifies_pre_2748 "${cr_outside_diff_body}"; then
   fail "the captured fixture no longer reproduces #2748 — the pre-fix rule matched it, so this guard is vacuous"

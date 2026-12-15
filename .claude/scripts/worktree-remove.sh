@@ -12,8 +12,10 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=branch-op-lock.sh
 source "$script_dir/branch-op-lock.sh"
 
-repo="${1-}"; shift || true
-wt_path="${1-}"; shift || true
+repo="${1-}"
+shift || true
+wt_path="${1-}"
+shift || true
 
 if [[ -z "$repo" || -z "$wt_path" ]]; then
   printf 'Usage: %s <repo_path> <worktree_path> [git-worktree-remove-args...]\n' \

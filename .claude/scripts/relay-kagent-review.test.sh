@@ -133,7 +133,10 @@ prepare() {
 reject() {
   local reason=$1
   bash "$here/relay-kagent-review.sh" >"$scratch/out" 2>&1
-  grep -Fxq "Review relay skipped ($reason)." "$scratch/out" || { cat "$scratch/out" >&2; exit 1; }
+  grep -Fxq "Review relay skipped ($reason)." "$scratch/out" || {
+    cat "$scratch/out" >&2
+    exit 1
+  }
   [ ! -e "$scratch/write.json" ]
 }
 

@@ -42,44 +42,80 @@ set -euo pipefail
 
 PROG="${0##*/}"
 SUBMODULE_PATH="libraries/agent-plugins"
-PLUGIN_NAME=""            # empty = every plugin bundled at the pin
+PLUGIN_NAME="" # empty = every plugin bundled at the pin
 SOURCE="auto"
 ONLY_SKILL=""
 FILTER_ONLY=0
 CHECK_REVIEWED=0
 REVIEWED_FILE=""
 
-die()  { printf '%s: %s\n' "$PROG" "$*" >&2; exit 2; }
-usage_die() { printf '%s: %s\n' "$PROG" "$*" >&2; exit 1; }
+die() {
+  printf '%s: %s\n' "$PROG" "$*" >&2
+  exit 2
+}
+usage_die() {
+  printf '%s: %s\n' "$PROG" "$*" >&2
+  exit 1
+}
 need() { [ "$1" -ge 2 ] || usage_die "$2 requires a value"; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --submodule-path) need $# "$1"; SUBMODULE_PATH="$2"; shift 2 ;;
-    --plugin)         need $# "$1"; PLUGIN_NAME="$2";    shift 2 ;;
-    --source)         need $# "$1"; SOURCE="$2";         shift 2 ;;
-    --skill)          need $# "$1"; ONLY_SKILL="$2";     shift 2 ;;
-    --repo-root)      need $# "$1"; REPO_ROOT_OVERRIDE="$2"; shift 2 ;;
-    # Test seam. The literal-vs-regex distinction below is only observable on the forge path, where
-    # a whole tree listing is filtered in-process; on the submodule path git's pathspec has already
-    # filtered literally, so nothing hermetic can exercise it end to end. This mode applies the
-    # selector to candidate paths on stdin so the property can be proven without a network call.
-    # Compare every claimed owner against the REVIEWED mapping (default:
-    # .claude/bundled-skill-ownership.tsv under the repo root). Rows become
-    # `verdict<TAB>reviewed<TAB>claimed<TAB>skill<TAB>path`; see --help.
-    --check-reviewed)
-      CHECK_REVIEWED=1; shift
-      if [ $# -gt 0 ]; then case "$1" in -*) ;; *) REVIEWED_FILE="$1"; shift ;; esac; fi ;;
-    --filter-only)    FILTER_ONLY=1; shift ;;
-    -h|--help)
-      sed -n '2,39p' "$0" | sed 's/^# \{0,1\}//'
-      exit 0 ;;
-    *) usage_die "unknown argument '$1'" ;;
+  --submodule-path)
+    need $# "$1"
+    SUBMODULE_PATH="$2"
+    shift 2
+    ;;
+  --plugin)
+    need $# "$1"
+    PLUGIN_NAME="$2"
+    shift 2
+    ;;
+  --source)
+    need $# "$1"
+    SOURCE="$2"
+    shift 2
+    ;;
+  --skill)
+    need $# "$1"
+    ONLY_SKILL="$2"
+    shift 2
+    ;;
+  --repo-root)
+    need $# "$1"
+    REPO_ROOT_OVERRIDE="$2"
+    shift 2
+    ;;
+  # Test seam. The literal-vs-regex distinction below is only observable on the forge path, where
+  # a whole tree listing is filtered in-process; on the submodule path git's pathspec has already
+  # filtered literally, so nothing hermetic can exercise it end to end. This mode applies the
+  # selector to candidate paths on stdin so the property can be proven without a network call.
+  # Compare every claimed owner against the REVIEWED mapping (default:
+  # .claude/bundled-skill-ownership.tsv under the repo root). Rows become
+  # `verdict<TAB>reviewed<TAB>claimed<TAB>skill<TAB>path`; see --help.
+  --check-reviewed)
+    CHECK_REVIEWED=1
+    shift
+    if [ $# -gt 0 ]; then case "$1" in -*) ;; *)
+      REVIEWED_FILE="$1"
+      shift
+      ;;
+    esac fi
+    ;;
+  --filter-only)
+    FILTER_ONLY=1
+    shift
+    ;;
+  -h | --help)
+    sed -n '2,39p' "$0" | sed 's/^# \{0,1\}//'
+    exit 0
+    ;;
+  *) usage_die "unknown argument '$1'" ;;
   esac
 done
 
 if [ -n "$PLUGIN_NAME" ]; then SCOPE_DESC="plugins/$PLUGIN_NAME/skills/"; else SCOPE_DESC="plugins/*/skills/ (every plugin)"; fi
-case "$SOURCE" in auto|submodule|forge) ;; *) usage_die "--source must be auto, submodule or forge" ;; esac
+case "$SOURCE" in auto | submodule | forge) ;; *) usage_die "--source must be auto, submodule or forge" ;; esac
 
 command -v yq >/dev/null 2>&1 || die "yq is required to read skill frontmatter structurally"
 
@@ -104,17 +140,20 @@ select_skill_paths() { # stdin: candidate paths -> stdout: plugins/<plugin>/skil
     case "$line" in "$PLUGIN_ROOT"*) rest="${line#"$PLUGIN_ROOT"}" ;; *) continue ;; esac
     # Segment-by-segment, so a deeper path cannot pass: `leaf` must be exactly SKILL.md, which a
     # nested `<skill>/sub/SKILL.md` fails because its leaf still carries a slash.
-    plug="${rest%%/*}"; r1="${rest#*/}"
-    [ "$r1" != "$rest" ] || continue                 # no second segment
+    plug="${rest%%/*}"
+    r1="${rest#*/}"
+    [ "$r1" != "$rest" ] || continue # no second segment
     [ -n "$plug" ] || continue
     if [ -n "$PLUGIN_NAME" ] && [ "$plug" != "$PLUGIN_NAME" ]; then continue; fi
-    seg2="${r1%%/*}"; r2="${r1#*/}"
-    [ "$r2" != "$r1" ] || continue                   # no third segment
+    seg2="${r1%%/*}"
+    r2="${r1#*/}"
+    [ "$r2" != "$r1" ] || continue # no third segment
     [ "$seg2" = skills ] || continue
-    sk="${r2%%/*}"; leaf="${r2#*/}"
-    [ "$leaf" != "$r2" ] || continue                 # no fourth segment
+    sk="${r2%%/*}"
+    leaf="${r2#*/}"
+    [ "$leaf" != "$r2" ] || continue # no fourth segment
     [ "$leaf" = SKILL.md ] || continue
-    [ -n "$sk" ] || continue                         # an empty skill segment
+    [ -n "$sk" ] || continue # an empty skill segment
     printf '%s\n' "$line"
   done
 }
@@ -159,8 +198,8 @@ fi
 # --no-replace-objects: a refs/replace entry for HEAD makes this resolve through the replacement
 # commit while `rev-parse HEAD` still prints the expected value, so the pin would silently name an
 # unreviewed revision. Same rule the currency check follows.
-gitlink_line="$(git -C "$REPO_ROOT" --no-replace-objects ls-tree HEAD "$SUBMODULE_PATH" 2>/dev/null)" \
-  || die "could not read the gitlink for '$SUBMODULE_PATH' at HEAD"
+gitlink_line="$(git -C "$REPO_ROOT" --no-replace-objects ls-tree HEAD "$SUBMODULE_PATH" 2>/dev/null)" ||
+  die "could not read the gitlink for '$SUBMODULE_PATH' at HEAD"
 PIN="$(printf '%s' "$gitlink_line" | awk '$2=="commit"{print $3}')"
 [ -n "$PIN" ] || die "no gitlink for '$SUBMODULE_PATH' at HEAD — cannot establish the pinned revision"
 
@@ -178,9 +217,9 @@ try_submodule() {
   # below cannot catch it, and the resolver would print an authoritative-looking SUBSET and exit 0.
   # A partial listing is the same fail-open as an empty one: absence of a row is a claim about the
   # enumeration, and a half-finished enumeration cannot support it.
-  if ! paths="$(git -C "$sub" --no-replace-objects ls-tree -r -z --name-only "$PIN" -- "$PLUGIN_ROOT" 2>/dev/null | tr "\0" "\n" \
-                  | select_skill_paths)"; then
-    paths=""   # discard the partial listing; it must never reach the caller
+  if ! paths="$(git -C "$sub" --no-replace-objects ls-tree -r -z --name-only "$PIN" -- "$PLUGIN_ROOT" 2>/dev/null | tr "\0" "\n" |
+    select_skill_paths)"; then
+    paths="" # discard the partial listing; it must never reach the caller
     return 1
   fi
   resolved_source="submodule"
@@ -194,18 +233,20 @@ try_forge() {
   # repository than the one whose gitlink was just read.
   local url slug raw
   url="$(git -C "$REPO_ROOT" config -f .gitmodules --get "submodule.$SUBMODULE_PATH.url" 2>/dev/null)" || return 1
-  slug="${url##*:}"; slug="${slug##*/github.com/}"; slug="${slug%.git}"
+  slug="${url##*:}"
+  slug="${slug##*/github.com/}"
+  slug="${slug%.git}"
   case "$slug" in */*) ;; *) return 1 ;; esac
   raw="$(gh api "repos/$slug/git/trees/$PIN?recursive=1" 2>/dev/null)" || return 1
   # A truncated response is a PARTIAL tree; treating it as complete would drop a skill silently.
   case "$(printf '%s' "$raw" | jq -r '.truncated // false')" in
-    true) return 1 ;;
+  true) return 1 ;;
   esac
   # Same reasoning as try_submodule: preserve the pipeline status. `jq` STREAMS `.tree[]`, so a
   # malformed element part-way through the array prints every path before it and THEN exits non-zero
   # — a partial listing that is non-empty, which `|| true` would have converted into success.
-  if ! paths="$(printf '%s' "$raw" | jq -r '.tree[] | select(.type=="blob") | .path' 2>/dev/null \
-                  | select_skill_paths)"; then
+  if ! paths="$(printf '%s' "$raw" | jq -r '.tree[] | select(.type=="blob") | .path' 2>/dev/null |
+    select_skill_paths)"; then
     paths=""
     return 1
   fi
@@ -215,10 +256,10 @@ try_forge() {
 }
 
 case "$SOURCE" in
-  submodule) try_submodule || die "the submodule at '$SUBMODULE_PATH' cannot supply the pinned tree $PIN" ;;
-  forge)     try_forge     || die "the forge cannot supply the pinned tree $PIN" ;;
-  auto)      try_submodule || try_forge \
-               || die "no source could supply the pinned tree $PIN — populate '$SUBMODULE_PATH' at the pin, or make gh and jq available" ;;
+submodule) try_submodule || die "the submodule at '$SUBMODULE_PATH' cannot supply the pinned tree $PIN" ;;
+forge) try_forge || die "the forge cannot supply the pinned tree $PIN" ;;
+auto) try_submodule || try_forge ||
+  die "no source could supply the pinned tree $PIN — populate '$SUBMODULE_PATH' at the pin, or make gh and jq available" ;;
 esac
 
 # An EMPTY enumeration is UNKNOWN, never an all-LOCAL listing. This is the whole point of the
@@ -228,8 +269,8 @@ esac
 
 read_blob() {
   case "$resolved_source" in
-    submodule) git -C "$sub" --no-replace-objects show "$PIN:$1" 2>/dev/null ;;
-    forge)     gh api "repos/$FORGE_SLUG/contents/$1?ref=$PIN" -H "Accept: application/vnd.github.raw" 2>/dev/null ;;
+  submodule) git -C "$sub" --no-replace-objects show "$PIN:$1" 2>/dev/null ;;
+  forge) gh api "repos/$FORGE_SLUG/contents/$1?ref=$PIN" -H "Accept: application/vnd.github.raw" 2>/dev/null ;;
   esac
 }
 
@@ -253,7 +294,10 @@ SEEN_KEYS="
 reviewed_owner_for() { # <plugin> <skill> -> stdout: the reviewed owner, or nothing
   local r_plug r_skill r_owner
   while IFS=$'\t' read -r r_plug r_skill r_owner; do
-    [ "$r_plug" = "$1" ] && [ "$r_skill" = "$2" ] && { printf '%s' "$r_owner"; return 0; }
+    [ "$r_plug" = "$1" ] && [ "$r_skill" = "$2" ] && {
+      printf '%s' "$r_owner"
+      return 0
+    }
   done <<EOF_ROWS
 $REVIEWED_ROWS
 EOF_ROWS
@@ -265,12 +309,18 @@ emit_row() { # <claimed-owner-or-LOCAL-or-UNKNOWN> <skill> <path>
     printf '%s\t%s\t%s\n' "$claim" "$skill" "$path"
     return 0
   fi
-  plug="${path#"$PLUGIN_ROOT"}"; plug="${plug%%/*}"
+  plug="${path#"$PLUGIN_ROOT"}"
+  plug="${plug%%/*}"
   # A tab, newline or other control character in a claim or a key would let one skill print as two
   # rows — including a forged `MATCH` line for a reader that greps rows. That is UNKNOWN, and the
   # offending bytes are shown as `?` so the row stays one line.
   case "${claim}${skill}${plug}" in *[[:cntrl:]]*)
-    claim=UNKNOWN; skill="$(printf '%s' "$skill" | tr '[:cntrl:]' '?')"; path="$(printf '%s' "$path" | tr '[:cntrl:]' '?')"; plug="$(printf '%s' "$plug" | tr '[:cntrl:]' '?')"; status=2 ;;
+    claim=UNKNOWN
+    skill="$(printf '%s' "$skill" | tr '[:cntrl:]' '?')"
+    path="$(printf '%s' "$path" | tr '[:cntrl:]' '?')"
+    plug="$(printf '%s' "$plug" | tr '[:cntrl:]' '?')"
+    status=2
+    ;;
   esac
   # Keys are newline-delimited on BOTH sides so a key that is a suffix of another (`engineering`
   # inside `agentic-engineering`) cannot satisfy the STALE sweep's containment test.
@@ -280,11 +330,13 @@ emit_row() { # <claimed-owner-or-LOCAL-or-UNKNOWN> <skill> <path>
   if [ "$claim" = UNKNOWN ]; then
     verdict=UNKNOWN
   elif [ -z "$reviewed" ]; then
-    verdict=UNLISTED; DRIFT=1
+    verdict=UNLISTED
+    DRIFT=1
   elif [ "$claim" = "$reviewed" ]; then
     verdict=MATCH
   else
-    verdict=MISMATCH; DRIFT=1
+    verdict=MISMATCH
+    DRIFT=1
   fi
   printf '%s\t%s\t%s\t%s\t%s\n' "$verdict" "${reviewed:--}" "$claim" "$skill" "$path"
 }
@@ -296,11 +348,22 @@ matched=0
 # so `status` and `matched` survive it.
 while IFS= read -r p; do
   [ -n "$p" ] || continue
-  _rest="${p#"$PLUGIN_ROOT"}"; _sk="${_rest#*/}"; _sk="${_sk#skills/}"; skill="${_sk%/SKILL.md}"
+  _rest="${p#"$PLUGIN_ROOT"}"
+  _sk="${_rest#*/}"
+  _sk="${_sk#skills/}"
+  skill="${_sk%/SKILL.md}"
   if [ -n "$ONLY_SKILL" ] && [ "$skill" != "$ONLY_SKILL" ]; then continue; fi
   matched=$((matched + 1))
-  body="$(read_blob "$p")" || { emit_row UNKNOWN "$skill" "$p"; status=2; continue; }
-  [ -n "$body" ] || { emit_row UNKNOWN "$skill" "$p"; status=2; continue; }
+  body="$(read_blob "$p")" || {
+    emit_row UNKNOWN "$skill" "$p"
+    status=2
+    continue
+  }
+  [ -n "$body" ] || {
+    emit_row UNKNOWN "$skill" "$p"
+    status=2
+    continue
+  }
   # Structural frontmatter read, never a grep: a grep matches a URL that merely appears in the BODY,
   # accepts a value living under some other mapping, and cannot tell an absent key from an empty one.
   #
@@ -323,30 +386,47 @@ while IFS= read -r p; do
   # deliberately larger than a pipe buffer.
   meta_kind="$(yq --front-matter=extract '.metadata | tag' 2>/dev/null <<<"$body")" || meta_kind=""
   case "$meta_kind" in
-    '!!map') ;;
-    '!!null') emit_row LOCAL "$skill" "$p"; continue ;;
-    *) emit_row UNKNOWN "$skill" "$p"; status=2; continue ;;
+  '!!map') ;;
+  '!!null')
+    emit_row LOCAL "$skill" "$p"
+    continue
+    ;;
+  *)
+    emit_row UNKNOWN "$skill" "$p"
+    status=2
+    continue
+    ;;
   esac
-  present="$(yq --front-matter=extract '.metadata | has("github-repo")' 2>/dev/null <<<"$body")" \
-    || { emit_row UNKNOWN "$skill" "$p"; status=2; continue; }
+  present="$(yq --front-matter=extract '.metadata | has("github-repo")' 2>/dev/null <<<"$body")" ||
+    {
+      emit_row UNKNOWN "$skill" "$p"
+      status=2
+      continue
+    }
   case "$present" in
-    false) owner="LOCAL" ;;
-    true)
-      kind="$(yq --front-matter=extract '.metadata.github-repo | tag' 2>/dev/null <<<"$body")" || kind=""
-      owner="$(yq --front-matter=extract '.metadata.github-repo' 2>/dev/null <<<"$body")" || owner=""
-      case "$kind" in
-        # A repository slug is a STRING. yq renders a scalar of any tag as text, so accepting
-        # !!int/!!float/!!bool would print `false` or `42` as though it were an owner and exit 0 —
-        # the same fail-open direction as an all-LOCAL listing, and harder to spot because the row
-        # looks well-formed. A non-string declaration is malformed, so it is UNKNOWN.
-        '!!str') ;;
-        *) owner="" ;;
-      esac
-      if [ -z "$owner" ] || [ "$owner" = null ]; then
-        emit_row UNKNOWN "$skill" "$p"; status=2; continue
-      fi
-      ;;
-    *) emit_row UNKNOWN "$skill" "$p"; status=2; continue ;;
+  false) owner="LOCAL" ;;
+  true)
+    kind="$(yq --front-matter=extract '.metadata.github-repo | tag' 2>/dev/null <<<"$body")" || kind=""
+    owner="$(yq --front-matter=extract '.metadata.github-repo' 2>/dev/null <<<"$body")" || owner=""
+    case "$kind" in
+    # A repository slug is a STRING. yq renders a scalar of any tag as text, so accepting
+    # !!int/!!float/!!bool would print `false` or `42` as though it were an owner and exit 0 —
+    # the same fail-open direction as an all-LOCAL listing, and harder to spot because the row
+    # looks well-formed. A non-string declaration is malformed, so it is UNKNOWN.
+    '!!str') ;;
+    *) owner="" ;;
+    esac
+    if [ -z "$owner" ] || [ "$owner" = null ]; then
+      emit_row UNKNOWN "$skill" "$p"
+      status=2
+      continue
+    fi
+    ;;
+  *)
+    emit_row UNKNOWN "$skill" "$p"
+    status=2
+    continue
+    ;;
   esac
   emit_row "$owner" "$skill" "$p"
 done < <(printf '%s\n' "$paths")
@@ -371,7 +451,6 @@ if [ -n "$ONLY_SKILL" ] && [ "$matched" -eq 0 ]; then
     die "no skill named '$ONLY_SKILL' under '$SCOPE_DESC' at $PIN"
   fi
 fi
-
 
 # A reviewed row the bundle no longer carries is STALE: the file must not outlive the bundle it
 # describes, or a skill re-bundled later under a changed upstream would inherit a row nobody

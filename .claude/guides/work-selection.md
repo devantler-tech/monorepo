@@ -266,7 +266,10 @@ governs the issue work that follows.) Two rules enforce that:
    it shows that exact item with a state that settles it. Unable to establish coverage means
    unverified. An unverified wait is repaired this run (a covering source found, the wait narrowed,
    or the item worked), never left standing as the reason for a skip. Record each check as one
-   comment on the Wait for issue, edited in place; the edit is what dates the check.
+   comment on the Wait for issue, edited in place. The edit is what dates the check. For a registered
+   kagent App, start with the Agentic Engineer disclosure and add one
+   `<!-- wait-check: <owner>/<repo>#<n> -->` line naming that same issue.
+   That receipt dates a Wait for issue. Maintainer asks and parked PRs use their existing records.
 
    🔴 **The label and the dependency are not coupled by anything, so check them.** A label never
    expires, so an issue labelled `blocked` with nothing open behind it is skipped by every lane for
@@ -332,7 +335,7 @@ put the fire out first (open a tracking issue only if it aids follow-up), then r
 [AGENTS.md](../../AGENTS.md#the-work-selection-ladder--one-ordering-checked-top-down-every-run) carries the ladder and a short form of each rung. These are the full rung definitions and the rules that refine them.
 
 | # | Rung | What it covers |
-|---|---|---|
+| --- | --- | --- |
 | **0** | **Live breakage** | CI red on `main`, a broken build or site, an urgent security fix. Preempts everything and is the one exception to capture-before-you-build. **A failing GitHub-*managed* run is NOT breakage** — identify the class by the **property, never by an enumerated path**: `event: dynamic` with a `path` under `dynamic/`, meaning **no workflow file exists in the repository** to fix and GitHub refuses to re-run it (`403`). That covers `dynamic/github-code-scanning/*` **and** `dynamic/dependabot/*` and whatever GitHub adds next; each is reported `GITHUB-MANAGED (NO-ACTION)` and never counts against `nothing_on_fire`. **Only the first failure of a streak** — a managed run still red (`failure`, `timed_out` or `startup_failure`) on the next run of `main` is ours to repair (the build, the scanning or dependency configuration, or moving off default setup) and IS actionable (see the surveyor; [`managed-run-streak.sh`](../scripts/managed-run-streak.sh) implements this judgement, and the survey calls it for every red managed run, [#3586](https://github.com/devantler-tech/monorepo/issues/3586)). |
 | **1** | **Finish started work — INCLUDING your own drafts** | Every actionable open PR in the portfolio, **draft and non-draft alike**, due post-merge verification and started issue — whoever authored it — driven to a terminal state or parked on a **named, live-verified** blocker. Exact `renovate[bot]`/`dependabot[bot]` dependency PRs may yield to healthy repository automation, but become actionable here as soon as live evidence shows that automation cannot carry the current head to merge (see *Merge policy*). An external branch is still never run locally (see *You own EVERY pull request in the portfolio*). Waiting work retains original clocks and remains unfinished WIP. |
 | **2** | **Critical obligations** | Verified security deadlines and critical defects, including a confirmed in-portfolio prerequisite under clause (g) and every `triage` or `draft` security advisory the advisory sweep reports (advance-work guide, *Security advisories*). Urgent security/live incidents preempt at rung 0; ordinary Security/Bug types do not establish urgency. |

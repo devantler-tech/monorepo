@@ -57,27 +57,31 @@
 #      The exit status is unchanged by either verdict.
 set -uo pipefail
 
-REPO_PATH="$1"; SLUG="$2"; MANIFEST="$3"; MODE="${4-apply}"; NAMESPACE="${5-claude}"
+REPO_PATH="$1"
+SLUG="$2"
+MANIFEST="$3"
+MODE="${4-apply}"
+NAMESPACE="${5-claude}"
 errors=0
 
 case "$MODE" in
-  apply|dry-run) ;;
-  *)
-    echo "$SLUG: ABORT — MODE must be 'apply' or 'dry-run' (got '$MODE')" >&2
-    exit 1
-    ;;
+apply | dry-run) ;;
+*)
+  echo "$SLUG: ABORT — MODE must be 'apply' or 'dry-run' (got '$MODE')" >&2
+  exit 1
+  ;;
 esac
 
 case "$NAMESPACE" in
-  claude) ;;
-  codex)
-    echo "$SLUG: ABORT — namespace 'codex' is owned by the Codex sibling; refusing to sweep it" >&2
-    exit 2
-    ;;
-  *)
-    echo "$SLUG: ABORT — unsupported namespace '$NAMESPACE' (this native adapter supports only claude)" >&2
-    exit 2
-    ;;
+claude) ;;
+codex)
+  echo "$SLUG: ABORT — namespace 'codex' is owned by the Codex sibling; refusing to sweep it" >&2
+  exit 2
+  ;;
+*)
+  echo "$SLUG: ABORT — unsupported namespace '$NAMESPACE' (this native adapter supports only claude)" >&2
+  exit 2
+  ;;
 esac
 
 PREFIX="claude"
@@ -176,22 +180,25 @@ github_nwo() {
   # every other scheme is left unverifiable, which apply mode already refuses.
   scan=$url_lc
   case "$scan" in
-    *://*)
-      case "${scan%%://*}" in
-        https|http|ssh|git) scan=${scan#*://} ;;
-        *) printf '%s' ""; return ;;
-      esac
+  *://*)
+    case "${scan%%://*}" in
+    https | http | ssh | git) scan=${scan#*://} ;;
+    *)
+      printf '%s' ""
+      return
       ;;
+    esac
+    ;;
   esac
 
   # Drop any userinfo BEFORE looking for the host. In "scheme://user:token@host/path"
   # the credential itself may contain "github.com", and a search for the first
   # occurrence would latch onto THAT — leaving the token inside the value this
   # script goes on to print in its mismatch message.
-  auth=${scan%%/*}                  # authority: up to the first path slash
+  auth=${scan%%/*} # authority: up to the first path slash
   rest=${scan#"$auth"}
   case "$auth" in
-    *@*) auth=${auth##*@} ;;        # keep only what follows the LAST '@'
+  *@*) auth=${auth##*@} ;; # keep only what follows the LAST '@'
   esac
   scan=$auth$rest
 
@@ -200,39 +207,39 @@ github_nwo() {
   # GitHub's, which a substring test would do.
   nwo=""
   case "$scan" in
-    github.com:*|github.com/*)
-      nwo=${scan#github.com}
-      case "$nwo" in
-        :*)
-          nwo=${nwo#:}
-          # After ':' this is EITHER an explicit port ("443/owner/repo") or the
-          # scp-style path ("owner/repo"). Only an all-digit first segment is a
-          # port; anything else is the owner and must be kept.
-          case "${nwo%%/*}" in
-            ''|*[!0-9]*) ;;
-            *) nwo=${nwo#*/} ;;
-          esac
-          ;;
-        /*) nwo=${nwo#/} ;;
-      esac
-      # A query or fragment can carry a CREDENTIAL (".../ksail.git?access_token=…").
-      # Left attached it also defeats the .git strip below, so the comparison fails
-      # and the mismatch message prints the token. Cut both before anything else.
-      nwo=${nwo%%\?*}
-      nwo=${nwo%%#*}
-      # Trailing slash BEFORE the .git suffix: ".../ksail.git/" must reduce to
-      # "devantler-tech/ksail", and stripping ".git" first would leave the slash.
-      nwo=${nwo%/}
-      nwo=${nwo%.git}
-      # A GitHub repository is exactly two path components. Anything else is a
-      # URL shape this parser does not understand, and guessing at it is how a
-      # stray suffix reaches the log — leave it unverifiable instead.
-      case "$nwo" in
-        */*/*|*/) nwo="" ;;
-        */*) ;;
-        *) nwo="" ;;
+  github.com:* | github.com/*)
+    nwo=${scan#github.com}
+    case "$nwo" in
+    :*)
+      nwo=${nwo#:}
+      # After ':' this is EITHER an explicit port ("443/owner/repo") or the
+      # scp-style path ("owner/repo"). Only an all-digit first segment is a
+      # port; anything else is the owner and must be kept.
+      case "${nwo%%/*}" in
+      '' | *[!0-9]*) ;;
+      *) nwo=${nwo#*/} ;;
       esac
       ;;
+    /*) nwo=${nwo#/} ;;
+    esac
+    # A query or fragment can carry a CREDENTIAL (".../ksail.git?access_token=…").
+    # Left attached it also defeats the .git strip below, so the comparison fails
+    # and the mismatch message prints the token. Cut both before anything else.
+    nwo=${nwo%%\?*}
+    nwo=${nwo%%#*}
+    # Trailing slash BEFORE the .git suffix: ".../ksail.git/" must reduce to
+    # "devantler-tech/ksail", and stripping ".git" first would leave the slash.
+    nwo=${nwo%/}
+    nwo=${nwo%.git}
+    # A GitHub repository is exactly two path components. Anything else is a
+    # URL shape this parser does not understand, and guessing at it is how a
+    # stray suffix reaches the log — leave it unverifiable instead.
+    case "$nwo" in
+    */*/* | */) nwo="" ;;
+    */*) ;;
+    *) nwo="" ;;
+    esac
+    ;;
   esac
   printf '%s' "$nwo"
 }
@@ -247,7 +254,8 @@ slug_lc=$(printf 'devantler-tech/%s' "$SLUG" | tr '[:upper:]' '[:lower:]')
 # With neither configured, git returns the fetch url here, so this degrades to
 # the same single check.
 check_remote_identity() {
-  _kind="$1"; _url="$2"
+  _kind="$1"
+  _url="$2"
   _nwo=$(github_nwo "$_url")
   if [ -n "$_nwo" ]; then
     if [ "$_nwo" != "$slug_lc" ]; then
@@ -311,19 +319,21 @@ REMOTE_ENDPOINT="origin"
 # with none matching the push uses the insteadOf-rewritten fetch URL. There is no
 # plumbing command that reports this for a bare URL, so it is resolved here.
 fallback_push_url() {
-  _pu_url="$1"; _pu_best=""; _pu_len=0
+  _pu_url="$1"
+  _pu_best=""
+  _pu_len=0
   while IFS= read -r -d '' _pu_entry; do
     _pu_key=${_pu_entry%%$'\n'*}
     _pu_prefix=${_pu_entry#*$'\n'}
     _pu_base=${_pu_key#url.}
     _pu_base=${_pu_base%.pushinsteadof}
     case "$_pu_url" in
-      "$_pu_prefix"*)
-        if [ "${#_pu_prefix}" -gt "$_pu_len" ]; then
-          _pu_len=${#_pu_prefix}
-          _pu_best="$_pu_base${_pu_url#"$_pu_prefix"}"
-        fi
-        ;;
+    "$_pu_prefix"*)
+      if [ "${#_pu_prefix}" -gt "$_pu_len" ]; then
+        _pu_len=${#_pu_prefix}
+        _pu_best="$_pu_base${_pu_url#"$_pu_prefix"}"
+      fi
+      ;;
     esac
   done < <(git config -z --get-regexp '^url\..*\.pushinsteadof$' 2>/dev/null)
   if [ -n "$_pu_best" ]; then printf '%s' "$_pu_best"; else printf '%s' "$2"; fi
@@ -393,10 +403,14 @@ return_to_default() {
     git checkout "$DEFAULT" -q 2>/dev/null
     local now
     now=$(git branch --show-current 2>/dev/null)
-    if [ "$now" = "$DEFAULT" ]; then sw="-> $DEFAULT";
+    if [ "$now" = "$DEFAULT" ]; then
+      sw="-> $DEFAULT"
     elif default_checked_out_somewhere; then
       sw="$DEFAULT held by another worktree — left on '${now:-detached}'"
-    else sw="FAILED to reach $DEFAULT (on '${now:-detached}')"; errors=$((errors+1)); fi
+    else
+      sw="FAILED to reach $DEFAULT (on '${now:-detached}')"
+      errors=$((errors + 1))
+    fi
   else sw="already on $DEFAULT"; fi
 }
 sw=""
@@ -481,19 +495,23 @@ gh_failure_reason() { # <stderr-file>
     err="${err%%"$slug_lc"*}${err#*"$slug_lc"}"
   done
   case "$err" in
-    # Before "not found": bash reports a missing gh as "gh: command not found",
-    # which would otherwise read as a missing repository.
-    *"command not found"*)
-      echo "gh CLI not found on PATH (install gh or fix PATH; a retry will not help)" ;;
-    *"rate limit"*|*"abuse detection"*|*"http 429"*|*"http 5"[0-9][0-9]*|*"timeout"*|*"timed out"*|*"context deadline exceeded"*|*"error connecting"*|*"connection reset"*|*"connection refused"*|*"dial tcp"*|*"tls handshake"*|*"no such host"*|*"unexpected eof"*|*": eof"*)
-      echo "transient API or transport failure (retryable)" ;;
-    *"could not resolve to a repository"*|*"http 404"*|*"not found"*)
-      # GitHub answers the same way for a missing repository and for one these
-      # credentials cannot see, so the class names both.
-      echo "repository not found or not visible to these credentials (check the slug; a retry will not help)" ;;
-    *"http 401"*|*"bad credentials"*|*"authentication"*|*"gh auth login"*|*"http 403"*|*"resource not accessible"*)
-      echo "authentication failed or access denied (fix credentials; a retry will not help)" ;;
-    *) echo "unclassified failure (see the gh output below)" ;;
+  # Before "not found": bash reports a missing gh as "gh: command not found",
+  # which would otherwise read as a missing repository.
+  *"command not found"*)
+    echo "gh CLI not found on PATH (install gh or fix PATH; a retry will not help)"
+    ;;
+  *"rate limit"* | *"abuse detection"* | *"http 429"* | *"http 5"[0-9][0-9]* | *"timeout"* | *"timed out"* | *"context deadline exceeded"* | *"error connecting"* | *"connection reset"* | *"connection refused"* | *"dial tcp"* | *"tls handshake"* | *"no such host"* | *"unexpected eof"* | *": eof"*)
+    echo "transient API or transport failure (retryable)"
+    ;;
+  *"could not resolve to a repository"* | *"http 404"* | *"not found"*)
+    # GitHub answers the same way for a missing repository and for one these
+    # credentials cannot see, so the class names both.
+    echo "repository not found or not visible to these credentials (check the slug; a retry will not help)"
+    ;;
+  *"http 401"* | *"bad credentials"* | *"authentication"* | *"gh auth login"* | *"http 403"* | *"resource not accessible"*)
+    echo "authentication failed or access denied (fix credentials; a retry will not help)"
+    ;;
+  *) echo "unclassified failure (see the gh output below)" ;;
   esac
 }
 
@@ -511,7 +529,7 @@ fetch_open_heads() {
   local out errf
   errf=$(mktemp)
   if ! out=$(gh pr list --repo "devantler-tech/$SLUG" --state open --limit 300 \
-      --json headRefName --jq '.[].headRefName' 2>"$errf"); then
+    --json headRefName --jq '.[].headRefName' 2>"$errf"); then
     abort_gh_query "open-PR query" "$errf" "keep-set cannot be trusted"
   fi
   rm -f "$errf"
@@ -519,7 +537,9 @@ fetch_open_heads() {
 }
 
 # --- KEEP set -------------------------------------------------------------
-keep=$(mktemp); prs=$(mktemp); keep2=$(mktemp)
+keep=$(mktemp)
+prs=$(mktemp)
+keep2=$(mktemp)
 trap on_exit EXIT
 # Capture the worktree enumeration SEPARATELY and ABORT on failure: the REMOTE
 # delete loop trusts this one snapshot for its worktree KEEP rule (the local loop
@@ -543,8 +563,8 @@ fi
 # results yields "no evidence" => KEEP/candidate, never a deletion.
 prs_err=$(mktemp)
 if ! gh pr list --repo "devantler-tech/$SLUG" --state all --limit 1000 \
-    --json headRefName,state,headRefOid,headRepositoryOwner \
-    --jq '.[]|select(.headRepositoryOwner.login=="devantler-tech")|"\(.headRefName)\t\(.state)\t\(.headRefOid)"' 2>"$prs_err" >"$prs"; then
+  --json headRefName,state,headRefOid,headRepositoryOwner \
+  --jq '.[]|select(.headRepositoryOwner.login=="devantler-tech")|"\(.headRefName)\t\(.state)\t\(.headRefOid)"' 2>"$prs_err" >"$prs"; then
   abort_gh_query "PR-state query" "$prs_err" "remote evidence unavailable"
 fi
 rm -f "$prs_err"
@@ -598,29 +618,58 @@ holds_no_work() {
 }
 pr_evidence() { awk -F'\t' -v b="$1" '$1==b{print $2 "\t" $3; exit}' "$prs"; }
 
-l_del=0; r_del=0; l_keep=0; r_keep=0; candidates=0; r_rej=0
+l_del=0
+r_del=0
+l_keep=0
+r_keep=0
+candidates=0
+r_rej=0
 # Why each kept branch was kept (monorepo#3293). `keep` alone cannot tell a branch that is in
 # use from one that is spent yet may not be deleted, so a sweep that can never converge printed
 # the same `-0` as one with nothing to do. These counters change no decision.
-l_inuse=0; l_session=0; l_unpushed=0; l_unver=0; l_rej=0
-r_inuse=0; r_session=0; r_nopr=0; r_moved=0; r_unver=0
+l_inuse=0
+l_session=0
+l_unpushed=0
+l_unver=0
+l_rej=0
+r_inuse=0
+r_session=0
+r_nopr=0
+r_moved=0
+r_unver=0
 
 # --- LOCAL (claude only) --------------------------------------------------
 if [ "$NAMESPACE" = "claude" ]; then
   while IFS= read -r b; do
     [ -z "$b" ] && continue
-    if is_kept "$b"; then l_inuse=$((l_inuse+1)); l_keep=$((l_keep+1)); continue; fi
-    if is_interactive_slug "$b" && ! holds_no_work "$b"; then l_session=$((l_session+1)); l_keep=$((l_keep+1)); continue; fi
-    sha=$(git rev-parse "$b" 2>/dev/null) || { l_unver=$((l_unver+1)); continue; }
+    if is_kept "$b"; then
+      l_inuse=$((l_inuse + 1))
+      l_keep=$((l_keep + 1))
+      continue
+    fi
+    if is_interactive_slug "$b" && ! holds_no_work "$b"; then
+      l_session=$((l_session + 1))
+      l_keep=$((l_keep + 1))
+      continue
+    fi
+    sha=$(git rev-parse "$b" 2>/dev/null) || {
+      l_unver=$((l_unver + 1))
+      continue
+    }
     # Never lose unpushed work: delete only when the tip is reachable from SOME
     # remote ref, OR a MERGED/CLOSED PR accounts for this exact sha (a
     # squash-merged branch whose remote ref was already pruned is reachable
     # from nothing, yet its work is safely in the PR record). Otherwise keep as
     # a candidate.
-    ev=$(pr_evidence "$b"); st="${ev%%$'\t'*}"; ev_sha="${ev#*$'\t'}"
+    ev=$(pr_evidence "$b")
+    st="${ev%%$'\t'*}"
+    ev_sha="${ev#*$'\t'}"
     if [ -z "$(git branch -r --contains "$sha" 2>/dev/null | head -1)" ] &&
-       { [ "$st" != "MERGED" ] && [ "$st" != "CLOSED" ] || [ "$ev_sha" != "$sha" ]; }; then
-      l_unpushed=$((l_unpushed+1)); candidates=$((candidates+1)); l_keep=$((l_keep+1)); continue
+      { [ "$st" != "MERGED" ] && [ "$st" != "CLOSED" ] || [ "$ev_sha" != "$sha" ]; }; then
+      l_unpushed=$((l_unpushed + 1))
+      candidates=$((candidates + 1))
+      l_keep=$((l_keep + 1))
+      continue
     fi
     if [ "$MODE" = "apply" ]; then
       # Record BEFORE delete (and only in apply): dry-run must leave the
@@ -636,7 +685,10 @@ if [ "$NAMESPACE" = "claude" ]; then
       # leaving that worktree on a dangling/unborn HEAD.
       if ! wt_list=$(git worktree list --porcelain 2>/dev/null); then
         echo "$SLUG: keep '$b' — worktree enumeration failed; refusing to delete (fail-closed)" >&2
-        l_unver=$((l_unver+1)); l_keep=$((l_keep+1)); errors=$((errors+1)); continue
+        l_unver=$((l_unver + 1))
+        l_keep=$((l_keep + 1))
+        errors=$((errors + 1))
+        continue
       fi
       # Feed grep directly instead of through a pipe. This script runs under
       # `pipefail`, and `grep -Fxq` exits at the first match — so with a pipe the
@@ -648,13 +700,20 @@ if [ "$NAMESPACE" = "claude" ]; then
       # not fix such a case by dropping pipefail (monorepo#2674).
       if grep -Fxq "branch refs/heads/$b" <<<"$wt_list"; then
         echo "$SLUG: keep '$b' — checked out by a worktree since the snapshot" >&2
-        l_inuse=$((l_inuse+1)); l_keep=$((l_keep+1)); continue
+        l_inuse=$((l_inuse + 1))
+        l_keep=$((l_keep + 1))
+        continue
       fi
       # CAS delete: update-ref -d with the expected old value refuses if a
       # concurrent session re-pointed the ref after evidence-gathering.
-      if git update-ref -d "refs/heads/$b" "$sha" >/dev/null 2>&1; then l_del=$((l_del+1));
-      else echo "$SLUG: WARN — local delete of '$b' rejected (ref moved) or failed" >&2; l_rej=$((l_rej+1)); errors=$((errors+1)); fi
-    else l_del=$((l_del+1)); fi
+      if git update-ref -d "refs/heads/$b" "$sha" >/dev/null 2>&1; then
+        l_del=$((l_del + 1))
+      else
+        echo "$SLUG: WARN — local delete of '$b' rejected (ref moved) or failed" >&2
+        l_rej=$((l_rej + 1))
+        errors=$((errors + 1))
+      fi
+    else l_del=$((l_del + 1)); fi
   done < <(git branch --list "${PREFIX}/*" --format='%(refname:short)')
 fi
 
@@ -667,19 +726,38 @@ re_kept() { grep -Fxq "$1" "$keep2" || grep -Fxq "$1" "$keep"; }
 while IFS= read -r rb; do
   b="${rb#origin/}"
   [ -z "$b" ] && continue
-  if re_kept "$b"; then r_inuse=$((r_inuse+1)); r_keep=$((r_keep+1)); continue; fi
-  if is_interactive_slug "$b"; then r_session=$((r_session+1)); r_keep=$((r_keep+1)); continue; fi
-  sha=$(git rev-parse "$rb" 2>/dev/null) || { r_unver=$((r_unver+1)); r_keep=$((r_keep+1)); continue; }
-  ev=$(pr_evidence "$b"); st="${ev%%$'\t'*}"; ev_sha="${ev#*$'\t'}"
+  if re_kept "$b"; then
+    r_inuse=$((r_inuse + 1))
+    r_keep=$((r_keep + 1))
+    continue
+  fi
+  if is_interactive_slug "$b"; then
+    r_session=$((r_session + 1))
+    r_keep=$((r_keep + 1))
+    continue
+  fi
+  sha=$(git rev-parse "$rb" 2>/dev/null) || {
+    r_unver=$((r_unver + 1))
+    r_keep=$((r_keep + 1))
+    continue
+  }
+  ev=$(pr_evidence "$b")
+  st="${ev%%$'\t'*}"
+  ev_sha="${ev#*$'\t'}"
   if [ "$st" != "MERGED" ] && [ "$st" != "CLOSED" ]; then
     # No PR evidence. Commit age is NOT push age — a recent push of old commits
     # would look stale — so no-PR branches are candidates to REPORT, never delete.
-    r_nopr=$((r_nopr+1)); candidates=$((candidates+1)); r_keep=$((r_keep+1)); continue
+    r_nopr=$((r_nopr + 1))
+    candidates=$((candidates + 1))
+    r_keep=$((r_keep + 1))
+    continue
   fi
   if [ "$ev_sha" != "$sha" ]; then
     # The PR evidence belongs to an older incarnation of this branch name; the
     # current ref carries commits no PR accounts for. Keep it.
-    r_moved=$((r_moved+1)); r_keep=$((r_keep+1)); continue
+    r_moved=$((r_moved + 1))
+    r_keep=$((r_keep + 1))
+    continue
   fi
   if [ "$MODE" = "apply" ]; then
     # Record BEFORE delete (and only in apply): dry-run must leave the
@@ -697,20 +775,22 @@ while IFS= read -r rb; do
       echo "$SLUG: keep '$b' — open-PR recheck non-empty or failed" >&2
       # A non-zero answer is an open PR. An EMPTY one is a failed query: the branch is kept,
       # but nothing showed it is in use, so it must not read as a finished sweep.
-      if [ -n "$open_now" ]; then r_inuse=$((r_inuse+1)); else r_unver=$((r_unver+1)); fi
-      r_keep=$((r_keep+1)); continue
+      if [ -n "$open_now" ]; then r_inuse=$((r_inuse + 1)); else r_unver=$((r_unver + 1)); fi
+      r_keep=$((r_keep + 1))
+      continue
     fi
     # CAS delete: rejected if the remote ref moved off the evidence SHA.
     # $REMOTE_ENDPOINT is "origin" unless the fetch had to fall back, in which case
     # pushing to "origin" would fail on the same dead transport. The lease pins an
     # explicit SHA, so it does not depend on remote-tracking refs either way.
     if git push --force-with-lease="refs/heads/$b:$sha" "$REMOTE_ENDPOINT" ":refs/heads/$b" >/dev/null 2>&1; then
-      r_del=$((r_del+1))
+      r_del=$((r_del + 1))
     else
       echo "$SLUG: WARN — remote delete of '$b' rejected (ref moved or push failed); kept" >&2
-      r_rej=$((r_rej+1)); r_keep=$((r_keep+1))
+      r_rej=$((r_rej + 1))
+      r_keep=$((r_keep + 1))
     fi
-  else r_del=$((r_del+1)); fi
+  else r_del=$((r_del + 1)); fi
 done < <(git branch -r --list "origin/${PREFIX}/*" --format='%(refname:short)')
 
 printf '%-24s ns=%-6s local: -%-4s keep %-3s | remote: -%-3s keep %-3s rej %-2s cand %-3s | %s\n' \

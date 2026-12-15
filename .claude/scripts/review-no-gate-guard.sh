@@ -108,26 +108,26 @@ unknown() {
 repo="" pr="" head="" provider="" round="" input=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --repo | --pr | --head | --provider | --round-start | --input)
-      [ "$#" -ge 2 ] || usage "$1 needs a value"
-      case "$1" in
-        --repo) repo="$2" ;;
-        --pr) pr="$2" ;;
-        --head) head="$2" ;;
-        --provider) provider="$2" ;;
-        --round-start) round="$2" ;;
-        --input) input="$2" ;;
-      esac
-      shift 2
-      ;;
-    *) usage "unknown argument: $1" ;;
+  --repo | --pr | --head | --provider | --round-start | --input)
+    [ "$#" -ge 2 ] || usage "$1 needs a value"
+    case "$1" in
+    --repo) repo="$2" ;;
+    --pr) pr="$2" ;;
+    --head) head="$2" ;;
+    --provider) provider="$2" ;;
+    --round-start) round="$2" ;;
+    --input) input="$2" ;;
+    esac
+    shift 2
+    ;;
+  *) usage "unknown argument: $1" ;;
   esac
 done
 
 [[ "$head" =~ ^[0-9a-f]{40}$ ]] || usage "--head must be a full 40-character lowercase sha"
 case "$provider" in
-  cr | codex | bugbot) ;;
-  *) usage "--provider must be cr, codex or bugbot" ;;
+cr | codex | bugbot) ;;
+*) usage "--provider must be cr, codex or bugbot" ;;
 esac
 [ -z "$round" ] || [[ "$round" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] ||
   usage "--round-start must be a UTC time like 2026-09-06T02:31:02Z"
@@ -145,8 +145,8 @@ command -v jq >/dev/null 2>&1 || unknown "jq is required"
 # the comments, so a round start needs them on every lane.
 need_reviews=0 need_comments=0 need_checks=0
 case "$provider" in
-  cr | codex) need_reviews=1 need_comments=1 ;;
-  bugbot) need_checks=1 ;;
+cr | codex) need_reviews=1 need_comments=1 ;;
+bugbot) need_checks=1 ;;
 esac
 [ -z "$round" ] || need_comments=1
 reviews="" comments="" checks=""
@@ -271,17 +271,17 @@ judge() {
 }
 
 case "$provider" in
-  cr)
-    # Candidates carry their position in the list, so the object judged is the object selected.
-    candidates="$(scan '
+cr)
+  # Candidates carry their position in the list, so the object judged is the object selected.
+  candidates="$(scan '
       to_entries[] | .key as $i | .value
       | select(.user.login == "coderabbitai[bot]" and .commit_id == $head)
       | (.submitted_at | at) as $t | select($t | in_round)
       | ["review", $i, .id, $t, "bound", (.state // "-")] | @tsv' <<<"$reviews")" ||
-      unknown "cannot scan the reviews"
-    # A reply is a candidate when it names this head, or follows the authenticated request for it.
-    # The two comment shapes are tested independently: one comment can quote the other marker.
-    more="$(scan '
+    unknown "cannot scan the reviews"
+  # A reply is a candidate when it names this head, or follows the authenticated request for it.
+  # The two comment shapes are tested independently: one comment can quote the other marker.
+  more="$(scan '
       to_entries[] | .key as $i | .value | select(.user.login == "coderabbitai[bot]")
       | (if body | contains("<!-- This is an auto-generated reply by CodeRabbit -->") then
            (.created_at | at) as $t | select($t | in_round)
@@ -294,56 +294,56 @@ case "$provider" in
            | ["summary", $i, .id, $t, "bound", "-"]
          else empty end)
       | @tsv' <<<"$comments")" || unknown "cannot scan the comments"
-    while IFS=$'\t' read -r kind index id at bind state; do
-      [ -n "$kind" ] || continue
-      if ! [[ "$index" =~ ^[0-9]+$ && "$id" =~ ^[0-9]+$ ]]; then unknown "an artifact carries no numeric id"; fi
-      case "$kind" in
-        review)
-          payload="$(jq -c --arg head "$head" --argjson i "$index" \
-            '.[$i] | {head: $head, author: .user.login, commit_id, body: (.body // "")}' <<<"$reviews")" ||
-            unknown "cannot read review $id"
-          verdict="$(judge coderabbit-review-verdict.sh "$payload")" || unknown "cannot judge review $id"
-          case "$verdict" in
-            GREEN) record "$at" "$id" GREEN review ;;
-            FINDINGS\ *) record "$at" "$id" FINDINGS review ;;
-            # An identified review whose finding count cannot be trusted is still a review.
-            "NONE unbalanced-sections" | "NONE hidden-finding-sections") record "$at" "$id" UNJUDGED review ;;
-            # An approval or a change request CodeRabbit submitted at this head is its verdict,
-            # whatever the body holds.
-            *) case "$state" in APPROVED | CHANGES_REQUESTED) record "$at" "$id" UNJUDGED review ;; esac ;;
-          esac
-          ;;
-        comment)
-          payload="$(jq -c --arg head "$head" --argjson i "$index" \
-            '.[$i] | {head: $head, author: .user.login, body: (.body // "")}' <<<"$comments")" ||
-            unknown "cannot read comment $id"
-          verdict="$(judge coderabbit-comment-verdict.sh "$payload")" || unknown "cannot judge comment $id"
-          case "$verdict" in
-            # A verdict reply names its commit, so the helper has already bound it to the head.
-            GREEN) record "$at" "$id" GREEN comment ;;
-            # A finding reply names no commit: only the request for this head can tie it here.
-            FINDINGS\ *) [ "$bind" != bound ] || record "$at" "$id" FINDINGS comment ;;
-          esac
-          ;;
-        summary)
-          payload="$(jq -c --arg head "$head" --argjson i "$index" \
-            '.[$i] | {head: $head, body: (.body // "")}' <<<"$comments")" || unknown "cannot read comment $id"
-          verdict="$(judge coderabbit-summary-verdict.sh "$payload")" || unknown "cannot judge summary $id"
-          # Only GREEN is bound to the head (its range ends there). The findings a summary counts
-          # belong to the review object, which is read above.
-          [ "$verdict" != GREEN ] || record "$at" "$id" GREEN summary
-          ;;
+  while IFS=$'\t' read -r kind index id at bind state; do
+    [ -n "$kind" ] || continue
+    if ! [[ "$index" =~ ^[0-9]+$ && "$id" =~ ^[0-9]+$ ]]; then unknown "an artifact carries no numeric id"; fi
+    case "$kind" in
+    review)
+      payload="$(jq -c --arg head "$head" --argjson i "$index" \
+        '.[$i] | {head: $head, author: .user.login, commit_id, body: (.body // "")}' <<<"$reviews")" ||
+        unknown "cannot read review $id"
+      verdict="$(judge coderabbit-review-verdict.sh "$payload")" || unknown "cannot judge review $id"
+      case "$verdict" in
+      GREEN) record "$at" "$id" GREEN review ;;
+      FINDINGS\ *) record "$at" "$id" FINDINGS review ;;
+      # An identified review whose finding count cannot be trusted is still a review.
+      "NONE unbalanced-sections" | "NONE hidden-finding-sections") record "$at" "$id" UNJUDGED review ;;
+      # An approval or a change request CodeRabbit submitted at this head is its verdict,
+      # whatever the body holds.
+      *) case "$state" in APPROVED | CHANGES_REQUESTED) record "$at" "$id" UNJUDGED review ;; esac ;;
       esac
-    done <<<"${candidates}"$'\n'"${more}"
-    ;;
-  codex)
-    lines="$(scan '
+      ;;
+    comment)
+      payload="$(jq -c --arg head "$head" --argjson i "$index" \
+        '.[$i] | {head: $head, author: .user.login, body: (.body // "")}' <<<"$comments")" ||
+        unknown "cannot read comment $id"
+      verdict="$(judge coderabbit-comment-verdict.sh "$payload")" || unknown "cannot judge comment $id"
+      case "$verdict" in
+      # A verdict reply names its commit, so the helper has already bound it to the head.
+      GREEN) record "$at" "$id" GREEN comment ;;
+      # A finding reply names no commit: only the request for this head can tie it here.
+      FINDINGS\ *) [ "$bind" != bound ] || record "$at" "$id" FINDINGS comment ;;
+      esac
+      ;;
+    summary)
+      payload="$(jq -c --arg head "$head" --argjson i "$index" \
+        '.[$i] | {head: $head, body: (.body // "")}' <<<"$comments")" || unknown "cannot read comment $id"
+      verdict="$(judge coderabbit-summary-verdict.sh "$payload")" || unknown "cannot judge summary $id"
+      # Only GREEN is bound to the head (its range ends there). The findings a summary counts
+      # belong to the review object, which is read above.
+      [ "$verdict" != GREEN ] || record "$at" "$id" GREEN summary
+      ;;
+    esac
+  done <<<"${candidates}"$'\n'"${more}"
+  ;;
+codex)
+  lines="$(scan '
       .[] | select(.user.login == "chatgpt-codex-connector[bot]" and .commit_id == $head)
       | (.submitted_at | at) as $t | select($t | in_round)
       | [$t, .id, "FINDINGS", "review"] | @tsv' <<<"$reviews")" || unknown "cannot scan the reviews"
-    # Both comment shapes are tested on every comment, and a finding outranks a clean pass: a
-    # finding can quote the clean-pass sentence.
-    more="$(scan '
+  # Both comment shapes are tested on every comment, and a finding outranks a clean pass: a
+  # finding can quote the clean-pass sentence.
+  more="$(scan '
       .[] | select(.user.login == "chatgpt-codex-connector[bot]")
       | (.created_at | at) as $t | select($t | in_round)
       # A finding names its commit only in its blob permalinks. One that names no commit fails
@@ -358,13 +358,13 @@ case "$provider" in
       | if $finding then [$t, .id, "FINDINGS", "comment"] | @tsv
         elif $clean then [$t, .id, "GREEN", "comment"] | @tsv
         else empty end' <<<"$comments")" || unknown "cannot scan the comments"
-    while IFS=$'\t' read -r at id verdict kind; do
-      [ -n "$at" ] || continue
-      record "$at" "$id" "$verdict" "$kind"
-    done <<<"${lines}"$'\n'"${more}"
-    ;;
-  bugbot)
-    lines="$(scan '
+  while IFS=$'\t' read -r at id verdict kind; do
+    [ -n "$at" ] || continue
+    record "$at" "$id" "$verdict" "$kind"
+  done <<<"${lines}"$'\n'"${more}"
+  ;;
+bugbot)
+  lines="$(scan '
       .[] | select(.app.slug == "cursor" and ((.name // "") | test("bugbot"; "i"))
           and (.head_sha // $head) == $head)
       # A run that has not completed is an accepted request with no answer yet. It has no time, and
@@ -381,18 +381,21 @@ case "$provider" in
             # Every other completed run is a shape nobody has measured: read it by hand.
             else [$t, .id, "UNJUDGED", "check"] | @tsv end
         end' <<<"$checks")" || unknown "cannot scan the check-runs"
-    running=""
-    while IFS=$'\t' read -r at id verdict kind; do
-      [ -n "$id" ] || continue
-      if [ "$verdict" = RUNNING ]; then running="$id"; continue; fi
-      record "$at" "$id" "$verdict" "$kind"
-    done <<<"$lines"
-    # A delivered review governs whatever a later run is doing. With none, a run still going
-    # may yet deliver one, so nothing is shown either way.
-    if [ -z "$found" ] && [ -n "$running" ]; then
-      unknown "Bugbot check-run $running at $head has not completed: read again once it has"
+  running=""
+  while IFS=$'\t' read -r at id verdict kind; do
+    [ -n "$id" ] || continue
+    if [ "$verdict" = RUNNING ]; then
+      running="$id"
+      continue
     fi
-    ;;
+    record "$at" "$id" "$verdict" "$kind"
+  done <<<"$lines"
+  # A delivered review governs whatever a later run is doing. With none, a run still going
+  # may yet deliver one, so nothing is shown either way.
+  if [ -z "$found" ] && [ -n "$running" ]; then
+    unknown "Bugbot check-run $running at $head has not completed: read again once it has"
+  fi
+  ;;
 esac
 
 if [ -n "$found" ]; then

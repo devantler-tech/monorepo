@@ -20,17 +20,17 @@ or weaken an entry on its own, and never infer a change from a metric.
 
 ## Protected
 
-| # | Outcome | Why it is here |
-|---|---|---|
-| 1 | **The platform stays up without babysitting.** Node loss, a bad deploy or a restart is a non-event, not a pager. | This is the entire point of the platform. Redundancy that looks "idle" is what buys it. |
-| 2 | **Data is recoverable.** Backups run, are retained, and are restorable — including the personal apps. | Its value is realised exactly once, on the worst day. Never judge it by utilisation. |
-| 3 | **Everything is reachable at its own name, over HTTPS, from anywhere.** | Domains, DNS, certificates, ingress and the load balancer are lifestyle, not overhead. |
-| 4 | **The household finance app keeps working, privately, with bank sync intact.** | It is how the maintainer runs his actual life. Ironically the single thing this agent must never economise on. |
-| 5 | **The deployed personal and client sites stay live and fast** — the wedding app, the coaching site, and anything else serving real people. | Other people depend on these. Their cost is negligible; their breakage is not. |
-| 6 | **The maintainer can see what the platform is doing** — dashboards, logs, traces, alerts. | Observability is what makes the platform *owned* rather than *hoped at*. A rarely-opened dashboard is not waste. |
-| 7 | **Security posture holds.** Policy enforcement, scanning, secret management and admission control stay on. | A saving bought by turning off a control is a loan against a bad day. |
-| 8 | **The agent fleet keeps working** — enough model and review capacity that the engineers are not blocked. | Capacity here converts directly into shipped work. Starving it to save money is a false economy, and has already blocked a PR once. |
-| 9 | **Experimentation stays possible.** Headroom to try a new tool or spin something up without a budget conversation. | A platform you cannot play on stops being interesting, and this one exists partly to be interesting. |
+| # | Outcome                                                                                                                                    | Why it is here                                                                                                                      |
+|---|--------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------|
+| 1 | **The platform stays up without babysitting.** Node loss, a bad deploy or a restart is a non-event, not a pager.                           | This is the entire point of the platform. Redundancy that looks "idle" is what buys it.                                             |
+| 2 | **Data is recoverable.** Backups run, are retained, and are restorable — including the personal apps.                                      | Its value is realised exactly once, on the worst day. Never judge it by utilisation.                                                |
+| 3 | **Everything is reachable at its own name, over HTTPS, from anywhere.**                                                                    | Domains, DNS, certificates, ingress and the load balancer are lifestyle, not overhead.                                              |
+| 4 | **The household finance app keeps working, privately, with bank sync intact.**                                                             | It is how the maintainer runs his actual life. Ironically the single thing this agent must never economise on.                      |
+| 5 | **The deployed personal and client sites stay live and fast** — the wedding app, the coaching site, and anything else serving real people. | Other people depend on these. Their cost is negligible; their breakage is not.                                                      |
+| 6 | **The maintainer can see what the platform is doing** — dashboards, logs, traces, alerts.                                                  | Observability is what makes the platform *owned* rather than *hoped at*. A rarely-opened dashboard is not waste.                    |
+| 7 | **Security posture holds.** Policy enforcement, scanning, secret management and admission control stay on.                                 | A saving bought by turning off a control is a loan against a bad day.                                                               |
+| 8 | **The agent fleet keeps working** — enough model and review capacity that the engineers are not blocked.                                   | Capacity here converts directly into shipped work. Starving it to save money is a false economy, and has already blocked a PR once. |
+| 9 | **Experimentation stays possible.** Headroom to try a new tool or spin something up without a budget conversation.                         | A platform you cannot play on stops being interesting, and this one exists partly to be interesting.                                |
 
 ---
 

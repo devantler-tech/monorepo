@@ -10,12 +10,12 @@ definition this deployment loads (monorepo#3180). The plugin's `portfolio-survey
 target, not what runs. The overlay stays required until digest parity lands (follow-up on
 `agent-plugins`).
 
-| Measure | Local (monorepo) | Plugin (`agentic-engineering` v2.0.0) |
-|---|---|---|
-| Path | `.claude/agents/portfolio-surveyor.md` | `plugins/agentic-engineering/agents/portfolio-surveyor.agent.md` |
-| Lines (approx.) | 526 | ~generic role (local overlay still authoritative for digest shape) |
-| Portfolio scope | Hard-coded `devantler-tech` org search | **Portfolio map** contract section |
-| Trust logins | Concrete `devantler` / bot list in prose | **Trust gate** contract section |
+| Measure         | Local (monorepo)                         | Plugin (`agentic-engineering` v2.0.0)                              |
+|-----------------|------------------------------------------|--------------------------------------------------------------------|
+| Path            | `.claude/agents/portfolio-surveyor.md`   | `plugins/agentic-engineering/agents/portfolio-surveyor.agent.md`   |
+| Lines (approx.) | 526                                      | ~generic role (local overlay still authoritative for digest shape) |
+| Portfolio scope | Hard-coded `devantler-tech` org search   | **Portfolio map** contract section                                 |
+| Trust logins    | Concrete `devantler` / bot list in prose | **Trust gate** contract section                                    |
 
 ## Differences that are deployment-specific (belong in `AGENTS.md`)
 

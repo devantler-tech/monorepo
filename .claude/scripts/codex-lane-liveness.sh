@@ -138,19 +138,66 @@ die_unknown() {
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --help|-h) usage; exit 0 ;;
-    --store) [ "$#" -ge 2 ] || die_unknown "--store needs a value"; [ -n "$2" ] || die_unknown "--store needs a non-empty value"; STORE="$2"; shift 2 ;;
-    --resolve-store) RESOLVE_ONLY=1; shift ;;
-    --sessions) [ "$#" -ge 2 ] || die_unknown "--sessions needs a value"; SESSIONS="$2"; shift 2 ;;
-    --archived-sessions) [ "$#" -ge 2 ] || die_unknown "--archived-sessions needs a value"; ARCHIVED_SESSIONS="$2"; shift 2 ;;
-    --automation) [ "$#" -ge 2 ] || die_unknown "--automation needs a value"; AUTOMATION="$2"; AUTOMATION_SET=1; shift 2 ;;
-    --grace-seconds) [ "$#" -ge 2 ] || die_unknown "--grace-seconds needs a value"; GRACE_SECONDS="$2"; shift 2 ;;
-    --stub-seconds) [ "$#" -ge 2 ] || die_unknown "--stub-seconds needs a value"; STUB_SECONDS="$2"; shift 2 ;;
-    --preflight-seconds) [ "$#" -ge 2 ] || die_unknown "--preflight-seconds needs a value"; PREFLIGHT_SECONDS="$2"; shift 2 ;;
-    --consecutive) [ "$#" -ge 2 ] || die_unknown "--consecutive needs a value"; CONSECUTIVE="$2"; shift 2 ;;
-    --now-ms) [ "$#" -ge 2 ] || die_unknown "--now-ms needs a value"; NOW_MS="$2"; shift 2 ;;
-    --quiet) QUIET=1; shift ;;
-    *) die_unknown "unrecognised argument: $1" ;;
+  --help | -h)
+    usage
+    exit 0
+    ;;
+  --store)
+    [ "$#" -ge 2 ] || die_unknown "--store needs a value"
+    [ -n "$2" ] || die_unknown "--store needs a non-empty value"
+    STORE="$2"
+    shift 2
+    ;;
+  --resolve-store)
+    RESOLVE_ONLY=1
+    shift
+    ;;
+  --sessions)
+    [ "$#" -ge 2 ] || die_unknown "--sessions needs a value"
+    SESSIONS="$2"
+    shift 2
+    ;;
+  --archived-sessions)
+    [ "$#" -ge 2 ] || die_unknown "--archived-sessions needs a value"
+    ARCHIVED_SESSIONS="$2"
+    shift 2
+    ;;
+  --automation)
+    [ "$#" -ge 2 ] || die_unknown "--automation needs a value"
+    AUTOMATION="$2"
+    AUTOMATION_SET=1
+    shift 2
+    ;;
+  --grace-seconds)
+    [ "$#" -ge 2 ] || die_unknown "--grace-seconds needs a value"
+    GRACE_SECONDS="$2"
+    shift 2
+    ;;
+  --stub-seconds)
+    [ "$#" -ge 2 ] || die_unknown "--stub-seconds needs a value"
+    STUB_SECONDS="$2"
+    shift 2
+    ;;
+  --preflight-seconds)
+    [ "$#" -ge 2 ] || die_unknown "--preflight-seconds needs a value"
+    PREFLIGHT_SECONDS="$2"
+    shift 2
+    ;;
+  --consecutive)
+    [ "$#" -ge 2 ] || die_unknown "--consecutive needs a value"
+    CONSECUTIVE="$2"
+    shift 2
+    ;;
+  --now-ms)
+    [ "$#" -ge 2 ] || die_unknown "--now-ms needs a value"
+    NOW_MS="$2"
+    shift 2
+    ;;
+  --quiet)
+    QUIET=1
+    shift
+    ;;
+  *) die_unknown "unrecognised argument: $1" ;;
   esac
 done
 
@@ -158,10 +205,11 @@ done
 # and either abort under `set -e` (reported as an internal failure) or, worse, silently widen the
 # stub window until the check cannot fire.
 for pair in "GRACE_SECONDS:$GRACE_SECONDS" "STUB_SECONDS:$STUB_SECONDS" \
-            "PREFLIGHT_SECONDS:$PREFLIGHT_SECONDS" "CONSECUTIVE:$CONSECUTIVE"; do
-  name=${pair%%:*}; val=${pair#*:}
+  "PREFLIGHT_SECONDS:$PREFLIGHT_SECONDS" "CONSECUTIVE:$CONSECUTIVE"; do
+  name=${pair%%:*}
+  val=${pair#*:}
   case "$val" in
-    ''|*[!0-9]*) die_unknown "$name must be a non-negative integer, got: $val" ;;
+  '' | *[!0-9]*) die_unknown "$name must be a non-negative integer, got: $val" ;;
   esac
 done
 # All three carry a floor of 1, because 0 defeats the invariant each one exists to hold:
@@ -177,10 +225,10 @@ done
 
 if [ -n "$NOW_MS" ]; then
   case "$NOW_MS" in
-    ''|*[!0-9]*) die_unknown "--now-ms must be a non-negative integer, got: $NOW_MS" ;;
+  '' | *[!0-9]*) die_unknown "--now-ms must be a non-negative integer, got: $NOW_MS" ;;
   esac
 else
-  NOW_MS=$(( $(date +%s) * 1000 ))
+  NOW_MS=$(($(date +%s) * 1000))
 fi
 
 command -v sqlite3 >/dev/null 2>&1 || die_unknown "sqlite3 is not available"
@@ -201,7 +249,7 @@ store_marker() {
   else
     marker=$(store_ro "$1" "SELECT COALESCE(MAX(last_run_at), 0) FROM automations;") || return 1
   fi
-  case "$marker" in ''|*[!0-9]*) return 1 ;; esac
+  case "$marker" in '' | *[!0-9]*) return 1 ;; esac
   printf '%s' "$marker"
 }
 
@@ -210,18 +258,18 @@ resolve_store() {
   local declared_marker other has_automations other_marker
   [ -f "$DECLARED_STORE" ] || die_unknown "declared scheduler store not found: $DECLARED_STORE"
   [ -r "$DECLARED_STORE" ] || die_unknown "declared scheduler store is not readable: $DECLARED_STORE"
-  declared_marker=$(store_marker "$DECLARED_STORE") \
-    || die_unknown "declared scheduler store could not be read as a scheduler store: $DECLARED_STORE"
+  declared_marker=$(store_marker "$DECLARED_STORE") ||
+    die_unknown "declared scheduler store could not be read as a scheduler store: $DECLARED_STORE"
   for other in "${DECLARED_STORE%/*}"/*.db; do
     [ -e "$other" ] || continue
     [ "$other" != "$DECLARED_STORE" ] || continue
-    has_automations=$(store_ro "$other" "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'automations';") \
-      || die_unknown "another store beside the declared one could not be read, so the declaration is ambiguous: $other"
+    has_automations=$(store_ro "$other" "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'automations';") ||
+      die_unknown "another store beside the declared one could not be read, so the declaration is ambiguous: $other"
     [ "$has_automations" = 1 ] || continue
-    other_marker=$(store_marker "$other") \
-      || die_unknown "another scheduler store's dispatches could not be read, so the declaration is ambiguous: $other"
-    [ "$other_marker" -le "$declared_marker" ] \
-      || die_unknown "declared scheduler store is stale: $other recorded a later dispatch, so the runtime may have moved its scheduler; update the declared store"
+    other_marker=$(store_marker "$other") ||
+      die_unknown "another scheduler store's dispatches could not be read, so the declaration is ambiguous: $other"
+    [ "$other_marker" -le "$declared_marker" ] ||
+      die_unknown "declared scheduler store is stale: $other recorded a later dispatch, so the runtime may have moved its scheduler; update the declared store"
   done
   STORE="$DECLARED_STORE"
 }
@@ -250,8 +298,15 @@ fi
 # `find -print -quit` rather than a pipe into `head`: under pipefail a SIGPIPE would discard the path.
 cause_class() {
   local tid=$1 rec="" raw="" root
-  case "$tid" in ''|*[!A-Za-z0-9-]*) printf 'unknown'; return 0 ;; esac
-  if ! command -v jq >/dev/null 2>&1; then printf 'unknown'; return 0; fi
+  case "$tid" in '' | *[!A-Za-z0-9-]*)
+    printf 'unknown'
+    return 0
+    ;;
+  esac
+  if ! command -v jq >/dev/null 2>&1; then
+    printf 'unknown'
+    return 0
+  fi
   # Active sessions first, then the archive the runtime moves a rollout into (monorepo#3950). A root
   # that does not exist is skipped, so a store holding only archived runs is still read.
   for root in "$SESSIONS" "$ARCHIVED_SESSIONS"; do
@@ -265,8 +320,8 @@ cause_class() {
     raw=${raw##*$'\n'}
   fi
   case "$raw" in
-    usage_limit_exceeded) printf 'quota/billing' ;;
-    *) printf 'unknown' ;;
+  usage_limit_exceeded) printf 'quota/billing' ;;
+  *) printf 'unknown' ;;
   esac
 }
 
@@ -293,33 +348,34 @@ probe=$(sq "SELECT 1,2;") || die_unknown "scheduler store probe query failed"
 # return empty, and an empty result set reads exactly like "no stubs found" — a silent pass in the
 # one case the check exists for.
 for spec in "automations:id" "automations:status" "automation_runs:automation_id" \
-            "automation_runs:status" "automation_runs:created_at" "automation_runs:updated_at" \
-            "automation_runs:inbox_title" "automation_runs:thread_id"; do
-  tbl=${spec%%:*}; col=${spec#*:}
-  have=$(sq "SELECT COUNT(*) FROM pragma_table_info('${tbl}') WHERE name='${col}';") \
-    || die_unknown "could not read schema for ${tbl}"
+  "automation_runs:status" "automation_runs:created_at" "automation_runs:updated_at" \
+  "automation_runs:inbox_title" "automation_runs:thread_id"; do
+  tbl=${spec%%:*}
+  col=${spec#*:}
+  have=$(sq "SELECT COUNT(*) FROM pragma_table_info('${tbl}') WHERE name='${col}';") ||
+    die_unknown "could not read schema for ${tbl}"
   [ "${have:-0}" = "1" ] || die_unknown "unexpected schema: ${tbl}.${col} is missing"
 done
 
 if [ "$AUTOMATION_SET" -eq 1 ]; then
   [ -n "$AUTOMATION" ] || die_unknown "--automation must not be empty"
   case "$AUTOMATION" in
-    *[!A-Za-z0-9._-]*) die_unknown "unusable automation id: $AUTOMATION" ;;
+  *[!A-Za-z0-9._-]*) die_unknown "unusable automation id: $AUTOMATION" ;;
   esac
   # A named automation is held to the SAME ACTIVE filter the unfiltered branch applies. An inactive
   # automation does not dispatch, so its newest settled runs are old by definition and would classify
   # as a dead lane — reporting NOT-PRODUCING for something that is not supposed to be producing. That
   # is a false positive on the one verdict this check exists to make, so it fails closed to UNKNOWN.
-  active=$(sq "SELECT COUNT(*) FROM automations WHERE id = '${AUTOMATION}' AND status = 'ACTIVE';") \
-    || die_unknown "could not look up automation ${AUTOMATION}"
+  active=$(sq "SELECT COUNT(*) FROM automations WHERE id = '${AUTOMATION}' AND status = 'ACTIVE';") ||
+    die_unknown "could not look up automation ${AUTOMATION}"
   if [ "${active:-0}" = "0" ]; then
     # Nothing is dispatching this automation. The call is still UNKNOWN, but the automation is named
     # on stdout, so a caller that judges a lane entry by entry (sibling-lane-watch.sh) can tell an
     # entry that is switched off or not created yet from a run that could not be judged. Without
     # that, a lane whose second entry does not exist yet could never be called down
     # (monorepo#4116).
-    held=$(sq "SELECT COUNT(*) FROM automations WHERE id = '${AUTOMATION}';") \
-      || die_unknown "could not look up automation ${AUTOMATION}"
+    held=$(sq "SELECT COUNT(*) FROM automations WHERE id = '${AUTOMATION}';") ||
+      die_unknown "could not look up automation ${AUTOMATION}"
     if [ "$QUIET" -eq 0 ]; then
       if [ "${held:-0}" = "0" ]; then
         printf '  NOT-SCHEDULED  %s — the scheduler holds no automation with this id (not created yet, or removed)\n' "$AUTOMATION"
@@ -331,8 +387,8 @@ if [ "$AUTOMATION_SET" -eq 1 ]; then
   [ "${active:-0}" = "1" ] || die_unknown "automation ${AUTOMATION} is not an ACTIVE automation in $STORE"
   ids=$AUTOMATION
 else
-  ids=$(sq "SELECT id FROM automations WHERE status='ACTIVE' ORDER BY id;") \
-    || die_unknown "could not enumerate automations"
+  ids=$(sq "SELECT id FROM automations WHERE status='ACTIVE' ORDER BY id;") ||
+    die_unknown "could not enumerate automations"
 fi
 
 [ -n "$ids" ] || die_unknown "no ACTIVE automations found in $STORE"
@@ -340,11 +396,11 @@ fi
 # `next_run_at` is what reveals a scheduler that has STOPPED dispatching (monorepo#3333). It is
 # asserted like every other dependency: a renamed column would make the lookup below return empty for
 # every automation, and that must reach UNKNOWN by diagnosis rather than by accident.
-have=$(sq "SELECT COUNT(*) FROM pragma_table_info('automations') WHERE name='next_run_at';") \
-  || die_unknown "could not read schema for automations"
+have=$(sq "SELECT COUNT(*) FROM pragma_table_info('automations') WHERE name='next_run_at';") ||
+  die_unknown "could not read schema for automations"
 [ "${have:-0}" = "1" ] || die_unknown "unexpected schema: automations.next_run_at is missing"
 
-settled_before=$(( NOW_MS - GRACE_SECONDS * 1000 ))
+settled_before=$((NOW_MS - GRACE_SECONDS * 1000))
 
 # Account-scope pre-pass over EVERY active automation, whatever --automation named: the Improver's
 # cross-read asks about one automation, and the refusal that decides its verdict may sit on another.
@@ -352,11 +408,11 @@ settled_before=$(( NOW_MS - GRACE_SECONDS * 1000 ))
 # row here only fails to ESCALATE, so it cannot turn a verdict healthy; the main loop still reports it.
 acct_ms=0
 acct_src=""
-preflight_ms=$(( PREFLIGHT_SECONDS * 1000 ))
-all_ids=$(sq "SELECT id FROM automations WHERE status='ACTIVE' ORDER BY id;") \
-  || die_unknown "could not enumerate automations"
+preflight_ms=$((PREFLIGHT_SECONDS * 1000))
+all_ids=$(sq "SELECT id FROM automations WHERE status='ACTIVE' ORDER BY id;") ||
+  die_unknown "could not enumerate automations"
 while IFS= read -r aid; do
-  case "$aid" in ''|*[!A-Za-z0-9._-]*) continue ;; esac
+  case "$aid" in '' | *[!A-Za-z0-9._-]*) continue ;; esac
   newest=$(sq "SELECT updated_at, (updated_at - created_at),
                       CASE WHEN inbox_title IS NULL OR trim(inbox_title) = '' THEN 1 ELSE 0 END,
                       COALESCE(thread_id, '')
@@ -369,14 +425,17 @@ while IFS= read -r aid; do
   IFS='|' read -r n_settled n_dur n_noinbox n_tid <<EOF
 $newest
 EOF
-  case "$n_settled" in ''|*[!0-9]*) continue ;; esac
-  case "$n_dur" in ''|*[!0-9]*) continue ;; esac
+  case "$n_settled" in '' | *[!0-9]*) continue ;; esac
+  case "$n_dur" in '' | *[!0-9]*) continue ;; esac
   # The refusal is proven by the cause class, not by the inbox flag, and it need not be a 60-second
   # stub: a run refused part way through its start-up checks ends inside the pre-flight window too.
-  case "$n_noinbox" in 0|1) : ;; *) continue ;; esac
+  case "$n_noinbox" in 0 | 1) : ;; *) continue ;; esac
   [ "$n_dur" -le "$preflight_ms" ] || continue
   [ "$(cause_class "$n_tid")" = "quota/billing" ] || continue
-  if [ "$n_settled" -gt "$acct_ms" ]; then acct_ms=$n_settled; acct_src=$aid; fi
+  if [ "$n_settled" -gt "$acct_ms" ]; then
+    acct_ms=$n_settled
+    acct_src=$aid
+  fi
 done <<EOF
 $all_ids
 EOF
@@ -389,10 +448,13 @@ if [ "$acct_ms" -gt 0 ]; then
                          AND r.updated_at <= ${settled_before}
                          AND r.inbox_title IS NOT NULL AND trim(r.inbox_title) != ''
                          AND (r.updated_at - r.created_at) > ${preflight_ms}
-                         AND r.updated_at > ${acct_ms};") \
-    || die_unknown "could not read account-wide production"
-  case "$produced_since" in ''|*[!0-9]*) die_unknown "unparsable account-wide production count" ;; esac
-  if [ "$produced_since" -gt 0 ]; then acct_ms=0; acct_src=""; fi
+                         AND r.updated_at > ${acct_ms};") ||
+    die_unknown "could not read account-wide production"
+  case "$produced_since" in '' | *[!0-9]*) die_unknown "unparsable account-wide production count" ;; esac
+  if [ "$produced_since" -gt 0 ]; then
+    acct_ms=0
+    acct_src=""
+  fi
 fi
 # Tracked as two independent flags rather than one severity counter. A counter invites the ordering
 # bug this had on its first run: a later unjudgeable lane overwrote an already-detected dead lane,
@@ -415,11 +477,12 @@ while IFS= read -r id; do
   # The id came out of a local store rather than from this script, so it is validated before being
   # interpolated into SQL — the same discipline the contract applies to any value it did not construct.
   case "$id" in
-    *[!A-Za-z0-9._-]*)
-      report="${report}  UNKNOWN  ${id} — unusable automation id, skipped
+  *[!A-Za-z0-9._-]*)
+    report="${report}  UNKNOWN  ${id} — unusable automation id, skipped
 "
-      any_unknown=1
-      continue ;;
+    any_unknown=1
+    continue
+    ;;
   esac
 
   # A scheduler that has STOPPED dispatching writes no new runs, so the newest settled runs below stay
@@ -428,17 +491,18 @@ while IFS= read -r id; do
   # outranks thin history, because a stopped scheduler is known without any run to classify. The
   # scheduler advances `next_run_at` when it dispatches, so a slot past the grace window means no
   # dispatch happened. A missing or non-numeric value cannot prove the scheduler is alive: UNKNOWN.
-  next_run=$(sq "SELECT COALESCE(next_run_at, '') FROM automations WHERE id = '${id}' AND status = 'ACTIVE';") \
-    || die_unknown "could not read the next run for ${id}"
+  next_run=$(sq "SELECT COALESCE(next_run_at, '') FROM automations WHERE id = '${id}' AND status = 'ACTIVE';") ||
+    die_unknown "could not read the next run for ${id}"
   case "$next_run" in
-    ''|*[!0-9]*)
-      report="${report}  UNKNOWN  ${id} — no usable scheduled next run, cannot tell whether the scheduler is dispatching
+  '' | *[!0-9]*)
+    report="${report}  UNKNOWN  ${id} — no usable scheduled next run, cannot tell whether the scheduler is dispatching
 "
-      any_unknown=1
-      continue ;;
+    any_unknown=1
+    continue
+    ;;
   esac
   if [ "$next_run" -lt "$settled_before" ]; then
-    report="${report}  NOT-PRODUCING  ${id} — scheduled run is $(( (NOW_MS - next_run) / 60000 )) min overdue with no dispatch, so the scheduler has stopped
+    report="${report}  NOT-PRODUCING  ${id} — scheduled run is $(((NOW_MS - next_run) / 60000)) min overdue with no dispatch, so the scheduler has stopped
 "
     any_dead=1
     continue
@@ -471,11 +535,11 @@ while IFS= read -r id; do
   indet_ms=-1
   maxdur_ms=-1
   malformed=0
-  stub_ms=$(( STUB_SECONDS * 1000 ))
+  stub_ms=$((STUB_SECONDS * 1000))
   newest_tid=""
   while IFS='|' read -r dur_ms no_inbox tid; do
     [ -n "$dur_ms" ] || continue
-    n=$(( n + 1 ))
+    n=$((n + 1))
     # BOTH fields are validated. An unparsable value must never fall through to the healthy verdict:
     # `no_inbox` in particular is compared against the literal 1, so without this check every
     # unexpected value (empty, NULL, a header token, a shifted column) would read as "produced an
@@ -483,10 +547,17 @@ while IFS= read -r id; do
     # answer that exits 0. A NEGATIVE duration (updated_at before created_at) is corrupt timing data,
     # not a long run, so it is malformed too: accepting it would have made it a non-stub and fed the
     # healthy verdict, which is the same fall-through this validation exists to prevent.
-    case "$dur_ms" in ''|*[!0-9]*) malformed=1; break ;; esac
+    case "$dur_ms" in '' | *[!0-9]*)
+      malformed=1
+      break
+      ;;
+    esac
     case "$no_inbox" in
-      0|1) : ;;
-      *) malformed=1; break ;;
+    0 | 1) : ;;
+    *)
+      malformed=1
+      break
+      ;;
     esac
     # An `[ ... ] && x=y` here would return non-zero whenever the test is false and abort the loop
     # under `set -e`, so the assignment is written as a full conditional.
@@ -494,7 +565,7 @@ while IFS= read -r id; do
     if [ "$dur_ms" -gt "$maxdur_ms" ]; then maxdur_ms=$dur_ms; fi
     # Preserve the duration count independently of the verdict. Neither a short duration nor an
     # inbox notice establishes whether useful work happened (#3929, #4208).
-    if [ "$dur_ms" -le "$preflight_ms" ]; then short=$(( short + 1 )); fi
+    if [ "$dur_ms" -le "$preflight_ms" ]; then short=$((short + 1)); fi
     # A run that wrote no inbox item produced no recorded output. The DURATION only says how it got
     # there: inside the stub window it died at dispatch, which is the diagnosable signature the
     # NOT-PRODUCING verdict is built on; beyond it the run died or hung PART WAY, and this store
@@ -505,11 +576,11 @@ while IFS= read -r id; do
     # verdicts: a stub proves the lane is dead, an inbox-less long run only proves it is unproven.
     if [ "$no_inbox" = "1" ]; then
       if [ "$dur_ms" -le "$stub_ms" ]; then
-        stubs=$(( stubs + 1 ))
+        stubs=$((stubs + 1))
       elif [ "$dur_ms" -gt "$preflight_ms" ]; then
         # The all-short case is judged separately. Keep the existing mixed-window rule: an older
         # short run does not erase a producing run, unless an uncleared runtime refusal proves it.
-        indeterminate=$(( indeterminate + 1 ))
+        indeterminate=$((indeterminate + 1))
         if [ "$dur_ms" -gt "$indet_ms" ]; then indet_ms=$dur_ms; fi
       fi
     fi
@@ -525,9 +596,9 @@ EOF
                      AND status != 'IN_PROGRESS'
                      AND updated_at <= ${settled_before}
                      AND inbox_title IS NOT NULL AND trim(inbox_title) != ''
-                     AND (updated_at - created_at) > ${preflight_ms};") \
-      || die_unknown "could not read production for ${id}"
-    case "$own_prod" in ''|*[!0-9]*) die_unknown "unparsable production time for ${id}" ;; esac
+                     AND (updated_at - created_at) > ${preflight_ms};") ||
+      die_unknown "could not read production for ${id}"
+    case "$own_prod" in '' | *[!0-9]*) die_unknown "unparsable production time for ${id}" ;; esac
   fi
 
   if [ "$malformed" -eq 1 ]; then

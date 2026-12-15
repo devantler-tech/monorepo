@@ -3,6 +3,7 @@
 # test-inputs: .claude/plugin-consumption/agent-instances.json
 # test-inputs: .claude/scripts/agent-telemetry-outcome-scope.test.sh
 # test-inputs: .claude/scripts/kagent-lane-runs.sh .claude/scripts/prod-kube-context.sh
+# test-inputs: .claude/scripts/test-partitions.sh
 # test-inputs: .github/workflows/ci.yaml AGENTS.md
 # test-timeout-seconds: 1800
 # Full synthetic security and failure fixtures took 1508 seconds on the busy Mac (#4160).
@@ -10,8 +11,9 @@
 #
 # Runs against synthetic fixtures in an isolated temp HOME, so the tests neither
 # read the real agent corpus nor depend on whatever happens to be in it today.
-# With no arguments, run every case in source order. The partition runner uses
-# --list-cases and --run-cases <expected> <receipt> to divide that same registry.
+# With no arguments, run every case in source order unless CI sets
+# AGENT_TELEMETRY_TEST_WORKERS. The partition runner divides the same registry
+# using --list-cases and --run-cases <expected> <receipt>.
 # Use --registry-only to run just the CLI and outcome registry checks.
 set -uo pipefail
 # A Git hook can export these; each would redirect every fixture command into
@@ -3157,6 +3159,8 @@ mkdir "$codex_improver"
 OUT=$(run --section drift)
 check   "a directory at a loader path is reported UNKNOWN"   "$OUT" "UNKNOWN: codex improver loader is missing or unreadable"
 nocheck "a directory at a loader path never yields the all-clear" "$OUT" "no loader hard-codes the review-lane roster"
+check   "a directory makes the retired-rule check incomplete" "$OUT" "retired-rule check INCOMPLETE: 1 of 4 loaders not inspected"
+nocheck "a directory cannot yield a retired-rule all-clear" "$OUT" "no retired-rule residue found in inspected loaders"
 rmdir "$codex_improver"
 mv "$FIX/codex-improver-dir.bak" "$codex_improver"
 restore_roster_loaders
@@ -3168,6 +3172,9 @@ OUT=$(run --section drift)
 check   "a missing loader is reported UNKNOWN"          "$OUT" "UNKNOWN: codex improver loader is missing or unreadable"
 check   "a missing loader makes the roster check incomplete" "$OUT" "roster check INCOMPLETE: 1 of 4 loaders not inspected"
 nocheck "a missing loader never yields the roster all-clear" "$OUT" "no loader hard-codes the review-lane roster"
+check   "a missing loader makes the retired-rule check incomplete" "$OUT" "retired-rule check INCOMPLETE: 1 of 4 loaders not inspected"
+nocheck "a missing loader cannot yield a retired-rule all-clear" "$OUT" "loaders agree with the constitution"
+nocheck "partial coverage cannot yield a retired-rule all-clear" "$OUT" "no retired-rule residue found in inspected loaders"
 mv "$FIX/codex-improver-missing.bak" "$codex_improver"
 restore_roster_loaders
 
@@ -3179,6 +3186,7 @@ printf 'prompt = "%s the Codex improver surveys inline"\n' "$POINTER" >> "$codex
 printf '%s\n' "$POINTER" >> "$claude_improver"
 OUT=$(run --section drift)
 nocheck "thin-pointer loaders (all four) are not roster drift" "$OUT" "hard-codes review lanes"
+check "all inspected loaders permit a clean retired-rule verdict" "$OUT" "no retired-rule residue found in inspected loaders"
 # The Cursor prompt is deployed server-side, so this script never reads a Cursor loader;
 # it states that the lane is unmeasured instead of leaving it out of the report.
 check "cursor lane is reported UNKNOWN, never omitted" "$OUT" "cursor loader: UNKNOWN"
@@ -7019,8 +7027,11 @@ nocheck "and no divergence is claimed when the walks agree" "$OUT" \
 INJ_AB=$(fixture_script_path injection-growth) || exit 1
 /usr/bin/awk '
   /^emit_injection_classes\(\) \{/ {infn=1}
-  infn && /injection_matching_lines "\$f" "\$len" "\$phrase_locale" \\$/ {
-    print "  grep -niE \"$INJ_PHRASE_RE\" \"$f\" 2>/dev/null \\"; infn=0; next
+  # Match the record-reading pipeline, leaving the separate runtime index pinned.
+  infn && /^[[:space:]]*injection_matching_lines "\$f" "\$len" "\$phrase_locale"[[:space:]]*[\\|][[:space:]]*$/ {
+    sub(/injection_matching_lines "\$f" "\$len" "\$phrase_locale"/,
+        "grep -niE \"$INJ_PHRASE_RE\" \"$f\" 2>/dev/null")
+    infn=0
   }
   {print}
 ' "$TARGET" > "$INJ_AB"
@@ -7114,8 +7125,8 @@ nocheck "and the report withholds the byte-stability claim the length pin cannot
 # distinct digests sharing one display, which is precisely that pair.
 INJ_KEY_AB=$(fixture_script_path injection-keymerge) || exit 1
 awk '
-  /^[[:space:]]+\| phrase_class_keys \\$/ {
-    print "          | phrase_class_keys | sed '\''s/^[^~]*~/MERGEDKEY~/'\'' \\"; next
+  /^[[:space:]]+(\|[[:space:]]+)?phrase_class_keys[[:space:]]+(\||\\)$/ {
+    sub(/phrase_class_keys/, "phrase_class_keys | sed '\''s/^[^~]*~/MERGEDKEY~/'\''")
   }
   {print}
 ' "$TARGET" > "$INJ_KEY_AB"
@@ -12590,7 +12601,7 @@ for m5250 in boundary program; do
   if [ "$m5250" = boundary ]; then
     awk '/printf .K.t%s.n. "\$\(session_kind "\$f"\)"/ { n++; next } { print } END { exit n != 1 }' "$TARGET" > "$S5250"
   else
-    awk '/printf x >> "\$XFREL"/ { sub(/\|\| printf x/, "; printf x"); n++ } { print } END { exit n != 1 }' "$TARGET" > "$S5250"
+    awk '/\|\| printf x[[:space:]]*>>[[:space:]]*"\$XFREL"/ { sub(/\|\| printf x/, "; printf x"); n++ } { print } END { exit n != 1 }' "$TARGET" > "$S5250"
   fi && ok "errors by origin: $m5250 ablation rewrote one site" || bad "errors by origin: $m5250 ablation rewrote one site" "anchor"
   RC5250=0; OUT=$(rel5250 "$FIX/b5250" "$S5250") || RC5250=$?
   check "errors by origin: a $m5250 failure is UNKNOWN" "$OUT" "by session origin: UNKNOWN"
@@ -12684,8 +12695,8 @@ check "launched sessions: interactive wait rate" "$OUT" "of which interactive (n
 # The unclear cases read the function itself over a list of admitted files. A
 # scheduled launcher sits beside each one and must not lend its origin.
 D5261="$FIX/b5261u"; mkdir -p "$D5261/two" "$D5261/root-h/subagents"
-F5261=$(awk '/^session_kind\(\) \{/ { on=1 } on { print } on && /^}/ { exit }' "$TARGET")
-kind5261() ( SF_CACHE=$(find "$D5261" -name '*.jsonl'); eval "$F5261"; session_kind "$D5261/${1:-kid}.jsonl" )
+F5261=$(awk '/^(kagent_claude_path|claude_delegated|session_kind)\(\) \{/ { on=1 } on { print } on && /^}/ { on=0 }' "$TARGET")
+kind5261() ( KAGENT_DIR=''; SF_CACHE=$(find "$D5261" -name '*.jsonl'); eval "$F5261"; session_kind "$D5261/${1:-kid}.jsonl" )
 unclear5261() { # $1 = name ; $2 = wanted kind, of the transcript written just before
   local got; got=$(kind5261)
   if [ "$got" = "$2" ]; then ok "launched sessions: $1 is $2"; else bad "launched sessions: $1 is $2" "got=$got"; fi
@@ -12755,7 +12766,7 @@ GOT5261=$(kind5261 missing)
 [ "$GOT5261" = U ] && ok "launched sessions: a missing transcript is U" || bad "launched sessions: a missing transcript is U" "got=$GOT5261"
 # A failed stamp read is not "no stamp": the launcher must not stand in for it.
 launched5261 kid root-s > "$D5261/kid.jsonl"
-failread5261() ( SF_CACHE=$(find "$D5261" -name '*.jsonl'); eval "$F5261"
+failread5261() ( KAGENT_DIR=''; SF_CACHE=$(find "$D5261" -name '*.jsonl'); eval "$F5261"
   grep() { case "$*" in *\"origin\"*kid.jsonl) return 2 ;; esac; command grep "$@"; }
   session_kind "$D5261/kid.jsonl" )
 GOT5261=$(failread5261)
@@ -14411,7 +14422,7 @@ echo "monorepo fallback"
 local copy root out rc
 copy=$(fixture_script_path monorepo-fallback) && cp "$TARGET" "$copy" || { bad "monorepo fallback: fixture copy" "no copy"; return; }
 root=${copy%/.claude/scripts/agent-telemetry.sh}
-sed -i.bak -E 's/^(\| \*\*kagent\*\* — `kagent\/\*` \|)[^|]*\|[^|]*\|$/\1 7 runs\/day | 3 runs\/day |/' "$root/AGENTS.md"
+sed -i.bak -E 's/^\|[[:blank:]]*\*\*kagent\*\* — `kagent\/\*`[[:blank:]]*\|[^|]*\|[^|]*\|$/| **kagent** — `kagent\/*` | 7 runs\/day | 3 runs\/day |/' "$root/AGENTS.md"
 if grep -qF '| **kagent** — `kagent/*` | 7 runs/day | 3 runs/day |' "$root/AGENTS.md"; then
   ok "monorepo fallback: the copy's cadence row is marked"
 else bad "monorepo fallback: the copy's cadence row is marked" "$(grep -F '**kagent**' "$root/AGENTS.md")"; fi
@@ -14556,6 +14567,12 @@ run_suite() {
     fi
   fi
 }
+
+if [ "$#" -eq 0 ] && [ -n "${AGENT_TELEMETRY_TEST_WORKERS:-}" ]; then
+  # Keep the existing affected-test job and deadline on both operating systems.
+  exec "$BASH" "$SCRIPT_DIR/test-partitions.sh" --suite "$SCRIPT_DIR/agent-telemetry.test.sh" \
+    --jobs "$AGENT_TELEMETRY_TEST_WORKERS"
+fi
 
 run_suite "$@"
 if [ "${1-}" != --registry-only ]; then echo "──────────────────────────────"; fi
