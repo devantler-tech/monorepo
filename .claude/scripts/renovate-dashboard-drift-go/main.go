@@ -79,6 +79,7 @@ var declaredConfigRoots = []string{
 	"libraries/provider-umami",
 	"libraries/provider-anthropic",
 	"libraries/provider-healthchecks",
+	"libraries/provider-cloudflare",
 	"templates/platform-template",
 }
 
