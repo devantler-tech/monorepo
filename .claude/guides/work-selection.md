@@ -266,7 +266,10 @@ governs the issue work that follows.) Two rules enforce that:
    it shows that exact item with a state that settles it. Unable to establish coverage means
    unverified. An unverified wait is repaired this run (a covering source found, the wait narrowed,
    or the item worked), never left standing as the reason for a skip. Record each check as one
-   comment on the Wait for issue, edited in place; the edit is what dates the check.
+   comment on the Wait for issue, edited in place. The edit is what dates the check. For a registered
+   kagent App, start with the Agentic Engineer disclosure and add one
+   `<!-- wait-check: <owner>/<repo>#<n> -->` line naming that same issue.
+   That receipt dates a Wait for issue. Maintainer asks and parked PRs use their existing records.
 
    🔴 **The label and the dependency are not coupled by anything, so check them.** A label never
    expires, so an issue labelled `blocked` with nothing open behind it is skipped by every lane for
