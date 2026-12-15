@@ -25,12 +25,12 @@ All fields are required; extra fields are rejected at every level. Identifiers a
 letters/digits plus `.`, `_`, `/`, `-`, starting with a letter/digit. Numbers are nonnegative and at
 most 10^12; timestamps and token counts are integers. The top-level object contains:
 
-| Field | Meaning |
-| --- | --- |
-| `version` | Literal `1` |
-| `window` | `{start,end}` UTC epoch seconds; nonempty half-open interval `[start,end)` |
-| `coverage` | `{inventoryKnown,expectedAttempts}`; `inventoryKnown` is a boolean and `expectedAttempts` is an array of independent inventory entries, each exactly `{id,workItemId}` with a unique attempt `id` and its expected work-item identity |
-| `workItems` | Array of the work-item records below |
+| Field       | Meaning                                                                                                                                                                                                                               |
+|-------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `version`   | Literal `1`                                                                                                                                                                                                                           |
+| `window`    | `{start,end}` UTC epoch seconds; nonempty half-open interval `[start,end)`                                                                                                                                                            |
+| `coverage`  | `{inventoryKnown,expectedAttempts}`; `inventoryKnown` is a boolean and `expectedAttempts` is an array of independent inventory entries, each exactly `{id,workItemId}` with a unique attempt `id` and its expected work-item identity |
+| `workItems` | Array of the work-item records below                                                                                                                                                                                                  |
 
 Each work item contains exactly `id`, `cohort`, `taskClass`, `policyRevision`, `status`, `terminalAt`,
 `pr`, and `attempts`. Its cohort label binds repository, difficulty/acceptance stratum, runtime version,
@@ -49,15 +49,15 @@ rejected. `accepted` requires independently verified acceptance, not merely a me
 
 Every attempt contains exactly:
 
-| Fields | Values |
-| --- | --- |
-| `id`, `parentId` | Unique attempt ID and parent/predecessor ID, or null for the root; joins come from dispatch or verified handoff evidence |
-| `runtime`, `requestedModel`, `effectiveModel` | Identifiers, or null when unavailable |
-| `effort` | null or `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra` |
-| `status` | `succeeded`, `failed`, `abandoned`, `pending` |
-| `failureKind` | For failed attempts: `reasoning`, `environment`, `quota`, `authority`, `unknown`, or null; otherwise null |
-| `inputTokens`, `cachedInputTokens`, `outputTokens`, `reasoningTokens` | Native counters or null; separate series, never summed together because counters can overlap |
-| `activeSeconds` | Processing time excluding waits and child processing, or null when not measurable |
+| Fields                                                                | Values                                                                                                                   |
+|-----------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------|
+| `id`, `parentId`                                                      | Unique attempt ID and parent/predecessor ID, or null for the root; joins come from dispatch or verified handoff evidence |
+| `runtime`, `requestedModel`, `effectiveModel`                         | Identifiers, or null when unavailable                                                                                    |
+| `effort`                                                              | null or `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`                                              |
+| `status`                                                              | `succeeded`, `failed`, `abandoned`, `pending`                                                                            |
+| `failureKind`                                                         | For failed attempts: `reasoning`, `environment`, `quota`, `authority`, `unknown`, or null; otherwise null                |
+| `inputTokens`, `cachedInputTokens`, `outputTokens`, `reasoningTokens` | Native counters or null; separate series, never summed together because counters can overlap                             |
+| `activeSeconds`                                                       | Processing time excluding waits and child processing, or null when not measurable                                        |
 
 The independent inventory must bind each attempt to its work item, not merely enumerate attempt IDs.
 A structurally valid chain assigned to another work item yields `misassignedAttempts` and UNKNOWN
