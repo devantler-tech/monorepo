@@ -31,7 +31,7 @@ A separate assumption also needed testing: that **customer** sites are inherentl
 Apply it to the build, which is a fact in the repository rather than a judgement:
 
 | Build output | Host | Rationale |
-|---|---|---|
+| --- | --- | --- |
 | **Static** — no server adapter, no runtime database, no runtime secrets, no server-side auth | **GitHub Pages** | Pages serves it for free; the cluster adds cost and surface for nothing the site needs |
 | **Server-side** — a server adapter, a database read at runtime, authentication, or secrets read at runtime | **The platform** | Pages structurally cannot host it — this is the "maturity to require it" |
 
@@ -64,7 +64,7 @@ Condition 2 needs one clarification on record, because the literal reading is un
 ### Applying it
 
 | Site | Build | Host | Status |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `devantler.tech` | static Astro Starlight | GitHub Pages | correct today; [#2062](https://github.com/devantler-tech/monorepo/issues/2062) closed not planned |
 | `ksail` docs | static | GitHub Pages | correct today |
 | `platform` docs | static | GitHub Pages | correct today |

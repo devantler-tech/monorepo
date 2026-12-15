@@ -17,10 +17,10 @@ evidence and a reviewed policy revision, not extending a date automatically.
 
 ## Recorded capabilities — 2026-09-12
 
-| Surface | Observed capability | Unverified control; automatic routing remains disabled |
-|---|---|---|
-| Codex local, CLI 0.154.0 and desktop task tools | CLI reports ChatGPT login; explicit parent/subagent model selection; native Pro usage reports; weekly bucket exposed | Five-hour bucket absent; no verified pre-inference account admission or no-substitution boundary; parent permission overrides can affect children |
-| Claude local, bundled CLI 2.1.266 | Bundled binary found outside PATH; enabled engineer/improver schedule records expose no model field; user settings have no model allowlist and no managed settings file was present | CLI status reports no login in the inspecting process; desktop authentication, included billing, effective model and native enforcement remain unresolved |
+| Surface                                         | Observed capability                                                                                                                                                                 | Unverified control; automatic routing remains disabled                                                                                                    |
+|-------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Codex local, CLI 0.154.0 and desktop task tools | CLI reports ChatGPT login; explicit parent/subagent model selection; native Pro usage reports; weekly bucket exposed                                                                | Five-hour bucket absent; no verified pre-inference account admission or no-substitution boundary; parent permission overrides can affect children         |
+| Claude local, bundled CLI 2.1.266               | Bundled binary found outside PATH; enabled engineer/improver schedule records expose no model field; user settings have no model allowlist and no managed settings file was present | CLI status reports no login in the inspecting process; desktop authentication, included billing, effective model and native enforcement remain unresolved |
 
 These are separate surfaces, not a fleet-wide verification result. Presence in a policy is neither
 entitlement nor activation. The primary model strings
@@ -52,8 +52,8 @@ and what a listed run still stops on, is in `AGENTS.md` **Inference routing** (t
 scheduled parent routes* paragraph of the spend and inference guide). Only the maintainer adds a
 row; a row accepts the parent run alone and enables no route, child, switch or fallback.
 
-| Instance | Accepted route | Decision |
-|---|---|---|
+| Instance      | Accepted route                                                                                                   | Decision                              |
+|---------------|------------------------------------------------------------------------------------------------------------------|---------------------------------------|
 | `codex-local` | Engineer and improver schedules, on the model fixed in each scheduler entry and the ChatGPT subscription sign-in | Maintainer, 2026-10-07, monorepo#3314 |
 
 The enforcement gaps recorded above for this surface are unchanged and stay open on monorepo#3314.

@@ -150,7 +150,7 @@ workflow.
 ## Options compared
 
 | Option | What it gives | Outcome |
-|---|---|---|
+| --- | --- | --- |
 | A declared file and a scheduled names-only check | Leftovers are reported within a day, every secret is reviewed, and it adds no write access | Chosen |
 | No file: a secret counts as declared when some workflow reads it | Nothing to maintain | Rejected: it misses a secret with a familiar name in the wrong place, records no reason, and cannot say where a secret may be shared |
 | Workload identity (OIDC) from the workflow to the provider | No stored secret | Chosen wherever the provider supports it |

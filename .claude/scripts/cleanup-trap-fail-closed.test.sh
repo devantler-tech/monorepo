@@ -242,8 +242,6 @@ bash-parse-guard.sh|$repo_root
 bot-pr-adaptation-push.sh|
 business-site-publication.test.sh||exit:2
 ci-job-wiring.sh|$repo_root/.github/workflows/ci.yaml
-ci-macos-batches.test.sh|
-contract-test-invocation.sh|$repo_root/.github/workflows/ci.yaml $script_dir
 disk-preflight.sh|
 gnu-only-syntax-guard.sh|
 maintainer-comment-candidates.sh|
@@ -359,7 +357,6 @@ worktree-inventory-classify.test.sh|
 agent-claim-sweep.test.sh|
 bash-parse-guard.test.sh|
 comment-disclosure-drift.test.sh|
-contract-test-invocation.test.sh|
 gnu-only-syntax-guard.test.sh|
 maintainer-comment-candidates.test.sh|
 pr-ownership-disclosure.test.sh|
@@ -422,7 +419,7 @@ while IFS='|' read -r name args backstop; do
   run_dir="$tmp/converted/$name.d"
   mkdir "$run_dir"
   copy="$run_dir/$name"
-  ln -s "$script_dir"/*.sh "$run_dir/"
+  ln -s "$script_dir"/*.sh "$script_dir"/*.shlib "$run_dir/"
   [ -L "$copy" ] || { fail "${name}: fixture link missing"; continue; }
   rm "$copy"
   {

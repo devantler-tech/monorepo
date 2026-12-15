@@ -128,19 +128,62 @@ exit 1, and a healthy full read ⇒ exit 0, so the guard is not vacuous.
 Never suppress stderr on these calls: a rate-limited `gh` prints `API rate limit exceeded` and exits
 non-zero, and a `2>/dev/null` turns that into an empty result indistinguishable from a clean board.
 
-| Check | Query | Healthy |
-|---|---|---|
-| **Coverage** | open issues in active **public** repos vs. items on the board (private-repo items are a maintainer decision, never counted against coverage) | 100% |
-| **Status hygiene** | board items with no `Status` | 0 |
-| **Type hygiene** | board items whose issue carries no **Issue Type** | 0 (the contract makes a type mandatory; an untyped item is invisible to Kanban/Roadmap type filters) |
-| **Hierarchy — migration** | open issues with a prose `Part of #N` but no real parent link | 0 |
-| **Hierarchy — orphans** | open **non-Epic** issues with `no:parent-issue`, minus the contract's exemptions (hotfixes, trivial `Chore`s, standalone `Spike`s) | 0 — the default is that every issue belongs to an Epic, so a growing orphan count means the board is flattening back into a list |
-| **Hierarchy — undecomposed** | `type:"Epic"` issues with **no sub-issues** (`no:sub-issues-progress`) | 0 — an Epic with no children is *undecomposed, not finished*; decomposing them is high-value advance work (37 existed on 2026-07-18) |
-| **Dangling parents** | `Part of` references resolving to a PR, to self, or to nothing | 0 |
-| **Stale epics** | epics at `Sub-issues progress` 100% but still open | 0 (close or extend) |
-| **Closed root with open work** | `type:"Epic"` issues that are **closed** yet still have any **open** descendant | 0 — **re-open the Epic** (do not re-parent, and do not change the Backlog filter). The Backlog view is `is:issue is:open no:parent-issue` with Show hierarchy; a closed root fails `is:open`, so its open children disappear from every expandable tree even though the parent link is correct ([#2266](https://github.com/devantler-tech/monorepo/issues/2266)). GitHub project filters have no "closed parent with open descendants" qualifier, so the fix is lifecycle, not a fourth view or a filter edit |
-| **Reopened stuck at Done** | **open** issues whose Status is still `✅ Done` | 0 — closed→Done is a built-in workflow but **nothing moves an issue back out on reopen**, and the Kanban filters `-status:"✅ Done"`, so reopened work vanishes from the main view exactly when it needs attention. Move it back to the state that matches reality (0 on 2026-07-18 — latent, not live) |
-| **Archive** | closed/merged items still active on the board | none older than **30 days closed** — **except any item whose hierarchy still contains open work**, in either direction: a closed item with any still-open **ancestor** (a closed sub-Epic under an open top-level Epic keeps its own closed children too), *and* a closed item with any still-open **descendant** (an Epic closed prematurely while a child is still open must stay visible, or the open child is orphaned from a tree nobody can see). These stay active. Archiving it removes it from the Backlog's hierarchy, so the decomposition becomes unreadable while the progress bar still counts it, and "what is part of what" (the whole point of the board) silently loses rows. Younger items also stay active so Insights keeps recent history — see the Insights trap below. The built-in auto-archive workflow archives nothing ([#2238](https://github.com/devantler-tech/monorepo/issues/2238)), so run `.claude/scripts/board-archive.sh` (dry run by default; `--apply --manifest <new-file> --claim <issue>:<sha>` archives at most 450 items per run, paced to take about an hour so back-to-back runs stay under the hourly write limit, and `--restore <manifest> --claim <issue>:<sha>` undoes a run) |
+- **Coverage**
+  - **Query** open issues in active **public** repos vs. items on the board (private-repo items are a
+    maintainer decision, never counted against coverage)
+  - **Healthy** 100%
+- **Status hygiene**
+  - **Query** board items with no `Status`
+  - **Healthy** 0
+- **Type hygiene**
+  - **Query** board items whose issue carries no **Issue Type**
+  - **Healthy** 0 (the contract makes a type mandatory; an untyped item is invisible to Kanban/Roadmap type
+    filters)
+- **Hierarchy — migration**
+  - **Query** open issues with a prose `Part of #N` but no real parent link
+  - **Healthy** 0
+- **Hierarchy — orphans**
+  - **Query** open **non-Epic** issues with `no:parent-issue`, minus the contract's exemptions (hotfixes,
+    trivial `Chore`s, standalone `Spike`s)
+  - **Healthy** 0 — the default is that every issue belongs to an Epic, so a growing orphan count means the
+    board is flattening back into a list
+- **Hierarchy — undecomposed**
+  - **Query** `type:"Epic"` issues with **no sub-issues** (`no:sub-issues-progress`)
+  - **Healthy** 0 — an Epic with no children is *undecomposed, not finished*; decomposing them is high-value
+    advance work (37 existed on 2026-07-18)
+- **Dangling parents**
+  - **Query** `Part of` references resolving to a PR, to self, or to nothing
+  - **Healthy** 0
+- **Stale epics**
+  - **Query** epics at `Sub-issues progress` 100% but still open
+  - **Healthy** 0 (close or extend)
+- **Closed root with open work**
+  - **Query** `type:"Epic"` issues that are **closed** yet still have any **open** descendant
+  - **Healthy** 0 — **re-open the Epic** (do not re-parent, and do not change the Backlog filter). The Backlog
+    view is `is:issue is:open no:parent-issue` with Show hierarchy; a closed root fails `is:open`, so its
+    open children disappear from every expandable tree even though the parent link is correct
+    ([#2266](https://github.com/devantler-tech/monorepo/issues/2266)). GitHub project filters have no "closed
+    parent with open descendants" qualifier, so the fix is lifecycle, not a fourth view or a filter edit
+- **Reopened stuck at Done**
+  - **Query** **open** issues whose Status is still `✅ Done`
+  - **Healthy** 0 — closed→Done is a built-in workflow but **nothing moves an issue back out on reopen**, and
+    the Kanban filters `-status:"✅ Done"`, so reopened work vanishes from the main view exactly when it needs
+    attention. Move it back to the state that matches reality (0 on 2026-07-18 — latent, not live)
+- **Archive**
+  - **Query** closed/merged items still active on the board
+  - **Healthy** none older than **30 days closed** — **except any item whose hierarchy still contains open
+    work**, in either direction: a closed item with any still-open **ancestor** (a closed sub-Epic under an
+    open top-level Epic keeps its own closed children too), *and* a closed item with any still-open
+    **descendant** (an Epic closed prematurely while a child is still open must stay visible, or the open
+    child is orphaned from a tree nobody can see). These stay active. Archiving it removes it from the
+    Backlog's hierarchy, so the decomposition becomes unreadable while the progress bar still counts it, and
+    "what is part of what" (the whole point of the board) silently loses rows. Younger items also stay active
+    so Insights keeps recent history — see the Insights trap below. The built-in auto-archive workflow
+    archives nothing ([#2238](https://github.com/devantler-tech/monorepo/issues/2238)), so run
+    `.claude/scripts/board-archive.sh` (dry run by default;
+    `--apply --manifest <new-file> --claim <issue>:<sha>` archives at most 450 items per run, paced to take
+    about an hour so back-to-back runs stay under the hourly write limit, and
+    `--restore <manifest> --claim <issue>:<sha>` undoes a run)
 
 **Never close an Epic while any descendant is still open.** Close the Epic only when its children are done (or explicitly cancelled). If a survey finds a closed Epic with open descendants, re-open it immediately — that is the #2266 resolution, not a Backlog filter change.
 
@@ -176,11 +219,9 @@ Until that is solved, backfill is a standing duty, not an exception.
 
   **Current configuration** (verified live 2026-07-18):
 
-  | View | Layout | Filter |
-  |---|---|---|
-  | 🧮 Kanban | Board | `is:issue is:open -status:"✅ Done" -type:"Epic"` |
-  | 📋 Backlog | Table | `is:issue is:open no:parent-issue` |
-  | 🗺️ Roadmap | Roadmap | `is:issue is:open type:"Epic" no:parent-issue` |
+  - **🧮 Kanban** (Board) `is:issue is:open -status:"✅ Done" -type:"Epic"`
+  - **📋 Backlog** (Table) `is:issue is:open no:parent-issue`
+  - **🗺️ Roadmap** (Roadmap) `is:issue is:open type:"Epic" no:parent-issue`
 
   **Keep these three filters.** [#2266](https://github.com/devantler-tech/monorepo/issues/2266)
   asked whether open work under a *closed* root should be fixed by changing the Backlog filter,

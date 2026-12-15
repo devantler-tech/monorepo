@@ -50,6 +50,7 @@
 #   acquire: 0 this owner holds the lock — post the request
 #            1 another owner holds a live lock — do not post; move to the next rung-1 item
 #            2 unknown (usage error, failed API read) — do not post
+#            3 ineligible for the portfolio's individual Bugbot installation
 #   sweep:   0 done, 2 unknown (a failed read; nothing is reported as clean)
 set -euo pipefail
 
@@ -63,7 +64,7 @@ die() {
 }
 
 usage() {
-  sed -n '40,53p' "$0" >&2
+  sed -n '40,54p' "$0" >&2
   exit 2
 }
 
@@ -75,12 +76,42 @@ now_epoch() {
   fi
 }
 
-# api <args...> — run `gh api`, capturing stdout+stderr in $api_out; returns gh's status.
+# api <args...> — return gh's status and put its response in $api_out.
+# Successful calls can print advisories to stderr. Keep those out of the response.
 api_out=""
 api() {
-  local rc=0
-  api_out="$(gh api "$@" 2>&1)" || rc=$?
+  local stderr_file rc=0
+  stderr_file="$(mktemp)" || die "could not capture GitHub CLI diagnostics"
+  api_out="$(gh api "$@" 2>"${stderr_file}")" || rc=$?
+  if [ "${rc}" -ne 0 ]; then
+    api_out="${api_out}"$'\n'"$(<"${stderr_file}")"
+  fi
+  rm -f -- "${stderr_file}"
   return "${rc}"
+}
+
+require_bugbot_eligibility() {
+  local author login
+  api "repos/${repo}/pulls/${pr}" || die "could not verify the current PR author"
+  author="$(jq -er --arg head "${head}" --arg repo "${repo}" '
+    select(.state == "open" and .head.sha == $head and
+      (.base.repo.full_name | ascii_downcase) == ($repo | ascii_downcase))
+    | .user | select(.type == "User" or .type == "Bot")
+    | select(.login | type == "string" and length > 0)
+    | [.type, (.login | ascii_downcase)] | @tsv' <<<"${api_out}")" ||
+    die "could not verify the current PR author"
+  if [ "${author}" != $'User\tdevantler' ]; then
+    echo "INELIGIBLE Bugbot accepts PRs authored by the Bugbot account"
+    exit 3
+  fi
+
+  api user || die "could not verify the authenticated Bugbot account"
+  login="$(jq -er 'select(.type == "User") | .login | strings | select(length > 0) | ascii_downcase' <<<"${api_out}")" ||
+    die "could not verify the authenticated Bugbot account"
+  if [ "${login}" != devantler ]; then
+    echo "INELIGIBLE Bugbot requests must come from the Bugbot account"
+    exit 3
+  fi
 }
 
 # owner_lane — the registered namespace the owner token starts with (`<lane>-…`; the longest match
@@ -195,10 +226,11 @@ acquire() {
 
 sweep() {
   local refs ref rest n h verdict pr_state pr_head kept=0 swept=0
-  local seen=" "
+  local last_pr=""
   api --paginate "repos/${repo}/git/matching-refs/${PREFIX}/" --jq '.[].ref' ||
     die "could not list locks: ${api_out}"
-  refs="${api_out}"
+  # Keep a PR's refs together so one live state read covers all of its generations.
+  refs="$(printf '%s\n' "${api_out}" | LC_ALL=C sort)" || die "could not sort locks"
   while IFS= read -r ref; do
     [ -n "${ref}" ] || continue
     rest="${ref#refs/"${PREFIX}"/}"
@@ -206,20 +238,17 @@ sweep() {
     rest="${rest#*/}"
     h="${rest%%/*}"
     [[ "${n}" =~ ^[0-9]+$ ]] || die "unrecognised lock ref ${ref}"
-    case "${seen}" in
-      *" ${n}="*)
-        pr_state="${seen#*" ${n}="}"
-        pr_state="${pr_state%% *}"
-        ;;
-      *)
-        api "repos/${repo}/pulls/${n}" --jq '.state + ":" + .head.sha' ||
-          die "could not read PR #${n}: ${api_out}"
-        pr_state="${api_out}"
-        seen="${seen}${n}=${pr_state} "
-        ;;
-    esac
-    pr_head="${pr_state#*:}"
-    case "${pr_state%%:*}" in
+    if [ "${n}" != "${last_pr}" ]; then
+      api "repos/${repo}/pulls/${n}" --jq '.state + ":" + .head.sha' ||
+        die "could not read PR #${n}: ${api_out}"
+      pr_state="${api_out%%:*}"
+      pr_head="${api_out#*:}"
+      if [ "${pr_state}" = open ] && ! [[ "${pr_head}" =~ ^[0-9a-f]{40}$ ]]; then
+        die "PR #${n} has an invalid head SHA"
+      fi
+      last_pr="${n}"
+    fi
+    case "${pr_state}" in
       open)
         if [ "${h}" = "${pr_head}" ]; then verdict=keep; else verdict=superseded; fi
         ;;
@@ -279,6 +308,10 @@ case "${cmd}" in
     [[ "${owner}" =~ ^[A-Za-z0-9._-]{1,100}$ ]] || die "--owner must match [A-Za-z0-9._-]{1,100}, got '${owner}'"
     [[ "${lease_minutes}" =~ ^[1-9][0-9]*$ ]] || die "--lease-minutes must be a positive integer"
     [ "${apply}" -eq 0 ] || die "--apply applies to sweep only"
+    if [ "${provider}" = bugbot ] &&
+      [ "$(printf '%s' "${repo%%/*}" | tr '[:upper:]' '[:lower:]')" = devantler-tech ]; then
+      require_bugbot_eligibility
+    fi
     acquire
     ;;
   sweep)

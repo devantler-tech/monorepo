@@ -18,7 +18,7 @@ this section supplies the deployment facts it resolves. **Absent or malformed, t
 closed on the cost dimension only** — operate and advance work continue, spend analysis does not.
 
 | What the plugin resolves here | This deployment's fact |
-|---|---|
+| --- | --- |
 | **Effective desired state** | [`.claude/plugin-consumption/agentic-engineering.desired-state.json`](../plugin-consumption/agentic-engineering.desired-state.json) — the single effective desired-state document for this deployment, including `spec.roles["agentic-engineer"].spendStewardshipEnabled: false`. The reviewed entrypoint's opt-in contract governs its resolution. |
 | **Protected-outcomes floor** | [`.claude/finops/lifestyle-floor.md`](../finops/lifestyle-floor.md) — the declared, versioned list of outcomes never traded for money. **Changing it is the maintainer's call**, in a session or over the private channel; never the engineer's, and never inferred from a metric. |
 | **Run procedure for a cost pass** | [`.claude/skills/finops/`](../skills/finops/SKILL.md) — measure → attribute → diagnose → floor-veto → act → verify → record. |
@@ -36,7 +36,7 @@ continue. The **Private decision channel** row supplies an additional restrictio
 entrypoint's explicit opt-in and deployment prerequisites resolve:
 
 | Half of the mandate | State while the channel reads UNRESOLVED | Why |
-|---|---|---|
+| --- | --- | --- |
 | **Measurement & engineering** — wiring an evidence source, fixing the stale price table, an orphaned-volume cleanup | **ON** | ordinary engineering work with no financial output; blocking it would stall the very measurement the rest depends on |
 | **Decision-producing** — a financial ask, a spend proposal, a savings figure put to the maintainer | **OFF** | there is nowhere to send it, and parking it in a report is the passive self-blocking this contract forbids elsewhere |
 
@@ -154,6 +154,14 @@ time to stop calls. Prove successful scheduled runs for both roles, tie their us
 grant, and stop the lane on a credit or spend-limit error. Keep recurring schedules paused until
 the billing and production run evidence is complete. [OpenAI credit rules](https://developers.openai.com/api/docs/guides/chatgpt-api-credits)
 
+**The maintainer confirmed the four billing checks on 2026-12-08**
+([monorepo#5351](https://github.com/devantler-tech/monorepo/issues/5351#issuecomment-7525159761)):
+the project's spend limit is enforced, the grant is active and covers the runs, the purchased
+credit balance is zero, and Auto Recharge is off. This record is the billing evidence, so the
+OpenAI API Engineer and Improver do their normal scheduled work. Their scheduled runs supply the
+production evidence: tie each role's usage to the grant, and stop the lane on a credit or
+spend-limit error.
+
 **No-Fable is a protected limit:** the entire Fable model family is prohibited in recurring parent
 runs, children, advisors, fallback, retries and experiments, even if a provider describes it as
 included. No automatic alias or default may resolve to it. The policy rejects visible model IDs
@@ -162,7 +170,7 @@ before a route is enabled. Prompt wording and a successful evaluator result are 
 boundary. A forbidden request must be intercepted before inference, never executed as a probe.
 
 | Task class | Scope and escalation |
-|---|---|
+| --- | --- |
 | `support` | Bounded analysis with an independently verifiable result and measured net context savings |
 | `workhorse` | One repository/behavior, clear acceptance checks and ownership, reversible implementation; routine lint/Git steps stay in the owning task |
 | `diagnosis` | Direct admission for difficult reasoning or sensitive invariants; otherwise two distinct failed repair hypotheses or 20 active minutes without resolution |

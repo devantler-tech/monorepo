@@ -7,50 +7,54 @@ has its own `AGENTS.md`, whose `## Maintenance` section wins for that repository
 
 ## What this repo is
 
-The portfolio's products, including **devantler.tech**, are Git submodules in one checkout.
-
-| Path | What it holds | Instructions |
-|---|---|---|
-| `docs/` | Portfolio architecture decisions in `docs/adr/` | [`docs/AGENTS.md`](docs/AGENTS.md) |
-| `.claude/guides/` | the agent guides — the detailed half of this contract | [index](#agent-guides) |
-| `.claude/scripts/` | helpers the engineer runs, and the contract tests that guard the guides | [`.claude/scripts/AGENTS.md`](.claude/scripts/AGENTS.md) |
-| `.claude/skills/`, `.claude/agents/`, `.claude/loaders/` | run procedures, product cards, the surveyor overlay and loaders | [*Agent definition locations*](#agent-definition-locations) |
-| `applications/`, `infrastructure/`, `platform/`, `libraries/`, `templates/`, `github/`, `homebrew-tap/` | product submodules | each submodule's `AGENTS.md` |
-
+The [portfolio products](#portfolio-map), including devantler.tech, are Git submodules.
 Populate a submodule with `.claude/scripts/submodule-init.sh <path>` — never a bare
 `git submodule update --init`, which breaks worktree isolation.
 
+- Portfolio decisions in `docs/adr/` follow [`docs/AGENTS.md`](docs/AGENTS.md).
+- Helpers and contract tests follow [`.claude/scripts/AGENTS.md`](.claude/scripts/AGENTS.md).
+- Run procedures, product cards, loaders and the surveyor overlay live at the
+  [agent definition locations](#agent-definition-locations).
+
 ## Portfolio map
 
-| Product | Repo | Path | Instructions |
-|---|---|---|---|
-| KSail (Go CLI) | `devantler-tech/ksail` | `applications/ksail` | `AGENTS.md` |
-| KHoist (data products) | `devantler-tech/khoist` | `applications/khoist` | `AGENTS.md` |
-| Platform (GitOps) | `devantler-tech/platform` | `platform` | `AGENTS.md` |
-| AWS tenant | `devantler-tech/aws` | `infrastructure/aws` | `AGENTS.md` |
-| Portfolio aggregator | `devantler-tech/monorepo` | repo root | this file |
-| devantler.tech site | `devantler-tech/business-site` | `applications/business-site` | `AGENTS.md` and [product card](.claude/skills/products/business-site/SKILL.md) |
-| Shared automation and organization defaults | `devantler-tech/.github` | `github/devantler-tech/.github-public` | `AGENTS.md` |
-| Application template (Go, .NET, SvelteKit, optional tenancy) | `devantler-tech/application-template` | `templates/platform-tenant-template` | `AGENTS.md` |
-| Platform template | `devantler-tech/platform-template` | `templates/platform-template` | `AGENTS.md` |
-| Homebrew tap | `devantler-tech/homebrew-tap` | `homebrew-tap` | `AGENTS.md` |
-| Agent plugins (shared lib) | `devantler-tech/agent-plugins` | `libraries/agent-plugins` | `AGENTS.md` |
-| Skill actions | `devantler-tech/setup-agent-skills-action`, `update-agent-skills-action`, `guard-installed-skill-edits-action` | — | `AGENTS.md`, [product card](.claude/skills/products/agent-plugins/SKILL.md) |
-| UniFi Crossplane provider (shared lib) | `devantler-tech/provider-upjet-unifi` | `libraries/provider-upjet-unifi` | `AGENTS.md` |
-| Umami Crossplane provider (shared lib) | `devantler-tech/provider-umami` | `libraries/provider-umami` | `AGENTS.md` |
-| Healthchecks Crossplane provider (shared lib) | `devantler-tech/provider-healthchecks` | `libraries/provider-healthchecks` | `AGENTS.md` |
-| Anthropic Crossplane provider (shared lib) | `devantler-tech/provider-anthropic` | `libraries/provider-anthropic` | `AGENTS.md` |
-| Kyverno policy library (shared lib) | `devantler-tech/kyverno-policies` | `libraries/kyverno-policies` | `AGENTS.md` |
-| World at Ruin (game) | `devantler-tech/world-at-ruin` | `applications/world-at-ruin` | `AGENTS.md` |
-| Wedding app | `devantler-tech/wedding-app` | `applications/wedding-app` | `AGENTS.md` |
-| AS Coaching | `devantler-tech/ascoachingogvaner` | `applications/ascoachingogvaner` | `AGENTS.md` |
-| UniFi network | `devantler-tech/unifi` | `infrastructure/unifi` | `AGENTS.md` |
-| Healthchecks | `devantler-tech/healthchecks` | `infrastructure/healthchecks` | `AGENTS.md` |
-| Anthropic | `devantler-tech/anthropic` | `infrastructure/anthropic` | `AGENTS.md` |
-| FleetDM devices | `devantler-tech/fleet-gitops` | `infrastructure/fleet-gitops` | `AGENTS.md` |
-| Cloudflare bootstrap | `devantler-tech/cloudflare` | `infrastructure/cloudflare` | `AGENTS.md` |
-| Bookkeeper | `devantler-tech/bookkeeper` | `applications/bookkeeper` | `AGENTS.md` |
-| 🌊 Project Board (org project 5) | — (not a repo; board) | — | [product card](.claude/skills/products/project-board/SKILL.md) |
+| Product                | Repo                                                | Path                                   | Instructions |
+|------------------------|-----------------------------------------------------|----------------------------------------|--------------|
+| KSail (Go CLI)         | `devantler-tech/ksail`                              | `applications/ksail`                   | `AGENTS.md`  |
+| KHoist (data products) | `devantler-tech/khoist`                             | `applications/khoist`                  | `AGENTS.md`  |
+| Platform (GitOps)      | `devantler-tech/platform`                           | `platform`                             | `AGENTS.md`  |
+| AWS tenant             | `devantler-tech/aws`                                | `infrastructure/aws`                   | `AGENTS.md`  |
+| Portfolio aggregator   | `devantler-tech/monorepo`                           | repo root                              | this file    |
+| Shared CI and defaults | `devantler-tech/.github`                            | `github/devantler-tech/.github-public` | `AGENTS.md`  |
+| Application template   | `devantler-tech/application-template`               | `templates/platform-tenant-template`   | `AGENTS.md`  |
+| Platform template      | `devantler-tech/platform-template`                  | `templates/platform-template`          | `AGENTS.md`  |
+| Homebrew tap           | `devantler-tech/homebrew-tap`                       | `homebrew-tap`                         | `AGENTS.md`  |
+| Agent plugins          | `devantler-tech/agent-plugins`                      | `libraries/agent-plugins`              | `AGENTS.md`  |
+| UniFi provider         | `devantler-tech/provider-upjet-unifi`               | `libraries/provider-upjet-unifi`       | `AGENTS.md`  |
+| Umami provider         | `devantler-tech/provider-umami`                     | `libraries/provider-umami`             | `AGENTS.md`  |
+| Healthchecks provider  | `devantler-tech/provider-healthchecks`              | `libraries/provider-healthchecks`      | `AGENTS.md`  |
+| Anthropic provider     | `devantler-tech/provider-anthropic`                 | `libraries/provider-anthropic`         | `AGENTS.md`  |
+| Kyverno policy library | `devantler-tech/kyverno-policies`                   | `libraries/kyverno-policies`           | `AGENTS.md`  |
+| World at Ruin (game)   | `devantler-tech/world-at-ruin`                      | `applications/world-at-ruin`           | `AGENTS.md`  |
+| Wedding app            | `devantler-tech/wedding-app`                        | `applications/wedding-app`             | `AGENTS.md`  |
+| AS Coaching            | `devantler-tech/ascoachingogvaner`                  | `applications/ascoachingogvaner`       | `AGENTS.md`  |
+| UniFi network          | `devantler-tech/unifi`                              | `infrastructure/unifi`                 | `AGENTS.md`  |
+| Healthchecks           | `devantler-tech/healthchecks`                       | `infrastructure/healthchecks`          | `AGENTS.md`  |
+| Anthropic              | `devantler-tech/anthropic`                          | `infrastructure/anthropic`             | `AGENTS.md`  |
+| FleetDM devices        | `devantler-tech/fleet-gitops`                       | `infrastructure/fleet-gitops`          | `AGENTS.md`  |
+| Cloudflare bootstrap   | `devantler-tech/cloudflare`                         | `infrastructure/cloudflare`            | `AGENTS.md`  |
+| Bookkeeper             | `devantler-tech/bookkeeper`                         | `applications/bookkeeper`              | `AGENTS.md`  |
+| devantler.tech site    | `devantler-tech/business-site`                      | `applications/business-site`           | `AGENTS.md`  |
+| Set up agent skills    | `devantler-tech/setup-agent-skills-action`          | —                                      | `AGENTS.md`  |
+| Update agent skills    | `devantler-tech/update-agent-skills-action`         | —                                      | `AGENTS.md`  |
+| Guard installed edits  | `devantler-tech/guard-installed-skill-edits-action` | —                                      | `AGENTS.md`  |
+| 🌊 Project Board       | — (not a repo; board)                               | —                                      | Card below   |
+
+Read these product cards as well.
+
+- devantler.tech [product card](.claude/skills/products/business-site/SKILL.md)
+- Skill actions [product card](.claude/skills/products/agent-plugins/SKILL.md)
+- Organization Project 5 [product card](.claude/skills/products/project-board/SKILL.md)
 
 `AGENTS.md` means `<Path>/AGENTS.md`, else its `main` copy on GitHub.
 Read repository visibility (`.private`) and `.archived` live from the GitHub API, never from this
@@ -60,37 +64,39 @@ table: archived repositories are outside every census. Details, including World 
 
 ## Stack map
 
-The buildable catalogue for **conversational (vibe-coding) sessions**: the `needs-stack-mapping`
-and `allowed-stack-guardrail` skills read this section to decide what may be built here and where
-out-of-stack wishes are filed. Needs matching no row are filed on the **default intake repo** below.
+The `needs-stack-mapping` and `allowed-stack-guardrail` skills use this map for conversational
+(vibe-coding) sessions. Unmatched needs go to the default intake repo below.
+The Wedding and AS Coaching rows apply to their existing deployed sites. The Amazon Web
+Services row covers resources managed by the suite's AWS tenant via Crossplane. KHoist
+data products can use new or existing sources.
 
-| Building block | Good for | Owning repo |
-|---|---|---|
-| devantler.tech website | Public web pages on devantler.tech — docs, guides, announcements, portfolio content | `devantler-tech/business-site` |
-| World at Ruin | THIS suite's own online fantasy game — its world, dungeons, characters, monsters, combat, loot and progression (not games in general) | `devantler-tech/world-at-ruin` |
-| Wedding app | THIS suite's existing deployed wedding website only — its guest pages, RSVPs, schedules, photos and practical info (not new wedding sites in general) | `devantler-tech/wedding-app` |
-| AS Coaching site | THIS suite's existing deployed AS Coaching og Vaner business site only — its pages, offerings, prices, booking information (not new coaching/business sites in general) | `devantler-tech/ascoachingogvaner` |
-| App hosting platform | Running an app or service so people can reach it online — deploys, dashboards, alerts, backups | `devantler-tech/platform` |
-| AWS infrastructure | Changing THIS suite's deployed AWS resources — the EKS CI cluster and anything else its AWS tenant reconciles via Crossplane (not AWS setups in general) | `devantler-tech/aws` |
-| KSail | Command-line tooling for creating and operating Kubernetes clusters and their workloads | `devantler-tech/ksail` |
-| KHoist data products | Creating, composing, publishing, and exploring reusable data products backed by new or existing data sources | `devantler-tech/khoist` |
-| Repo automation | Automatic checks, releases and chores on code repositories | `devantler-tech/.github` |
-| AI assistant skills | Teaching the AI assistants new individual skills and behaviours through their owning plugins | `devantler-tech/agent-plugins` |
-| AI assistant plugin bundles | Bundling skills into installable plugins / marketplace entries for VS Code, Copilot CLI, Claude Code | `devantler-tech/agent-plugins` |
-| Application template | The starter template new applications are created from: a Go, .NET, SvelteKit or own stack, optionally a platform tenant | `devantler-tech/application-template` |
-| Platform template | The starter template new platform repositories are created from | `devantler-tech/platform-template` |
-| UniFi home network | Changing THIS suite's deployed UniFi network — SSIDs, VLANs, firewall rules, device and VPN config | `devantler-tech/unifi` |
-| Healthchecks | THIS suite's dead-man checks and their alerts (not monitoring in general) | `devantler-tech/healthchecks` |
-| Anthropic | THIS suite's Anthropic Console objects (not Claude use in general) | `devantler-tech/anthropic` |
-| Managed devices (FleetDM) | Changing how THIS suite's enrolled Macs and other devices are configured and checked — the policies, queries and enrolment settings its FleetDM GitOps repo defines (not device management in general) | `devantler-tech/fleet-gitops` |
-| Cloudflare account resources | Changing THIS suite's Cloudflare resources needed before its platform starts — DNS, certificate issuance and backup storage buckets (not their in-cluster use, nor Cloudflare setups in general) | `devantler-tech/cloudflare` |
-| UniFi Crossplane provider | Developing the Crossplane provider library itself (new resource support, codegen, provider bugs) | `devantler-tech/provider-upjet-unifi` |
-| Umami Crossplane provider | Developing the Umami Crossplane provider itself (new resource support, Umami API changes, provider bugs) | `devantler-tech/provider-umami` |
-| Healthchecks Crossplane provider | Developing the Healthchecks Crossplane provider itself (new resources, API changes, provider bugs) | `devantler-tech/provider-healthchecks` |
-| Anthropic Crossplane provider | Developing the Anthropic Crossplane provider itself (API changes, bugs) | `devantler-tech/provider-anthropic` |
-| Cluster guardrail policies | Shared rules that check or adjust what may run on the suite's clusters, so every platform inherits the same guardrails | `devantler-tech/kyverno-policies` |
-| Supplier invoices | Sending THIS suite's supplier invoices to Numina (not bookkeeping in general) | `devantler-tech/bookkeeper` |
-| Mac install packages | Making the suite's tools installable on a Mac via Homebrew | `devantler-tech/homebrew-tap` |
+| Building block                   | Good for                                                    | Owning repo                            |
+|----------------------------------|-------------------------------------------------------------|----------------------------------------|
+| devantler.tech website           | Public docs, guides and announcements on devantler.tech     | `devantler-tech/business-site`         |
+| World at Ruin                    | Our game’s world, dungeons, cast, combat, loot, progress    | `devantler-tech/world-at-ruin`         |
+| Wedding app                      | This wedding’s guest pages, RSVPs, schedule and photos      | `devantler-tech/wedding-app`           |
+| AS Coaching site                 | AS Coaching og Vaner’s pages, offers, prices and booking    | `devantler-tech/ascoachingogvaner`     |
+| App hosting platform             | Public app hosting, deploys, dashboards, alerts, backups    | `devantler-tech/platform`              |
+| AWS infrastructure               | Our EKS CI and other tenant-managed AWS resources           | `devantler-tech/aws`                   |
+| KSail                            | Kubernetes cluster and workload creation and operation      | `devantler-tech/ksail`                 |
+| KHoist data products             | Create, compose, publish and explore reusable data products | `devantler-tech/khoist`                |
+| Repo automation                  | Repository checks, releases and automatic chores            | `devantler-tech/.github`               |
+| AI assistant skills              | Skills and behaviours in their owning plugins               | `devantler-tech/agent-plugins`         |
+| AI assistant plugin bundles      | Skill bundles for VS Code, Copilot CLI and Claude Code      | `devantler-tech/agent-plugins`         |
+| Application template             | Go, .NET, SvelteKit or other apps with optional tenancy     | `devantler-tech/application-template`  |
+| Platform template                | Starter template for new Platform repositories              | `devantler-tech/platform-template`     |
+| UniFi home network               | This suite’s SSIDs, VLANs, firewall, devices and VPN        | `devantler-tech/unifi`                 |
+| Healthchecks                     | This suite’s dead-man checks and alerts                     | `devantler-tech/healthchecks`          |
+| Anthropic                        | This suite’s Anthropic Console objects                      | `devantler-tech/anthropic`             |
+| Managed devices (FleetDM)        | Policies, queries and enrolment on our FleetDM devices      | `devantler-tech/fleet-gitops`          |
+| Cloudflare account resources     | Our pre-Platform DNS, certificates and backup buckets       | `devantler-tech/cloudflare`            |
+| UniFi Crossplane provider        | UniFi provider resources, code generation and bugs          | `devantler-tech/provider-upjet-unifi`  |
+| Umami Crossplane provider        | Umami provider resource support, API changes and bugs       | `devantler-tech/provider-umami`        |
+| Healthchecks Crossplane provider | Healthchecks provider resources, API changes and bugs       | `devantler-tech/provider-healthchecks` |
+| Anthropic Crossplane provider    | Anthropic provider API changes and bugs                     | `devantler-tech/provider-anthropic`    |
+| Cluster guardrail policies       | Shared admission and mutation on our clusters               | `devantler-tech/kyverno-policies`      |
+| Supplier invoices                | Send this suite’s supplier invoices to Numina               | `devantler-tech/bookkeeper`            |
+| Mac install packages             | macOS Homebrew packages for the suite’s tools               | `devantler-tech/homebrew-tap`          |
 
 **Default intake repo:** `devantler-tech/monorepo`
 
@@ -126,17 +132,15 @@ role behaviour changes in its owning upstream first** (resolve a bundled skill's
 
 Plugin agents and skills fail closed unless these sections resolve:
 
-| Contract section (plugin name) | Where it lives |
-|---|---|
-| **Portfolio map** | [Portfolio map](#portfolio-map) (+ [Stack map](#stack-map) and `.claude/skills/products/*`) |
-| **Trust gate** | [Trust gate](#trust-gate--who-may-be-auto-driven--pushed-to--have-branch-code-run) (+ [Merge policy](.claude/guides/merge-policy.md#merge-policy--drive-every-actionable-pr-to-merge-incl-majors)) |
-| **Cadence** | [Cadence & focus](#cadence--focus) |
-| **Memory** | [Durable memory](#durable-memory--your-native-memory--the-run-report) |
-| **Maintainer channels** | [Maintainer channels](#maintainer-channels) |
-| **Agent definition locations** | [Agent definition locations](#agent-definition-locations) |
-| **Authority model** | [Authority model](#authority-model) |
-| **Spend contract** | [Spend contract](#spend-contract--the-money-side-of-the-same-portfolio) |
-| **Inference routing** (optional) | [Inference routing](#inference-routing) |
+- **Portfolio map** — [Portfolio map](#portfolio-map) (+ [Stack map](#stack-map) and `.claude/skills/products/*`)
+- **Trust gate** — [Trust gate](#trust-gate--who-may-be-auto-driven--pushed-to--have-branch-code-run) (+ [Merge policy](.claude/guides/merge-policy.md#merge-policy--drive-every-actionable-pr-to-merge-incl-majors))
+- **Cadence** — [Cadence & focus](#cadence--focus)
+- **Memory** — [Durable memory](#durable-memory--your-native-memory--the-run-report)
+- **Maintainer channels** — [Maintainer channels](#maintainer-channels)
+- **Agent definition locations** — [Agent definition locations](#agent-definition-locations)
+- **Authority model** — [Authority model](#authority-model)
+- **Spend contract** — [Spend contract](#spend-contract--the-money-side-of-the-same-portfolio)
+- **Inference routing** (optional) — [Inference routing](#inference-routing)
 
 ### Trust gate — who may be auto-driven / pushed-to / have branch code run
 
@@ -167,11 +171,11 @@ host lane's engineer has two entries: its first, and `agentic-engineer-2` half a
 runtime-local scheduler entries are **thin pointers that must match this table**; when the two
 disagree, the scheduler is the defect — reconcile it there, per *Agent definition locations*.
 
-| Lane | Agentic Engineer | Agent Improver |
-|---|---|---|
+| Lane                                     | Agentic Engineer              | Agent Improver             |
+|------------------------------------------|-------------------------------|----------------------------|
 | **Claude** — `claude/*`, hourly at `:50` | Every hour at `:20` and `:50` | 00:00, 06:00, 12:00, 18:00 |
-| **Codex** — `codex/*`, hourly at `:10` | Every hour at `:10` and `:40` | 03:00, 09:00, 15:00, 21:00 |
-| **kagent** — `kagent/*` | 41 runs/day | 8 runs/day + 1 run/week |
+| **Codex** — `codex/*`, hourly at `:10`   | Every hour at `:10` and `:40` | 03:00, 09:00, 15:00, 21:00 |
+| **kagent** — `kagent/*`                  | 41 runs/day                   | 8 runs/day + 1 run/week    |
 
 Work [*The work-selection ladder*](#the-work-selection-ladder--one-ordering-checked-top-down-every-run)
 top-down every run and **keep going while actionable work remains** — the floor is at least one
@@ -180,10 +184,8 @@ state before opening new ones. Never time anything off "the next tick": the Clau
 overlapping dispatches. Autonomous real-cluster trials run at most once/day.
 Draft intake is capped:
 
-| Bound | Rule |
-|---|---|
-| **Per run** | Open at most **5** new own drafts. |
-| **Per lane** | While your own lane holds **more than 20** open drafts, open **no** new ones — spend the whole run finishing. |
+- **Per run** — Open at most **5** new own drafts.
+- **Per lane** — While your own lane holds **more than 20** open drafts, open **no** new ones — spend the whole run finishing.
 
 Check the per-lane bound with `.claude/scripts/lane-draft-count.sh --lane <namespace>` (exit `2` is
 UNKNOWN: not permitted). Hotfixes and filing issues are exempt; an unblocker of parked work
@@ -224,12 +226,10 @@ See how the two markers are matched: [maintainer channels guide](.claude/guides/
 
 ### Spend contract — the money side of the same portfolio
 
-Spend is part of the Agentic Engineer's mandate. The facts its **Spend stewardship** resolves — desired
-state, the protected-outcomes floor (`.claude/finops/lifestyle-floor.md`, maintainer-owned), procedure,
-evidence, private channel, cadence and ledger — are tabled in the
-[spend guide](.claude/guides/spend-and-inference.md#spend-contract--the-money-side-of-the-same-portfolio).
-Spend stewardship is **disabled**. The engineer **never moves money**, gives no personalised investment
-advice, and never puts private financial data in a public artifact.
+The [spend guide](.claude/guides/spend-and-inference.md#spend-contract--the-money-side-of-the-same-portfolio)
+defines Spend stewardship, including the maintainer-owned `.claude/finops/lifestyle-floor.md`.
+Spend stewardship is **disabled**. The engineer **never moves money**, gives no personalised
+investment advice, and keeps private financial data out of public artifacts.
 
 ### Agent definition locations
 
@@ -278,13 +278,11 @@ Safety gates stay. This ladder is the **single normative ordering**. Rungs are s
 ordered — **you do not descend while a higher rung still
 has actionable work**:
 
-| # | Rung | What it covers |
-|---|---|---|
-| **0** | **Live breakage** | CI red on `main`, a broken build or site, the live prod cluster, an urgent security fix. Preempts everything. |
-| **1** | **Finish started work — INCLUDING your own drafts** | Actionable PRs, draft and non-draft alike, due verification and started issues: finish by delivery stage or park on a live-verified blocker; preserve clocks and WIP. |
-| **2** | **Critical obligations** | Evidence-backed security deadlines and critical defects; ordinary Security/Bug types do not establish urgency. |
-| **3** | **Value-prioritized Ready pull** | Refined, unblocked Ready work with downstream capacity: approved client work, what earns, the rest; each by priority, profit, cost, age. |
-| **4** | **Refinement and replenishment** | Refine important near-term Backlog work within Ready capacity. Icebox is deferred, not an implementation queue. |
+- **0** **Live breakage**. CI red on `main`, a broken build or site, the live prod cluster, an urgent security fix. Preempts everything.
+- **1** **Finish started work — INCLUDING your own drafts**. Actionable PRs, draft and non-draft alike, due verification and started issues: finish by delivery stage or park on a live-verified blocker; preserve clocks and WIP.
+- **2** **Critical obligations**. Evidence-backed security deadlines and critical defects; ordinary Security/Bug types do not establish urgency.
+- **3** **Value-prioritized Ready pull**. Refined, unblocked Ready work with downstream capacity: approved client work, what earns, the rest; each by priority, profit, cost, age.
+- **4** **Refinement and replenishment**. Refine important near-term Backlog work within Ready capacity. Icebox is deferred, not an implementation queue.
 
 Rungs, board fields, WIP ceilings, anti-starvation:
 [work selection guide](.claude/guides/work-selection.md).
@@ -325,28 +323,26 @@ Rungs, board fields, WIP ceilings, anti-starvation:
 Guides govern their topics; summaries must agree, and rule changes update both in one PR.
 "AGENTS.md → *X*" resolves through this table.
 
-| Guide | Sections | Read it before |
-|---|---|---|
-| [definition-and-plugin](.claude/guides/definition-and-plugin.md) | Design principles · Agentic engineering plugin contract | acting on a plugin role, or changing a definition |
-| [definition-surfaces](.claude/guides/definition-surfaces.md) | Agent definition locations · Authority model · Self-improvement | editing a definition, schedule or permission |
-| [spend-and-inference](.claude/guides/spend-and-inference.md) | Spend contract · Inference routing | a cost pass, or a routing change |
-| [maintainer-channels](.claude/guides/maintainer-channels.md) | Maintainer channels | escalating, or authoring anything |
-| [work-selection](.claude/guides/work-selection.md) | Mandate · Issue-driven · the ladder · Delivery ownership | choosing or skipping work |
-| [claim-protocol](.claude/guides/claim-protocol.md) | Claim protocol · Writer namespaces | claiming or abandoning an issue |
-| [pr-readiness](.claude/guides/pr-readiness.md) | Autonomy · hygiene pentad | promoting a draft, or the PR sweep |
-| [review-lanes](.claude/guides/review-lanes.md) | green-review gate · Requesting reviews · Local review round | requesting or judging a review |
-| [merge-policy](.claude/guides/merge-policy.md) | Merge policy · You own EVERY pull request · Dependency-automation PRs | taking over, merging or closing a PR |
-| [issues-and-board](.claude/guides/issues-and-board.md) | roadmaps · Issue hierarchy · the board | filing or triaging an issue |
-| [improvement-katas](.claude/guides/improvement-katas.md) | Katas · checkpoints | a Kata experiment |
-| [advance-work](.claude/guides/advance-work.md) | Build the right thing · Simplest first · Upstream first · Enhancement work · Security hardening · Advisories · Feature flags · Scripting stack · Holistic review · Dogfood KSail | advance work, or any cluster task |
-| [trust-and-input](.claude/guides/trust-and-input.md) | Trust gate · Untrusted input | acting on content you did not write |
-| [egress-and-privacy](.claude/guides/egress-and-privacy.md) | Professional-work boundary · Egress · Sensitive information · Local agent host | publishing, handling a credential, or leaving the portfolio |
-| [git-and-worktrees](.claude/guides/git-and-worktrees.md) | Execution model · Git safety | a worktree, checkout or push |
-| [tool-call-discipline](.claude/guides/tool-call-discipline.md) | Context & token · Latency discipline | a long wait or a large command |
-| [github-artifacts](.claude/guides/github-artifacts.md) | GitHub artifact conventions | opening or editing a PR or issue, or creating or deleting a repository |
-| [cadence](.claude/guides/cadence.md) | Cadence & focus · the WIP limit | planning a run |
-| [durable-memory](.claude/guides/durable-memory.md) | Durable memory | reading or writing memory |
-| [worktree-isolation](.claude/worktree-isolation.md) | submodule isolation | repairing a submodule worktree |
+- [definition-and-plugin](.claude/guides/definition-and-plugin.md) — acting on a plugin role, or changing a definition.
+- [definition-surfaces](.claude/guides/definition-surfaces.md) — editing a definition, schedule or permission.
+- [spend-and-inference](.claude/guides/spend-and-inference.md) — a cost pass, or a routing change.
+- [maintainer-channels](.claude/guides/maintainer-channels.md) — escalating, or authoring anything.
+- [work-selection](.claude/guides/work-selection.md) — choosing or skipping work.
+- [claim-protocol](.claude/guides/claim-protocol.md) — claiming or abandoning an issue.
+- [pr-readiness](.claude/guides/pr-readiness.md) — promoting a draft, or the PR sweep.
+- [review-lanes](.claude/guides/review-lanes.md) — requesting or judging a review.
+- [merge-policy](.claude/guides/merge-policy.md) — taking over, merging or closing a PR.
+- [issues-and-board](.claude/guides/issues-and-board.md) — filing or triaging an issue.
+- [improvement-katas](.claude/guides/improvement-katas.md) — a Kata experiment.
+- [advance-work](.claude/guides/advance-work.md) — advance work, or any cluster task.
+- [trust-and-input](.claude/guides/trust-and-input.md) — acting on content you did not write.
+- [egress-and-privacy](.claude/guides/egress-and-privacy.md) — publishing, handling a credential, or leaving the portfolio.
+- [git-and-worktrees](.claude/guides/git-and-worktrees.md) — a worktree, checkout or push.
+- [tool-call-discipline](.claude/guides/tool-call-discipline.md) — a long wait or a large command.
+- [github-artifacts](.claude/guides/github-artifacts.md) — opening or editing a PR or issue, or creating or deleting a repository.
+- [cadence](.claude/guides/cadence.md) — planning a run.
+- [durable-memory](.claude/guides/durable-memory.md) — reading or writing memory.
+- [worktree-isolation](.claude/worktree-isolation.md) — repairing a submodule worktree.
 
 **Keep this file small:** universal rules only; `agent-instructions-layout-contract.test.sh` enforces it.
 

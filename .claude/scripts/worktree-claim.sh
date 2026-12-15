@@ -64,8 +64,8 @@ unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
   GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX GIT_NAMESPACE
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-# shellcheck source=worktree-claim-lib.sh
-. "$SCRIPT_DIR/worktree-claim-lib.sh" || {
+# shellcheck source=worktree-claim-lib.shlib
+. "$SCRIPT_DIR/worktree-claim-lib.shlib" || {
   echo "worktree-claim: cannot load shared claim protocol" >&2
   exit 2
 }

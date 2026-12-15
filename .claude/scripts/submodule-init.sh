@@ -359,10 +359,18 @@ probe() {
   # BEFORE creating the probe worktree: `worktree add` checks files out and runs that repository's
   # `post-checkout` hook, so probing first would execute code from a repository about to be rejected.
   # Nested checkouts are not registered here; `probe_nested_checkouts` checks each against its own
-  # parent's `.gitmodules` before probing it.
-  if is_registered_submodule "$path"; then
-    origin_is_own "$path" || return "$?"
-  fi
+  # parent's `.gitmodules` before probing it. A registration read that failed skips nothing: the origin
+  # check would be skipped exactly as for an unregistered path, and the probe would pass unchecked.
+  res=0
+  is_registered_submodule "$path" || res=$?
+  case "$res" in
+    0) origin_is_own "$path" || return "$?" ;;
+    1) ;;
+    *)
+      warn "$path — ISOLATION UNKNOWN: could not read whether .gitmodules registers it, so its origin was not checked. Do not edit it."
+      return 2
+      ;;
+  esac
 
   # A unique probe dir per invocation: a fixed `.probe-iso` could collide with — and `rm -rf` — a
   # concurrent session's probe or a user's scratch dir. This script exists FOR overlapping sessions.
@@ -498,33 +506,117 @@ probe_nested_checkouts() {
   [ "$unverified" -eq 0 ] || return 2
 }
 
-# NUL-separated records, so a registered path containing spaces or newlines is returned whole.
+# Every `submodule.<name>.path` record in .gitmodules, as git prints it (`<key>\n<path>`, NUL-separated,
+# so a path containing spaces or newlines arrives whole), then ONE trailer record, `exit <status>`, with
+# git's exit status. Every key begins `submodule.`, so the trailer cannot be mistaken for a record. Read
+# only through `load_registered_paths` or `origin_is_own`, which refuse a stream that lacks the trailer.
+# An optional directory reads that repository's `.gitmodules` instead of this one.
 all_paths() {
-  local rec
-  while IFS= read -r -d '' rec; do printf '%s\0' "${rec#*$'\n'}"; done \
-    < <(git config -z -f .gitmodules --get-regexp '^submodule\..*\.path$')
+  local rc=0
+  if [ -n "${1:-}" ] && [ "$1" != . ]; then
+    git -C "$1" config -z -f .gitmodules --get-regexp '^submodule\..*\.path$' || rc=$?
+  else
+    git config -z -f .gitmodules --get-regexp '^submodule\..*\.path$' || rc=$?
+  fi
+  printf 'exit %s\0' "$rc"
 }
+
+# Read every path .gitmodules registers into the array `registered_paths`. Returns 0 when the read is
+# proven whole, or 2 after reporting what the read returned (nothing was concluded).
+#
+# The startup check proves `.gitmodules` once, but every mode reads it again, and in CI one such read
+# came back without a registered path and without an error (#5392). Through a process substitution,
+# git's exit status is discarded, so a read that failed or was cut short looked like a list missing the
+# path, or like no submodules at all: a correct path refused as unregistered (exit 1), or `--check` and
+# `--all` succeeding (exit 0) having examined nothing. So the stream ends with git's status, and the list
+# is accepted only when that trailer arrived and the outcome meets the same positive control as
+# `gitmodules_enumerable`: `git config` exits 0 only after printing a match, so 0 with no paths is a lost
+# read, and its exit 1 ("no match", but also a file it could not read) is believed only where the index
+# records no gitlink.
+load_registered_paths() {
+  local rec rc='' n stray=0 control='' why
+  registered_paths=()
+  while IFS= read -r -d '' rec; do
+    case "$rec" in
+      submodule.*) registered_paths+=("${rec#*$'\n'}") ;;
+      'exit '*) rc=${rec#exit } ;;
+      *) stray=$((stray + 1)) ;;
+    esac
+  done < <(all_paths)
+  n=${#registered_paths[@]}
+  if [ -z "$rc" ]; then
+    why="the read ended before git's exit status arrived, with $n path(s) read"
+  elif [ -n "${rc//[0-9]/}" ]; then
+    why="the read ended with a malformed exit status after $n path(s)"
+  elif [ "$stray" -gt 0 ]; then
+    why="git config exited $rc with $n path(s) and $stray unrecognised record(s) read"
+  else
+    [ "$rc" -eq 0 ] && [ "$n" -gt 0 ] && return 0
+    if [ "$rc" -eq 1 ] && [ "$n" -eq 0 ]; then
+      control=0
+      index_records_gitlink || control=$?
+      [ "$control" -ne 1 ] || return 0
+    fi
+    why="git config exited $rc with $n path(s) read"
+    case "$control" in
+      0) why="$why, yet the index records a submodule" ;;
+      2) why="$why, and the index could not be read" ;;
+    esac
+  fi
+  warn "cannot enumerate the submodules '$(pwd -P)/.gitmodules' registers ($why) — nothing was concluded"
+  return 2
+}
+
 # "Initialised" means git actually treats it as its own repository here — again, asked, not assumed.
-# Select every submodule that is CHECKED OUT here. Deliberately NOT "every submodule git resolves
-# correctly": a colliding submodule resolves elsewhere, and filtering on that would drop it from the
-# sweep — the fail-open this script must never have.
+# Select into the array `initialised` every submodule that is CHECKED OUT here. Deliberately NOT "every
+# submodule git resolves correctly": a colliding submodule resolves elsewhere, and filtering on that
+# would drop it from the sweep — the fail-open this script must never have. Returns 2, like
+# `load_registered_paths`, when the registered paths could not be enumerated.
 #
 # A directory that cannot be listed is selected too, so `probe` reports it UNKNOWN: skipping it as
 # uninitialised let `--check` pass without examining it (#3725).
-initialised_paths() {
+load_initialised_paths() {
   local p res
-  while IFS= read -r -d '' p; do
+  initialised=()
+  load_registered_paths || return 2
+  for p in ${registered_paths[@]+"${registered_paths[@]}"}; do
     res=0
     is_populated "$p" || res=$?
-    [ "$res" -eq 1 ] || printf '%s\0' "$p"
-  done < <(all_paths)
+    [ "$res" -eq 1 ] || initialised+=("$p")
+  done
 }
 
-# Is $1 one of the paths declared in .gitmodules? Only these may have their config rewritten.
+# Is $1 one of the paths declared in .gitmodules? Only these may have their config rewritten. Returns
+# 0 registered, 1 not registered, 2 the registered paths could not be enumerated (reported by
+# `load_registered_paths`). "Not registered" refuses the path as a finding, so it comes only from a read
+# proven whole (#5392).
 is_registered_submodule() {
   local p=$1 x
-  while IFS= read -r -d '' x; do [ "$x" = "$p" ] && return 0; done < <(all_paths)
+  load_registered_paths || return 2
+  for x in ${registered_paths[@]+"${registered_paths[@]}"}; do
+    [ "$x" = "$p" ] && return 0
+  done
   return 1
+}
+
+# Refuse path $1 for mode $2 unless `.gitmodules` registers it: a finding (exit 1) when a whole read
+# shows it is not registered, UNKNOWN (exit 2) when the read itself failed (#5392).
+require_registered() {
+  local path=$1 mode=$2 res=0
+  is_registered_submodule "$path" || res=$?
+  case "$res" in
+    0) ;;
+    1) refuse_unregistered "$path" "$mode" ;;
+    *) unknown "cannot tell whether '$path' is a registered submodule, because the .gitmodules read above failed — refusing to $mode it; re-run" ;;
+  esac
+}
+
+# Does the index record a gitlink? 0 yes, 1 no, 2 the index could not be read. The positive control
+# that tells a `.gitmodules` registering nothing from a read that came back empty (#3724, #5392).
+index_records_gitlink() {
+  local stage
+  stage=$(git ls-files --stage 2>/dev/null) || return 2
+  grep -q '^160000 ' <<<"$stage"
 }
 
 # Refuse path $1 for mode $2 when `is_registered_submodule` rejected it, naming WHERE it looked
@@ -545,9 +637,10 @@ refuse_unregistered() {
   die "'$path' is not a registered submodule in '$root/.gitmodules' — refusing to $mode"
 }
 
-# `all_paths` runs inside a process substitution, whose exit status is discarded, so a `.gitmodules`
-# git cannot read would enumerate ZERO submodules and `--check` would report success without
-# examining any (Codex on #3724). Prove the enumeration once, before any mode relies on it:
+# A `.gitmodules` git cannot read once enumerated ZERO submodules through an unchecked process
+# substitution, and `--check` reported success without examining any (Codex on #3724). Prove the
+# enumeration once, before any mode relies on it, so an unreadable file is refused up front (each later
+# read is checked again by `load_registered_paths`, #5392):
 #   - an existing `.gitmodules` must be a readable regular file, and any `git config` status other
 #     than 0 (matches) or 1 (no match) is a failed read;
 #   - `git config` exits 1 for "no match" AND for a file it could not read (measured), so an EMPTY
@@ -556,15 +649,15 @@ refuse_unregistered() {
 #     whatever the spelling of the failure. Review kept finding new ways for the read to come back
 #     empty; checking the outcome against the index closes the class instead of each spelling.
 gitmodules_enumerable() {
-  local rc=0 stage
+  local rc=0 control=0
   if [ -e .gitmodules ] || [ -L .gitmodules ]; then
     [ -f .gitmodules ] && [ -r .gitmodules ] || return 1
   fi
   git config -z -f .gitmodules --get-regexp '^submodule\..*\.path$' >/dev/null 2>&1 || rc=$?
   [ "$rc" -eq 0 ] && return 0
   [ "$rc" -eq 1 ] || return 1
-  stage=$(git ls-files --stage 2>/dev/null) || return 1
-  ! grep -q '^160000 ' <<<"$stage"
+  index_records_gitlink || control=$?
+  [ "$control" -eq 1 ]
 }
 
 # Reduce a remote URL to a comparable form. Only for github.com, where the SSH and HTTPS namespaces
@@ -677,12 +770,32 @@ origin_is_own() {
   path=$1
   shown=$path
   [ "$super" = . ] || shown="$super/$path"
-  local rec rec_key rec_val keys=()
+  local rec rec_key rec_val keys=() rc='' n=0 stray=0
   while IFS= read -r -d '' rec; do
-    rec_key=${rec%%$'\n'*}
-    rec_val=${rec#*$'\n'}
-    [ "$rec_val" = "$path" ] && keys+=("$rec_key")
-  done < <(git -C "$super" config -z -f .gitmodules --get-regexp '^submodule\..*\.path$' 2>/dev/null)
+    case "$rec" in
+      submodule.*)
+        n=$((n + 1))
+        rec_key=${rec%%$'\n'*}
+        rec_val=${rec#*$'\n'}
+        [ "$rec_val" = "$path" ] && keys+=("$rec_key")
+        ;;
+      'exit '*) rc=${rec#exit } ;;
+      *) stray=$((stray + 1)) ;;
+    esac
+  done < <(all_paths "$super")
+  # Every caller names a path it found in `.gitmodules`, so a read that ended early, failed, or now
+  # lists nothing at all was lost; it is not an answer. Taken as one, it read as "no URL registered", a
+  # finding (exit 1) instead of UNKNOWN (#5392).
+  local why=''
+  if [ -z "$rc" ]; then
+    why="the read ended before git's exit status arrived, with $n path(s) read"
+  elif [ -n "${rc//[0-9]/}" ] || [ "$stray" -gt 0 ] || [ "$rc" -ne 0 ] || [ "$n" -eq 0 ]; then
+    why="git config exited $rc with $n path(s) and $stray unrecognised record(s) read"
+  fi
+  if [ -n "$why" ]; then
+    warn "$shown — UNKNOWN: could not read which repository .gitmodules registers for it ($why), so nothing was concluded. Do not read or edit it."
+    return 2
+  fi
   # Two sections declaring one path register two repositories for it; neither is proven.
   if [ "${#keys[@]}" -gt 1 ]; then
     warn "$shown — .gitmodules registers this path more than once, so which repository it should be is ambiguous. Do not read or edit it."
@@ -819,8 +932,7 @@ init_repair_probe() {
   # worktree path (or any other populated directory) by mistake, `repair` would rewrite the shared
   # submodule gitdir's `core.worktree` to point THERE — recreating the exact cross-session collision
   # this script exists to prevent. Validate against .gitmodules first and fail closed.
-  is_registered_submodule "$path" ||
-    refuse_unregistered "$path" repair
+  require_registered "$path" repair
   # Registration compares the raw `.gitmodules` string, so a registered path with a `..` component (or an
   # absolute one) passes it. Joined onto this worktree's module directory by `own_module_dir`, such a path
   # names a directory outside `modules`, which the interrupted-populate cleanup below would delete.
@@ -928,8 +1040,7 @@ init_repair_probe() {
 # Never uses `git submodule update` — that command writes shared `core.worktree` (see header).
 advance() {
   local path=${1%/}
-  is_registered_submodule "$path" ||
-    refuse_unregistered "$path" advance
+  require_registered "$path" advance
 
   local populated=0
   is_populated "$path" || populated=$?
@@ -1267,7 +1378,10 @@ case "$1" in
   --check)
     broken=0
     unverified=0
-    while IFS= read -r -d '' path; do
+    # A list that could not be read whole examined nothing, so it must never reach the success below.
+    load_initialised_paths ||
+      unknown 'cannot list the submodules to check (the read above failed) — nothing was concluded about any of them; re-run before editing them'
+    for path in ${initialised[@]+"${initialised[@]}"}; do
       res=0
       probe "$path" || res=$?
       case "$res" in
@@ -1275,7 +1389,7 @@ case "$1" in
         1) broken=1 ;;
         *) unverified=1 ;;
       esac
-    done < <(initialised_paths)
+    done
     # A confirmed break outranks a submodule that could not be read: both are reported above.
     [ "$broken" -eq 0 ] ||
       die 'one or more submodules are NOT isolated — run submodule-init.sh <path> to repair before editing them'
@@ -1283,7 +1397,11 @@ case "$1" in
       unknown 'one or more submodules could not be verified (a failed read, reported above) — nothing was concluded about them; resolve the read and re-run before editing them'
     ;;
   --all)
-    while IFS= read -r -d '' path; do init_repair_probe "$path"; done < <(all_paths)
+    load_registered_paths ||
+      unknown 'cannot list the submodules to initialise (the read above failed) — none was initialised; re-run'
+    # The word list is expanded once, before the loop, so each path's own registration read (which
+    # reloads `registered_paths`) cannot change what is iterated.
+    for path in ${registered_paths[@]+"${registered_paths[@]}"}; do init_repair_probe "$path"; done
     ;;
   --advance)
     [ $# -eq 2 ] || unknown 'usage: submodule-init.sh --advance <submodule-path>'

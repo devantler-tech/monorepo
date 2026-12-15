@@ -31,16 +31,15 @@ This extends the root [`AGENTS.md`](../../AGENTS.md).
 
 ## Wiring a test into CI
 
-A test runs in CI only after five coordinated edits to `.github/workflows/ci.yaml`: a paths-filter
-entry, a `changes` job output, the job itself, and the `status` job's `needs:` and `job-results`
-entries. The filter must list every file the test reads — for a contract test that is `AGENTS.md`,
-`.claude/guides/**`, `contract-text.sh` when it reads the assembled contract, and the test itself.
-`ci-job-wiring.sh` and `contract-test-invocation.sh` verify the wiring; run both after adding a job.
+CI discovers shell tests and Go modules in this directory. The test itself, its sibling shell
+script and its Go module are inputs automatically. Declare any other files the test reads in
+opening `# test-inputs:` lines, or `// test-inputs:` lines in a Go module's `go.mod`.
+Use `run-affected-tests.sh --list` to verify that the relevant changes select the test.
+Run `ci-job-wiring.sh` after changing a dedicated workflow check.
 
 ## Running the tests
 
-Run `run-affected-tests.sh` (`--list` to preview). It picks the `*.test.sh` scripts CI would run for
-your change from `ci.yaml`'s path filters and runs each from its step's working directory under a
-deadline, reporting `PASS`, `FAIL` or `TIMEOUT`: exit `0` all passed, `1` one did not, `2` unknown.
-Never loop over every script in one foreground call: one can take minutes. A `ci.yaml` change selects
-nearly all of them, so run that, and `--all`, with `run_in_background`.
+Run `run-affected-tests.sh` (`--list` to preview). It selects the same affected shell tests and
+Go modules as CI and reports `PASS`, `FAIL` or `TIMEOUT` under a per-test deadline. Exit `0` means
+all selected tests passed, `1` means one failed, and `2` means the runner could not tell.
+One suite can take minutes. Run the full suite with `--all` in the background.

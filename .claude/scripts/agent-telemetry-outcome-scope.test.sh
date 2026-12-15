@@ -40,7 +40,7 @@ cp "$SOURCE_ROOT/.claude/plugin-consumption/agent-instances.json" "$FIX/definiti
 awk '
   { print }
   /^## Portfolio map$/ { inside = 1 }
-  inside && /^\|---\|---\|---\|---\|$/ {
+  inside && /^\|([[:space:]]*-+[[:space:]]*\|){4}$/ {
     print "| Synthetic private products | `devantler-tech/scope-private`, `scope-private-two` | — | `AGENTS.md` |"
     inside = 0
   }
@@ -177,7 +177,9 @@ for contract in missing-map malformed-map missing-guide missing-index duplicate-
     trailing-junk) sed 's/`scope-private-two`/`scope-private-two` and others/' "$FIX/valid-contract.md" > "$FIX/definition/AGENTS.md" ;;
     unmatched-code) sed 's/`scope-private-two`/`scope-private-two/' "$FIX/valid-contract.md" > "$FIX/definition/AGENTS.md" ;;
     late-malformed-row) sed 's/`devantler-tech\/cloudflare`/`foreign-owner\/outside`/' "$FIX/valid-contract.md" > "$FIX/definition/AGENTS.md" ;;
-    missing-header) sed 's/^| Product | Repo | Path | Instructions |$/| Product | Unknown | Path | Instructions |/' "$FIX/valid-contract.md" > "$FIX/definition/AGENTS.md" ;;
+    missing-header)
+      sed -E 's/^(\|[[:blank:]]*Product[[:blank:]]*\|[[:blank:]]*)Repo([[:blank:]]*\|)/\1Unknown\2/' \
+        "$FIX/valid-contract.md" > "$FIX/definition/AGENTS.md" ;;
     changed-policy)
       cp "$FIX/definition/.claude/guides/egress-and-privacy.md" "$FIX/privacy.md"
       printf 'A different policy.\n' > "$FIX/definition/.claude/guides/egress-and-privacy.md" ;;

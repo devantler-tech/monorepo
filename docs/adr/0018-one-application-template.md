@@ -9,7 +9,7 @@ Date: 2026-11-14
 The portfolio had three starter templates:
 
 | Template | Gave | Synced into |
-|---|---|---|
+| --- | --- | --- |
 | `go-template` | A Go module, golangci-lint, GoReleaser binaries, the shared Go validator | KHoist, Bookkeeper |
 | `dotnet-template` | A .NET library with tests, NuGet publishing | nothing |
 | `platform-tenant-template` | `deploy/` manifests, a signed image and manifests release, delivery CI gates | the wedding app, AS Coaching |
@@ -108,7 +108,7 @@ with tenancy something you scaffold, since not every application needs it.
      dependency.
 
      | Concern | Shared | The application's own |
-     |---|---|---|
+     | --- | --- | --- |
      | Linting | `lint.yaml` and `.github/mega-linter.base.yml` (MegaLinter cupcake, read-only) | `.mega-linter.yml`, which extends the base |
      | Markdown and YAML style | `.markdownlint.json`, `.yamllint.yml` | ignored copies |
      | Code scanning | `codeql.yaml`, advanced, with languages detected from the files | `.github/codeql/codeql-config.yml` |
@@ -135,7 +135,7 @@ with tenancy something you scaffold, since not every application needs it.
      sync caller. Each runs in its own pull request in its own repository:
 
      | Application | Stack | Tenancy | Syncs from today |
-     |---|---|---|---|
+     | --- | --- | --- | --- |
      | Wedding app, AS Coaching | SvelteKit | yes | this template |
      | KHoist, Bookkeeper | Go | own Helm chart and release | `go-template` |
      | Business site | Go and Node | yes | nothing |

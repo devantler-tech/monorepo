@@ -15,6 +15,8 @@
 # test-inputs: .claude/scripts/required-gate-completeness.sh
 # test-inputs: .claude/scripts/required-gate-completeness.test.sh
 # test-inputs: .claude/scripts/review-no-gate-guard.sh .claude/scripts/review-no-gate-guard.test.sh
+# test-inputs: .claude/scripts/review-request-comment.sh .claude/scripts/review-request-comment.test.sh
+# test-inputs: .claude/scripts/run-affected-tests.sh
 # test-inputs: .claude/skills/portfolio-maintenance/SKILL.md .github/workflows/ci.yaml AGENTS.md
 #
 # Guards the external-review loop (maintainer direction 2026-07-22): request the three providers in
@@ -44,7 +46,6 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 maintenance_skill="${repo_root}/.claude/skills/portfolio-maintenance/SKILL.md"
 surveyor="${repo_root}/.claude/agents/portfolio-surveyor.md"
 parity_checklist="${repo_root}/.claude/plugin-consumption/agentic-engineering-surveyor-diff.md"
-workflow="${repo_root}/.github/workflows/ci.yaml"
 
 fail() {
   echo "review-provider loop contract: FAIL — $*" >&2
@@ -123,6 +124,24 @@ assert_prose "${constitution}" 'post no CodeRabbit request and start the walk at
   "the contract does not say where the walk starts when CodeRabbit is not free"
 assert_prose "${constitution}" 'Never ask the maintainer to assign a CodeRabbit seat, upgrade the plan or turn on usage-based reviews' \
   "the contract does not forbid asking for CodeRabbit spend"
+# Codex answers a request only when a user account posts it (monorepo#5384): 0 of 19 App-posted
+# requests drew any reply from 5 to 12 December 2026. An App lane posts none, and its dead marker
+# must not stand for Codex at the head, or a host lane skips the one request Codex answers.
+assert_prose "${constitution}" 'Codex answers only a request a user account posts** (monorepo#5384)' \
+  "the contract does not say which identities Codex answers"
+assert_prose "${constitution}" 'So a run acting as a GitHub App, the kagent lane, posts no Codex request' \
+  "the contract still lets an App lane post a Codex request nobody answers"
+assert_prose "${constitution}" 'An App'"'"'s Codex request marker or `codex:no-gate` record is never a live request or a completed Codex step at that head' \
+  "the contract lets an unanswered App request stand for Codex at the head"
+assert_prose "${constitution}" '**Codex for a request only a GitHub App can post**' \
+  "the local review round does not count Codex as not delivering for an App's request"
+# The surveyor reports the same state the guide reasons about. If it still counts an App's Codex
+# marker as pending, or its expiry as a completed Codex step, a host lane reads the digest and skips
+# the one Codex request that would be answered, while a later user request must stay visible.
+assert_prose "${surveyor}" 'a `provider=codex` request marker whose author'"'"'s REST login ends in `[bot]`, and a `codex` no-gate record whose `request=` names such a comment, count toward neither `review_pending` nor `review_progress`' \
+  "the surveyor still counts an App-posted Codex request as pending or as a completed Codex step"
+assert_prose "${surveyor}" 'a later user-account Codex request at that head is pending as usual' \
+  "the surveyor's App-request filter could also hide a user-account Codex request at the same head"
 grep -Fq 'STOP on the first successful current-head review' "${constitution}" ||
   fail "constitution does not stop the loop after one provider succeeds"
 grep -Fq 'never request a second provider after the first success' "${constitution}" ||
@@ -880,8 +899,6 @@ guard_out="$(jq 'del(.reviews)' "${duplicate_fixture}" |
 if [ "${guard_rc}" -ne 2 ] || [ -n "${guard_out}" ]; then
   fail "a read that never returned the reviews was not reported UNKNOWN (exit ${guard_rc}, '${guard_out}')"
 fi
-grep -Fq 'run: bash .claude/scripts/review-no-gate-guard.test.sh' "${workflow}" ||
-  fail "CI does not execute the no-gate guard test"
 # #2737: CodeRabbit published `success — Review completed` one second after its summary recorded
 # `## Review failed`, with no review object at the head. The status therefore proves only that an
 # attempt ended; the artifact decides, and an errored review advances the lane as a service failure.
@@ -905,24 +922,22 @@ assert_absent "${maintenance_skill}" 'beginning `Review completed` evidences a r
   "the run loop still treats 'Review completed' as evidence of a review result"
 assert_prose "${maintenance_skill}" 'a summary carrying `## Review failed` beside it is a service failure' \
   "the run loop does not classify an errored CodeRabbit review as a service failure"
-grep -Fq 'run: bash .claude/scripts/review-request-comment.test.sh' "${workflow}" ||
-  fail "CI does not execute the review-request composer test"
+test_inventory="$(bash "${repo_root}/.claude/scripts/run-affected-tests.sh" --root "${repo_root}" --all --list-json)" ||
+  fail "cannot read the CI test inventory"
+for suite in review-no-gate-guard review-request-comment review-provider-loop-contract; do
+  jq -e --arg path ".claude/scripts/${suite}.test.sh" 'any(.[]; .path == $path)' <<<"${test_inventory}" >/dev/null ||
+    fail "CI does not select the ${suite} test"
+done
 
-grep -Fq 'review-provider-loop-contract: ${{ steps.filter.outputs.review-provider-loop-contract }}' "${workflow}" ||
-  fail "CI does not export the review-provider contract change filter"
-grep -Fq '.claude/plugin-consumption/agentic-engineering-surveyor-diff.md' "${workflow}" ||
-  fail "parity-checklist changes do not trigger the review-provider contract check"
-# The captured review bodies are inputs to this test, so a fixture-only edit can
-# invalidate a regression case. Without the fixture path in the filter that edit
-# skips this job and CI stays green over a case that no longer reproduces.
-grep -Fq '.claude/scripts/fixtures/**' "${workflow}" ||
-  fail "fixture changes do not trigger the review-provider contract check"
-grep -Fq 'test-review-provider-loop-contract:' "${workflow}" ||
-  fail "CI does not define the review-provider contract test job"
-grep -Fq 'run: bash .claude/scripts/review-provider-loop-contract.test.sh' "${workflow}" ||
-  fail "CI does not execute the review-provider contract test"
-grep -Fq '${{ needs.test-review-provider-loop-contract.result }}' "${workflow}" ||
-  fail "the required aggregate check does not include the review-provider contract job"
+# These are inputs to the contract even when the script itself did not change.
+for input in .claude/plugin-consumption/agentic-engineering-surveyor-diff.md '.claude/scripts/fixtures/**'; do
+  awk -v input="${input}" '
+    /^# test-inputs: / {
+      for (i = 3; i <= NF; i++) if ($i == input) found = 1
+    }
+    END { exit !found }
+  ' "${BASH_SOURCE[0]}" || fail "the review-provider contract must declare ${input} as a test input"
+done
 
 echo "review-provider loop contract: all assertions passed"
 review_loop_test_finished=1

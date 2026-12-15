@@ -8,7 +8,7 @@
 # Every case runs the shipped guard against a fixture-driven `gh` on PATH, so no real repository,
 # issue or token is touched. Each refusal is paired with the happy path it departs from, so a pass
 # cannot come from a check that refuses everything. The guard reads AGENTS.md next to itself, so it
-# is copied into a fixture tree whose AGENTS.md is the real one plus one synthetic Stack map row.
+# is copied into a fixture tree with a synthetic row in each map.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -35,8 +35,16 @@ cp "${here}/repo-delete-guard.sh" "${tree}/.claude/scripts/"
 guard="${tree}/.claude/scripts/repo-delete-guard.sh"
 awk '
   { print }
-  /^## Stack map$/ { inside = 1 }
-  inside && /^\|---\|---\|---\|$/ { print "| Fixture block | a test | `devantler-tech/stack-only` |"; inside = 0 }
+  /^## Portfolio map$/ { portfolio = 1 }
+  portfolio && /^\|([[:space:]]*-+[[:space:]]*\|){4}$/ {
+    print "| Fixture repos | `devantler-tech/fixture-first`, `fixture-short-name` | — | `AGENTS.md` |"
+    portfolio = 0
+  }
+  /^## Stack map$/ { stack = 1 }
+  stack && /^\|([[:space:]]*-+[[:space:]]*\|){3}$/ {
+    print "| Fixture block | a test | `devantler-tech/stack-only` |"
+    stack = 0
+  }
 ' "${root}/AGENTS.md" >"${tree}/AGENTS.md"
 grep -Fq '`devantler-tech/stack-only`' "${tree}/AGENTS.md" || {
   echo "FAIL fixture: could not add the synthetic Stack map row" >&2
@@ -193,9 +201,9 @@ for product in ksail platform monorepo .github world-at-ruin; do
     --repo "${product}" --issue 4289
 done
 # A row that lists several repositories names the later ones bare, in backticks.
-scenario update-agent-skills-action
-expect "bare name in a multi-repository Portfolio map cell refused" 1 '^REFUSE devantler-tech/update-agent-skills-action is named in the AGENTS.md Portfolio map' \
-  --repo update-agent-skills-action --issue 4289
+scenario fixture-short-name
+expect "bare name in a multi-repository Portfolio map cell refused" 1 '^REFUSE devantler-tech/fixture-short-name is named in the AGENTS.md Portfolio map' \
+  --repo fixture-short-name --issue 4289
 scenario stack-only
 expect "Stack map repository refused" 1 '^REFUSE devantler-tech/stack-only is named in the AGENTS.md Stack map' --repo stack-only --issue 4289
 # A prefix of a listed name is not that name.

@@ -147,7 +147,7 @@ EOF
 mkdir -p missing stubborn conf graceful wdcheck
 git add -A && git commit -q -m base
 
-run() { "${runner}" --root "${repo}" --base main "$@"; }
+run() { "${runner}" --root "${repo}" --base main --ci-file .github/workflows/ci.yaml "$@"; }
 
 # --- selection -----------------------------------------------------------------------------
 git switch -q -c work
@@ -232,6 +232,9 @@ cat > "${timer_bin}/sleep" <<'EOF'
 set -uo pipefail
 printf '%s %s\n' "$PPID" "$$" > "$AFFECTED_TIMER_STATE/ids"
 [ "${AFFECTED_TIMER_FAIL:-0}" != 1 ] || exit 2
+if [ "${AFFECTED_TIMER_ORPHAN:-0}" = 1 ]; then
+  exec /bin/sleep 120
+fi
 trap 'exit 143' TERM
 limit=0
 while [ "$limit" -lt 500 ]; do /bin/sleep 0.01; limit=$((limit + 1)); done
@@ -245,7 +248,11 @@ kill() {
      [ -s "$AFFECTED_TIMER_STATE/ids" ]; then
     IFS=' ' read -r leader sleeper < "$AFFECTED_TIMER_STATE/ids"
     if [ "$3" = "-$leader" ]; then
-      builtin kill -TERM "$sleeper"
+      if [ "${AFFECTED_TIMER_ORPHAN:-0}" = 1 ]; then
+        builtin kill -TERM "$leader"
+      else
+        builtin kill -TERM "$sleeper"
+      fi
       return
     fi
   fi
@@ -269,6 +276,35 @@ if [ "$rc" -eq 0 ] && grep -q '^PASS .*scripts/alpha.test.sh' <<<"$out" &&
    ! grep -q '^TIMEOUT' <<<"$out"; then
   ok "cancelling a completed test's sleep cannot invent a timeout"
 else bad "cancelled watchdog: $out (rc=$rc)"; fi
+
+# Cancellation on macOS can reach the watchdog shell during a fork and leave its sleep behind.
+# Keep that child alive and require the caller's command substitution to finish anyway.
+rm -f "${timer_state}/ids"
+(
+  out="$(PATH="${timer_bin}:$PATH" BASH_ENV="${tmp}/cancel-order.bash" \
+    AFFECTED_TIMER_ORPHAN=1 AFFECTED_TIMER_STATE="$timer_state" "${runner}" --root "$repo" \
+    --base main --ci-file .github/workflows/gated-only.yaml --timeout 30)"
+  rc=$?
+  printf '%s\n' "$out"
+  : > "${timer_state}/captured"
+  exit "$rc"
+) > "${timer_state}/output" 2>&1 &
+capture_pid=$!
+for (( attempt=0; attempt<250; attempt++ )); do
+  [ ! -e "${timer_state}/captured" ] || break
+  /bin/sleep 0.02
+done
+captured_before_cleanup=0
+if [ -e "${timer_state}/captured" ]; then captured_before_cleanup=1; fi
+sleeper_still_running=0
+if IFS=' ' read -r _ sleeper < "${timer_state}/ids" && kill -TERM "$sleeper" 2>/dev/null; then
+  sleeper_still_running=1
+fi
+wait "$capture_pid"; rc=$?
+if [ "$captured_before_cleanup" -eq 1 ] && [ "$sleeper_still_running" -eq 1 ] && [ "$rc" -eq 0 ] \
+   && grep -q '^PASS .*scripts/alpha.test.sh' "${timer_state}/output"; then
+  ok "a cancelled watchdog's sleeping child cannot hold the caller's output open"
+else bad "command substitution waited for the cancelled watchdog: $(cat "${timer_state}/output")"; fi
 
 # A broken timer is different from intentional cancellation: stop the actual process group and
 # report UNKNOWN instead of silently running a test without its deadline or calling it timed out.
@@ -435,33 +471,6 @@ if [ "${rc}" -eq 2 ] && grep -q 'cannot tell how CI runs' <<<"${out}" \
 else bad "lint-only test was not exit 2: ${out} (rc=${rc})"; fi
 rm -rf lf lo .github/workflows/lintfirst.yaml scripts/lintfirst.test.sh scripts/lintonly.test.sh
 
-mkdir -p .claude/scripts
-printf 'exit 0\n' > .claude/scripts/partitioned.test.sh
-cat > .github/workflows/partitioned.yaml <<'EOF'
-jobs:
-  changes:
-    steps:
-      - uses: dorny/paths-filter@0000000000000000000000000000000000000000
-        with:
-          filters: |
-            partitioned:
-              - '.claude/scripts/partitioned.test.sh'
-  test-partitioned:
-    if: needs.changes.outputs.partitioned == 'true'
-    steps:
-      - run: bash .claude/scripts/test-partitions.sh --suite .claude/scripts/partitioned.test.sh --jobs 4
-EOF
-out="$(run --ci-file .github/workflows/partitioned.yaml --all --list-json)"; rc=$?
-if [ "${rc}" -eq 0 ] && jq -e 'length == 1 and .[0].path == ".claude/scripts/partitioned.test.sh" and .[0].how == "bash"' >/dev/null <<<"${out}"; then
-  ok "a literal partitioned suite is selected as a Bash test"
-else bad "partitioned suite was not selected: ${out} (rc=${rc})"; fi
-sed 's/--jobs 4/--jobs 5/' .github/workflows/partitioned.yaml > .github/workflows/invalid-partition.yaml
-out="$(run --ci-file .github/workflows/invalid-partition.yaml --all --list 2>&1)"; rc=$?
-if [ "${rc}" -eq 2 ] && grep -q 'cannot tell how CI runs' <<<"${out}"; then
-  ok "invalid partition arguments remain an unproven test invocation"
-else bad "invalid partition arguments were accepted: ${out} (rc=${rc})"; fi
-rm -f .github/workflows/partitioned.yaml .github/workflows/invalid-partition.yaml .claude/scripts/partitioned.test.sh
-
 cat > .github/workflows/negcond.yaml <<'EOF'
 jobs:
   changes:
@@ -526,7 +535,7 @@ printf 'module x\n\ngo 1.22\n' > .claude/scripts/x-go/go.mod
 printf 'module z\n\ngo 1.22\n\n// test-inputs: other/two.txt\n' > .claude/scripts/z-go/go.mod
 : > docs/a.md; : > other/one.txt; : > other/two.txt; : > other/three.txt
 git add -A && git commit -q -m base
-conv_list() { "${runner}" --root "${conv}" --base main --convention --list 2>/dev/null | grep -v ': changed=' | tr '\n' ' '; }
+conv_list() { "${runner}" --root "${conv}" --base main --list 2>/dev/null | grep -v ': changed=' | tr '\n' ' '; }
 conv_is() { local got; got="$(conv_list)"; if [ "${got}" = "$1" ]; then ok "$2"; else bad "$2 (got: ${got})"; fi; }
 echo x >> .claude/scripts/x.sh
 conv_is ".claude/scripts/x.test.sh go:.claude/scripts/x-go " "convention: a sibling script selects its test and module"
@@ -552,6 +561,10 @@ if [ "$("${runner}" --root "${conv}" --base main --convention --all --list 2>/de
 else
   bad "convention --all miscounted"
 fi
+rm .claude/scripts/x.test.sh .claude/scripts/z-go/go.mod
+echo x >> docs/a.md
+conv_is "" "convention accepts unstaged removals of a shell test and a Go module"
+git checkout -q -- .
 
 # The matrix must cover each selected suite exactly once, including Go modules. A suite
 # with a dedicated worker must also stay off the shared workers when it is selected.

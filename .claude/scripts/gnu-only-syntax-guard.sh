@@ -34,7 +34,7 @@
 # GNU (for example a Linux-only CI step). Only a real comment counts, never quoted data.
 #
 # Usage: gnu-only-syntax-guard.sh [FILE...]
-#   With no FILE, scans every bash-shebanged .claude/scripts/*.sh except this guard and its test,
+#   With no FILE, scans Bash scripts and libraries in .claude/scripts, except this guard and its test,
 #   whose fixtures contain the flagged constructs on purpose.
 # Exit: 0 no finding, 1 findings (one `path:line: rule: text` each), 2 unknown (usage error, an
 # unreadable, empty or unterminated file, nothing to scan, or any abort before the scan finished).
@@ -73,7 +73,7 @@ if [[ $# -gt 0 ]]; then
   esac
   files=("$@")
 else
-  for f in "$script_dir"/*.sh; do
+  for f in "$script_dir"/*.sh "$script_dir"/*.shlib; do
     [[ -e "$f" ]] || continue
     case "$(basename "$f")" in
       gnu-only-syntax-guard.sh | gnu-only-syntax-guard.test.sh) continue ;;

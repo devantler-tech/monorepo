@@ -231,12 +231,12 @@ Dependabot PR in the portfolio was parked: nine ksail gomod PRs waited on one is
 **"Is someone actively working on it?" is decided from data, never by asking.** Treat a PR as actively
 owned by someone else — and leave it alone this run — when any of these holds:
 
-| Signal | Reading |
-|---|---|
-| A push to its head within the last **~2h**, **by anyone but you** | Someone is mid-flight; do not take over |
-| A **human** comment or review within the last **~2h** | A person is engaged right now |
-| A review request at the current head, **still inside its provider's response envelope** | That lane owns the next move |
-| An in-flight `merge_group` run for that PR | It is already being merged |
+| Signal                                                                                                                                                        | Reading                                                                                      |
+|---------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------|
+| A push to its head within the last **~2h**, **by anyone but you**                                                                                             | Someone is mid-flight; do not take over                                                      |
+| A **human** comment or review within the last **~2h**                                                                                                         | A person is engaged right now                                                                |
+| A review request at the current head, **still inside its provider's response envelope**                                                                       | That lane owns the next move                                                                 |
+| An in-flight `merge_group` run for that PR                                                                                                                    | It is already being merged                                                                   |
 | A live process **outside your own session** working in a local checkout of its head branch, or a worktree a live session locked for a worker (`holder=live:`) | A session or one of its workers is mid-flight here, whether or not it has published anything |
 
 🔴 **A reviewer's COMPLETED output is the opposite of an ownership signal — it is your cue to act.**
@@ -505,12 +505,12 @@ with `--jq` — so the pages are slurped with `jq -s` instead.
 independent ways to lose threads, and neither loss is visible in the answer.** Measured 2026-08-29
 against `platform#3311` (73 threads), varying only those two:
 
-| `first:` | `--paginate` | fetched | `totalCount` | reported unresolved |
-|---|---|---|---|---|
-| 20 | yes | 73 | 73 | 0 — complete |
-| 20 | **no** | **20** | 73 | **0 — over 53 threads never fetched** |
-| 50 | **no** | **50** | 73 | **0 — over 23 threads never fetched** |
-| 100 | no | 73 | 73 | 0 — complete *only* because 73 < 100 |
+| `first:` | `--paginate` | fetched | `totalCount` | reported unresolved                   |
+|----------|--------------|---------|--------------|---------------------------------------|
+| 20       | yes          | 73      | 73           | 0 — complete                          |
+| 20       | **no**       | **20**  | 73           | **0 — over 53 threads never fetched** |
+| 50       | **no**       | **50**  | 73           | **0 — over 23 threads never fetched** |
+| 100      | no           | 73      | 73           | 0 — complete *only* because 73 < 100  |
 
 So it is the **conjunction** that bites. With the cursor wired a small page is merely slower; without
 it, any page below the thread count truncates — and `first:100` survives today only on headroom

@@ -157,6 +157,9 @@ JSON
     # A newer comment appended at the end of the list, as GitHub orders them.
     [ -z "${EXTRA:-}" ] ||
       echo '[{"user":{"login":"chatgpt-codex-connector[bot]"},"updated_at":"2026-09-21T13:30:00Z","body":"You have reached your Codex usage limits."}]'
+    # The review-status marker counts on a review object only, never on a comment.
+    [ -z "${MARKED_REVIEW:-}" ] ||
+      echo '[{"user":{"login":"coderabbitai[bot]"},"updated_at":"2026-09-21T11:59:00Z","body":"<!-- This is an auto-generated comment by CodeRabbit for review status -->\nReview paused."}]'
   } | jq -cs 'add' ;;
   repos/o/r/pulls/7/reviews) {
     cat <<'JSON'
@@ -169,6 +172,15 @@ JSON
     [ -z "${CAUTION_REVIEW:-}" ] || cat <<'JSON'
 ,{"user":{"login":"coderabbitai[bot]"},"submitted_at":"2026-09-21T11:50:00Z","state":"COMMENTED","body":"\n\n> [!CAUTION]\n> Some comments are outside the diff and can’t be posted inline due to platform limitations.\n>\n> <details>\n> <summary>⚠️ Outside diff range comments (1)</summary>"},
  {"user":{"login":"coderabbitai[bot]"},"submitted_at":"2026-09-21T11:55:00Z","state":"COMMENTED","body":"> [!CAUTION]\n> Not the outside-diff block."}
+JSON
+    # CodeRabbit reworded its review opening twice (2026-12-05 and 2026-12-13); both carry the hidden
+    # review-status marker. The same opening without the marker, or from another login, is no review.
+    [ -z "${MARKED_REVIEW:-}" ] || cat <<'JSON'
+,{"user":{"login":"coderabbitai[bot]"},"submitted_at":"2026-09-21T11:51:00Z","state":"COMMENTED","body":"<!-- This is an auto-generated comment by CodeRabbit for review status -->\n## Actionable comments\n\n<details>"},
+ {"user":{"login":"coderabbitai[bot]"},"submitted_at":"2026-09-21T11:52:00Z","state":"COMMENTED","body":"**2 actionable comments inline** · <sub>x</sub>\n\n<!-- This is an auto-generated comment by CodeRabbit for review status -->"},
+ {"user":{"login":"coderabbitai[bot]"},"submitted_at":"2026-09-21T11:53:00Z","state":"COMMENTED","body":"### Outside the diff (1)\n\n<details>\n<!-- This is an auto-generated comment by CodeRabbit for review status -->"},
+ {"user":{"login":"coderabbitai[bot]"},"submitted_at":"2026-09-21T11:57:00Z","state":"COMMENTED","body":"**3 actionable comments inline** · no marker"},
+ {"user":{"login":"someone"},"submitted_at":"2026-09-21T11:58:00Z","state":"COMMENTED","body":"<!-- This is an auto-generated comment by CodeRabbit for review status --> copied marker"}
 JSON
     # Bugbot's review object (monorepo#4397): only cursor[bot]'s, and only with its marker, counts.
     [ -z "${BUGBOT_REVIEW:-}" ] || cat <<'JSON'
@@ -260,6 +272,11 @@ grep -qF "bugbot=OK last-review 2026-09-21T11:00:00Z" "$tmp/out" ||
 
 CAUTION_REVIEW=1 PATH="$bin:$PATH" run --org o --since 2026-09-14
 expect "outside-diff review" 1 "cr=LIMITED rate-limit at 2026-09-21T12:00:00Z last-review 2026-09-21T11:50:00Z"
+
+# Without the marker check every CodeRabbit review since 2026-12-05 went unseen, and the lane read
+# DOWN "last-review never" while it was reviewing (seen 2026-12-13, before requesting a review on monorepo#5399).
+MARKED_REVIEW=1 PATH="$bin:$PATH" run --org o --since 2026-09-14
+expect "marked review" 1 "cr=LIMITED rate-limit at 2026-09-21T12:00:00Z last-review 2026-09-21T11:53:00Z"
 
 # Any failed read is UNKNOWN, never a healthy partial sweep.
 FAIL_ON=reviews PATH="$bin:$PATH" run --org o --since 2026-09-14
