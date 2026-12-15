@@ -201,6 +201,11 @@ The bare command retains its Claude default only for compatibility with existing
 instances always pass their runtime. Never use a sibling lane's registry or cache as evidence, and
 never read one lane's `CURRENT` as a fleet-wide statement.
 
+For a kagent Claude run with a bound OCI plugin, use the registry lookup above. The
+[Platform harness test](https://github.com/devantler-tech/platform/blob/36b35f78832b2ef5272170daff604a15e0a961f5/scripts/tests/test-kagent-claude-harness-wrapper.sh#L325-L332)
+checks that the registry names the same mounted path passed to Claude's `--plugin-dir`.
+Use `--installed` to diagnose a specific directory, such as the copy baked into the image.
+
 ⚠️ **`2` means UNCHECKED — never read it as current, and never let it halt a run.** Report it, continue against
 the reviewed definition at the pinned gitlink, and act on the recovery the script names. Treating an
 UNKNOWN as a stop condition would turn a diagnostic into the passive self-blocking this contract
