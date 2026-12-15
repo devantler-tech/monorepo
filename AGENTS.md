@@ -116,9 +116,10 @@ role behaviour changes in its owning upstream first** (resolve a bundled skill's
   15 points) they end after rung 0 ([pacing](.claude/guides/cadence.md#weekly-pacing-claude-lane)). A run unsure of its entry is not paced.
   Codex engineers pace first too (same guide).
 - **Before acting on a plugin-sourced role**, run `.claude/scripts/plugin-definition-currency.sh
-  --runtime <claude|codex|git-ref>`. On `DRIFT` or `UNKNOWN` (exit `2` is never "current"), follow the
-  reviewed definition at the default branch's gitlink and report it — never halt the run. A Claude
-  `DRIFT` also runs `.claude/scripts/plugin-definition-refresh.sh`.
+  --runtime <claude|codex|git-ref>` with your registered adapter: kagent passes `--runtime claude
+  --installed <mounted plugin>` on either harness. On `DRIFT` or `UNKNOWN` (exit `2` is never
+  "current"), follow the reviewed definition at the default branch's gitlink and report it — never
+  halt the run. A Claude `DRIFT` also runs `.claude/scripts/plugin-definition-refresh.sh`.
 - **Codex runs the portfolio survey inline** and never dispatches a surveyor subagent (monorepo#3057).
 - Run `.claude/scripts/platform-live-health.sh`: `nothing_on_fire` holds only when it exits `0`.
   Run `.claude/scripts/review-lane-health.sh` before requesting any review.
