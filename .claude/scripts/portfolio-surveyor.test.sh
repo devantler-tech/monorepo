@@ -2883,12 +2883,15 @@ fi
 grep -Fq '— subissues=<completed>/<total> DELIVERY-CHECK' "${surveyor}" ||
   fail "surveyor digest must define the DELIVERY-CHECK row (#2994)"
 subissue_jq="$(awk -v quote="'" '
-  index($0, "subIssuesSummary{total completed} labels(first:100){totalCount nodes{name}}") { start = 1; next }
-  start {
-    prefix = "^[[:space:]]*--jq " quote
-    if (!sub(prefix, "")) exit 1
+  index($0, "subIssuesSummary{total completed} labels(first:100){totalCount nodes{name}}") { query_line = NR }
+  query_line && !selected {
+    if (NR > query_line + 1) exit 1
+    if (!match($0, "(^|[[:space:]])--jq " quote)) {
+      if (NR == query_line) next
+      exit 1
+    }
+    $0 = substr($0, RSTART + RLENGTH)
     selected = 1
-    start = 0
   }
   selected && substr($0, length($0), 1) == quote {
     print substr($0, 1, length($0) - 1)
