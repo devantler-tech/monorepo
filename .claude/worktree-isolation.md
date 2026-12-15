@@ -42,22 +42,22 @@ worktree. The 2026-06-25 sweep found **every active submodule broken** except th
 probe-verified all of them** — repairing live linked worktrees in place (see *Live linked worktrees*
 below). Current state:
 
-| Submodule | shared `core.worktree` | `extensions.worktreeConfig` | State |
-| --- | --- | --- | --- |
-| `applications/ascoachingogvaner` | ~~set~~ → unset | true | ✅ fixed & verified 2026-06-25 |
-| `applications/ksail` | ~~set~~ → unset | true | ⚠️ **REGRESSED 2026-07-14** — re-fixed & verified (see *Regression watch*) |
-| `applications/unifi` | ~~set~~ → unset | true | ✅ fixed & verified 2026-06-25 |
-| `github/devantler-tech/.github-public` | ~~set~~ → unset | true | ✅ fixed & verified 2026-06-25 |
-| `github/devantler-tech/github-actions/actions` | ~~set~~ → unset | true | ✅ fixed & verified 2026-06-25 |
-| `github/devantler-tech/github-actions/reusable-workflows` | ~~set~~ → unset | true | ✅ fixed & verified 2026-06-25 |
-| `github/personal/.github-public` | ~~set~~ → unset | true | ✅ fixed & verified 2026-06-25 |
-| `github/personal/profile` | ~~set~~ → unset | true | ✅ fixed & verified 2026-06-25 |
-| `templates/dotnet-template` | ~~set~~ → unset | true | ✅ fixed & verified 2026-06-25 |
-| `templates/platform-template` | ~~set~~ → unset | true | ✅ fixed & verified 2026-06-25 |
-| `platform` | ~~set~~ → unset | true | ✅ fixed 2026-06-25 — **6 live worktrees repaired in place** |
-| `templates/go-template` | ~~set~~ → unset | true | ✅ fixed 2026-06-25 — **1 live worktree repaired in place** |
-| `templates/platform-tenant-template` | ~~set~~ → unset | true | ⚠️ **REGRESSED 2026-07-14** — re-fixed & verified (see *Regression watch*) |
-| `projects/ksail` | unset | true | ✅ already isolated — **active, do not delete** (see below) |
+| Submodule                                                 | shared `core.worktree` | `extensions.worktreeConfig` | State                                                                   |
+|-----------------------------------------------------------|------------------------|-----------------------------|-------------------------------------------------------------------------|
+| `applications/ascoachingogvaner`                          | ~~set~~ → unset        | true                        | fixed & verified 2026-06-25                                             |
+| `applications/ksail`                                      | ~~set~~ → unset        | true                        | **REGRESSED 2026-07-14** — re-fixed & verified (see *Regression watch*) |
+| `applications/unifi`                                      | ~~set~~ → unset        | true                        | fixed & verified 2026-06-25                                             |
+| `github/devantler-tech/.github-public`                    | ~~set~~ → unset        | true                        | fixed & verified 2026-06-25                                             |
+| `github/devantler-tech/github-actions/actions`            | ~~set~~ → unset        | true                        | fixed & verified 2026-06-25                                             |
+| `github/devantler-tech/github-actions/reusable-workflows` | ~~set~~ → unset        | true                        | fixed & verified 2026-06-25                                             |
+| `github/personal/.github-public`                          | ~~set~~ → unset        | true                        | fixed & verified 2026-06-25                                             |
+| `github/personal/profile`                                 | ~~set~~ → unset        | true                        | fixed & verified 2026-06-25                                             |
+| `templates/dotnet-template`                               | ~~set~~ → unset        | true                        | fixed & verified 2026-06-25                                             |
+| `templates/platform-template`                             | ~~set~~ → unset        | true                        | fixed & verified 2026-06-25                                             |
+| `platform`                                                | ~~set~~ → unset        | true                        | fixed 2026-06-25 — **6 live worktrees repaired in place**               |
+| `templates/go-template`                                   | ~~set~~ → unset        | true                        | fixed 2026-06-25 — **1 live worktree repaired in place**                |
+| `templates/platform-tenant-template`                      | ~~set~~ → unset        | true                        | **REGRESSED 2026-07-14** — re-fixed & verified (see *Regression watch*) |
+| `projects/ksail`                                          | unset                  | true                        | already isolated — **active, do not delete** (see below)                |
 
 > **`projects/ksail` is ACTIVE — never treat it as orphaned.** An earlier revision of this doc called it
 > "the **stale** old ksail module path … not an active submodule." **That was wrong and dangerous.** It
@@ -130,8 +130,8 @@ correctly. This submodule is left fixed.
 again**: the stray `core.worktree = ../../../../applications/ksail` was back in the shared
 `.git/modules/applications/ksail/config` (with `extensions.worktreeConfig` still `true` — so the flag
 survived, but the stray value returned and was being inherited again). `templates/platform-tenant-template`
-was found broken again the **same day**. A green row in the table above is therefore a record of *a* fix,
-**not** a guarantee of current state.
+was found broken again the **same day**. A fixed row in the table above records a past repair.
+Recheck the worktree to establish its current state.
 
 ### The culprit: `git submodule update --init` (reproduced 2026-07-14)
 
@@ -139,7 +139,7 @@ The "routine submodule operation" that rewrites the key is **`git submodule upda
 the very command the contract tells agents to use to populate a submodule. Reproduced on a submodule
 that had just been verified fixed:
 
-```
+```text
 $ git config -f .git/modules/templates/dotnet-template/config --get core.worktree
 (unset)
 $ git submodule update --init templates/dotnet-template

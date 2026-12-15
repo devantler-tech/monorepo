@@ -457,8 +457,8 @@ work misses:
   section, run `.claude/scripts/consumer-census.sh <symbol>` over the monorepo and its populated
   submodules. Classify the change as additive, deprecating or breaking from its hits; a breaking change
   goes expand-contract with linked consumer PRs. An `UNKNOWN` repository is not zero consumers: populate it or fetch it and rerun.
-- **Consistency & drift.** Versions, pinned actions, toolchains, conventions, and `AGENTS.md
-  ## Maintenance` sections aligned across the suite; divergence reconciled toward the best pattern.
+- **Consistency & drift.** Align versions, pinned actions, toolchains, conventions, and the
+  `## Maintenance` sections in `AGENTS.md` across the suite. Reconcile divergence toward the best pattern.
 - **Industry-standard vs. native** (per *Design principles*): anything generic should sit in a portable,
   standard form (e.g. `AGENTS.md`); only genuinely Claude-specific power should rely on Claude-native
   primitives.

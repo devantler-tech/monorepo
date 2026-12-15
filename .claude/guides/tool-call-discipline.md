@@ -191,7 +191,7 @@ window, unnoticed. The work was never the bottleneck; the **scheduling** was.
 - **Put ONE verb in a `Bash` call — the classifier's denials concentrate on calls that prefix the real
   command with `cd` or a variable assignment.** Measured over the 7 days to 2026-08-16: **58 auto-mode
   classifier denials across 15 distinct sessions**, of which the **27 multi-statement** ones span **12
-  sessions** and **25 of those 27 open with `cd ` (18) or an assignment (7)** before the verb that
+  sessions** and **25 of those 27 open with a `cd` command (18) or an assignment (7)** before the verb that
   matters. Each denial loses the **whole call** — nothing is partially applied — so the setup work in
   front of the verb is discarded with it, which is the same total-loss shape *Git safety* already
   records for a compound `fetch`+`checkout`. This bullet is that rule's general case; the git pair is
