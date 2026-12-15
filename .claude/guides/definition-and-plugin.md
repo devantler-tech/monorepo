@@ -198,11 +198,18 @@ that stops answering ends as `2` UNKNOWN.
 | Declared Git source  | `.claude/scripts/plugin-definition-currency.sh --runtime git-ref --loaded-ref <full-commit-id-or-qualified-ref>` | Verified source parity against the consumer pin only; this never attests a loaded session. The instance must separately report what it loaded.                                                    |
 
 The bare command retains its Claude default only for compatibility with existing callers; deployed
-instances always pass their runtime. Never use a sibling lane's registry or cache as evidence, and
-never read one lane's `CURRENT` as a fleet-wide statement.
+instances always pass their registered adapter, the `definitionAdapter` of their entry in the
+[instance registry](../plugin-consumption/agent-instances.json). On a host lane that is its runtime.
+Never use a sibling lane's registry or cache as evidence, and never read one lane's `CURRENT` as a
+fleet-wide statement.
 
-For a kagent Claude run with a bound OCI plugin, use the registry lookup above. The
-[Platform harness test](https://github.com/devantler-tech/platform/blob/36b35f78832b2ef5272170daff604a15e0a961f5/scripts/tests/test-kagent-claude-harness-wrapper.sh#L325-L332)
+**A kagent run passes `--runtime claude --installed <mounted plugin>` on either harness**, naming the
+directory where its harness mounts the bound OCI plugin. The lane's registered adapter is `claude`,
+whichever harness runs it. `--runtime codex` reads Codex's own host plugin cache and refuses
+`--installed` by design (exit `2`, no verdict), so a kagent Codex run never passes it. On 14 and 15
+December 2026, 50 of 60 working kagent Codex runs did, lost about 41 seconds each, and then retried
+with `claude` (monorepo#5442). For a kagent Claude run, the registry lookup above reads the same copy:
+the [Platform harness test](https://github.com/devantler-tech/platform/blob/36b35f78832b2ef5272170daff604a15e0a961f5/scripts/tests/test-kagent-claude-harness-wrapper.sh#L325-L332)
 checks that the registry names the same mounted path passed to Claude's `--plugin-dir`.
 Use `--installed` to diagnose a specific directory, such as the copy baked into the image.
 
