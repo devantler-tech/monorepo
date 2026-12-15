@@ -38,12 +38,16 @@ usage() {
 org=''
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --org) [ "$#" -ge 2 ] || usage; org="$2"; shift 2 ;;
-    *) usage ;;
+  --org)
+    [ "$#" -ge 2 ] || usage
+    org="$2"
+    shift 2
+    ;;
+  *) usage ;;
   esac
 done
 case "${org}" in
-  '' | *[!A-Za-z0-9-]*) usage ;;
+'' | *[!A-Za-z0-9-]*) usage ;;
 esac
 
 unknown() {
@@ -121,9 +125,12 @@ issue_rows="$(printf '%s' "${issues}" | jq -r '.[]
   unknown "issue rows are malformed"
 while IFS=$'\t' read -r item open total; do
   [ -n "${item}" ] || continue
-  if [ "${open}" -gt 0 ]; then add "PARKED      ${item}  ${open} open native blocker(s)"
-  elif [ "${total}" -gt 0 ]; then add "STRANDED    ${item}  all ${total} native blocker(s) closed"
-  else add "MISSING     ${item}"
+  if [ "${open}" -gt 0 ]; then
+    add "PARKED      ${item}  ${open} open native blocker(s)"
+  elif [ "${total}" -gt 0 ]; then
+    add "STRANDED    ${item}  all ${total} native blocker(s) closed"
+  else
+    add "MISSING     ${item}"
   fi
 done <<<"${issue_rows}"
 
@@ -185,8 +192,14 @@ while IFS= read -r pr; do
       | select(length > 0) | {blocker: .[0], body: $c.body, createdAt: $c.createdAt}]')" ||
     unknown "${item} comments are malformed"
   count="$(printf '%s' "${records}" | jq length)"
-  if [ "${count}" -eq 0 ]; then add "MISSING     ${item}"; continue; fi
-  if [ "${count}" -gt 1 ]; then add "DUPLICATE   ${item}"; continue; fi
+  if [ "${count}" -eq 0 ]; then
+    add "MISSING     ${item}"
+    continue
+  fi
+  if [ "${count}" -gt 1 ]; then
+    add "DUPLICATE   ${item}"
+    continue
+  fi
   blocker="$(printf '%s' "${records}" | jq -r '.[0].blocker')"
   # The issue this PR closes cannot block it: it only closes when the PR merges.
   if printf '%s' "${pr}" | jq -e --arg b "${blocker}" \
@@ -227,10 +240,10 @@ while IFS= read -r pr; do
       end')" || unknown "${item} park age is unreadable"
   if [ "${state}" = OPEN ] && [ "${route}" != ok ]; then state="NO-ROUTE"; fi
   case "${state}" in
-    NO-ROUTE) add "STRANDED    ${item}  ${blocker} (${route})" ;;
-    OPEN) add "PARKED      ${item}  ${blocker}" ;;
-    CLOSED) add "STRANDED    ${item}  ${blocker}" ;;
-    *) add "MISSING     ${item}  (record names ${blocker}, which is not an issue)" ;;
+  NO-ROUTE) add "STRANDED    ${item}  ${blocker} (${route})" ;;
+  OPEN) add "PARKED      ${item}  ${blocker}" ;;
+  CLOSED) add "STRANDED    ${item}  ${blocker}" ;;
+  *) add "MISSING     ${item}  (record names ${blocker}, which is not an issue)" ;;
   esac
 done <<<"${pr_rows}"
 
@@ -239,8 +252,8 @@ actionable=0
 for row in ${rows[@]+"${rows[@]}"}; do
   echo "${row}"
   case "${row}" in
-    PARKED*) parked=$((parked + 1)) ;;
-    *) actionable=$((actionable + 1)) ;;
+  PARKED*) parked=$((parked + 1)) ;;
+  *) actionable=$((actionable + 1)) ;;
   esac
 done
 echo "CHECKED issues=$(printf '%s' "${issues}" | jq length) prs=${pr_count} parked=${parked} actionable=${actionable}"

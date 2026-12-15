@@ -23,8 +23,10 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=branch-op-lock.sh
 source "$script_dir/branch-op-lock.sh"
 
-repo="${1-}"; shift || true
-wt_path="${1-}"; shift || true
+repo="${1-}"
+shift || true
+wt_path="${1-}"
+shift || true
 
 if [[ -z "$repo" || -z "$wt_path" ]]; then
   sed -n '/^# Usage:/,/^# Exit codes:/p' "$0" | sed 's/^# \{0,1\}//' >&2

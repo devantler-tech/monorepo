@@ -95,7 +95,11 @@ MIN_CORPUS_ROWS=25
 fixdir=""
 coverage_test_finished=0
 # A reported UNKNOWN is a verdict this script reached, so it counts as finishing.
-die_unknown() { echo "surveyor-vocabulary-coverage: UNKNOWN — $1" >&2; coverage_test_finished=1; exit 2; }
+die_unknown() {
+  echo "surveyor-vocabulary-coverage: UNKNOWN — $1" >&2
+  coverage_test_finished=1
+  exit 2
+}
 
 # bash 3.2 can report a set -u abort inside an EXIT trap as exit 0, so require completion. The
 # handler is set before the first read so the shared proof can reach it.
@@ -129,15 +133,17 @@ trap cleanup EXIT
 # the self-tests below can run it against a stub; the real call follows it.
 assert_guard_discriminates() {
   local out status reason
-  out=$(GH_TELEMETRY=0 "$guard" --command 'gh pr list --repo devantler-tech/monorepo --state open' 2>&1); status=$?
-  [ "$status" -eq 0 ] \
-    || die_unknown "guard returned status $status for its own smoke-test read, so no verdict it gives is trustworthy: $(printf '%s\n' "$out" | head -1)"
-  out=$(GH_TELEMETRY=0 "$guard" --command 'gh pr merge 1 --repo devantler-tech/monorepo --squash' 2>&1); status=$?
+  out=$(GH_TELEMETRY=0 "$guard" --command 'gh pr list --repo devantler-tech/monorepo --state open' 2>&1)
+  status=$?
+  [ "$status" -eq 0 ] ||
+    die_unknown "guard returned status $status for its own smoke-test read, so no verdict it gives is trustworthy: $(printf '%s\n' "$out" | head -1)"
+  out=$(GH_TELEMETRY=0 "$guard" --command 'gh pr merge 1 --repo devantler-tech/monorepo --squash' 2>&1)
+  status=$?
   reason=$(printf '%s\n' "$out" | head -1)
   case "$status:$reason" in
-    1:deny:*) : ;;
-    0:*) die_unknown "guard allowed a merge; it is not discriminating" ;;
-    *) die_unknown "guard returned status $status for the merge probe, so its refusal is unverifiable rather than a denial: $reason" ;;
+  1:deny:*) : ;;
+  0:*) die_unknown "guard allowed a merge; it is not discriminating" ;;
+  *) die_unknown "guard returned status $status for the merge probe, so its refusal is unverifiable rather than a denial: $reason" ;;
   esac
 }
 assert_guard_discriminates
@@ -171,8 +177,8 @@ git submodule update --init'
 # literal so the guard sees a parseable argv. Substitution is applied to BOTH
 # sides, so corpus matching stays exact under it.
 normalize() {
-  sed -E 's/<[A-Za-z][A-Za-z0-9_ .>=-]*>/PLACEHOLDER/g' \
-    | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; s/[[:space:]]+/ /g'
+  sed -E 's/<[A-Za-z][A-Za-z0-9_ .>=-]*>/PLACEHOLDER/g' |
+    sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; s/[[:space:]]+/ /g'
 }
 
 # Candidates: inline code spans plus fenced-block lines, kept when they open with
@@ -237,8 +243,8 @@ extract_inline() {
       print buf; buf = ""; held = 0
     }
     END { if (buf != "") print buf }
-  ' "$f" 2>/dev/null \
-    | awk '
+  ' "$f" 2>/dev/null |
+    awk '
         # Code spans with VARIABLE-LENGTH delimiters, per CommonMark: a span opens
         # on a run of N backticks and closes on the next run of EXACTLY N. The
         # single-backtick regex this replaces (`[^`]+`) cannot express that, and the
@@ -274,9 +280,9 @@ extract_inline() {
             if (content != "") print content
             i = m
           }
-        }' \
-    | sed -E 's/^[[:space:]]*\$[[:space:]]+//' \
-    | awk '
+        }' |
+    sed -E 's/^[[:space:]]*\$[[:space:]]+//' |
+    awk '
         function opens(s) { return (s ~ /^[[:space:]]*(env[[:space:]]|(gh|git)[[:space:]])/) }
         function strip_assigns(s) {
           while (match(s, /^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*=("[^"]*"|[^[:space:]("'"'"']*)[[:space:]]+/)) s = substr(s, RSTART + RLENGTH)
@@ -617,7 +623,6 @@ extract_fenced() {
   }
 }
 
-
 # Emits `<origin> <command>`, origin being `inline` or `fenced`. Each stream is
 # normalised BEFORE the tag is prefixed: normalize collapses whitespace runs, so
 # tagging first would let it eat the separator and make the two fields
@@ -655,14 +660,15 @@ corpus_deny_reasons() {
   while IFS=$'\t' read -r want cmd; do
     [ -n "${want:-}" ] || continue
     [ -n "${cmd:-}" ] || continue
-    out=$(GH_TELEMETRY=0 "$guard" --command "$cmd" 2>&1); status=$?
+    out=$(GH_TELEMETRY=0 "$guard" --command "$cmd" 2>&1)
+    status=$?
     r=$(printf '%s\n' "$out" | head -1)
     case "$status:$r" in
-      0:*) ;;
-      1:deny:*) printf '%s\n' "$r" ;;
-      *) die_unknown "guard returned status $status for corpus command, so its classification is unverifiable: $cmd :: $r" ;;
+    0:*) ;;
+    1:deny:*) printf '%s\n' "$r" ;;
+    *) die_unknown "guard returned status $status for corpus command, so its classification is unverifiable: $cmd :: $r" ;;
     esac
-  done <<< "$(raw_corpus)"
+  done <<<"$(raw_corpus)"
 }
 
 # Computed ONCE: ~44 guard calls, and check_sources runs five times per
@@ -673,7 +679,10 @@ check_sources() {
   local findings=0 checked=0 skipped=0 classified=0 tagged origin cand reason guard_out guard_status
   while IFS= read -r f; do
     [ -n "$f" ] || continue
-    [ -r "$f" ] || { echo "  unreadable source: $f" >&2; return 2; }
+    [ -r "$f" ] || {
+      echo "  unreadable source: $f" >&2
+      return 2
+    }
     while IFS= read -r tagged; do
       [ -n "$tagged" ] || continue
       origin=${tagged%% *}
@@ -681,30 +690,33 @@ check_sources() {
       [ -n "$cand" ] || continue
       # Prose exclusion applies to INLINE candidates only. A fenced block is a
       # prescription, so it always reaches the guard however it is spelled.
-      if [ "$origin" = inline ] \
-         && grep -qxF -- "$cand" <<<"$PROSE_FRAGMENTS"; then
-        skipped=$((skipped+1)); continue
+      if [ "$origin" = inline ] &&
+        grep -qxF -- "$cand" <<<"$PROSE_FRAGMENTS"; then
+        skipped=$((skipped + 1))
+        continue
       fi
-      checked=$((checked+1))
+      checked=$((checked + 1))
       # The guard has THREE outcomes, and conflating two of them turns a broken guard into
       # a vocabulary finding: 0 allowed, 1 denied with a `deny:` first line, 2 usage error.
       # Treating every non-zero exit as a refusal let a status 2 become an ordinary
       # UNCLASSIFIED row and made the script exit 1 instead of its documented UNKNOWN 2 --
       # reporting a verdict it could not actually obtain. Capture the status ONCE (which
       # also halves guard invocations) and accept only 1-with-deny as a refusal.
-      cand=${cand//"$LINE_SEP"/$'\n'}   # a compound reaches the guard with its newlines
-      cand=${cand//"$LINE_TAB"/$'\t'}   # ...and its tabs
-      guard_out=$(GH_TELEMETRY=0 "$guard" --command "$cand" 2>&1); guard_status=$?
+      cand=${cand//"$LINE_SEP"/$'\n'} # a compound reaches the guard with its newlines
+      cand=${cand//"$LINE_TAB"/$'\t'} # ...and its tabs
+      guard_out=$(GH_TELEMETRY=0 "$guard" --command "$cand" 2>&1)
+      guard_status=$?
       [ "$guard_status" -eq 0 ] && continue
       reason=$(printf '%s\n' "$guard_out" | head -1)
       case "$guard_status:$reason" in
-        1:deny:*) : ;;
-        *) die_unknown "guard returned status $guard_status for a prescribed command, so its verdict is unverifiable rather than a refusal: ${f#"$repo_root"/} :: $cand :: $reason" ;;
+      1:deny:*) : ;;
+      *) die_unknown "guard returned status $guard_status for a prescribed command, so its verdict is unverifiable rather than a refusal: ${f#"$repo_root"/} :: $cand :: $reason" ;;
       esac
       if grep -qxF -- "$reason" <<<"$CORPUS_REASONS"; then
-        classified=$((classified+1)); continue
+        classified=$((classified + 1))
+        continue
       fi
-      findings=$((findings+1))
+      findings=$((findings + 1))
       echo "UNCLASSIFIED  the guard refuses a command this source prescribes,"
       echo "              and no corpus row acknowledges that refusal:"
       echo "                source: ${f#"$repo_root"/}"
@@ -712,17 +724,19 @@ check_sources() {
       echo "                reason: $reason"
       echo "              Fix: teach the guard upstream and add a 'gap' row, or add a"
       echo "              'deny' row if the refusal is correct, in ${corpus_file#"$repo_root"/}"
-    done <<< "$(extract_commands "$f")"
-  done <<< "$1"
-  CHECKED=$checked; SKIPPED=$skipped; CLASSIFIED=$classified
+    done <<<"$(extract_commands "$f")"
+  done <<<"$1"
+  CHECKED=$checked
+  SKIPPED=$skipped
+  CLASSIFIED=$classified
   [ "$findings" -eq 0 ]
 }
 
 # die_unknown inside corpus_deny_reasons exits the COMMAND-SUBSTITUTION SUBSHELL, not this
 # script, so its status must be checked here or an unverifiable corpus row would be swallowed
 # and the run would continue on a partial reason set.
-CORPUS_REASONS=$(corpus_deny_reasons) \
-  || die_unknown "corpus classification is unverifiable — see the guard status reported above"
+CORPUS_REASONS=$(corpus_deny_reasons) ||
+  die_unknown "corpus classification is unverifiable — see the guard status reported above"
 [ -n "$CORPUS_REASONS" ] || die_unknown "no corpus row produced a deny reason; the corpus or the guard is not being read"
 
 # ── Self-tests: planted fixtures, before any real verdict is trusted ──────────
@@ -732,7 +746,7 @@ fixdir=$(mktemp -d) || die_unknown "cannot create fixture dir"
 PARSE_SCRATCH="$fixdir/compound-parse.sh"
 
 printf '%s\n' 'Prose: run `gh api` then `gh pr view`, never `gh pr merge/create/comment/edit/review`.' \
-  '' 'Also `git log/status` and `gh search prs --help` are families, not commands.' > "$fixdir/prose.md"
+  '' 'Also `git log/status` and `gh search prs --help` are families, not commands.' >"$fixdir/prose.md"
 # The SAME text as a fenced PRESCRIPTION must still be classified. `git worktree add`
 # is an exact PROSE_FRAGMENTS entry, so an exclusion applied without provenance skips
 # it and no decision is ever prompted -- fail-open on a mutating command. Chosen for
@@ -740,7 +754,7 @@ printf '%s\n' 'Prose: run `gh api` then `gh pr view`, never `gh pr merge/create/
 # `git worktree is not a read verb`) and INVARIANT, because creating a working tree
 # can never become a read operation, so this fixture cannot age out.
 printf '%s\n' 'The surveyor must now also run:' '' '```sh' \
-  'git worktree add' '```' > "$fixdir/prose-fenced.md"
+  'git worktree add' '```' >"$fixdir/prose-fenced.md"
 # The refusal must be NOVEL (an already-acknowledged one like `gh pr merge` is
 # correctly reported as covered) and INVARIANT. An evolving read FLAG is the
 # wrong choice: `--involves` is an ordinary search filter that will plausibly join
@@ -749,42 +763,42 @@ printf '%s\n' 'The surveyor must now also run:' '' '```sh' \
 # guard improvement. A create VERB can never become a read, so its denial cannot
 # age out, and `gh release create` carries a reason no corpus row acknowledges.
 printf '%s\n' 'The surveyor must now also run:' '' '```sh' \
-  'gh release create v1 --repo devantler-tech/monorepo' '```' > "$fixdir/bad.md"
+  'gh release create v1 --repo devantler-tech/monorepo' '```' >"$fixdir/bad.md"
 printf '%s\n' 'A newly mandated read:' '' '```sh' \
-  'gh pr list --repo devantler-tech/monorepo --state open --limit 50' '```' > "$fixdir/good.md"
+  'gh pr list --repo devantler-tech/monorepo --state open --limit 50' '```' >"$fixdir/good.md"
 
 # A command written with a shell PROMPT must still be extracted. This is the
 # fail-OPEN direction: unstripped, `$ gh ...` never matches the verb filter, so
 # the command is skipped entirely and its unclassified refusal passes unnoticed.
 printf '%s\n' 'Run it like this:' '' '```sh' \
-  '$ gh release create v1 --repo devantler-tech/monorepo' '```' > "$fixdir/prompt.md"
+  '$ gh release create v1 --repo devantler-tech/monorepo' '```' >"$fixdir/prompt.md"
 # A fenced command whose DOUBLE-quoted operand spans lines must be joined into one
 # candidate. Split, the guard rightly refuses half a command as unbalanced quoting
 # and it reads as a real finding -- the fail-CLOSED direction, noisy but safe.
 printf '%s\n' 'The surveyor runs:' '' '```sh' \
   'gh api graphql -f query="query {' \
   '  repository(owner: \\"devantler-tech\\", name: \\"monorepo\\") { name }' \
-  '}"' '```' > "$fixdir/dquote.md"
+  '}"' '```' >"$fixdir/dquote.md"
 
 # An ENV-PREFIXED command must reach the guard. Unmatched, it is dropped before
 # classification and the per-source floor still passes on the other candidates --
 # fail-open, and the credential-recovery path is exactly where it would bite.
 printf '%s\n' 'On a rejected credential run:' '' '```sh' \
-  'env -u GH_TOKEN gh release create v1 --repo devantler-tech/monorepo' '```' > "$fixdir/env.md"
+  'env -u GH_TOKEN gh release create v1 --repo devantler-tech/monorepo' '```' >"$fixdir/env.md"
 
 # Assert EXTRACTION, not detection: every `env ...` command shares one deny reason,
 # so once that reason is classified the command is correctly "covered". What the
 # grammar buys is that the command reaches the guard AT ALL -- without it the span
 # is dropped before classification and no decision is ever prompted.
 env_extracted=$(extract_commands "$fixdir/env.md" | grep -c '^fenced env ')
-[ "${env_extracted:-0}" -ge 1 ] \
-  || die_unknown "self-test: an env-prefixed command was never extracted, so it cannot reach the guard (fail-open)"
+[ "${env_extracted:-0}" -ge 1 ] ||
+  die_unknown "self-test: an env-prefixed command was never extracted, so it cannot reach the guard (fail-open)"
 
 # An ASSIGNMENT-PREFIXED command must reach the guard. The overlay prescribes
 # `RUN_NAME="$run_name" gh api ...` for the default-branch streak walk; with the verb
 # no longer at the start of the line, an opener test anchored on the verb drops it.
 printf '%s\n' 'The streak walk runs:' '' '```sh' \
-  'RUN_NAME="$run_name" gh api --paginate "repos/devantler-tech/monorepo/actions/runs" --jq ".workflow_runs[].id"' '```' > "$fixdir/assign.md"
+  'RUN_NAME="$run_name" gh api --paginate "repos/devantler-tech/monorepo/actions/runs" --jq ".workflow_runs[].id"' '```' >"$fixdir/assign.md"
 
 # A command SUBSTITUTION must reach the guard too, and must arrive without the shell
 # that surrounds it: the overlay prescribes `fid_status=$(gh api ... ) || { ...; }`,
@@ -794,7 +808,7 @@ printf '%s\n' 'The streak walk runs:' '' '```sh' \
 printf '%s\n' 'The board census runs:' '' '```sh' \
   'fid_status=$(gh api "orgs/devantler-tech/projectsV2/5/fields?per_page=100" \' \
   '  --jq '"'"'.[]|select(.name=="Status")|.id'"'"') \' \
-  '  || { echo "board_coverage=unknown:field-lookup-failed"; exit 0; }' '```' > "$fixdir/subst.md"
+  '  || { echo "board_coverage=unknown:field-lookup-failed"; exit 0; }' '```' >"$fixdir/subst.md"
 
 # The assignment-prefixed command must reach the guard AS PRESCRIBED. Asserting
 # `^fenced gh api ` would pass on the stripped form, which is the fail-open this
@@ -802,15 +816,15 @@ printf '%s\n' 'The board census runs:' '' '```sh' \
 # (`a read must begin with a forge command`), so classifying the bare read
 # reports a boundary that holds for a command nobody runs.
 assign_extracted=$(extract_commands "$fixdir/assign.md" | grep -c '^fenced RUN_NAME="\$run_name" gh api ')
-[ "${assign_extracted:-0}" -ge 1 ] \
-  || die_unknown "self-test: an assignment-prefixed command did not reach the guard as prescribed (fail-open)"
+[ "${assign_extracted:-0}" -ge 1 ] ||
+  die_unknown "self-test: an assignment-prefixed command did not reach the guard as prescribed (fail-open)"
 
 # Same for the substitution, and here the wrapper is what the guard refuses
 # (`dollar-paren command substitution is not a read`), so the complete form is
 # the only one whose verdict describes the deployment.
 subst_extracted=$(extract_commands "$fixdir/subst.md" | grep -c '^fenced fid_status=\$(gh api ')
-[ "${subst_extracted:-0}" -ge 1 ] \
-  || die_unknown "self-test: a command-substitution command did not reach the guard as prescribed (fail-open)"
+[ "${subst_extracted:-0}" -ge 1 ] ||
+  die_unknown "self-test: a command-substitution command did not reach the guard as prescribed (fail-open)"
 
 # The LEGACY backtick substitution must reach the guard too. This form fails open
 # more sharply than being dropped would: extract_inline reads the wrapper
@@ -820,10 +834,10 @@ subst_extracted=$(extract_commands "$fixdir/subst.md" | grep -c '^fenced fid_sta
 # the complete line is extracted AND that its unclassified refusal is DETECTED,
 # so it cannot pass by extracting something harmless.
 printf '%s\n' 'The census runs:' '' '```sh' \
-  'result=`gh api "orgs/devantler-tech/projectsV2/5/fields?per_page=100"`' '```' > "$fixdir/backtick.md"
+  'result=`gh api "orgs/devantler-tech/projectsV2/5/fields?per_page=100"`' '```' >"$fixdir/backtick.md"
 bt_extracted=$(extract_commands "$fixdir/backtick.md" | grep -c '^fenced result=`gh api ')
-[ "${bt_extracted:-0}" -ge 1 ] \
-  || die_unknown "self-test: a backtick command substitution did not reach the guard as prescribed (fail-open)"
+[ "${bt_extracted:-0}" -ge 1 ] ||
+  die_unknown "self-test: a backtick command substitution did not reach the guard as prescribed (fail-open)"
 if check_sources "$fixdir/backtick.md" >/dev/null 2>&1; then
   die_unknown "self-test: a backtick substitution's unclassified refusal was NOT detected (fail-open)"
 fi
@@ -838,19 +852,19 @@ printf '%s\n' 'The merge preflight runs:' '' '```sh' \
   'unresolved=$(' \
   '  set -o pipefail' \
   '  gh api graphql --paginate -f owner=devantler-tech -f name=monorepo' \
-  ') || { echo "thread read FAILED" >&2; exit 1; }' '```' > "$fixdir/opensubst.md"
+  ') || { echo "thread read FAILED" >&2; exit 1; }' '```' >"$fixdir/opensubst.md"
 os_extracted=$(extract_commands "$fixdir/opensubst.md" | grep -c '^fenced unresolved=\$( set -o pipefail gh api ')
-[ "${os_extracted:-0}" -ge 1 ] \
-  || die_unknown "self-test: a substitution opening before the verb did not reach the guard as prescribed (fail-open)"
+[ "${os_extracted:-0}" -ge 1 ] ||
+  die_unknown "self-test: a substitution opening before the verb did not reach the guard as prescribed (fail-open)"
 
 # ...and the provisional buffer it needs must not turn every assignment into a
 # candidate. A verb-less opener wrapping no forge command is discarded, or it
 # would reach the guard and stand as a permanent false finding.
 printf '%s\n' 'Timestamp it:' '' '```sh' \
-  'stamp=$(' '  date -u +%Y' ')' '```' > "$fixdir/opensubst-nonforge.md"
+  'stamp=$(' '  date -u +%Y' ')' '```' >"$fixdir/opensubst-nonforge.md"
 nf_extracted=$(extract_commands "$fixdir/opensubst-nonforge.md" | grep -c .)
-[ "${nf_extracted:-0}" -eq 0 ] \
-  || die_unknown "self-test: a substitution wrapping no forge verb yielded $nf_extracted candidate(s), expected 0 (false finding)"
+[ "${nf_extracted:-0}" -eq 0 ] ||
+  die_unknown "self-test: a substitution wrapping no forge verb yielded $nf_extracted candidate(s), expected 0 (false finding)"
 
 # A TILDE-fenced block must be entered. `~~~` is valid Markdown, and a fence
 # machine knowing only backticks never enters one, so the command inside is
@@ -858,10 +872,10 @@ nf_extracted=$(extract_commands "$fixdir/opensubst-nonforge.md" | grep -c .)
 # the per-source floor still passing on the other candidates. Asserts extraction
 # AND detection, so it cannot pass by extracting something harmless.
 printf '%s\n' 'The surveyor runs:' '' '~~~sh' \
-  'gh release create v1 --repo devantler-tech/monorepo' '~~~' > "$fixdir/tilde.md"
+  'gh release create v1 --repo devantler-tech/monorepo' '~~~' >"$fixdir/tilde.md"
 tl_extracted=$(extract_commands "$fixdir/tilde.md" | grep -c '^fenced gh release create ')
-[ "${tl_extracted:-0}" -ge 1 ] \
-  || die_unknown "self-test: a tilde-fenced command was never extracted, so it cannot reach the guard (fail-open)"
+[ "${tl_extracted:-0}" -ge 1 ] ||
+  die_unknown "self-test: a tilde-fenced command was never extracted, so it cannot reach the guard (fail-open)"
 if check_sources "$fixdir/tilde.md" >/dev/null 2>&1; then
   die_unknown "self-test: a tilde-fenced command's unclassified refusal was NOT detected (fail-open)"
 fi
@@ -874,10 +888,10 @@ fi
 # length cases above carry. Asserts extraction AND detection, so it cannot pass by
 # extracting something harmless.
 printf '%s\n' 'The sweep runs:' '' '```sh' '```example' \
-  'gh release create v2 --repo devantler-tech/monorepo' '```' > "$fixdir/fencesuffix.md"
+  'gh release create v2 --repo devantler-tech/monorepo' '```' >"$fixdir/fencesuffix.md"
 fs_extracted=$(extract_commands "$fixdir/fencesuffix.md" | grep -c '^fenced gh release create v2 ')
-[ "${fs_extracted:-0}" -ge 1 ] \
-  || die_unknown "self-test: a command after an invalid closing-fence suffix was never extracted, so it cannot reach the guard (fail-open)"
+[ "${fs_extracted:-0}" -ge 1 ] ||
+  die_unknown "self-test: a command after an invalid closing-fence suffix was never extracted, so it cannot reach the guard (fail-open)"
 if check_sources "$fixdir/fencesuffix.md" >/dev/null 2>&1; then
   die_unknown "self-test: an invalid-closing-fence-suffix command's unclassified refusal was NOT detected (fail-open)"
 fi
@@ -888,10 +902,10 @@ fi
 # drops every prescription after it -- the same silent fail-open as the suffix case above,
 # reached by indentation instead of a suffix. Asserts extraction AND detection.
 printf '%s\n' 'The sweep runs:' '' '```sh' '    ```' \
-  'gh release create v3 --repo devantler-tech/monorepo' '```' > "$fixdir/fenceindent.md"
+  'gh release create v3 --repo devantler-tech/monorepo' '```' >"$fixdir/fenceindent.md"
 fi_extracted=$(extract_commands "$fixdir/fenceindent.md" | grep -c '^fenced gh release create v3 ')
-[ "${fi_extracted:-0}" -ge 1 ] \
-  || die_unknown "self-test: a command after a four-space-indented delimiter was never extracted, so it cannot reach the guard (fail-open)"
+[ "${fi_extracted:-0}" -ge 1 ] ||
+  die_unknown "self-test: a command after a four-space-indented delimiter was never extracted, so it cannot reach the guard (fail-open)"
 if check_sources "$fixdir/fenceindent.md" >/dev/null 2>&1; then
   die_unknown "self-test: a four-space-indented-delimiter command's unclassified refusal was NOT detected (fail-open)"
 fi
@@ -904,10 +918,10 @@ fi
 # the second block's command must be extracted.
 printf '%s\n' '- A list item:' '' '     ```sh' '     gh pr view 1 --repo devantler-tech/monorepo' '     ```' \
   '     gh release create v4 --repo devantler-tech/monorepo is prose here.' '' \
-  '     ```sh' '     gh release create v5 --repo devantler-tech/monorepo' '     ```' > "$fixdir/fencelist.md"
+  '     ```sh' '     gh release create v5 --repo devantler-tech/monorepo' '     ```' >"$fixdir/fencelist.md"
 fl_all=$(extract_commands "$fixdir/fencelist.md")
-grep -q '^fenced gh release create v5 ' <<<"$fl_all" \
-  || die_unknown "self-test: a command in a fenced block after a list-item block was never extracted (fail-open)"
+grep -q '^fenced gh release create v5 ' <<<"$fl_all" ||
+  die_unknown "self-test: a command in a fenced block after a list-item block was never extracted (fail-open)"
 if grep -q '^fenced gh release create v4 ' <<<"$fl_all"; then
   die_unknown "self-test: prose after a list-item fenced block was extracted as a fenced prescription"
 fi
@@ -918,10 +932,10 @@ fi
 # CONTENT; measured from the opener it closed the block and every prescription before the
 # real closer was dropped (monorepo#3651).
 printf '%s\n' '- A list item:' '' '     ```sh' '        ```' \
-  '     gh release create v6 --repo devantler-tech/monorepo' '     ```' > "$fixdir/fencecontainer.md"
+  '     gh release create v6 --repo devantler-tech/monorepo' '     ```' >"$fixdir/fencecontainer.md"
 fc_all=$(extract_commands "$fixdir/fencecontainer.md")
-grep -q '^fenced gh release create v6 ' <<<"$fc_all" \
-  || die_unknown "self-test: a command after a container-relative content delimiter was never extracted (fail-open)"
+grep -q '^fenced gh release create v6 ' <<<"$fc_all" ||
+  die_unknown "self-test: a command after a container-relative content delimiter was never extracted (fail-open)"
 
 # A corpus row whose guard status is 2 must make the run UNKNOWN, not vanish. The old
 # corpus reader emitted no reason for such a row, and because other rows keep
@@ -931,9 +945,9 @@ grep -q '^fenced gh release create v6 ' <<<"$fc_all" \
 # still passes and the status-2 path is reached on a genuine corpus row; a stub that
 # failed everything would be caught by that smoke test and prove nothing.
 corpus_probe_cmd=$(raw_corpus | head -1 | cut -f2-)
-[ -n "${corpus_probe_cmd:-}" ] \
-  || die_unknown "self-test: no corpus row to build the guard-status probe from"
-cat > "$fixdir/guard-status2.sh" <<STUB
+[ -n "${corpus_probe_cmd:-}" ] ||
+  die_unknown "self-test: no corpus row to build the guard-status probe from"
+cat >"$fixdir/guard-status2.sh" <<STUB
 #!/bin/sh
 for a in "\$@"; do
   case "\$a" in *"${corpus_probe_cmd}"*) echo 'usage: simulated guard error' >&2; exit 2 ;; esac
@@ -941,7 +955,10 @@ done
 exec "${guard}" "\$@"
 STUB
 chmod +x "$fixdir/guard-status2.sh"
-if ( guard="$fixdir/guard-status2.sh"; corpus_deny_reasons ) >/dev/null 2>&1; then
+if (
+  guard="$fixdir/guard-status2.sh"
+  corpus_deny_reasons
+) >/dev/null 2>&1; then
   die_unknown "self-test: a corpus row whose guard status is 2 left classification verifiable (fail-open)"
 fi
 
@@ -951,7 +968,7 @@ fi
 # stub DELEGATES everything else to the real guard, so the read half of the gate
 # still passes and this isolates the merge probe alone -- a stub that failed
 # everything would trip the read half and prove nothing.
-cat > "$fixdir/guard-merge-status2.sh" <<STUB
+cat >"$fixdir/guard-merge-status2.sh" <<STUB
 #!/bin/sh
 for a in "\$@"; do
   case "\$a" in *'pr merge'*) echo 'usage: simulated guard error' >&2; exit 2 ;; esac
@@ -959,13 +976,16 @@ done
 exec "${guard}" "\$@"
 STUB
 chmod +x "$fixdir/guard-merge-status2.sh"
-if ( guard="$fixdir/guard-merge-status2.sh"; assert_guard_discriminates ) >/dev/null 2>&1; then
+if (
+  guard="$fixdir/guard-merge-status2.sh"
+  assert_guard_discriminates
+) >/dev/null 2>&1; then
   die_unknown "self-test: a guard that ERRORS on the merge probe still satisfied the discrimination gate (fail-open)"
 fi
 # ...and the gate must still PASS with the real guard, or the assertion above
 # would be satisfied by a gate that rejects everything and proves nothing.
-( assert_guard_discriminates ) >/dev/null 2>&1 \
-  || die_unknown "self-test: the discrimination gate rejected the REAL guard, so the fail-open probe above is vacuous"
+(assert_guard_discriminates) >/dev/null 2>&1 ||
+  die_unknown "self-test: the discrimination gate rejected the REAL guard, so the fail-open probe above is vacuous"
 
 # A MULTI-BACKTICK inline span must be parsed by its own delimiter length. A span
 # opens on a run of N backticks and closes on the next run of exactly N, which is
@@ -974,10 +994,10 @@ fi
 # fail the verb filter, and NOTHING reaches the guard -- while the deployment runs a
 # command the guard refuses (`backtick command substitution is not a read`). Asserts
 # extraction AND detection, so it cannot pass by extracting a harmless fragment.
-printf '%s\n' 'The census runs ``result=`gh api rate_limit` `` before selecting.' > "$fixdir/multibacktick.md"
+printf '%s\n' 'The census runs ``result=`gh api rate_limit` `` before selecting.' >"$fixdir/multibacktick.md"
 mb_extracted=$(extract_commands "$fixdir/multibacktick.md" | grep -c '^inline result=`gh api ')
-[ "${mb_extracted:-0}" -ge 1 ] \
-  || die_unknown "self-test: a multi-backtick inline span did not reach the guard as prescribed (fail-open)"
+[ "${mb_extracted:-0}" -ge 1 ] ||
+  die_unknown "self-test: a multi-backtick inline span did not reach the guard as prescribed (fail-open)"
 if check_sources "$fixdir/multibacktick.md" >/dev/null 2>&1; then
   die_unknown "self-test: a multi-backtick span's unclassified refusal was NOT detected (fail-open)"
 fi
@@ -992,27 +1012,28 @@ fi
 printf '%s\n' 'The type sweep runs:' '' '```sh' \
   'for T in Epic Feature' 'do' \
   '  gh release create "v-$T" --repo devantler-tech/monorepo' \
-  'done' '```' > "$fixdir/compound.md"
+  'done' '```' >"$fixdir/compound.md"
 cp_want=$'for T in Epic Feature\ndo\n gh release create "v-$T" --repo devantler-tech/monorepo\ndone'
 cp_rows=$(extract_commands "$fixdir/compound.md" | grep '^fenced ')
 cp_got=${cp_rows#fenced }
-cp_got=${cp_got//"$LINE_SEP"/$'\n'}; cp_got=${cp_got//"$LINE_TAB"/$'\t'}
-[ "$cp_got" = "$cp_want" ] \
-  || die_unknown "self-test: a shell compound construct did not reach the guard as the lines it prescribes (fail-open): $cp_got"
-bash -n <<<"$cp_got" 2>/dev/null \
-  || die_unknown "self-test: the compound candidate is not parseable shell, so the guard is asked about a command nobody runs"
+cp_got=${cp_got//"$LINE_SEP"/$'\n'}
+cp_got=${cp_got//"$LINE_TAB"/$'\t'}
+[ "$cp_got" = "$cp_want" ] ||
+  die_unknown "self-test: a shell compound construct did not reach the guard as the lines it prescribes (fail-open): $cp_got"
+bash -n <<<"$cp_got" 2>/dev/null ||
+  die_unknown "self-test: the compound candidate is not parseable shell, so the guard is asked about a command nobody runs"
 # Only status 1 is a detection. A guard error makes check_sources call die_unknown, which
 # exits the SUBSHELL with 2 -- read as merely "not 0" that would pass this control on a
 # verdict nobody obtained, so 2 is propagated as UNKNOWN and every other status fails.
 # The REASON is checked too: the guard must be judging the restored newlines. Handed the
 # separator byte instead, it refuses for some other reason and the status alone still reads 1.
-cp_out=$( check_sources "$fixdir/compound.md" 2>&1 )
+cp_out=$(check_sources "$fixdir/compound.md" 2>&1)
 cp_status=$?
 case "$cp_status" in
-  1) grep -qF 'reason: deny: a newline can carry a second command' <<<"$cp_out" \
-       || die_unknown "self-test: the compound was refused, but not for its newlines, so the guard never saw the restored block" ;;
-  2) die_unknown "self-test: the compound negative control could not obtain a guard verdict (status 2)" ;;
-  *) die_unknown "self-test: a compound construct's unclassified refusal was NOT detected (status $cp_status, fail-open)" ;;
+1) grep -qF 'reason: deny: a newline can carry a second command' <<<"$cp_out" ||
+  die_unknown "self-test: the compound was refused, but not for its newlines, so the guard never saw the restored block" ;;
+2) die_unknown "self-test: the compound negative control could not obtain a guard verdict (status 2)" ;;
+*) die_unknown "self-test: a compound construct's unclassified refusal was NOT detected (status $cp_status, fail-open)" ;;
 esac
 
 # Every compound shape must survive extraction as the shell it is. The fixture holds the
@@ -1031,22 +1052,23 @@ printf '%s\n' 'Shapes:' '' '```sh' \
   'while' '  read -r n' 'do' '  gh pr view "$n" --repo devantler-tech/monorepo |' '    jq -r .title;# after an operator' 'done' '' \
   'for T  # every type' 'in Epic Feature' 'do  # one read each' '' '  # a full-line note' '  gh pr view "$T" --repo devantler-tech/monorepo' 'done' '' \
   'for r in a' 'do' "gh api x --jq '.[]" "    | .a # not a comment'" 'done' '' \
-  'if true' 'then' '  f()' '  { gh pr view 8 --repo devantler-tech/monorepo; }' '  echo ready!' '  f' 'fi' '```' > "$fixdir/compound-shapes.md"
+  'if true' 'then' '  f()' '  { gh pr view 8 --repo devantler-tech/monorepo; }' '  echo ready!' '  f' 'fi' '```' >"$fixdir/compound-shapes.md"
 cs_n=0
 while IFS= read -r cs_row; do
   [ -n "$cs_row" ] || continue
-  cs_n=$((cs_n+1))
+  cs_n=$((cs_n + 1))
   cs_cmd=${cs_row#fenced }
-  cs_cmd=${cs_cmd//"$LINE_SEP"/$'\n'}; cs_cmd=${cs_cmd//"$LINE_TAB"/$'\t'}
+  cs_cmd=${cs_cmd//"$LINE_SEP"/$'\n'}
+  cs_cmd=${cs_cmd//"$LINE_TAB"/$'\t'}
   case "$cs_cmd" in
-    'if '*|'case '*|'while'*|'for '*) ;;
-    *) die_unknown "self-test: a compound construct reached the guard without its opening keyword: $cs_cmd" ;;
+  'if '* | 'case '* | 'while'* | 'for '*) ;;
+  *) die_unknown "self-test: a compound construct reached the guard without its opening keyword: $cs_cmd" ;;
   esac
-  bash -n <<<"$cs_cmd" 2>/dev/null \
-    || die_unknown "self-test: a compound candidate is not parseable shell, so the guard is asked about a command nobody runs: $cs_cmd"
+  bash -n <<<"$cs_cmd" 2>/dev/null ||
+    die_unknown "self-test: a compound candidate is not parseable shell, so the guard is asked about a command nobody runs: $cs_cmd"
 done <<<"$(extract_commands "$fixdir/compound-shapes.md" | grep '^fenced ')"
-[ "$cs_n" -eq 6 ] \
-  || die_unknown "self-test: the compound-shapes fixture yielded $cs_n fenced candidate(s), expected 6 (if, case, while, for, for, if)"
+[ "$cs_n" -eq 6 ] ||
+  die_unknown "self-test: the compound-shapes fixture yielded $cs_n fenced candidate(s), expected 6 (if, case, while, for, for, if)"
 
 # Two things a compound carries that the shell reads and whitespace folding destroys: a
 # backslash-newline (the shell joins `P\` + `OST` into one word; dropping the backslash for a
@@ -1056,23 +1078,24 @@ done <<<"$(extract_commands "$fixdir/compound-shapes.md" | grep '^fenced ')"
 # only WARNS about an unterminated here-document and still exits 0.
 printf '%s\n' 'Tabs and continuations:' '' '```sh' \
   'for T in a' 'do' '  gh api repos/x --method P\' 'OST --input - <<-EOF' \
-  "$(printf '\tv=%s' '$T')" "$(printf '\tEOF')" 'done' '```' > "$fixdir/compound-ws.md"
+  "$(printf '\tv=%s' '$T')" "$(printf '\tEOF')" 'done' '```' >"$fixdir/compound-ws.md"
 cw_want=$'for T in a\ndo\n gh api repos/x --method P\\\nOST --input - <<-EOF\n\tv=$T\n\tEOF\ndone'
 cw_rows=$(extract_commands "$fixdir/compound-ws.md" | grep '^fenced ')
 cw_got=${cw_rows#fenced }
-cw_got=${cw_got//"$LINE_SEP"/$'\n'}; cw_got=${cw_got//"$LINE_TAB"/$'\t'}
-[ "$cw_got" = "$cw_want" ] \
-  || die_unknown "self-test: a compound lost a backslash-newline or a here-document tab on its way to the guard (fail-open): $cw_got"
-cw_parse=$(bash -n <<<"$cw_got" 2>&1) && [ -z "$cw_parse" ] \
-  || die_unknown "self-test: the whitespace-bearing compound does not parse cleanly as restored: $cw_parse"
+cw_got=${cw_got//"$LINE_SEP"/$'\n'}
+cw_got=${cw_got//"$LINE_TAB"/$'\t'}
+[ "$cw_got" = "$cw_want" ] ||
+  die_unknown "self-test: a compound lost a backslash-newline or a here-document tab on its way to the guard (fail-open): $cw_got"
+cw_parse=$(bash -n <<<"$cw_got" 2>&1) && [ -z "$cw_parse" ] ||
+  die_unknown "self-test: the whitespace-bearing compound does not parse cleanly as restored: $cw_parse"
 
 # ...and a construct wrapping no forge verb must not become a candidate, or every
 # `for`/`if` in a fenced block would reach the guard as a false finding.
 printf '%s\n' 'Loop over files:' '' '```sh' \
-  'for f in a b; do' '  echo "$f"' 'done' '```' > "$fixdir/compound-nonforge.md"
+  'for f in a b; do' '  echo "$f"' 'done' '```' >"$fixdir/compound-nonforge.md"
 cn_extracted=$(extract_commands "$fixdir/compound-nonforge.md" | grep -c .)
-[ "${cn_extracted:-0}" -eq 0 ] \
-  || die_unknown "self-test: a construct wrapping no forge verb yielded $cn_extracted candidate(s), expected 0 (false finding)"
+[ "${cn_extracted:-0}" -eq 0 ] ||
+  die_unknown "self-test: a construct wrapping no forge verb yielded $cn_extracted candidate(s), expected 0 (false finding)"
 
 # A reserved word in a legal NON-structural position must not close the construct. Bash
 # accepts `for done in a`, but counting words read its `done` as the terminator, dropped the
@@ -1080,13 +1103,14 @@ cn_extracted=$(extract_commands "$fixdir/compound-nonforge.md" | grep -c .)
 # deployment submits the whole loop (monorepo#3651). Closure is decided by the shell's own
 # parser instead, so the loop must arrive whole and parse.
 printf '%s\n' 'Loop:' '' '```sh' \
-  'for done in a' 'do' '  gh release create "v-$done" --repo devantler-tech/monorepo' 'done' '```' > "$fixdir/compound-reserved.md"
+  'for done in a' 'do' '  gh release create "v-$done" --repo devantler-tech/monorepo' 'done' '```' >"$fixdir/compound-reserved.md"
 cr_want=$'for done in a\ndo\n gh release create "v-$done" --repo devantler-tech/monorepo\ndone'
 cr_rows=$(extract_commands "$fixdir/compound-reserved.md" | grep '^fenced ')
 cr_got=${cr_rows#fenced }
-cr_got=${cr_got//"$LINE_SEP"/$'\n'}; cr_got=${cr_got//"$LINE_TAB"/$'\t'}
-[ "$cr_got" = "$cr_want" ] \
-  || die_unknown "self-test: a loop whose variable is a reserved word did not reach the guard whole (fail-open): $cr_got"
+cr_got=${cr_got//"$LINE_SEP"/$'\n'}
+cr_got=${cr_got//"$LINE_TAB"/$'\t'}
+[ "$cr_got" = "$cr_want" ] ||
+  die_unknown "self-test: a loop whose variable is a reserved word did not reach the guard whole (fail-open): $cr_got"
 
 # A shell OPTIONS line must not be DROPPED. `set -o pipefail` headed the board-coverage
 # census in the surveyor definition until monorepo#2943; anchored on a forge verb
@@ -1102,14 +1126,14 @@ cr_got=${cr_got//"$LINE_SEP"/$'\n'}; cr_got=${cr_got//"$LINE_TAB"/$'\t'}
 # the candidate must OPEN with the options statement.
 printf '%s\n' 'The census runs:' '' '```sh' \
   'set -o pipefail   # REQUIRED -- a half-walked census must not report measured' \
-  'gh pr list --repo devantler-tech/monorepo --state open' '```' > "$fixdir/optsprefix.md"
+  'gh pr list --repo devantler-tech/monorepo --state open' '```' >"$fixdir/optsprefix.md"
 # Matched comment-AGNOSTICALLY -- opens with the options statement, and carries the read.
 # An exact-match assertion here would SUBSUME the comment assertion below (measured: with
 # `strip_comment` neutralised this fired instead of it, so that one was never proven to
 # fire at all), leaving one conjunct per fixture untested.
 op_extracted=$(extract_commands "$fixdir/optsprefix.md" | grep -c "^fenced set -o pipefail.*gh pr list --repo devantler-tech/monorepo --state open$")
-[ "${op_extracted:-0}" -ge 1 ] \
-  || die_unknown "self-test: a shell options line was dropped, so the guard saw a sub-statement rather than the prescribed script (fail-open)"
+[ "${op_extracted:-0}" -ge 1 ] ||
+  die_unknown "self-test: a shell options line was dropped, so the guard saw a sub-statement rather than the prescribed script (fail-open)"
 
 # ...and the comment on that options line must be STRIPPED before the join. The shell
 # discards a comment to end of line, but joining glues the next statement in behind it,
@@ -1118,16 +1142,16 @@ op_extracted=$(extract_commands "$fixdir/optsprefix.md" | grep -c "^fenced set -
 # join artifact. Asserted on the extracted text rather than the verdict, because the
 # verdict is masked: the guard reports the `;` chaining refusal first either way.
 oc_artifacts=$(extract_commands "$fixdir/optsprefix.md" | grep -c "#")
-[ "${oc_artifacts:-0}" -eq 0 ] \
-  || die_unknown "self-test: an options line's comment survived the join, so the guard is asked about a command that exists only as a join artifact (false finding)"
+[ "${oc_artifacts:-0}" -eq 0 ] ||
+  die_unknown "self-test: an options line's comment survived the join, so the guard is asked about a command that exists only as a join artifact (false finding)"
 
 # ...and an options line wrapping no forge verb must not become a candidate, or every
 # `set -e` in a fenced block would reach the guard as a false finding.
 printf '%s\n' 'Strict mode:' '' '```sh' \
-  'set -o pipefail' '  echo "hello"' '```' > "$fixdir/optsprefix-nonforge.md"
+  'set -o pipefail' '  echo "hello"' '```' >"$fixdir/optsprefix-nonforge.md"
 on_extracted=$(extract_commands "$fixdir/optsprefix-nonforge.md" | grep -c .)
-[ "${on_extracted:-0}" -eq 0 ] \
-  || die_unknown "self-test: an options line wrapping no forge verb yielded $on_extracted candidate(s), expected 0 (false finding)"
+[ "${on_extracted:-0}" -eq 0 ] ||
+  die_unknown "self-test: an options line wrapping no forge verb yielded $on_extracted candidate(s), expected 0 (false finding)"
 
 # A LONGER fence must not be closed by a shorter one. CommonMark closes a fence
 # only on a run of the same character at least as long as the opener, which is how
@@ -1138,20 +1162,20 @@ on_extracted=$(extract_commands "$fixdir/optsprefix-nonforge.md" | grep -c .)
 printf '%s\n' 'Outer block with an embedded example:' '' '````sh' \
   'gh release create v1 --repo devantler-tech/monorepo' \
   '```' \
-  'gh release delete v2 --repo devantler-tech/monorepo' '````' > "$fixdir/fencelen.md"
+  'gh release delete v2 --repo devantler-tech/monorepo' '````' >"$fixdir/fencelen.md"
 fl_extracted=$(extract_commands "$fixdir/fencelen.md" | grep -c '^fenced gh release delete v2 ')
-[ "${fl_extracted:-0}" -ge 1 ] \
-  || die_unknown "self-test: a command after an embedded shorter fence was dropped, so it cannot reach the guard (fail-open)"
+[ "${fl_extracted:-0}" -ge 1 ] ||
+  die_unknown "self-test: a command after an embedded shorter fence was dropped, so it cannot reach the guard (fail-open)"
 
 # A MULTI-LINE inline span must be seen. A per-line scan cannot match one, so the
 # span is dropped whole and its refusal never surfaces -- fail-open, and the run
 # loop prescribes one of these today.
 printf '%s\n' 'Per PR also check' \
   '`gh release create v1 --repo devantler-tech/monorepo' \
-  '  --title "x"`.' > "$fixdir/multiline.md"
+  '  --title "x"`.' >"$fixdir/multiline.md"
 ml_extracted=$(extract_commands "$fixdir/multiline.md" | grep -c '^inline gh release create ')
-[ "${ml_extracted:-0}" -ge 1 ] \
-  || die_unknown "self-test: a multi-line inline code span was never extracted, so it cannot reach the guard (fail-open)"
+[ "${ml_extracted:-0}" -ge 1 ] ||
+  die_unknown "self-test: a multi-line inline code span was never extracted, so it cannot reach the guard (fail-open)"
 if check_sources "$fixdir/multiline.md" >/dev/null 2>&1; then
   die_unknown "self-test: a multi-line inline span's unclassified refusal was NOT detected"
 fi
@@ -1166,10 +1190,10 @@ fi
 # first half alone is denied, so the assertion cannot pass by accident.
 printf '%s\n' 'The preflight runs:' '' '```sh' \
   'gh pr list --repo devantler-tech/monorepo --state open --json number |' \
-  '  jq -r '"'"'.[].number'"'"'' '```' > "$fixdir/pipe.md"
+  '  jq -r '"'"'.[].number'"'"'' '```' >"$fixdir/pipe.md"
 pipe_candidates=$(extract_commands "$fixdir/pipe.md" | grep -c .)
-[ "${pipe_candidates:-0}" -eq 1 ] \
-  || die_unknown "self-test: a pipe-continued command yielded $pipe_candidates candidate(s), expected 1 joined"
+[ "${pipe_candidates:-0}" -eq 1 ] ||
+  die_unknown "self-test: a pipe-continued command yielded $pipe_candidates candidate(s), expected 1 joined"
 if ! check_sources "$fixdir/pipe.md" >/dev/null 2>&1; then
   die_unknown "self-test: a command split at a trailing pipe was reported as a finding"
 fi
@@ -1201,20 +1225,22 @@ fi
 
 # ── Anti-vacuity: the extractor and the corpus must still see something ───────
 corpus_rows=$(read_corpus | grep -c .)
-[ "$corpus_rows" -ge "$MIN_CORPUS_ROWS" ] \
-  || die_unknown "parsed only $corpus_rows corpus row(s) from ${corpus_file#"$repo_root"/}; the heredoc markers likely moved"
+[ "$corpus_rows" -ge "$MIN_CORPUS_ROWS" ] ||
+  die_unknown "parsed only $corpus_rows corpus row(s) from ${corpus_file#"$repo_root"/}; the heredoc markers likely moved"
 
 while IFS=$'\t' read -r f floor; do
   [ -n "${f:-}" ] || continue
   [ -r "$f" ] || die_unknown "source is unreadable: ${f#"$repo_root"/}
   (populate the submodule: .claude/scripts/submodule-init.sh libraries/agent-plugins)"
   n=$(extract_commands "$f" | grep -c .)
-  [ "$n" -ge "$floor" ] \
-    || die_unknown "extracted only $n candidate(s) from ${f#"$repo_root"/} (floor $floor); the extractor is not matching this source"
-done <<< "$SOURCE_FLOORS"
+  [ "$n" -ge "$floor" ] ||
+    die_unknown "extracted only $n candidate(s) from ${f#"$repo_root"/} (floor $floor); the extractor is not matching this source"
+done <<<"$SOURCE_FLOORS"
 
 # ── The real check ───────────────────────────────────────────────────────────
-CHECKED=0; SKIPPED=0; CLASSIFIED=0
+CHECKED=0
+SKIPPED=0
+CLASSIFIED=0
 # Capture the status DIRECTLY. After `fi`, `$?` is the status of the `if`
 # compound (0 when the condition merely failed), so reading it there cannot
 # distinguish a finding from an UNKNOWN and would silently report an unreadable
@@ -1224,8 +1250,8 @@ status=$?
 coverage_test_finished=1
 if [ "$status" -eq 0 ]; then
   echo "surveyor-vocabulary-coverage: $CHECKED prescribed command(s) covered" \
-       "($CLASSIFIED classified in corpus, $SKIPPED prose fragment(s) skipped," \
-       "$corpus_rows corpus row(s))"
+    "($CLASSIFIED classified in corpus, $SKIPPED prose fragment(s) skipped," \
+    "$corpus_rows corpus row(s))"
   exit 0
 fi
 [ "$status" -eq 2 ] && die_unknown "a source was unreadable"

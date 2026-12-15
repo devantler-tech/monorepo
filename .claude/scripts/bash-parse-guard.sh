@@ -23,16 +23,25 @@
 #   exit 2  usage error, not a git repository, a failed enumeration, or nothing to check
 set -euo pipefail
 
-[ $# -le 1 ] || { echo "usage: bash-parse-guard.sh [<repo-dir>]" >&2; exit 2; }
+[ $# -le 1 ] || {
+  echo "usage: bash-parse-guard.sh [<repo-dir>]" >&2
+  exit 2
+}
 if [ $# -eq 1 ]; then
   repo="$1"
 else
   repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 fi
 top="$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null)" ||
-  { echo "bash-parse-guard: not a git repository: $repo" >&2; exit 2; }
+  {
+    echo "bash-parse-guard: not a git repository: $repo" >&2
+    exit 2
+  }
 
-tmp="$(mktemp -d)" || { echo "bash-parse-guard: cannot allocate a temporary directory" >&2; exit 2; }
+tmp="$(mktemp -d)" || {
+  echo "bash-parse-guard: cannot allocate a temporary directory" >&2
+  exit 2
+}
 # Reaching the last line is the only way a zero status leaves this script: bash 3.2 can hand
 # an EXIT trap a 0 for an abort, and the trap's own status then becomes the script's.
 bash_parse_guard_finished=0
@@ -60,8 +69,8 @@ while IFS= read -r -d '' entry; do
   path="${entry#*$'\t'}"
   [ "$mode" != 160000 ] || continue
   case "$path" in
-    *.sh | *.bash | *.shlib) ;;
-    *) continue ;;
+  *.sh | *.bash | *.shlib) ;;
+  *) continue ;;
   esac
   file="$top/$path"
   if [ ! -f "$file" ]; then

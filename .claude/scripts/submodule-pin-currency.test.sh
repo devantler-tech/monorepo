@@ -20,7 +20,10 @@ set -euo pipefail
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 SCRIPT="$SCRIPT_DIR/submodule-pin-currency.sh"
-[ -f "$SCRIPT" ] || { echo "FAIL: script not found at $SCRIPT" >&2; exit 1; }
+[ -f "$SCRIPT" ] || {
+  echo "FAIL: script not found at $SCRIPT" >&2
+  exit 1
+}
 
 TMP=$(mktemp -d)
 completed=0
@@ -38,7 +41,10 @@ trap on_exit EXIT
 
 fails=0
 asserts=0
-note_fail() { echo "FAIL: $1" >&2; fails=$(( fails + 1 )); }
+note_fail() {
+  echo "FAIL: $1" >&2
+  fails=$((fails + 1))
+}
 
 git_q() { git -c init.defaultBranch=main -c user.name=t -c user.email=t@e -c commit.gpgsign=false "$@"; }
 
@@ -78,7 +84,8 @@ mkfixture() {
 
 # run_check <cwd> [args...] -> sets OUT and RC
 run_check() {
-  local cwd=$1; shift
+  local cwd=$1
+  shift
   set +e
   OUT=$(cd "$cwd" && "$SCRIPT" "$@" 2>&1)
   RC=$?
@@ -86,21 +93,21 @@ run_check() {
 }
 
 expect_rc() {
-  asserts=$(( asserts + 1 ))
+  asserts=$((asserts + 1))
   [ "$RC" = "$1" ] || note_fail "$2 (expected exit $1, got $RC)
 --- output ---
 $OUT"
 }
 
 expect_match() {
-  asserts=$(( asserts + 1 ))
+  asserts=$((asserts + 1))
   grep -q -- "$1" <<<"$OUT" || note_fail "$2 (output lacks '$1')
 --- output ---
 $OUT"
 }
 
 expect_no_match() {
-  asserts=$(( asserts + 1 ))
+  asserts=$((asserts + 1))
   grep -q -- "$1" <<<"$OUT" && note_fail "$2 (output wrongly contains '$1')
 --- output ---
 $OUT"
@@ -289,11 +296,11 @@ expect_match "git -C" "the emitted command must name the branch-from command"
 # something else. Asserted as a round-trip through the shell rather than as a literal, so the test
 # pins the PROPERTY (the emitted word re-reads as the original path) and not one spelling of it.
 emitted_path=$(printf '%s\n' "$OUT" | sed -n "s/^  git -C \(.*\) checkout -b .*/\1/p")
-asserts=$(( asserts + 1 ))
+asserts=$((asserts + 1))
 if [ -n "$emitted_path" ] && [ "$(eval "printf '%s' $emitted_path")" = "$SPACED" ]; then
   :
 else
-  fails=$(( fails + 1 ))
+  fails=$((fails + 1))
   echo "FAIL: the emitted path must re-read as the original through the shell (got [$emitted_path])"
 fi
 

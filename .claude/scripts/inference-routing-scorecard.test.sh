@@ -34,7 +34,7 @@ on_exit() {
   fi
 }
 trap on_exit EXIT
-cat > "$TMP/evidence.json" <<'JSON'
+cat >"$TMP/evidence.json" <<'JSON'
 {
   "version": 1,
   "window": {"start": 1000, "end": 2000},
@@ -53,9 +53,9 @@ JSON
 # Transform a synthetic evidence fixture and check the real scorecard status and JSON output.
 run_case() {
   local name="$1" change="$2" expected_exit="$3" assertion="$4" status=0
-  jq "$change" "$TMP/evidence.json" > "$TMP/input.json"
-  bash "$HERE/inference-routing-scorecard.sh" < "$TMP/input.json" > "$TMP/output.json" || status=$?
-  if [[ "$status" != "$expected_exit" ]] || ! jq -e "$assertion" "$TMP/output.json" > /dev/null; then
+  jq "$change" "$TMP/evidence.json" >"$TMP/input.json"
+  bash "$HERE/inference-routing-scorecard.sh" <"$TMP/input.json" >"$TMP/output.json" || status=$?
+  if [[ "$status" != "$expected_exit" ]] || ! jq -e "$assertion" "$TMP/output.json" >/dev/null; then
     printf 'FAIL %s: exit=%s expected=%s\n' "$name" "$status" "$expected_exit" >&2
     cat "$TMP/output.json" >&2
     exit 1
@@ -108,10 +108,10 @@ run_case missing-field 'del(.workItems[0].attempts[0].inputTokens)' 2 '.status =
 run_case extra-field '.rawTranscript="sensitive-value"' 2 '.status == "INVALID" and (tostring | contains("sensitive-value") | not)'
 run_case invalid-metric '.workItems[0].attempts[0].activeSeconds=-1' 2 '.status == "INVALID"'
 run_case empty-observation '.coverage.expectedAttempts=[] | .workItems=[]' 0 '.totals.attempts == 0 and .totals.acceptedWorkItems == 0 and .optimizationVerdict == "NO_VERDICT" and (.modelParticipation | length) == 0'
-printf '{invalid' > "$TMP/input.json"
+printf '{invalid' >"$TMP/input.json"
 status=0
-bash "$HERE/inference-routing-scorecard.sh" < "$TMP/input.json" > "$TMP/output.json" 2> "$TMP/error" || status=$?
+bash "$HERE/inference-routing-scorecard.sh" <"$TMP/input.json" >"$TMP/output.json" 2>"$TMP/error" || status=$?
 [[ "$status" == 2 && ! -s "$TMP/error" ]]
-jq -e '.status == "INVALID" and .optimizationVerdict == "NO_VERDICT"' "$TMP/output.json" > /dev/null
+jq -e '.status == "INVALID" and .optimizationVerdict == "NO_VERDICT"' "$TMP/output.json" >/dev/null
 printf 'PASS malformed JSON\n'
 completed=1

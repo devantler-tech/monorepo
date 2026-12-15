@@ -43,13 +43,52 @@ symbol=""
 only=()
 while [ $# -gt 0 ]; do
   case "$1" in
-    --root) [ $# -ge 2 ] || { usage; exit 2; }; root="$2"; shift 2 ;;
-    --only) [ $# -ge 2 ] || { usage; exit 2; }; only+=("$2"); shift 2 ;;
-    --no-fetch) fetch=0; shift ;;
-    -h|--help) usage; exit 0 ;;
-    --) shift; [ $# -eq 1 ] || { usage; exit 2; }; symbol="$1"; shift ;;
-    -*) echo "consumer-census: unknown option: $1" >&2; usage; exit 2 ;;
-    *) [ -z "$symbol" ] || { echo "consumer-census: one SYMBOL only" >&2; exit 2; }; symbol="$1"; shift ;;
+  --root)
+    [ $# -ge 2 ] || {
+      usage
+      exit 2
+    }
+    root="$2"
+    shift 2
+    ;;
+  --only)
+    [ $# -ge 2 ] || {
+      usage
+      exit 2
+    }
+    only+=("$2")
+    shift 2
+    ;;
+  --no-fetch)
+    fetch=0
+    shift
+    ;;
+  -h | --help)
+    usage
+    exit 0
+    ;;
+  --)
+    shift
+    [ $# -eq 1 ] || {
+      usage
+      exit 2
+    }
+    symbol="$1"
+    shift
+    ;;
+  -*)
+    echo "consumer-census: unknown option: $1" >&2
+    usage
+    exit 2
+    ;;
+  *)
+    [ -z "$symbol" ] || {
+      echo "consumer-census: one SYMBOL only" >&2
+      exit 2
+    }
+    symbol="$1"
+    shift
+    ;;
   esac
 done
 if [ -z "$symbol" ]; then
@@ -60,7 +99,10 @@ fi
 if [ -z "$root" ]; then
   root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
 fi
-root=$(cd "$root" 2>/dev/null && pwd -P) || { echo "consumer-census: cannot enter --root" >&2; exit 2; }
+root=$(cd "$root" 2>/dev/null && pwd -P) || {
+  echo "consumer-census: cannot enter --root" >&2
+  exit 2
+}
 if [ ! -f "$root/.gitmodules" ]; then
   echo "consumer-census: no .gitmodules under $root" >&2
   exit 2
@@ -89,7 +131,10 @@ repos_with_hits=0
 none=0
 unknown=0
 archived=0
-unknown_line() { printf 'UNKNOWN\t%s\t%s\n' "$1" "$2"; unknown=$((unknown + 1)); }
+unknown_line() {
+  printf 'UNKNOWN\t%s\t%s\n' "$1" "$2"
+  unknown=$((unknown + 1))
+}
 
 # slug_for <path>: owner/repo from the submodule's .gitmodules URL (for `.`, the monorepo's own
 # origin URL), or nothing for a non-GitHub URL.
@@ -106,8 +151,8 @@ slug_for() {
   fi
   url=${url%.git}
   case "$url" in
-    git@github.com:*/*) printf '%s\n' "${url#git@github.com:}" ;;
-    https://github.com/*/*) printf '%s\n' "${url#https://github.com/}" ;;
+  git@github.com:*/*) printf '%s\n' "${url#git@github.com:}" ;;
+  https://github.com/*/*) printf '%s\n' "${url#https://github.com/}" ;;
   esac
 }
 
@@ -125,17 +170,30 @@ while IFS= read -r path; do
   state=${meta%% *}
   is_fork=${meta#* }
   case "$state" in
-    true) printf 'ARCHIVED\t%s\t%s\n' "$path" "$slug"; archived=$((archived + 1)); continue ;;
-    false) ;;
-    *) unknown_line "$path" "archive state of ${slug} could not be read"; continue ;;
+  true)
+    printf 'ARCHIVED\t%s\t%s\n' "$path" "$slug"
+    archived=$((archived + 1))
+    continue
+    ;;
+  false) ;;
+  *)
+    unknown_line "$path" "archive state of ${slug} could not be read"
+    continue
+    ;;
   esac
   # The monorepo row searches whatever this checkout calls origin. A fork can be behind the
   # monorepo without saying so, so its row is UNKNOWN, never zero consumers (monorepo#4917).
   if [ "$path" = "." ]; then
     case "$is_fork" in
-      false) ;;
-      true) unknown_line "$path" "${slug} is a fork: run the census from a checkout of the monorepo itself"; continue ;;
-      *) unknown_line "$path" "fork state of ${slug} could not be read"; continue ;;
+    false) ;;
+    true)
+      unknown_line "$path" "${slug} is a fork: run the census from a checkout of the monorepo itself"
+      continue
+      ;;
+    *)
+      unknown_line "$path" "fork state of ${slug} could not be read"
+      continue
+      ;;
     esac
   fi
   # Populated = the directory is the top of its own work tree. An empty submodule directory

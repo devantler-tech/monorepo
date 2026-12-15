@@ -61,18 +61,18 @@ branch_op_lock_dir() {
     return 2
   fi
   case "$common" in
-    /*) ;;
-    # This file deliberately does not `set -e`, so an unchecked command substitution here is
-    # silent: a failed `cd` leaves `common` EMPTY and the lock path becomes
-    # `/devantler-branch-op.lock` — every caller then serialises on a directory at the filesystem
-    # root instead of the repository, so branch cleanup and worktree operations lose mutual
-    # exclusion with no error anywhere. Fail closed instead.
-    *)
-      if ! common="$(cd "$repo" && cd "$common" && pwd)" || [[ -z "$common" ]]; then
-        echo "branch-op-lock: cannot resolve absolute git-common-dir for '$repo'" >&2
-        return 2
-      fi
-      ;;
+  /*) ;;
+  # This file deliberately does not `set -e`, so an unchecked command substitution here is
+  # silent: a failed `cd` leaves `common` EMPTY and the lock path becomes
+  # `/devantler-branch-op.lock` — every caller then serialises on a directory at the filesystem
+  # root instead of the repository, so branch cleanup and worktree operations lose mutual
+  # exclusion with no error anywhere. Fail closed instead.
+  *)
+    if ! common="$(cd "$repo" && cd "$common" && pwd)" || [[ -z "$common" ]]; then
+      echo "branch-op-lock: cannot resolve absolute git-common-dir for '$repo'" >&2
+      return 2
+    fi
+    ;;
   esac
   printf '%s\n' "$common/devantler-branch-op.lock"
 }
@@ -211,8 +211,8 @@ _branch_op_lock_is_stale() {
     # below rather than guessing.
     if [[ "$stamp" =~ ^[0-9]+$ ]]; then
       now=$(date -u +%s)
-      age=$(( now - stamp ))
-      if (( age >= stale_ttl )); then
+      age=$((now - stamp))
+      if ((age >= stale_ttl)); then
         return 0
       fi
       return 1
@@ -221,8 +221,8 @@ _branch_op_lock_is_stale() {
 
   if [[ -f "$at_file" ]]; then
     now=$(date -u +%s)
-    age=$(( now - $(_branch_op_lock_dir_mtime "$lockdir" || echo "$now") ))
-    if (( age >= stale_ttl )); then
+    age=$((now - $(_branch_op_lock_dir_mtime "$lockdir" || echo "$now")))
+    if ((age >= stale_ttl)); then
       return 0
     fi
     return 1
@@ -240,8 +240,8 @@ _branch_op_lock_is_stale() {
   # the script's own timeout message already promises to FAIL CLOSED. The `acquired_at` branch above
   # uses the same fallback, so both age paths agree.
   now=$(date -u +%s)
-  age=$(( now - $(_branch_op_lock_dir_mtime "$lockdir" || echo "$now") ))
-  if (( age >= stale_ttl )); then
+  age=$((now - $(_branch_op_lock_dir_mtime "$lockdir" || echo "$now")))
+  if ((age >= stale_ttl)); then
     return 0
   fi
   return 1
@@ -295,12 +295,12 @@ branch_op_lock_acquire() {
       # through to the age path and a waiter reaped the ACTIVE holder once the TTL elapsed. A lock we
       # cannot describe is one we must not hold: tear it down and fail closed instead.
       if ! { printf '%s\n' "$$" >"$lockdir/pid" &&
-             printf '%s\n' "$token" >"$lockdir/token" &&
-             printf '%s\n' "$(uname -n 2>/dev/null || hostname 2>/dev/null || echo unknown)" >"$lockdir/host" &&
-             printf '%s\n' "$pid_mode" >"$lockdir/pid_mode" &&
-             printf '%s\n' "$pid_start" >"$lockdir/pid_start" &&
-             printf '%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$lockdir/acquired_at" &&
-             printf '%s\n' "$(date -u +%s)" >"$lockdir/acquired_epoch"; }; then
+        printf '%s\n' "$token" >"$lockdir/token" &&
+        printf '%s\n' "$(uname -n 2>/dev/null || hostname 2>/dev/null || echo unknown)" >"$lockdir/host" &&
+        printf '%s\n' "$pid_mode" >"$lockdir/pid_mode" &&
+        printf '%s\n' "$pid_start" >"$lockdir/pid_start" &&
+        printf '%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$lockdir/acquired_at" &&
+        printf '%s\n' "$(date -u +%s)" >"$lockdir/acquired_epoch"; }; then
         _branch_op_lock_clear_dir "$lockdir"
         echo "branch-op-lock: FAIL CLOSED — acquired '$lockdir' but could not write its metadata; lock released." >&2
         return 1
@@ -314,7 +314,7 @@ branch_op_lock_acquire() {
     _branch_op_lock_try_remove_stale "$lockdir" "$stale_ttl" || true
 
     now=$(date -u +%s)
-    if (( now - start_epoch >= timeout )); then
+    if ((now - start_epoch >= timeout)); then
       holder_info="unknown"
       if [[ -f "$lockdir/pid" ]]; then
         holder_info="pid=$(tr -d '[:space:]' <"$lockdir/pid" 2>/dev/null || echo '?')"
@@ -370,10 +370,22 @@ branch_op_lock_run() {
   local timeout="$DEFAULT_TIMEOUT_SEC" stale_ttl="$DEFAULT_STALE_TTL_SEC"
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --timeout-sec) timeout="${2-}"; shift 2 ;;
-      --stale-ttl-sec) stale_ttl="${2-}"; shift 2 ;;
-      --) shift; break ;;
-      *) echo "branch-op-lock: unexpected arg '$1' before --" >&2; return 2 ;;
+    --timeout-sec)
+      timeout="${2-}"
+      shift 2
+      ;;
+    --stale-ttl-sec)
+      stale_ttl="${2-}"
+      shift 2
+      ;;
+    --)
+      shift
+      break
+      ;;
+    *)
+      echo "branch-op-lock: unexpected arg '$1' before --" >&2
+      return 2
+      ;;
     esac
   done
   if [[ $# -lt 1 ]]; then
@@ -424,7 +436,7 @@ branch_op_lock_run() {
     # cleanup over a leaked lock, so it is propagated when the wrapped command itself succeeded.
     release_rc=0
     branch_op_lock_release "$repo" "$token" || release_rc=$?
-    if (( inner_rc == 0 && release_rc != 0 )); then
+    if ((inner_rc == 0 && release_rc != 0)); then
       exit "$release_rc"
     fi
     exit "$inner_rc"
@@ -442,45 +454,76 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   cmd="${1-}"
   shift || true
   case "$cmd" in
-    acquire)
-      repo="${1-}"; shift || true
-      [[ -n "$repo" ]] || { _branch_op_lock_usage >&2; exit 2; }
-      timeout="$DEFAULT_TIMEOUT_SEC"; stale_ttl="$DEFAULT_STALE_TTL_SEC"
-      while [[ $# -gt 0 ]]; do
-        case "$1" in
-          --timeout-sec) timeout="${2-}"; shift 2 ;;
-          --stale-ttl-sec) stale_ttl="${2-}"; shift 2 ;;
-          *) echo "branch-op-lock: unknown arg '$1'" >&2; exit 2 ;;
-        esac
-      done
-      BRANCH_OP_LOCK_PID_MODE=detached branch_op_lock_acquire "$repo" "$timeout" "$stale_ttl"
-      ;;
-    release)
-      repo="${1-}"; shift || true
-      [[ -n "$repo" ]] || { _branch_op_lock_usage >&2; exit 2; }
-      token=""
-      while [[ $# -gt 0 ]]; do
-        case "$1" in
-          --token) token="${2-}"; shift 2 ;;
-          *) echo "branch-op-lock: unknown arg '$1'" >&2; exit 2 ;;
-        esac
-      done
-      [[ -n "$token" ]] || { echo "branch-op-lock: release requires --token" >&2; exit 2; }
-      branch_op_lock_release "$repo" "$token"
-      ;;
-    run)
-      repo="${1-}"; shift || true
-      [[ -n "$repo" ]] || { _branch_op_lock_usage >&2; exit 2; }
-      branch_op_lock_run "$repo" "$@"
-      ;;
-    -h|--help|help|"")
-      _branch_op_lock_usage
-      exit 0
-      ;;
-    *)
-      echo "branch-op-lock: unknown command '$cmd'" >&2
+  acquire)
+    repo="${1-}"
+    shift || true
+    [[ -n "$repo" ]] || {
       _branch_op_lock_usage >&2
       exit 2
-      ;;
+    }
+    timeout="$DEFAULT_TIMEOUT_SEC"
+    stale_ttl="$DEFAULT_STALE_TTL_SEC"
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+      --timeout-sec)
+        timeout="${2-}"
+        shift 2
+        ;;
+      --stale-ttl-sec)
+        stale_ttl="${2-}"
+        shift 2
+        ;;
+      *)
+        echo "branch-op-lock: unknown arg '$1'" >&2
+        exit 2
+        ;;
+      esac
+    done
+    BRANCH_OP_LOCK_PID_MODE=detached branch_op_lock_acquire "$repo" "$timeout" "$stale_ttl"
+    ;;
+  release)
+    repo="${1-}"
+    shift || true
+    [[ -n "$repo" ]] || {
+      _branch_op_lock_usage >&2
+      exit 2
+    }
+    token=""
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+      --token)
+        token="${2-}"
+        shift 2
+        ;;
+      *)
+        echo "branch-op-lock: unknown arg '$1'" >&2
+        exit 2
+        ;;
+      esac
+    done
+    [[ -n "$token" ]] || {
+      echo "branch-op-lock: release requires --token" >&2
+      exit 2
+    }
+    branch_op_lock_release "$repo" "$token"
+    ;;
+  run)
+    repo="${1-}"
+    shift || true
+    [[ -n "$repo" ]] || {
+      _branch_op_lock_usage >&2
+      exit 2
+    }
+    branch_op_lock_run "$repo" "$@"
+    ;;
+  -h | --help | help | "")
+    _branch_op_lock_usage
+    exit 0
+    ;;
+  *)
+    echo "branch-op-lock: unknown command '$cmd'" >&2
+    _branch_op_lock_usage >&2
+    exit 2
+    ;;
   esac
 fi

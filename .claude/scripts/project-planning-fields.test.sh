@@ -10,7 +10,10 @@ set -euo pipefail
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 helper="$script_dir/project-planning-fields.sh"
 
-fail() { echo "project-planning-fields.test: FAIL $*" >&2; exit 1; }
+fail() {
+  echo "project-planning-fields.test: FAIL $*" >&2
+  exit 1
+}
 
 # Native single-select attachments are not ProjectV2Field, and their project options are empty.
 # Literals are independently derived from the four existing organization field identities.

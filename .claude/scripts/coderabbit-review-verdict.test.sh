@@ -48,7 +48,10 @@ failures=0
 checks=0
 
 for f in "${hint_fixture}" "${outside_fixture}" "${icon_fixture}"; do
-  [ -s "${f}" ] || { echo "FAIL fixture missing or empty: ${f}" >&2; exit 1; }
+  [ -s "${f}" ] || {
+    echo "FAIL fixture missing or empty: ${f}" >&2
+    exit 1
+  }
 done
 
 payload() { # payload <body> [commit_id] [author]
@@ -260,7 +263,7 @@ ablate() { # ablate <name> <exact-phrase> <replacement> <payload> <want-line-wit
   local phrase="$2" count
   checks=$((checks + 1))
   # Count occurrences, not matching lines: a phrase twice on one line must still fail.
-  count="$( { grep -oF -- "${phrase}" "${tool}" || true; } | wc -l | tr -d " ")"
+  count="$({ grep -oF -- "${phrase}" "${tool}" || true; } | wc -l | tr -d " ")"
   if [ "${count}" != 1 ]; then
     echo "FAIL ablation $1: pinned phrase occurs ${count} times, want exactly 1" >&2
     failures=$((failures + 1))

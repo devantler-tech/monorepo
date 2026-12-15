@@ -135,38 +135,49 @@ PROXY=""
 # use_store <store> — point every read that follows at that store's reader Service.
 use_store() {
   case "$1" in
-    agentic-engineer) PROXY="/api/v1/namespaces/agentic-engineer/services/agentic-engineer-lane-store-reader/proxy" ;;
-    agent-improver) PROXY="/api/v1/namespaces/agentic-engineer/services/agent-improver-lane-store-reader/proxy" ;;
-    *) return 1 ;;
+  agentic-engineer) PROXY="/api/v1/namespaces/agentic-engineer/services/agentic-engineer-lane-store-reader/proxy" ;;
+  agent-improver) PROXY="/api/v1/namespaces/agentic-engineer/services/agent-improver-lane-store-reader/proxy" ;;
+  *) return 1 ;;
   esac
 }
 
-finish() { kagent_lane_runs_finished=1; exit "$1"; }
-usage_die() { printf 'kagent-lane-runs: %s\n' "$1" >&2; finish 2; }
+finish() {
+  kagent_lane_runs_finished=1
+  exit "$1"
+}
+usage_die() {
+  printf 'kagent-lane-runs: %s\n' "$1" >&2
+  finish 2
+}
 
 MODE="${1:-}"
 [ $# -eq 0 ] || shift
 case "$MODE" in
-  list|report|transcript|subagents|liveness|cadence) ;;
-  -h|--help) awk 'NR >= 2 { if ($0 == "set -Eeuo pipefail") exit; sub(/^# ?/, ""); print }' "$0" || finish 2; finish 0 ;;
-  '') usage_die "a mode is required: list, report, transcript, subagents, liveness or cadence" ;;
-  *) usage_die "unknown mode (expected list, report, transcript, subagents, liveness or cadence)" ;;
+list | report | transcript | subagents | liveness | cadence) ;;
+-h | --help)
+  awk 'NR >= 2 { if ($0 == "set -Eeuo pipefail") exit; sub(/^# ?/, ""); print }' "$0" || finish 2
+  finish 0
+  ;;
+'') usage_die "a mode is required: list, report, transcript, subagents, liveness or cadence" ;;
+*) usage_die "unknown mode (expected list, report, transcript, subagents, liveness or cadence)" ;;
 esac
 
 RUN_SELECTOR=""
 RUN_DATE=""
 RUN_TIME=""
 case "$MODE" in
-  report|transcript|subagents)
-    [ $# -ge 1 ] && [ -n "$1" ] || usage_die "$MODE needs a run date (YYYY-MM-DD)"
+report | transcript | subagents)
+  [ $# -ge 1 ] && [ -n "$1" ] || usage_die "$MODE needs a run date (YYYY-MM-DD)"
+  RUN_SELECTOR="$1"
+  shift
+  ;;
+list)
+  if [ $# -gt 0 ] && [[ "$1" != -* ]]; then
+    [ -n "$1" ] || usage_die "list needs a real date in YYYY-MM-DD form"
     RUN_SELECTOR="$1"
-    shift ;;
-  list)
-    if [ $# -gt 0 ] && [[ "$1" != -* ]]; then
-      [ -n "$1" ] || usage_die "list needs a real date in YYYY-MM-DD form"
-      RUN_SELECTOR="$1"
-      shift
-    fi ;;
+    shift
+  fi
+  ;;
 esac
 
 context=""
@@ -179,33 +190,51 @@ valid_run_time() { [[ "$1" =~ ^([01][0-9]|2[0-3])[0-5][0-9][0-5][0-9]$ ]]; }
 valid_subagent() { [[ "$1" =~ ^agent-[0-9a-f]+\.jsonl(\.gz)?$ ]]; }
 while [ $# -gt 0 ]; do
   case "$1" in
-    --context) [ $# -ge 2 ] || usage_die "--context needs a value"; context="$2"; shift 2 ;;
-    --store)
-      # Liveness reads both role stores itself; a store named for it would read as a narrower check.
-      case "$MODE" in liveness|cadence) usage_die "--store is for list, report, transcript and subagents; liveness reads both role stores" ;; esac
-      if [ -n "$store" ] || [ $# -lt 2 ] || ! use_store "$2"; then
-        usage_die "--store needs one of agentic-engineer or agent-improver"
-      fi
-      store="$2"
-      shift 2 ;;
-    --subagent)
-      if [ "$MODE" != transcript ] || [ -n "$subagent" ] || [ $# -lt 2 ] || ! valid_subagent "$2"; then
-        usage_die "--subagent needs one subagent filename in agent-<hex>.jsonl.gz or agent-<hex>.jsonl form with transcript"
-      fi
-      subagent="$2"
-      shift 2 ;;
-    --agents-md) [ $# -ge 2 ] || usage_die "--agents-md needs a value"; agents_md="$2"; shift 2 ;;
-    --today) [ $# -ge 2 ] || usage_die "--today needs a value"; today="$2"; shift 2 ;;
-    --max-age-days) [ $# -ge 2 ] || usage_die "--max-age-days needs a value"; max_age_days="$2"; shift 2 ;;
-    # Values are never echoed: an argument is caller input, not something to print back.
-    *) usage_die "unknown argument (value not echoed)" ;;
+  --context)
+    [ $# -ge 2 ] || usage_die "--context needs a value"
+    context="$2"
+    shift 2
+    ;;
+  --store)
+    # Liveness reads both role stores itself; a store named for it would read as a narrower check.
+    case "$MODE" in liveness | cadence) usage_die "--store is for list, report, transcript and subagents; liveness reads both role stores" ;; esac
+    if [ -n "$store" ] || [ $# -lt 2 ] || ! use_store "$2"; then
+      usage_die "--store needs one of agentic-engineer or agent-improver"
+    fi
+    store="$2"
+    shift 2
+    ;;
+  --subagent)
+    if [ "$MODE" != transcript ] || [ -n "$subagent" ] || [ $# -lt 2 ] || ! valid_subagent "$2"; then
+      usage_die "--subagent needs one subagent filename in agent-<hex>.jsonl.gz or agent-<hex>.jsonl form with transcript"
+    fi
+    subagent="$2"
+    shift 2
+    ;;
+  --agents-md)
+    [ $# -ge 2 ] || usage_die "--agents-md needs a value"
+    agents_md="$2"
+    shift 2
+    ;;
+  --today)
+    [ $# -ge 2 ] || usage_die "--today needs a value"
+    today="$2"
+    shift 2
+    ;;
+  --max-age-days)
+    [ $# -ge 2 ] || usage_die "--max-age-days needs a value"
+    max_age_days="$2"
+    shift 2
+    ;;
+  # Values are never echoed: an argument is caller input, not something to print back.
+  *) usage_die "unknown argument (value not echoed)" ;;
   esac
 done
 
 [ -n "$store" ] || store=agentic-engineer
 use_store "$store" || usage_die "--store needs one of agentic-engineer or agent-improver"
 
-case "$max_age_days" in ''|*[!0-9]*) usage_die "--max-age-days must be a positive integer" ;; esac
+case "$max_age_days" in '' | *[!0-9]*) usage_die "--max-age-days must be a positive integer" ;; esac
 # A zero window would call every run overdue, including one that finished minutes ago.
 [ "$max_age_days" -ge 1 ] || usage_die "--max-age-days must be at least 1"
 
@@ -216,11 +245,11 @@ command -v jq >/dev/null 2>&1 || usage_die "jq is required but not on PATH"
 valid_date() {
   local value="$1" round
   case "$value" in
-    [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;;
-    *) return 1 ;;
+  [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;;
+  *) return 1 ;;
   esac
-  round=$(jq -nr --arg d "$value" '($d + "T00:00:00Z") | fromdateiso8601 | todate | .[0:10]' 2>/dev/null) \
-    || return 1
+  round=$(jq -nr --arg d "$value" '($d + "T00:00:00Z") | fromdateiso8601 | todate | .[0:10]' 2>/dev/null) ||
+    return 1
   [ "$round" = "$value" ]
 }
 
@@ -304,17 +333,17 @@ classify() {
   local text=""
   text=$(cat "$1" 2>/dev/null) || text=""
   case "$text" in
-    *Forbidden*|*forbidden*) echo refused ;;
-    *Unauthorized*|*"must be logged in"*|*"provide credentials"*) echo unauthenticated ;;
-    # The API server's own 404 names what it could not find (`services "<reader>" not found`, or
-    # the namespace): the reader itself is missing, which says nothing about the store's files.
-    # Only rclone's 404 of a missing file, relayed through the proxy, is `not-found`.
-    *'(NotFound): services "'*'" not found'*|*'(NotFound): namespaces "'*'" not found'*) echo service-not-found ;;
-    *"(NotFound): the server could not find the requested resource"*) echo not-found ;;
-    *NotFound*|*"not found"*) echo failed ;;
-    *ServiceUnavailable*|*"no endpoints available"*|*"Service Unavailable"*) echo unavailable ;;
-    *"Unable to connect"*|*"connection refused"*|*"i/o timeout"*|*"deadline exceeded"*|*"Client.Timeout"*|*"no such host"*|*"timed out"*) echo unreachable ;;
-    *) echo failed ;;
+  *Forbidden* | *forbidden*) echo refused ;;
+  *Unauthorized* | *"must be logged in"* | *"provide credentials"*) echo unauthenticated ;;
+  # The API server's own 404 names what it could not find (`services "<reader>" not found`, or
+  # the namespace): the reader itself is missing, which says nothing about the store's files.
+  # Only rclone's 404 of a missing file, relayed through the proxy, is `not-found`.
+  *'(NotFound): services "'*'" not found'* | *'(NotFound): namespaces "'*'" not found'*) echo service-not-found ;;
+  *"(NotFound): the server could not find the requested resource"*) echo not-found ;;
+  *NotFound* | *"not found"*) echo failed ;;
+  *ServiceUnavailable* | *"no endpoints available"* | *"Service Unavailable"*) echo unavailable ;;
+  *"Unable to connect"* | *"connection refused"* | *"i/o timeout"* | *"deadline exceeded"* | *"Client.Timeout"* | *"no such host"* | *"timed out"*) echo unreachable ;;
+  *) echo failed ;;
   esac
 }
 
@@ -331,9 +360,9 @@ resolve_context() {
   fi
   contexted=1
   [ -z "$context" ] || return 0
-  if ! "$KUBECTL" config view -o json >"$tmp/kubeconfig.json" 2>/dev/null \
-     || ! context="$(bash "$script_dir/prod-kube-context.sh" --input "$tmp/kubeconfig.json" 2>/dev/null)" \
-     || [ -z "$context" ]; then
+  if ! "$KUBECTL" config view -o json >"$tmp/kubeconfig.json" 2>/dev/null ||
+    ! context="$(bash "$script_dir/prod-kube-context.sh" --input "$tmp/kubeconfig.json" 2>/dev/null)" ||
+    [ -z "$context" ]; then
     context=""
     return 1
   fi
@@ -347,7 +376,7 @@ store_get() {
     return 1
   fi
   if "$KUBECTL" --context "$context" --request-timeout="$3" get --raw "$PROXY/$1" \
-       >"$2" 2>"$tmp/kubectl.err"; then
+    >"$2" 2>"$tmp/kubectl.err"; then
     return 0
   fi
   read_class=$(classify "$tmp/kubectl.err")
@@ -515,13 +544,28 @@ day_runs() { # <date>, with the parsed index entries on stdin
   local date="$1" entry time
   while IFS= read -r entry; do
     case "$entry" in
-      '') continue ;;
-      report.md|transcript.jsonl|transcript/) printf '%s\n' "$date"; continue ;;
-      report-*.md) time="${entry#report-}"; time="${time%.md}" ;;
-      transcript-*.jsonl.gz) time="${entry#transcript-}"; time="${time%.jsonl.gz}" ;;
-      transcript-*.jsonl) time="${entry#transcript-}"; time="${time%.jsonl}" ;;
-      transcript-*/) time="${entry#transcript-}"; time="${time%/}" ;;
-      *) return 1 ;;
+    '') continue ;;
+    report.md | transcript.jsonl | transcript/)
+      printf '%s\n' "$date"
+      continue
+      ;;
+    report-*.md)
+      time="${entry#report-}"
+      time="${time%.md}"
+      ;;
+    transcript-*.jsonl.gz)
+      time="${entry#transcript-}"
+      time="${time%.jsonl.gz}"
+      ;;
+    transcript-*.jsonl)
+      time="${entry#transcript-}"
+      time="${time%.jsonl}"
+      ;;
+    transcript-*/)
+      time="${entry#transcript-}"
+      time="${time%/}"
+      ;;
+    *) return 1 ;;
     esac
     valid_run_time "$time" || return 1
     printf '%s/%s\n' "$date" "$time"
@@ -559,98 +603,105 @@ resolve_bare() {
 }
 
 case "$MODE" in
-  list)
-    if [ -n "$RUN_DATE" ]; then
-      if ! read_day "$RUN_DATE"; then
-        printf 'kagent-lane-runs: UNKNOWN: the run date could not be listed in the %s store (%s)\n' "$store" "$store_reason" >&2
-        finish 2
-      fi
-      [ -z "$run_ids" ] || printf '%s\n' "$run_ids"
-      finish 0
-    fi
-    if ! list_runs >"$tmp/runs"; then
-      printf 'kagent-lane-runs: UNKNOWN: the %s store could not be listed (%s)\n' "$store" "$store_reason" >&2
+list)
+  if [ -n "$RUN_DATE" ]; then
+    if ! read_day "$RUN_DATE"; then
+      printf 'kagent-lane-runs: UNKNOWN: the run date could not be listed in the %s store (%s)\n' "$store" "$store_reason" >&2
       finish 2
     fi
-    if [ ! -s "$tmp/runs" ]; then
-      echo "kagent-lane-runs: the $store store holds no run yet (its index shows no run folder)" >&2
-    else
-      cat "$tmp/runs"
-    fi
-    finish 0 ;;
-  subagents)
-    if [ -n "$RUN_TIME" ]; then
-      read_day "$RUN_DATE" || run_ids=""
-    elif ! resolve_bare; then
-      run_ids=""
-    fi
-    if [ -z "$run_ids" ] || ! grep -qxF -- "$RUN_SELECTOR" <<<"$run_ids"; then
-      printf 'kagent-lane-runs: UNKNOWN: the run could not be found in the %s store (%s)\n' "$store" "${store_reason:-run-not-listed}" >&2
+    [ -z "$run_ids" ] || printf '%s\n' "$run_ids"
+    finish 0
+  fi
+  if ! list_runs >"$tmp/runs"; then
+    printf 'kagent-lane-runs: UNKNOWN: the %s store could not be listed (%s)\n' "$store" "$store_reason" >&2
+    finish 2
+  fi
+  if [ ! -s "$tmp/runs" ]; then
+    echo "kagent-lane-runs: the $store store holds no run yet (its index shows no run folder)" >&2
+  else
+    cat "$tmp/runs"
+  fi
+  finish 0
+  ;;
+subagents)
+  if [ -n "$RUN_TIME" ]; then
+    read_day "$RUN_DATE" || run_ids=""
+  elif ! resolve_bare; then
+    run_ids=""
+  fi
+  if [ -z "$run_ids" ] || ! grep -qxF -- "$RUN_SELECTOR" <<<"$run_ids"; then
+    printf 'kagent-lane-runs: UNKNOWN: the run could not be found in the %s store (%s)\n' "$store" "${store_reason:-run-not-listed}" >&2
+    finish 2
+  fi
+  folder="transcript${RUN_TIME:+-$RUN_TIME}/"
+  if ! grep -qxF -- "$folder" <<<"$run_files"; then
+    finish 0
+  fi
+  if ! store_get "runs/$RUN_DATE/$folder" "$tmp/subagents.html" 30s; then
+    printf 'kagent-lane-runs: UNKNOWN: the subagent folder could not be read (%s)\n' "$read_class" >&2
+    finish 2
+  fi
+  if ! subagent_files=$(index_entries "$tmp/subagents.html"); then
+    usage_die "UNKNOWN: subagent folder index is unreadable"
+  fi
+  while IFS= read -r entry; do
+    [ -z "$entry" ] || valid_subagent "$entry" || usage_die "UNKNOWN: subagent folder index contains an unrecognized entry"
+  done <<<"$subagent_files"
+  # One subagent saved both plain and gzipped would be read, and counted, twice. A check that
+  # could not run is refused the same way, never read as no duplicate.
+  if ! duplicate_subagents=$(printf '%s\n' "$subagent_files" | sed 's/\.gz$//' | LC_ALL=C sort | uniq -d) ||
+    [ -n "$duplicate_subagents" ]; then
+    echo "kagent-lane-runs: UNKNOWN: the subagent folder lists one subagent under two names (subagent-folder-index-unparseable)" >&2
+    finish 2
+  fi
+  if [ -n "$subagent_files" ]; then
+    printf '%s\n' "$subagent_files" | sort -u
+  fi
+  finish 0
+  ;;
+report | transcript)
+  if ! resolve_bare; then
+    printf 'kagent-lane-runs: UNKNOWN: the run could not be found in the %s store (%s)\n' "$store" "$store_reason" >&2
+    finish 2
+  fi
+  suffix="${RUN_TIME:+-$RUN_TIME}"
+  if [ "$MODE" = report ]; then
+    file="report$suffix.md"
+    wait_for=30s
+  elif [ -n "$subagent" ]; then
+    file="transcript$suffix/$subagent"
+    wait_for=300s
+  else
+    # The role stores save a transcript gzipped. The plain name is read only when the gzipped
+    # one is not there.
+    file="transcript$suffix.jsonl.gz"
+    wait_for=300s
+  fi
+  got=0
+  if store_get "runs/$RUN_DATE/$file" "$tmp/file" "$wait_for"; then
+    got=1
+  elif [ "$file" = "transcript$suffix.jsonl.gz" ] && [ "$read_class" = not-found ]; then
+    file="transcript$suffix.jsonl"
+    if store_get "runs/$RUN_DATE/$file" "$tmp/file" "$wait_for"; then got=1; fi
+  fi
+  if [ "$got" != 1 ]; then
+    printf 'kagent-lane-runs: UNKNOWN: runs/%s/%s could not be read from the %s store (%s)\n' "$RUN_DATE" "$file" "$store" "$read_class" >&2
+    finish 2
+  fi
+  case "$file" in
+  *.gz)
+    # Decompressed whole before anything is printed: a cut-off or corrupt download fails here
+    # and never prints in part.
+    if ! gzip -dc <"$tmp/file" >"$tmp/plain" 2>/dev/null; then
+      printf 'kagent-lane-runs: UNKNOWN: runs/%s/%s could not be read from the %s store (%s)\n' "$RUN_DATE" "$file" "$store" gzip-unreadable >&2
       finish 2
     fi
-    folder="transcript${RUN_TIME:+-$RUN_TIME}/"
-    if ! grep -qxF -- "$folder" <<<"$run_files"; then
-      finish 0
-    fi
-    if ! store_get "runs/$RUN_DATE/$folder" "$tmp/subagents.html" 30s; then
-      printf 'kagent-lane-runs: UNKNOWN: the subagent folder could not be read (%s)\n' "$read_class" >&2
-      finish 2
-    fi
-    if ! subagent_files=$(index_entries "$tmp/subagents.html"); then
-      usage_die "UNKNOWN: subagent folder index is unreadable"
-    fi
-    while IFS= read -r entry; do
-      [ -z "$entry" ] || valid_subagent "$entry" || usage_die "UNKNOWN: subagent folder index contains an unrecognized entry"
-    done <<<"$subagent_files"
-    # One subagent saved both plain and gzipped would be read, and counted, twice. A check that
-    # could not run is refused the same way, never read as no duplicate.
-    if ! duplicate_subagents=$(printf '%s\n' "$subagent_files" | sed 's/\.gz$//' | LC_ALL=C sort | uniq -d) \
-       || [ -n "$duplicate_subagents" ]; then
-      echo "kagent-lane-runs: UNKNOWN: the subagent folder lists one subagent under two names (subagent-folder-index-unparseable)" >&2
-      finish 2
-    fi
-    if [ -n "$subagent_files" ]; then
-      printf '%s\n' "$subagent_files" | sort -u
-    fi
-    finish 0 ;;
-  report|transcript)
-    if ! resolve_bare; then
-      printf 'kagent-lane-runs: UNKNOWN: the run could not be found in the %s store (%s)\n' "$store" "$store_reason" >&2
-      finish 2
-    fi
-    suffix="${RUN_TIME:+-$RUN_TIME}"
-    if [ "$MODE" = report ]; then
-      file="report$suffix.md"; wait_for=30s
-    elif [ -n "$subagent" ]; then
-      file="transcript$suffix/$subagent"; wait_for=300s
-    else
-      # The role stores save a transcript gzipped. The plain name is read only when the gzipped
-      # one is not there.
-      file="transcript$suffix.jsonl.gz"; wait_for=300s
-    fi
-    got=0
-    if store_get "runs/$RUN_DATE/$file" "$tmp/file" "$wait_for"; then
-      got=1
-    elif [ "$file" = "transcript$suffix.jsonl.gz" ] && [ "$read_class" = not-found ]; then
-      file="transcript$suffix.jsonl"
-      if store_get "runs/$RUN_DATE/$file" "$tmp/file" "$wait_for"; then got=1; fi
-    fi
-    if [ "$got" != 1 ]; then
-      printf 'kagent-lane-runs: UNKNOWN: runs/%s/%s could not be read from the %s store (%s)\n' "$RUN_DATE" "$file" "$store" "$read_class" >&2
-      finish 2
-    fi
-    case "$file" in
-      *.gz)
-        # Decompressed whole before anything is printed: a cut-off or corrupt download fails here
-        # and never prints in part.
-        if ! gzip -dc <"$tmp/file" >"$tmp/plain" 2>/dev/null; then
-          printf 'kagent-lane-runs: UNKNOWN: runs/%s/%s could not be read from the %s store (%s)\n' "$RUN_DATE" "$file" "$store" gzip-unreadable >&2
-          finish 2
-        fi
-        cat "$tmp/plain" ;;
-      *) cat "$tmp/file" ;;
-    esac
-    finish 0 ;;
+    cat "$tmp/plain"
+    ;;
+  *) cat "$tmp/file" ;;
+  esac
+  finish 0
+  ;;
 esac
 
 # ── liveness ──────────────────────────────────────────────────────────────────
@@ -668,29 +719,40 @@ judge() {
   use_store "$1"
   j_rc=2
   if ! list_runs >"$tmp/runs"; then
-    j_text="UNKNOWN reason=$store_reason"; return 0
+    j_text="UNKNOWN reason=$store_reason"
+    return 0
   fi
   if [ ! -s "$tmp/runs" ]; then
     # A lane that was just resumed and one that never runs look the same here, so this is not a
     # verdict either way.
-    j_text="UNKNOWN reason=no-run-yet"; return 0
+    j_text="UNKNOWN reason=no-run-yet"
+    return 0
   fi
   newest=$(awk 'NF { last = $0 } END { print last }' "$tmp/runs")
   if ! valid_date "$newest" || ! newest_epoch=$(date_epoch "$newest"); then
-    j_text="UNKNOWN reason=runs-index-unparseable"; return 0
+    j_text="UNKNOWN reason=runs-index-unparseable"
+    return 0
   fi
-  case "$newest_epoch" in ''|*[!0-9]*) j_text="UNKNOWN reason=runs-index-unparseable"; return 0 ;; esac
-  age_days=$(( (today_epoch - newest_epoch) / 86400 ))
+  case "$newest_epoch" in '' | *[!0-9]*)
+    j_text="UNKNOWN reason=runs-index-unparseable"
+    return 0
+    ;;
+  esac
+  age_days=$(((today_epoch - newest_epoch) / 86400))
   if [ "$age_days" -lt 0 ]; then
-    j_text="UNKNOWN reason=newest-run-is-dated-after-today newest=$newest today=$today"; return 0
+    j_text="UNKNOWN reason=newest-run-is-dated-after-today newest=$newest today=$today"
+    return 0
   fi
   if [ "$age_days" -gt "$max_age_days" ]; then
-    j_rc=1; j_text="NOT-PRODUCING reason=overdue newest=$newest age_days=$age_days max_age_days=$max_age_days"; return 0
+    j_rc=1
+    j_text="NOT-PRODUCING reason=overdue newest=$newest age_days=$age_days max_age_days=$max_age_days"
+    return 0
   fi
 
   newest_date="$newest"
   if ! read_day "$newest_date"; then
-    j_text="UNKNOWN reason=$store_reason newest=$newest"; return 0
+    j_text="UNKNOWN reason=$store_reason newest=$newest"
+    return 0
   fi
   suffix=""
   if [ -n "$run_ids" ]; then
@@ -703,15 +765,21 @@ judge() {
     transcript=present
   fi
   if ! grep -qxF -- "$report" <<<"$run_files"; then
-    j_rc=1; j_text="NOT-PRODUCING reason=no-report newest=$newest age_days=$age_days transcript=$transcript"; return 0
+    j_rc=1
+    j_text="NOT-PRODUCING reason=no-report newest=$newest age_days=$age_days transcript=$transcript"
+    return 0
   fi
   if ! store_get "runs/$newest_date/$report" "$tmp/report.md" 30s; then
-    j_text="UNKNOWN reason=report-$read_class newest=$newest"; return 0
+    j_text="UNKNOWN reason=report-$read_class newest=$newest"
+    return 0
   fi
   if [ ! -s "$tmp/report.md" ]; then
-    j_rc=1; j_text="NOT-PRODUCING reason=empty-report newest=$newest age_days=$age_days transcript=$transcript"; return 0
+    j_rc=1
+    j_text="NOT-PRODUCING reason=empty-report newest=$newest age_days=$age_days transcript=$transcript"
+    return 0
   fi
-  j_rc=0; j_text="PRODUCING newest=$newest age_days=$age_days transcript=$transcript"
+  j_rc=0
+  j_text="PRODUCING newest=$newest age_days=$age_days transcript=$transcript"
 }
 
 # improver_fields — j_text as the improver's part of the verdict line: `improver=<verdict>`, then
@@ -729,10 +797,11 @@ if ! row=$(cadence_row "$agents_md"); then
   verdict 2 "UNKNOWN reason=cadence-row-missing-or-unreadable"
 fi
 case "$row" in
-  *" state=suspended "*)
-    verdict 2 "NOT-SCHEDULED reason=cadence-table-marks-the-lane-suspended (neither producing nor down; no store is read)" ;;
-  *" state=scheduled "*) ;;
-  *) verdict 2 "UNKNOWN reason=cadence-row-missing-or-unreadable" ;;
+*" state=suspended "*)
+  verdict 2 "NOT-SCHEDULED reason=cadence-table-marks-the-lane-suspended (neither producing nor down; no store is read)"
+  ;;
+*" state=scheduled "*) ;;
+*) verdict 2 "UNKNOWN reason=cadence-row-missing-or-unreadable" ;;
 esac
 
 if [ -z "$today" ]; then
@@ -740,7 +809,7 @@ if [ -z "$today" ]; then
 fi
 valid_date "$today" || verdict 2 "UNKNOWN reason=no-usable-clock"
 today_epoch=$(date_epoch "$today") || verdict 2 "UNKNOWN reason=no-usable-clock"
-case "$today_epoch" in ''|*[!0-9]*) verdict 2 "UNKNOWN reason=no-usable-clock" ;; esac
+case "$today_epoch" in '' | *[!0-9]*) verdict 2 "UNKNOWN reason=no-usable-clock" ;; esac
 
 # The engineer's store decides. Since monorepo#5335 every provider's runs land in their role's
 # store.
@@ -748,9 +817,10 @@ judge agentic-engineer
 lane_rc=$j_rc
 lane_text=$j_text
 case "$row" in
-  *" improver=none") improver="improver=NOT-SCHEDULED" ;;
-  *)
-    judge agent-improver
-    improver=$(improver_fields) ;;
+*" improver=none") improver="improver=NOT-SCHEDULED" ;;
+*)
+  judge agent-improver
+  improver=$(improver_fields)
+  ;;
 esac
 verdict "$lane_rc" "$lane_text $improver"

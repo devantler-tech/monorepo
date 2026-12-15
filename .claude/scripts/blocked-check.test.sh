@@ -62,7 +62,10 @@ run() {
   "${subject}" --org o >"${tmp}/out" 2>"${tmp}/err" || status=$?
   echo "${status}"
 }
-has() { grep -Fqx -- "$1" "${tmp}/out" || { cat "${tmp}/out" "${tmp}/err" >&2; fail "missing row: $1"; }; }
+has() { grep -Fqx -- "$1" "${tmp}/out" || {
+  cat "${tmp}/out" "${tmp}/err" >&2
+  fail "missing row: $1"
+}; }
 
 # Issues: open native blocker parks, all-closed strands, none is missing.
 page 3 "[$(issue r 1 1 1),$(issue r 2 0 2),$(issue r 3 0 0)]" >"${tmp}/issues.json"
@@ -99,7 +102,6 @@ has 'MISSING     o/r#15  (record names o/r#9, which is not an issue)'
 has 'PARKED      o/r#16  o/r#50'
 has 'MISSING     o/r#17'
 
-
 # Dependency-bot PRs parked over 14 days need a current route: a Re-check date within 14 days.
 page 0 '[]' >"${tmp}/issues.json"
 page 4 "[
@@ -113,7 +115,6 @@ has 'STRANDED    o/r#20  o/r#50 (no current route, parked 20d)'
 has 'PARKED      o/r#21  o/r#50'
 has 'STRANDED    o/r#22  o/r#50 (no current route, parked 20d)'
 has 'PARKED      o/r#23  o/r#50'
-
 
 # Waits: an open Wait for or maintainer-ask issue needs a trusted check within 7 days.
 wait_issue() { jq -nc --arg r "$1" --argjson n "$2" --argjson age "$3" --argjson c "$4" --arg t "${5:-Wait for: x}" '{number:$n,title:$t,
@@ -213,15 +214,18 @@ esac
 EOF
 chmod +x "${tmp}/gh2"
 BLOCKED_CHECK_GH="${tmp}/gh2" "${subject}" --org o >/dev/null 2>&1 && fail "an unreadable blocker state must not pass"
-status=0; BLOCKED_CHECK_GH="${tmp}/gh2" "${subject}" --org o >/dev/null 2>&1 || status=$?
+status=0
+BLOCKED_CHECK_GH="${tmp}/gh2" "${subject}" --org o >/dev/null 2>&1 || status=$?
 [ "${status}" = 2 ] || fail "an unreadable blocker state must be UNKNOWN, got ${status}"
 page 1 "[$(pr r 10 101 '[]')]" >"${tmp}/prs.json"
 [ "$(run)" = 2 ] || fail "a thread longer than one page must be UNKNOWN"
 
 # Usage.
-status=0; "${subject}" >/dev/null 2>&1 || status=$?
+status=0
+"${subject}" >/dev/null 2>&1 || status=$?
 [ "${status}" = 2 ] || fail "a missing --org must be a usage error"
-status=0; "${subject}" --org 'o/../x' >/dev/null 2>&1 || status=$?
+status=0
+"${subject}" --org 'o/../x' >/dev/null 2>&1 || status=$?
 [ "${status}" = 2 ] || fail "a malformed org must be a usage error"
 
 finished=1

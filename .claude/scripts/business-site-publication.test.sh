@@ -15,7 +15,8 @@ cleanup() {
 trap cleanup EXIT
 # Only an immutable product gitlink belongs to this repository's website boundary.
 entry=$(git --no-replace-objects -C "$ROOT" ls-files --stage -- applications/business-site) || {
-  echo 'UNKNOWN: cannot read the candidate business-site gitlink' >&2; exit 2;
+  echo 'UNKNOWN: cannot read the candidate business-site gitlink' >&2
+  exit 2
 }
 [[ "$entry" =~ ^160000[[:space:]]([0-9a-f]{40})[[:space:]]0[[:space:]]applications/business-site$ ]] || {
   echo 'FAIL: candidate business-site gitlink is missing or conflicted' >&2
@@ -25,11 +26,13 @@ entry=$(git --no-replace-objects -C "$ROOT" ls-files --stage -- applications/bus
 check() {
   local json out rc
   json=$(yq -o=json '.' "$1") || {
-    printf 'UNKNOWN: cannot parse workflow %s\n' "$1" >&2; return 2;
+    printf 'UNKNOWN: cannot parse workflow %s\n' "$1" >&2
+    return 2
   }
   if ! jq -e 'type == "object" and (.jobs | type == "object") and
-    (.jobs | all(.[]; type == "object"))' <<< "$json" >/dev/null; then
-    printf 'UNKNOWN: cannot read workflow structure in %s\n' "$1" >&2; return 2;
+    (.jobs | all(.[]; type == "object"))' <<<"$json" >/dev/null; then
+    printf 'UNKNOWN: cannot read workflow structure in %s\n' "$1" >&2
+    return 2
   fi
   if out=$(jq -e '
     ([.permissions, .jobs[]?.permissions] | all(.[];
@@ -43,15 +46,17 @@ check() {
         select(($cwd | contains("applications/business-site")) or $cwd == "docs") | (.run // "")] |
         all(.[]; test("(npm|pnpm|yarn).*build|astro.*build") | not)) and
       ([.steps[]? | (.uses // ""), (.run // "")] | all(.[];
-        test("actions/deploy-pages@|business-site-revision\\.sh|business-site/.*publish-pages|gh workflow run.*publish-site") | not))))' <<< "$json" 2>&1); then
+        test("actions/deploy-pages@|business-site-revision\\.sh|business-site/.*publish-pages|gh workflow run.*publish-site") | not))))' <<<"$json" 2>&1); then
     return 0
   else
     rc=$?
   fi
   if [[ "$rc" == 1 ]]; then
-    printf 'FAIL: competing website publication in %s\n' "$1" >&2; return 1;
+    printf 'FAIL: competing website publication in %s\n' "$1" >&2
+    return 1
   fi
-  printf 'UNKNOWN: cannot evaluate workflow %s\n%s\n' "$1" "$out" >&2; return 2
+  printf 'UNKNOWN: cannot evaluate workflow %s\n%s\n' "$1" "$out" >&2
+  return 2
 }
 for retired in .github/workflows/publish-pages.yaml .claude/scripts/business-site-revision.sh .claude/scripts/business-site-revision.test.sh; do
   if [ -e "$ROOT/$retired" ] || [ -L "$ROOT/$retired" ]; then
@@ -62,13 +67,17 @@ done
 # Actions only loads workflow files directly in this directory, not nested fixtures.
 workflow_files=$(find "$ROOT/.github/workflows" -type d ! -path "$ROOT/.github/workflows" -prune -o \
   -type f \( -name '*.yaml' -o -name '*.yml' \) -print | sort) || {
-  echo 'UNKNOWN: root workflows could not be read' >&2; exit 2;
+  echo 'UNKNOWN: root workflows could not be read' >&2
+  exit 2
 }
-[ -n "$workflow_files" ] || { echo 'UNKNOWN: no root workflows were examined' >&2; exit 2; }
+[ -n "$workflow_files" ] || {
+  echo 'UNKNOWN: no root workflows were examined' >&2
+  exit 2
+}
 while IFS= read -r workflow; do
   if check "$workflow"; then :; else exit $?; fi
-done <<< "$workflow_files"
-printf 'permissions: {}\njobs:\n  aggregate:\n    permissions:\n      contents: read\n    steps:\n      - run: echo aggregate\n' > "$TMP/base.yaml"
+done <<<"$workflow_files"
+printf 'permissions: {}\njobs:\n  aggregate:\n    permissions:\n      contents: read\n    steps:\n      - run: echo aggregate\n' >"$TMP/base.yaml"
 if check "$TMP/base.yaml"; then :; else exit $?; fi
 asserts=1
 # Failed reads are not policy rejections and must never satisfy a negative control.
@@ -76,20 +85,20 @@ expect_unknown() {
   local name=$1 out rc
   shift
   if out="$("$@" 2>&1)"; then rc=0; else rc=$?; fi
-  if [[ "$rc" != 2 ]] || ! grep -Fq 'UNKNOWN:' <<< "$out"; then
+  if [[ "$rc" != 2 ]] || ! grep -Fq 'UNKNOWN:' <<<"$out"; then
     printf 'FAIL: %s returned %s instead of UNKNOWN\n%s\n' "$name" "$rc" "$out" >&2
     exit 1
   fi
   asserts=$((asserts + 1))
 }
-printf 'jobs: [\n' > "$TMP/invalid.yaml"
+printf 'jobs: [\n' >"$TMP/invalid.yaml"
 expect_unknown 'malformed workflow' check "$TMP/invalid.yaml"
 expect_unknown 'unreadable workflow' check "$TMP/missing.yaml"
-printf '' > "$TMP/empty.yaml"
+printf '' >"$TMP/empty.yaml"
 expect_unknown 'empty workflow' check "$TMP/empty.yaml"
-printf 'null\n' > "$TMP/null.yaml"
+printf 'null\n' >"$TMP/null.yaml"
 expect_unknown 'null workflow' check "$TMP/null.yaml"
-printf 'jobs: []\n' > "$TMP/jobs-array.yaml"
+printf 'jobs: []\n' >"$TMP/jobs-array.yaml"
 expect_unknown 'non-object jobs' check "$TMP/jobs-array.yaml"
 mkdir -p "$TMP/probe/.claude/scripts" "$TMP/probe/.github/workflows"
 cp "$0" "$TMP/probe/.claude/scripts/business-site-publication.test.sh"
@@ -102,7 +111,7 @@ done
 cp "$TMP/base.yaml" "$TMP/probe/.github/workflows/ci.yaml"
 mkdir "$TMP/tools"
 for tool in yq jq; do
-  printf '#!/usr/bin/env bash\nexit 17\n' > "$TMP/tools/$tool"
+  printf '#!/usr/bin/env bash\nexit 17\n' >"$TMP/tools/$tool"
   chmod +x "$TMP/tools/$tool"
   PATH="$TMP/tools:$PATH" expect_unknown "$tool failed read" check "$TMP/base.yaml"
   PATH="$TMP/tools:$PATH" expect_unknown "actual guard $tool failure" bash "$TMP/probe/.claude/scripts/business-site-publication.test.sh"
@@ -119,7 +128,7 @@ if scope_out=$(bash "$TMP/probe/.claude/scripts/business-site-publication.test.s
 else
   scope_rc=$?
 fi
-if [[ "$scope_rc" != 1 ]] || ! grep -Fq "FAIL: competing website publication in $TMP/probe/.github/workflows/zz-policy.yml" <<< "$scope_out"; then
+if [[ "$scope_rc" != 1 ]] || ! grep -Fq "FAIL: competing website publication in $TMP/probe/.github/workflows/zz-policy.yml" <<<"$scope_out"; then
   printf 'FAIL: nested fixtures changed the actual top-level policy verdict (rc=%s)\n%s\n' "$scope_rc" "$scope_out" >&2
   exit 1
 fi
@@ -129,16 +138,19 @@ reject() {
   local name=$1 expression=$2 out rc
   cp "$TMP/base.yaml" "$TMP/fixture.yaml"
   yq -i "$expression" "$TMP/fixture.yaml" || {
-    printf 'UNKNOWN: cannot create %s control\n' "$name" >&2; exit 2;
+    printf 'UNKNOWN: cannot create %s control\n' "$name" >&2
+    exit 2
   }
   asserts=$((asserts + 1))
   if out=$(check "$TMP/fixture.yaml" 2>&1); then
-    printf 'FAIL: %s accepted\n' "$name" >&2; exit 1;
+    printf 'FAIL: %s accepted\n' "$name" >&2
+    exit 1
   else
     rc=$?
   fi
-  if [[ "$rc" != 1 ]] || ! grep -Fq 'FAIL: competing website publication in ' <<< "$out"; then
-    printf 'UNKNOWN: %s did not prove a policy rejection\n%s\n' "$name" "$out" >&2; exit 2;
+  if [[ "$rc" != 1 ]] || ! grep -Fq 'FAIL: competing website publication in ' <<<"$out"; then
+    printf 'UNKNOWN: %s did not prove a policy rejection\n%s\n' "$name" "$out" >&2
+    exit 2
   fi
 }
 reject 'top-level Pages authority' '.permissions.pages = "write"'

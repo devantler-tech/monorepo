@@ -39,15 +39,18 @@ check() { # check <name> <expected-exit> <actual-exit> <output> [needle] [absent
   local name="$1" want="$2" got="$3" hay="$4" needle="${5:-}" absent="${6:-}"
   if [ "$want" != "$got" ]; then
     printf 'FAIL %s: expected exit %s, got %s\n  output: %s\n' "$name" "$want" "$got" "$hay" >&2
-    fail=$((fail + 1)); return
+    fail=$((fail + 1))
+    return
   fi
   if [ -n "$needle" ] && ! grep -qF -- "$needle" <<<"$hay"; then
     printf 'FAIL %s: output missing %q\n  got: %s\n' "$name" "$needle" "$hay" >&2
-    fail=$((fail + 1)); return
+    fail=$((fail + 1))
+    return
   fi
   if [ -n "$absent" ] && grep -qF -- "$absent" <<<"$hay"; then
     printf 'FAIL %s: output unexpectedly has %q\n  got: %s\n' "$name" "$absent" "$hay" >&2
-    fail=$((fail + 1)); return
+    fail=$((fail + 1))
+    return
   fi
   printf 'ok   %s\n' "$name"
   pass=$((pass + 1))
@@ -64,13 +67,15 @@ item() {
 }
 
 fixture() { # fixture <file> <total> <options-json> <item>...
-  local file="$1" total="$2" options="$3"; shift 3
+  local file="$1" total="$2" options="$3"
+  shift 3
   printf '%s\n' "$@" | jq -s --argjson t "$total" --argjson o "$options" \
-    '{total: $t, options: $o, items: map(select(. != null))}' > "$file"
+    '{total: $t, options: $o, items: map(select(. != null))}' >"$file"
 }
 
 run() { # run <fixture> [args...] → sets out, rc
-  local f="$1"; shift
+  local f="$1"
+  shift
   set +e
   out=$(BOARD_FLOW_FIXTURE="$f" bash "$script" "$@" 2>&1)
   rc=$?
@@ -133,23 +138,26 @@ fixture "$tmp/no-option.json" 10 '["📥 Backlog","In Progress"]' "$(item ksail 
 run "$tmp/no-option.json"
 check "a missing Status option is UNKNOWN, not clean" 2 "$rc" "$out" "does not exist, so the filter cannot be trusted"
 
-jq -n --argjson o "$opts" '{total: 10, options: $o, items: [{fs: null, bs: null, content: {}}]}' > "$tmp/no-content.json"
+jq -n --argjson o "$opts" '{total: 10, options: $o, items: [{fs: null, bs: null, content: {}}]}' >"$tmp/no-content.json"
 run "$tmp/no-content.json"
 check "a card that is not an issue read is UNKNOWN" 2 "$rc" "$out" "lacks its issue number"
 
-printf '{"total": 10, "options": [], "items": "x"}' > "$tmp/shape.json"
+printf '{"total": 10, "options": [], "items": "x"}' >"$tmp/shape.json"
 run "$tmp/shape.json"
 check "a malformed read is UNKNOWN" 2 "$rc" "$out" "not the expected shape"
 
 run "$tmp/absent.json"
 check "an unreadable fixture is UNKNOWN" 2 "$rc" "$out" "fixture unreadable"
 
-set +e; out=$(bash "$script" --bogus 2>&1); rc=$?; set -e
+set +e
+out=$(bash "$script" --bogus 2>&1)
+rc=$?
+set -e
 check "an unknown argument is a usage error" 2 "$rc" "$out" "unknown argument"
 
 # 6. The live path, through a fake gh: two item pages are combined, and a failed read is UNKNOWN.
 mkdir -p "$tmp/bin"
-cat > "$tmp/bin/gh" <<'STUB'
+cat >"$tmp/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 # Fake gh: answers the control query and the paginated item query from env-selected files.
 args="$*"
@@ -164,9 +172,11 @@ case "$args" in
 esac
 STUB
 chmod +x "$tmp/bin/gh"
-jq -nc --argjson o "$opts" '{total: 10, options: $o}' > "$tmp/meta.json"
-{ jq -nc --argjson a "$(item ksail 1 "" "" 0)" '[$a]'
-  jq -nc --argjson b "$(item platform 2 2026-11-01 "" 1)" '[$b]'; } > "$tmp/pages.json"
+jq -nc --argjson o "$opts" '{total: 10, options: $o}' >"$tmp/meta.json"
+{
+  jq -nc --argjson a "$(item ksail 1 "" "" 0)" '[$a]'
+  jq -nc --argjson b "$(item platform 2 2026-11-01 "" 1)" '[$b]'
+} >"$tmp/pages.json"
 
 live() {
   set +e
@@ -189,13 +199,16 @@ for needle in "q=status:\"${STATUS}\" is:open is:issue" 'after:$endCursor' \
 done
 
 # A read that printed nothing, or a null page among real ones, examined nothing: never clean.
-: > "$tmp/no-pages.json"
+: >"$tmp/no-pages.json"
 live env FAKE_PAGES="$tmp/no-pages.json"
 check "an item read with no pages is UNKNOWN" 2 "$rc" "$out" "pages are missing, null"
-{ jq -nc --argjson a "$(item ksail 1 2026-11-01 "" 0)" '[$a]'; echo null; } > "$tmp/null-page.json"
+{
+  jq -nc --argjson a "$(item ksail 1 2026-11-01 "" 0)" '[$a]'
+  echo null
+} >"$tmp/null-page.json"
 live env FAKE_PAGES="$tmp/null-page.json"
 check "a null page is UNKNOWN, not dropped" 2 "$rc" "$out" "pages are missing, null"
-echo '[]' > "$tmp/empty-page.json"
+echo '[]' >"$tmp/empty-page.json"
 live env FAKE_PAGES="$tmp/empty-page.json"
 check "one empty page is a real empty column" 0 "$rc" "$out" "in_progress=0"
 live env FAKE_META_FAIL=1

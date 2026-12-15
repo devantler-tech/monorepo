@@ -55,8 +55,8 @@ command -v jq >/dev/null 2>&1 || exit 0
 agent_type=$(printf '%s' "${input}" | jq -r '.agent_type // ""' 2>/dev/null || true)
 
 case "${agent_type}" in
-  portfolio-surveyor|agentic-engineering:portfolio-surveyor) ;;
-  *) exit 0 ;;
+portfolio-surveyor | agentic-engineering:portfolio-surveyor) ;;
+*) exit 0 ;;
 esac
 
 if [ ! -f "${TARGET}" ] || [ ! -x "${TARGET}" ] || [ -L "${TARGET}" ]; then

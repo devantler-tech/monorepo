@@ -26,7 +26,10 @@ trap on_exit EXIT
 
 fail=0
 pass() { printf 'ok   %s\n' "$1"; }
-bad() { printf 'FAIL %s\n' "$1"; fail=1; }
+bad() {
+  printf 'FAIL %s\n' "$1"
+  fail=1
+}
 
 ssh-keygen -q -t ed25519 -N '' -f "$tmp/key" -C fixture
 printf 'fixture@example.com %s\n' "$(cat "$tmp/key.pub")" >"$tmp/allowed"
@@ -72,7 +75,8 @@ tampered_commit() {
 
 # run <name> <expected-exit> <command...> — records output in $out
 run() {
-  local name="$1" want="$2"; shift 2
+  local name="$1" want="$2"
+  shift 2
   set +e
   out="$("$@" 2>&1)"
   got=$?

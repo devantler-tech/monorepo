@@ -89,7 +89,10 @@ QUIET=0
 # bound instead of writing eleven files.
 PLUGIN_REFRESH_BACKUP_KEEP="${PLUGIN_REFRESH_BACKUP_KEEP:-10}"
 
-die() { printf 'plugin-definition-refresh: %s\n' "$*" >&2; exit 2; }
+die() {
+  printf 'plugin-definition-refresh: %s\n' "$*" >&2
+  exit 2
+}
 # `shift 2` on a lone trailing flag returns 1, and under `set -e` that would exit with 1 — the code
 # that means "not on the pin". A typo must never produce an evidence-free verdict.
 need() { [ "$1" -ge 2 ] || die "missing value for $2"; }
@@ -97,21 +100,68 @@ say() { [ "$QUIET" -eq 1 ] || printf '%s\n' "$*"; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --repo-root) need $# "$1"; REPO_ROOT="$2"; shift 2 ;;
-    --plugins-root) need $# "$1"; PLUGINS_ROOT="$2"; shift 2 ;;
-    --gitlink) need $# "$1"; GITLINK="$2"; GITLINK_SET=1; shift 2 ;;
-    --adopted-ref) need $# "$1"; ADOPTED_REF="$2"; ADOPTED_REF_SET=1; shift 2 ;;
-    --marketplace) need $# "$1"; MARKETPLACE="$2"; shift 2 ;;
-    --plugin-id) need $# "$1"; PLUGIN_ID="$2"; shift 2 ;;
-    --submodule-path) need $# "$1"; SUBMODULE_PATH="$2"; shift 2 ;;
-    --cli) need $# "$1"; CLI="$2"; shift 2 ;;
-    --verify-cmd) need $# "$1"; VERIFY_CMD="$2"; shift 2 ;;
-    --dry-run) DRY_RUN=1; shift ;;
-    --quiet) QUIET=1; shift ;;
-    # Derived, not a hardcoded line count: the header grew past the old `1,44p` and `--help` began
-    # truncating mid-sentence, dropping the entire exit-code contract — the most important part of it.
-    -h|--help) sed -n '1,/^set -euo pipefail/{/^set -euo pipefail/!p;}' "$0"; exit 0 ;;
-    *) die "unknown argument: $1" ;;
+  --repo-root)
+    need $# "$1"
+    REPO_ROOT="$2"
+    shift 2
+    ;;
+  --plugins-root)
+    need $# "$1"
+    PLUGINS_ROOT="$2"
+    shift 2
+    ;;
+  --gitlink)
+    need $# "$1"
+    GITLINK="$2"
+    GITLINK_SET=1
+    shift 2
+    ;;
+  --adopted-ref)
+    need $# "$1"
+    ADOPTED_REF="$2"
+    ADOPTED_REF_SET=1
+    shift 2
+    ;;
+  --marketplace)
+    need $# "$1"
+    MARKETPLACE="$2"
+    shift 2
+    ;;
+  --plugin-id)
+    need $# "$1"
+    PLUGIN_ID="$2"
+    shift 2
+    ;;
+  --submodule-path)
+    need $# "$1"
+    SUBMODULE_PATH="$2"
+    shift 2
+    ;;
+  --cli)
+    need $# "$1"
+    CLI="$2"
+    shift 2
+    ;;
+  --verify-cmd)
+    need $# "$1"
+    VERIFY_CMD="$2"
+    shift 2
+    ;;
+  --dry-run)
+    DRY_RUN=1
+    shift
+    ;;
+  --quiet)
+    QUIET=1
+    shift
+    ;;
+  # Derived, not a hardcoded line count: the header grew past the old `1,44p` and `--help` began
+  # truncating mid-sentence, dropping the entire exit-code contract — the most important part of it.
+  -h | --help)
+    sed -n '1,/^set -euo pipefail/{/^set -euo pipefail/!p;}' "$0"
+    exit 0
+    ;;
+  *) die "unknown argument: $1" ;;
   esac
 done
 
@@ -137,8 +187,8 @@ fi
 # against one marketplace and the install would come from another, which is precisely the fail-open
 # this script exists to prevent. The qualified id therefore MUST name the same marketplace.
 case "$PLUGIN_ID" in
-  *@*) [ "${PLUGIN_ID##*@}" = "$MARKETPLACE" ] || die "plugin id '$PLUGIN_ID' names marketplace '${PLUGIN_ID##*@}' but --marketplace is '$MARKETPLACE' — refusing to gate on one marketplace and install from another" ;;
-  *) die "plugin id '$PLUGIN_ID' is not marketplace-qualified (expected '<plugin>@$MARKETPLACE')" ;;
+*@*) [ "${PLUGIN_ID##*@}" = "$MARKETPLACE" ] || die "plugin id '$PLUGIN_ID' names marketplace '${PLUGIN_ID##*@}' but --marketplace is '$MARKETPLACE' — refusing to gate on one marketplace and install from another" ;;
+*) die "plugin id '$PLUGIN_ID' is not marketplace-qualified (expected '<plugin>@$MARKETPLACE')" ;;
 esac
 
 # ── the CLI ────────────────────────────────────────────────────────────────────
@@ -155,8 +205,8 @@ fi
 bundle_base=""
 bundle_versions=""
 if [ -z "$CLI" ]; then
-  [ -n "${HOME:-}" ] \
-    || die "cannot resolve an executable claude CLI: none named by --cli or \$CLAUDE_CLI, none on PATH, and \$HOME is unset so the app bundle cannot be located — UNKNOWN, not a verdict"
+  [ -n "${HOME:-}" ] ||
+    die "cannot resolve an executable claude CLI: none named by --cli or \$CLAUDE_CLI, none on PATH, and \$HOME is unset so the app bundle cannot be located — UNKNOWN, not a verdict"
   bundle_base="$HOME/Library/Application Support/Claude/claude-code"
   # The app-bundled binary is not on PATH on this host. Pick the highest version present, by
   # version sort rather than mtime — a reinstall can touch an older directory last.
@@ -174,20 +224,26 @@ if [ -z "$CLI" ]; then
   if [ -d "$bundle_base" ]; then
     # Guarded: under `set -e` and `pipefail` an unreadable directory would otherwise exit with `ls`'s
     # own status, and 1 here means "not on the pin".
-    bundle_versions="$(ls -1 "$bundle_base" 2>/dev/null | sort -t. -k1,1nr -k2,2nr -k3,3nr)" \
-      || bundle_versions=""
+    bundle_versions="$(ls -1 "$bundle_base" 2>/dev/null | sort -t. -k1,1nr -k2,2nr -k3,3nr)" ||
+      bundle_versions=""
     while IFS= read -r v; do
       [ -n "$v" ] || continue
       cand="$bundle_base/$v/claude.app/Contents/MacOS/claude"
-      if [ -f "$cand" ] && [ -x "$cand" ]; then CLI="$cand"; break; fi
+      if [ -f "$cand" ] && [ -x "$cand" ]; then
+        CLI="$cand"
+        break
+      fi
       builds="$(ls -1t "$bundle_base/$v" 2>/dev/null)" || builds=""
       while IFS= read -r b; do
         [ -n "$b" ] || continue
         cand="$bundle_base/$v/$b/claude.app/Contents/MacOS/claude"
-        if [ -f "$cand" ] && [ -x "$cand" ]; then CLI="$cand"; break; fi
-      done <<< "$builds"
+        if [ -f "$cand" ] && [ -x "$cand" ]; then
+          CLI="$cand"
+          break
+        fi
+      done <<<"$builds"
       [ -z "$CLI" ] || break
-    done <<< "$bundle_versions"
+    done <<<"$bundle_versions"
   fi
 fi
 # Say exactly what was tried. "The app bundle" alone hid that only one of its layouts was searched,
@@ -207,10 +263,10 @@ fi
 pin_revision=HEAD
 if [ "$ADOPTED_REF_SET" -eq 1 ]; then
   [ "$GITLINK_SET" -eq 0 ] || die "--adopted-ref and --gitlink are mutually exclusive"
-  [[ "$ADOPTED_REF" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] \
-    || die "--adopted-ref requires a full consumer commit ID printed by the currency check"
-  adopted_type="$(git -C "$REPO_ROOT" --no-replace-objects cat-file -t "$ADOPTED_REF" 2>/dev/null)" \
-    || die "cannot read the adopted consumer revision $ADOPTED_REF"
+  [[ "$ADOPTED_REF" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] ||
+    die "--adopted-ref requires a full consumer commit ID printed by the currency check"
+  adopted_type="$(git -C "$REPO_ROOT" --no-replace-objects cat-file -t "$ADOPTED_REF" 2>/dev/null)" ||
+    die "cannot read the adopted consumer revision $ADOPTED_REF"
   [ "$adopted_type" = commit ] || die "the adopted consumer revision is not a commit: $ADOPTED_REF"
   ADOPTED_COMMIT="$ADOPTED_REF"
   pin_revision="$ADOPTED_COMMIT"
@@ -229,8 +285,8 @@ if [ -z "$GITLINK" ]; then
   # a configuration error (a mistyped --submodule-path), and the header contract puts that class at
   # exit 2. Requiring mode 160000 is what keeps "I could not check" from being answered as "not on
   # the pin".
-  pin_entry="$(git --no-replace-objects -C "$REPO_ROOT" ls-tree "$pin_revision" -- "$SUBMODULE_PATH" 2>/dev/null)" \
-    || die "cannot read the tree entry for '$SUBMODULE_PATH' at $pin_revision in $REPO_ROOT"
+  pin_entry="$(git --no-replace-objects -C "$REPO_ROOT" ls-tree "$pin_revision" -- "$SUBMODULE_PATH" 2>/dev/null)" ||
+    die "cannot read the tree entry for '$SUBMODULE_PATH' at $pin_revision in $REPO_ROOT"
   [ -n "$pin_entry" ] || die "no entry for '$SUBMODULE_PATH' at $pin_revision — cannot establish the pinned revision"
   pin_mode="${pin_entry%% *}"
   [ "$pin_mode" = "160000" ] || die "'$SUBMODULE_PATH' is not a submodule at $pin_revision (tree entry mode $pin_mode, expected 160000) — cannot establish a pinned revision"
@@ -242,10 +298,10 @@ fi
 # A full object id, never a revision expression: the gate below resolves the pin inside the
 # marketplace clone, where `HEAD` or a branch name would compare the marketplace with itself.
 case "$GITLINK" in
-  *[!0-9a-f]*) die "the pin '$GITLINK' is not a full object id — refusing a revision expression" ;;
+*[!0-9a-f]*) die "the pin '$GITLINK' is not a full object id — refusing a revision expression" ;;
 esac
-[ "${#GITLINK}" -eq 40 ] || [ "${#GITLINK}" -eq 64 ] \
-  || die "the pin '$GITLINK' is not a full object id — refusing an abbreviated or malformed one"
+[ "${#GITLINK}" -eq 40 ] || [ "${#GITLINK}" -eq 64 ] ||
+  die "the pin '$GITLINK' is not a full object id — refusing an abbreviated or malformed one"
 
 # DERIVED, never passed in. An overridable directory is a decoy vector: a caller could point this at
 # a checkout that happens to equal the pin while both CLI commands still select the runtime
@@ -274,7 +330,10 @@ WORK=""
 # a SIBLING's replacement on the way out, which would hand a third run the section while the sibling
 # believes it holds it.
 release_lock() {
-  if [ -n "$WORK" ]; then rm -rf "$WORK"; WORK=""; fi
+  if [ -n "$WORK" ]; then
+    rm -rf "$WORK"
+    WORK=""
+  fi
   if [ -n "$LOCK" ] && [ "$(cat "$LOCK/pid" 2>/dev/null || true)" = "$$" ]; then
     rm -f "$LOCK/pid"
     rmdir "$LOCK" 2>/dev/null || true
@@ -347,7 +406,7 @@ if [ "$DRY_RUN" -eq 0 ]; then
     sleep 1
   done
   LOCK="$lockdir"
-  printf '%s\n' "$$" > "$lockdir/pid" || die "cannot record lock ownership in $lockdir"
+  printf '%s\n' "$$" >"$lockdir/pid" || die "cannot record lock ownership in $lockdir"
 fi
 
 # ── refresh the marketplace clone, THEN read what an update would install ──────
@@ -357,12 +416,12 @@ fi
 if [ "$DRY_RUN" -eq 1 ]; then
   say "dry-run ................. skipping 'plugin marketplace update'"
 else
-  "$CLI" plugin marketplace update "$MARKETPLACE" >/dev/null 2>&1 \
-    || die "'plugin marketplace update $MARKETPLACE' failed — cannot establish what an update would install"
+  "$CLI" plugin marketplace update "$MARKETPLACE" >/dev/null 2>&1 ||
+    die "'plugin marketplace update $MARKETPLACE' failed — cannot establish what an update would install"
 fi
 
-candidate="$(git -C "$MARKETPLACE_DIR" rev-parse HEAD 2>/dev/null)" \
-  || die "cannot read the marketplace clone HEAD: $MARKETPLACE_DIR"
+candidate="$(git -C "$MARKETPLACE_DIR" rev-parse HEAD 2>/dev/null)" ||
+  die "cannot read the marketplace clone HEAD: $MARKETPLACE_DIR"
 say "marketplace would install $candidate"
 
 # ── the gate ───────────────────────────────────────────────────────────────────
@@ -390,7 +449,8 @@ if [ "$candidate" != "$GITLINK" ] && [ "$DRY_RUN" -eq 0 ]; then
     GITDIR_REPO="$common_dir/modules/$SUBMODULE_PATH"
   fi
   git_in() {
-    local r="$1"; shift
+    local r="$1"
+    shift
     if [ -n "$GITDIR_REPO" ] && [ "$r" = "$GITDIR_REPO" ]; then git --git-dir="$r" "$@"; else git -C "$r" "$@"; fi
   }
   pin_repo=""
@@ -408,26 +468,29 @@ if [ "$candidate" != "$GITLINK" ] && [ "$DRY_RUN" -eq 0 ]; then
   # One entry, with its version removed: the version may move while the definitions do not. Every
   # other field (source, inline components) can change what is installed, so it must match.
   entry_at() {
-    git_in "$1" --no-replace-objects show "$2:.claude-plugin/marketplace.json" 2>/dev/null \
-      | jq -cS --arg n "$PLUGIN_NAME" '[.plugins[]? | select(.name == $n)] | if length == 1 then .[0] | del(.version) else length end' 2>/dev/null
+    git_in "$1" --no-replace-objects show "$2:.claude-plugin/marketplace.json" 2>/dev/null |
+      jq -cS --arg n "$PLUGIN_NAME" '[.plugins[]? | select(.name == $n)] | if length == 1 then .[0] | del(.version) else length end' 2>/dev/null
   }
   pin_entry="$(entry_at "$pin_repo" "$GITLINK")" || die "cannot read the marketplace manifest at the pin $GITLINK"
   head_entry="$(entry_at "$MARKETPLACE_DIR" "$candidate")" || die "cannot read the marketplace manifest at $candidate"
   case "$pin_entry" in
-    \{*) ;;
-    *) die "the marketplace manifest at the pin lists '$PLUGIN_NAME' ${pin_entry:-an unreadable number of} times, not once — cannot establish its reviewed source" ;;
+  \{*) ;;
+  *) die "the marketplace manifest at the pin lists '$PLUGIN_NAME' ${pin_entry:-an unreadable number of} times, not once — cannot establish its reviewed source" ;;
   esac
   case "$head_entry" in
-    \{*|0) ;;
-    *) die "the marketplace manifest at $candidate lists '$PLUGIN_NAME' ${head_entry:-an unreadable number of} times — cannot tell which one would install" ;;
+  \{* | 0) ;;
+  *) die "the marketplace manifest at $candidate lists '$PLUGIN_NAME' ${head_entry:-an unreadable number of} times — cannot tell which one would install" ;;
   esac
   source_path="$(printf '%s' "$pin_entry" | jq -r '.source | strings')" || source_path=""
   case "$source_path" in
-    ./?*) source_path="${source_path#./}"; source_path="${source_path%/}" ;;
-    *) die "the '$PLUGIN_NAME' entry's source is not a path inside the marketplace — cannot compare its subtree" ;;
+  ./?*)
+    source_path="${source_path#./}"
+    source_path="${source_path%/}"
+    ;;
+  *) die "the '$PLUGIN_NAME' entry's source is not a path inside the marketplace — cannot compare its subtree" ;;
   esac
   case "/$source_path/" in
-    */../*|*/./*|*//*|*[:*?[\\]*) die "the '$PLUGIN_NAME' entry's source '$source_path' is not a plain relative path" ;;
+  */../* | */./* | *//* | *[:*?[\\]*) die "the '$PLUGIN_NAME' entry's source '$source_path' is not a plain relative path" ;;
   esac
   # The subtree's own entry at a revision: prints "<type> <id>", prints nothing when the path is
   # absent, and fails only when a read fails. An absent or non-directory subtree is a difference
@@ -437,7 +500,10 @@ if [ "$candidate" != "$GITLINK" ] && [ "$DRY_RUN" -eq 0 ]; then
     entry="$(git_in "$1" --literal-pathspecs --no-replace-objects ls-tree "$2" -- "$source_path" 2>/dev/null)" || return 1
     [ -n "$entry" ] || return 0
     case "$entry" in *$'\n'*) return 1 ;; esac
-    rest="${entry#* }"; kind="${rest%% *}"; rest="${rest#* }"; id="${rest%%$'\t'*}"
+    rest="${entry#* }"
+    kind="${rest%% *}"
+    rest="${rest#* }"
+    id="${rest%%$'\t'*}"
     if [ "$kind" != commit ]; then
       git_in "$1" --no-replace-objects cat-file -e "$id" 2>/dev/null || return 1
     fi
@@ -445,8 +511,8 @@ if [ "$candidate" != "$GITLINK" ] && [ "$DRY_RUN" -eq 0 ]; then
   }
   pin_sub="$(subtree_at "$pin_repo" "$GITLINK")" || die "cannot read the '$PLUGIN_NAME' subtree '$source_path' at the pin $GITLINK"
   case "$pin_sub" in
-    tree\ *) pin_tree="${pin_sub#tree }" ;;
-    *) die "the '$PLUGIN_NAME' source '$source_path' is not a directory at the pin $GITLINK — cannot establish its reviewed definition" ;;
+  tree\ *) pin_tree="${pin_sub#tree }" ;;
+  *) die "the '$PLUGIN_NAME' source '$source_path' is not a directory at the pin $GITLINK — cannot establish its reviewed definition" ;;
   esac
   head_sub="$(subtree_at "$MARKETPLACE_DIR" "$candidate")" || die "cannot read the '$PLUGIN_NAME' subtree '$source_path' at $candidate"
   head_tree=""
@@ -456,8 +522,8 @@ if [ "$candidate" != "$GITLINK" ] && [ "$DRY_RUN" -eq 0 ]; then
   # identical subtree proves the install only when it holds nothing but regular files.
   linked=""
   if [ "$head_entry" = "$pin_entry" ] && [ "$head_tree" = "$pin_tree" ]; then
-    listing="$(git_in "$pin_repo" --no-replace-objects ls-tree -r "$pin_tree" 2>/dev/null)" \
-      || die "cannot list the '$PLUGIN_NAME' subtree at the pin $GITLINK"
+    listing="$(git_in "$pin_repo" --no-replace-objects ls-tree -r "$pin_tree" 2>/dev/null)" ||
+      die "cannot list the '$PLUGIN_NAME' subtree at the pin $GITLINK"
     linked="$(printf '%s\n' "$listing" | awk -F'\t' '$1 !~ /^100(644|755) blob / && NF { print $2 }')"
   fi
   if [ "$head_entry" = "$pin_entry" ] && [ "$head_tree" = "$pin_tree" ] && [ -z "$linked" ]; then
@@ -482,7 +548,8 @@ if [ "$candidate" != "$GITLINK" ] && [ "$DRY_RUN" -eq 0 ]; then
       say "    $source_path is absent or not a directory at $candidate"
     elif [ "$head_tree" != "$pin_tree" ]; then
       # Naming the files is reporting only; the tree identities above are the verdict.
-      { git_in "$pin_repo" --literal-pathspecs --no-replace-objects ls-tree -r "$GITLINK" -- "$source_path" 2>/dev/null || true
+      {
+        git_in "$pin_repo" --literal-pathspecs --no-replace-objects ls-tree -r "$GITLINK" -- "$source_path" 2>/dev/null || true
         git -C "$MARKETPLACE_DIR" --literal-pathspecs --no-replace-objects ls-tree -r "$candidate" -- "$source_path" 2>/dev/null || true
       } | sort | uniq -u | cut -f2- | sort -u | sed 's/^/    /' | while IFS= read -r line; do say "$line"; done
     fi
@@ -519,22 +586,26 @@ fi
 # live `HEAD`. The clone is shared with the runtime, whose own marketplace auto-update takes no lock
 # of ours: started by any other session on this host it can move the clone after the gate, and a
 # worktree compared against the HEAD it just moved to always matches (monorepo#3783).
-dirty="$(git -C "$MARKETPLACE_DIR" status --porcelain 2>/dev/null)" \
-  || die "cannot read the marketplace worktree status: $MARKETPLACE_DIR"
+dirty="$(git -C "$MARKETPLACE_DIR" status --porcelain 2>/dev/null)" ||
+  die "cannot read the marketplace worktree status: $MARKETPLACE_DIR"
 [ -z "$dirty" ] || die "marketplace worktree is not clean at $candidate — refusing to install bytes that differ from the reviewed commit"
 
-hidden="$(git -C "$MARKETPLACE_DIR" ls-files -v 2>/dev/null | awk '$1 ~ /^[a-z]$/ || $1 == "S"')" \
-  || die "cannot read the marketplace index flags: $MARKETPLACE_DIR"
+hidden="$(git -C "$MARKETPLACE_DIR" ls-files -v 2>/dev/null | awk '$1 ~ /^[a-z]$/ || $1 == "S"')" ||
+  die "cannot read the marketplace index flags: $MARKETPLACE_DIR"
 [ -z "$hidden" ] || die "marketplace index hides a modification (assume-unchanged/skip-worktree) — status cannot be trusted here"
 
 # `--no-filters` bypasses the clean stage, so a smudge/clean filter cannot launder the comparison.
-bytes_unknown=0; bytes_differ=0
+bytes_unknown=0
+bytes_differ=0
 # `-z` (NUL-delimited, with the mode) rather than `--name-only`: the latter C-quotes any name that is
 # not plain ASCII, so `hash-object` cannot resolve it and a perfectly clean marketplace would refuse.
 # The output must NOT go through command substitution, which strips NUL bytes — stream it via a file.
 tree_list="$(mktemp)" || die "cannot create a temporary file for the marketplace tree listing"
-git -C "$MARKETPLACE_DIR" --no-replace-objects ls-tree -r -z "$candidate" > "$tree_list" \
-  || { rm -f "$tree_list"; die "cannot enumerate the marketplace tree at $candidate"; }
+git -C "$MARKETPLACE_DIR" --no-replace-objects ls-tree -r -z "$candidate" >"$tree_list" ||
+  {
+    rm -f "$tree_list"
+    die "cannot enumerate the marketplace tree at $candidate"
+  }
 while IFS= read -r -d '' entry; do
   [ -n "$entry" ] || continue
   # entry is "<mode> <type> <object>\t<path>"
@@ -544,7 +615,10 @@ while IFS= read -r -d '' entry; do
   [ "$mode" = "160000" ] && continue
   f="${entry#*$'\t'}"
   [ -n "$f" ] || continue
-  want="$(git -C "$MARKETPLACE_DIR" --no-replace-objects rev-parse "$candidate:$f" 2>/dev/null)" || { bytes_unknown=$((bytes_unknown + 1)); continue; }
+  want="$(git -C "$MARKETPLACE_DIR" --no-replace-objects rev-parse "$candidate:$f" 2>/dev/null)" || {
+    bytes_unknown=$((bytes_unknown + 1))
+    continue
+  }
   if [ "$mode" = "120000" ]; then
     # A symlink's blob holds the TARGET PATH as text, but `hash-object` on the link follows it and
     # hashes the target FILE's contents — so the two never match and a clean marketplace containing
@@ -558,15 +632,24 @@ while IFS= read -r -d '' entry; do
     # pinned marketplace with "could not be byte-verified" — a message naming the wrong cause, with
     # no path from it to the real one. That is the same wedge class as the gitlink and symlink
     # defects above: the guard, not the drift, blocks every future refresh.
-    command -v perl >/dev/null 2>&1 \
-      || die "perl is required to verify symlink entries (mode 120000) and is not on PATH — install perl or the byte check cannot run"
-    got="$(perl -e 'my $t = readlink($ARGV[0]); exit 1 unless defined $t; print $t' "$MARKETPLACE_DIR/$f" 2>/dev/null | git -C "$MARKETPLACE_DIR" hash-object --stdin 2>/dev/null)" || { bytes_unknown=$((bytes_unknown + 1)); continue; }
+    command -v perl >/dev/null 2>&1 ||
+      die "perl is required to verify symlink entries (mode 120000) and is not on PATH — install perl or the byte check cannot run"
+    got="$(perl -e 'my $t = readlink($ARGV[0]); exit 1 unless defined $t; print $t' "$MARKETPLACE_DIR/$f" 2>/dev/null | git -C "$MARKETPLACE_DIR" hash-object --stdin 2>/dev/null)" || {
+      bytes_unknown=$((bytes_unknown + 1))
+      continue
+    }
   else
-    got="$(git -C "$MARKETPLACE_DIR" hash-object --no-filters -- "$f" 2>/dev/null)" || { bytes_unknown=$((bytes_unknown + 1)); continue; }
+    got="$(git -C "$MARKETPLACE_DIR" hash-object --no-filters -- "$f" 2>/dev/null)" || {
+      bytes_unknown=$((bytes_unknown + 1))
+      continue
+    }
   fi
-  { [ -n "$want" ] && [ -n "$got" ]; } || { bytes_unknown=$((bytes_unknown + 1)); continue; }
+  { [ -n "$want" ] && [ -n "$got" ]; } || {
+    bytes_unknown=$((bytes_unknown + 1))
+    continue
+  }
   [ "$want" = "$got" ] || bytes_differ=$((bytes_differ + 1))
-done < "$tree_list"
+done <"$tree_list"
 rm -f "$tree_list"
 [ "$bytes_differ" -eq 0 ] || die "$bytes_differ marketplace file(s) differ from the blobs of the gated revision $candidate — refusing to install"
 [ "$bytes_unknown" -eq 0 ] || die "$bytes_unknown marketplace file(s) could not be byte-verified — unproven is not proven, refusing to install"
@@ -588,19 +671,22 @@ fi
 # `candidate`; the installed side is compared with it after the apply, file for file.
 command -v jq >/dev/null 2>&1 || die "jq is required to locate the '$PLUGIN_NAME' source in the marketplace manifest and its install in the registry"
 WORK="$(mktemp -d)" || die "cannot create a temporary directory for the install comparison"
-inst_source="$(git -C "$MARKETPLACE_DIR" --no-replace-objects show "$candidate:.claude-plugin/marketplace.json" 2>/dev/null \
-  | jq -r --arg n "$PLUGIN_NAME" '[.plugins[]? | select(.name == $n)] | if length == 1 then (.[0].source | strings) else empty end' 2>/dev/null)" \
-  || die "cannot read the '$PLUGIN_NAME' entry of the marketplace manifest at $candidate"
+inst_source="$(git -C "$MARKETPLACE_DIR" --no-replace-objects show "$candidate:.claude-plugin/marketplace.json" 2>/dev/null |
+  jq -r --arg n "$PLUGIN_NAME" '[.plugins[]? | select(.name == $n)] | if length == 1 then (.[0].source | strings) else empty end' 2>/dev/null)" ||
+  die "cannot read the '$PLUGIN_NAME' entry of the marketplace manifest at $candidate"
 case "$inst_source" in
-  ./?*) inst_source="${inst_source#./}"; inst_source="${inst_source%/}" ;;
-  *) die "the '$PLUGIN_NAME' entry at $candidate is not listed exactly once with a source path inside the marketplace — the install could not be compared with it, refusing to apply" ;;
+./?*)
+  inst_source="${inst_source#./}"
+  inst_source="${inst_source%/}"
+  ;;
+*) die "the '$PLUGIN_NAME' entry at $candidate is not listed exactly once with a source path inside the marketplace — the install could not be compared with it, refusing to apply" ;;
 esac
 case "/$inst_source/" in
-  */../*|*/./*|*//*|*[:*?[\\]*) die "the '$PLUGIN_NAME' entry's source '$inst_source' is not a plain relative path" ;;
+*/../* | */./* | *//* | *[:*?[\\]*) die "the '$PLUGIN_NAME' entry's source '$inst_source' is not a plain relative path" ;;
 esac
 expected_list="$WORK/expected"
-git -C "$MARKETPLACE_DIR" --literal-pathspecs --no-replace-objects ls-tree -r -z "$candidate" -- "$inst_source" > "$expected_list" \
-  || die "cannot enumerate the '$PLUGIN_NAME' tree '$inst_source' at $candidate"
+git -C "$MARKETPLACE_DIR" --literal-pathspecs --no-replace-objects ls-tree -r -z "$candidate" -- "$inst_source" >"$expected_list" ||
+  die "cannot enumerate the '$PLUGIN_NAME' tree '$inst_source' at $candidate"
 [ -s "$expected_list" ] || die "the '$PLUGIN_NAME' tree '$inst_source' holds no files at $candidate — nothing an install could be compared with"
 
 # A runtime-local mutation is backed up BEFORE it happens, to a timestamped copy naming the reason.
@@ -615,10 +701,10 @@ if [ -r "$registry" ]; then
   # Pruning is hygiene and must NEVER change the verdict — a currency control that fails because it
   # could not delete an old backup would be exactly the guard-wedges-the-run class fixed above —
   # hence the trailing `|| true`.
-  ls -1 "$registry".bak-*-plugin-definition-refresh 2>/dev/null \
-    | sort -r \
-    | tail -n +"$((PLUGIN_REFRESH_BACKUP_KEEP + 1))" \
-    | while IFS= read -r stale; do [ -n "$stale" ] && rm -f "$stale"; done || true
+  ls -1 "$registry".bak-*-plugin-definition-refresh 2>/dev/null |
+    sort -r |
+    tail -n +"$((PLUGIN_REFRESH_BACKUP_KEEP + 1))" |
+    while IFS= read -r stale; do [ -n "$stale" ] && rm -f "$stale"; done || true
   say "backed up ............... $backup"
 fi
 
@@ -635,10 +721,10 @@ fi
 # the install, and the CLI then installs a revision nobody here gated. The re-read only narrows that
 # window; it is the comparison AFTER the apply, below, that keeps such an install from being reported
 # as success. That is detection after the fact, never prevention.
-head_now="$(git -C "$MARKETPLACE_DIR" rev-parse HEAD 2>/dev/null)" \
-  || die "cannot re-read the marketplace clone HEAD before applying: $MARKETPLACE_DIR"
-[ "$head_now" = "$candidate" ] \
-  || die "the marketplace clone moved from $candidate to $head_now after the gate — refusing to apply a revision this run never gated on"
+head_now="$(git -C "$MARKETPLACE_DIR" rev-parse HEAD 2>/dev/null)" ||
+  die "cannot re-read the marketplace clone HEAD before applying: $MARKETPLACE_DIR"
+[ "$head_now" = "$candidate" ] ||
+  die "the marketplace clone moved from $candidate to $head_now after the gate — refusing to apply a revision this run never gated on"
 
 # Which installs to update. Without `--scope`, `plugin update` updates only this checkout's record,
 # but a new session's record is seeded from the USER-scope record, so a pin bump reached one worktree
@@ -658,13 +744,13 @@ update_scopes="$(jq -r --arg id "$PLUGIN_ID" --arg root "$REPO_ROOT" '
 # relative CLI path is made absolute first, or the change of directory would resolve it elsewhere.
 case "$CLI" in /*) : ;; */*) CLI="$PWD/$CLI" ;; esac
 if [ -z "$update_scopes" ]; then
-  (cd "$REPO_ROOT" && "$CLI" plugin update "$PLUGIN_ID") >/dev/null 2>&1 \
-    || die "'plugin update $PLUGIN_ID' failed after the gate passed — install state is unchanged or partial; re-run and check plugin-definition-currency.sh"
+  (cd "$REPO_ROOT" && "$CLI" plugin update "$PLUGIN_ID") >/dev/null 2>&1 ||
+    die "'plugin update $PLUGIN_ID' failed after the gate passed — install state is unchanged or partial; re-run and check plugin-definition-currency.sh"
 else
   while IFS= read -r scope; do
-    (cd "$REPO_ROOT" && "$CLI" plugin update "$PLUGIN_ID" --scope "$scope") >/dev/null 2>&1 \
-      || die "'plugin update $PLUGIN_ID --scope $scope' failed after the gate passed — install state is unchanged or partial; re-run and check plugin-definition-currency.sh"
-  done <<< "$update_scopes"
+    (cd "$REPO_ROOT" && "$CLI" plugin update "$PLUGIN_ID" --scope "$scope") >/dev/null 2>&1 ||
+      die "'plugin update $PLUGIN_ID --scope $scope' failed after the gate passed — install state is unchanged or partial; re-run and check plugin-definition-currency.sh"
+  done <<<"$update_scopes"
 fi
 
 # ── what was ACTUALLY installed must be the gated revision's plugin tree ───────
@@ -699,7 +785,7 @@ install_paths="$(jq -r --arg id "$PLUGIN_ID" --arg root "$REPO_ROOT" '
 # ungated or incomplete user install must not go unreported behind a correct checkout install. An
 # updated user scope with no usable install path, or with two, is UNKNOWN.
 user_install=""
-if grep -qx user <<< "$update_scopes"; then
+if grep -qx user <<<"$update_scopes"; then
   user_install="$(jq -r --arg id "$PLUGIN_ID" '
     [.plugins[$id][]?
       | select(type == "object" and (.scope == null or .scope == "user")
@@ -708,27 +794,30 @@ if grep -qx user <<< "$update_scopes"; then
     | if length == 1 then .[0] elif length == 0 then "NONE" else "AMBIGUOUS \(length)" end
   ' "$registry" 2>/dev/null)" || user_install="NONE"
   case "$user_install" in
-    NONE|"")
-      say ""
-      say "APPLIED, BUT UNVERIFIED — the user scope of '$PLUGIN_ID' was updated, but the registry"
-      say "  '$registry' names no usable user install to compare with $candidate. The apply happened;"
-      say "  the verdict is UNKNOWN, never 0."
-      exit 2 ;;
-    "AMBIGUOUS "*) install_paths="$user_install" ;;
-    *)
-      case "$install_paths" in
-        "AMBIGUOUS "*) : ;;
-        *) install_paths="$(printf '%s\n%s\n' "$install_paths" "$user_install" | awk 'NF && !seen[$0]++')" ;;
-      esac ;;
+  NONE | "")
+    say ""
+    say "APPLIED, BUT UNVERIFIED — the user scope of '$PLUGIN_ID' was updated, but the registry"
+    say "  '$registry' names no usable user install to compare with $candidate. The apply happened;"
+    say "  the verdict is UNKNOWN, never 0."
+    exit 2
+    ;;
+  "AMBIGUOUS "*) install_paths="$user_install" ;;
+  *)
+    case "$install_paths" in
+    "AMBIGUOUS "*) : ;;
+    *) install_paths="$(printf '%s\n%s\n' "$install_paths" "$user_install" | awk 'NF && !seen[$0]++')" ;;
+    esac
+    ;;
   esac
 fi
 case "$install_paths" in
-  "AMBIGUOUS "*)
-    say ""
-    say "APPLIED, BUT UNVERIFIED — the registry '$registry' names ${install_paths#AMBIGUOUS } distinct installs"
-    say "  of '$PLUGIN_ID' that apply to $REPO_ROOT, so this run cannot tell which one to compare with"
-    say "  $candidate. The apply happened; the verdict is UNKNOWN, never 0."
-    exit 2 ;;
+"AMBIGUOUS "*)
+  say ""
+  say "APPLIED, BUT UNVERIFIED — the registry '$registry' names ${install_paths#AMBIGUOUS } distinct installs"
+  say "  of '$PLUGIN_ID' that apply to $REPO_ROOT, so this run cannot tell which one to compare with"
+  say "  $candidate. The apply happened; the verdict is UNKNOWN, never 0."
+  exit 2
+  ;;
 esac
 if [ -z "$install_paths" ]; then
   say ""
@@ -737,53 +826,76 @@ if [ -z "$install_paths" ]; then
   say "  UNKNOWN, never 0."
   exit 2
 fi
-tree_diffs="$WORK/diffs"; expected_paths="$WORK/expected-paths"; installed_list="$WORK/installed"
-: > "$tree_diffs" || die "cannot record the install comparison in $WORK"
-tree_unknown=0; tree_files=0
+tree_diffs="$WORK/diffs"
+expected_paths="$WORK/expected-paths"
+installed_list="$WORK/installed"
+: >"$tree_diffs" || die "cannot record the install comparison in $WORK"
+tree_unknown=0
+tree_files=0
 while IFS= read -r inst; do
   [ -n "$inst" ] || continue
   inst="${inst%/}"
   if [ -L "$inst" ] || [ ! -d "$inst" ]; then
-    printf 'missing  %s (the install directory itself)\n' "$inst" >> "$tree_diffs"
+    printf 'missing  %s (the install directory itself)\n' "$inst" >>"$tree_diffs"
     continue
   fi
-  : > "$expected_paths"
+  : >"$expected_paths"
   # Every file of the gated tree must be installed with the gated bytes.
   while IFS= read -r -d '' entry; do
     [ -n "$entry" ] || continue
     # entry is "<mode> <type> <object>\t<path>"
     mode="${entry%% *}"
-    want="${entry#* }"; want="${want#* }"; want="${want%%$'\t'*}"
-    rel="${entry#*$'\t'}"; rel="${rel#"$inst_source"/}"
+    want="${entry#* }"
+    want="${want#* }"
+    want="${want%%$'\t'*}"
+    rel="${entry#*$'\t'}"
+    rel="${rel#"$inst_source"/}"
     # The expected paths are matched line by line below, so a name holding a newline cannot be
     # represented there. Unproven is not proven.
-    case "$rel" in *$'\n'*) tree_unknown=$((tree_unknown + 1)); continue ;; esac
-    printf '%s\n' "$rel" >> "$expected_paths"
-    case "$mode" in
-      100644|100755)
-        if [ -L "$inst/$rel" ] || [ ! -f "$inst/$rel" ]; then
-          printf 'missing  %s\n' "$rel" >> "$tree_diffs"
-          continue
-        fi
-        got="$(git hash-object --no-filters -- "$inst/$rel" 2>/dev/null)" || { tree_unknown=$((tree_unknown + 1)); continue; }
-        ;;
-      120000)
-        # The runtime may copy a link as a link or as the file it resolves to. Only the first can be
-        # checked against the link's own blob; the second is left unproven rather than guessed at.
-        [ -L "$inst/$rel" ] || { tree_unknown=$((tree_unknown + 1)); continue; }
-        command -v perl >/dev/null 2>&1 || { tree_unknown=$((tree_unknown + 1)); continue; }
-        got="$(perl -e 'my $t = readlink($ARGV[0]); exit 1 unless defined $t; print $t' "$inst/$rel" 2>/dev/null | git hash-object --stdin 2>/dev/null)" || { tree_unknown=$((tree_unknown + 1)); continue; }
-        ;;
-      *)
-        # A submodule entry has no blob to compare an installed directory with.
-        tree_unknown=$((tree_unknown + 1)); continue
-        ;;
+    case "$rel" in *$'\n'*)
+      tree_unknown=$((tree_unknown + 1))
+      continue
+      ;;
     esac
-    if [ "$got" = "$want" ]; then tree_files=$((tree_files + 1)); else printf 'changed  %s\n' "$rel" >> "$tree_diffs"; fi
-  done < "$expected_list"
+    printf '%s\n' "$rel" >>"$expected_paths"
+    case "$mode" in
+    100644 | 100755)
+      if [ -L "$inst/$rel" ] || [ ! -f "$inst/$rel" ]; then
+        printf 'missing  %s\n' "$rel" >>"$tree_diffs"
+        continue
+      fi
+      got="$(git hash-object --no-filters -- "$inst/$rel" 2>/dev/null)" || {
+        tree_unknown=$((tree_unknown + 1))
+        continue
+      }
+      ;;
+    120000)
+      # The runtime may copy a link as a link or as the file it resolves to. Only the first can be
+      # checked against the link's own blob; the second is left unproven rather than guessed at.
+      [ -L "$inst/$rel" ] || {
+        tree_unknown=$((tree_unknown + 1))
+        continue
+      }
+      command -v perl >/dev/null 2>&1 || {
+        tree_unknown=$((tree_unknown + 1))
+        continue
+      }
+      got="$(perl -e 'my $t = readlink($ARGV[0]); exit 1 unless defined $t; print $t' "$inst/$rel" 2>/dev/null | git hash-object --stdin 2>/dev/null)" || {
+        tree_unknown=$((tree_unknown + 1))
+        continue
+      }
+      ;;
+    *)
+      # A submodule entry has no blob to compare an installed directory with.
+      tree_unknown=$((tree_unknown + 1))
+      continue
+      ;;
+    esac
+    if [ "$got" = "$want" ]; then tree_files=$((tree_files + 1)); else printf 'changed  %s\n' "$rel" >>"$tree_diffs"; fi
+  done <"$expected_list"
   # And nothing may be installed that the gated tree does not hold. Directories are not listed: an
   # empty one carries nothing, and a populated one is reported through its files.
-  if ! find "$inst" -mindepth 1 ! -type d -print0 > "$installed_list" 2>/dev/null; then
+  if ! find "$inst" -mindepth 1 ! -type d -print0 >"$installed_list" 2>/dev/null; then
     tree_unknown=$((tree_unknown + 1))
     continue
   fi
@@ -795,18 +907,22 @@ while IFS= read -r inst; do
     # the agent host's real installs, where they are the only entries absent from the plugin's tree.
     # Neither is a component the runtime loads. Matched at the top level only — the same names any
     # deeper are ordinary extra files.
-    case "$rel" in .in_use|.in_use/*|.orphaned_at) continue ;; esac
-    case "$rel" in *$'\n'*) printf 'extra    %s\n' "$(printf '%s' "$rel" | tr '\n' '?')" >> "$tree_diffs"; continue ;; esac
+    case "$rel" in .in_use | .in_use/* | .orphaned_at) continue ;; esac
+    case "$rel" in *$'\n'*)
+      printf 'extra    %s\n' "$(printf '%s' "$rel" | tr '\n' '?')" >>"$tree_diffs"
+      continue
+      ;;
+    esac
     grep -Fxq -- "$rel" "$expected_paths" && grc=0 || grc=$?
     case "$grc" in
-      0) : ;;
-      1) printf 'extra    %s\n' "$rel" >> "$tree_diffs" ;;
-      *) tree_unknown=$((tree_unknown + 1)) ;;
+    0) : ;;
+    1) printf 'extra    %s\n' "$rel" >>"$tree_diffs" ;;
+    *) tree_unknown=$((tree_unknown + 1)) ;;
     esac
-  done < "$installed_list"
-done <<< "$install_paths"
+  done <"$installed_list"
+done <<<"$install_paths"
 if [ -s "$tree_diffs" ]; then
-  diff_count="$(wc -l < "$tree_diffs" | tr -d ' ')"
+  diff_count="$(wc -l <"$tree_diffs" | tr -d ' ')"
   say ""
   say "APPLIED, BUT NOT THE GATED REVISION — $diff_count installed file(s) differ from '$inst_source' at"
   say "  $candidate, the revision this run approved (the marketplace clone is now at $head_after):"
@@ -864,14 +980,14 @@ if [ -n "$ADOPTED_COMMIT" ]; then verify_pin=(--adopted-ref "$ADOPTED_COMMIT"); 
 verify_targets=("")
 [ -z "$user_install" ] || verify_targets+=("$user_install")
 for verify_target in "${verify_targets[@]}"; do
-verify_extra=()
-[ -z "$verify_target" ] || verify_extra=(--installed "$verify_target")
-"$VERIFY_CMD" --repo-root "$REPO_ROOT" --plugins-root "$PLUGINS_ROOT" --plugin-id "$PLUGIN_ID" \
-  --plugin-name "$PLUGIN_NAME" "${verify_pin[@]}" --submodule-path "$SUBMODULE_PATH" ${verify_extra[@]+"${verify_extra[@]}"} >/dev/null 2>&1 && vrc=0 || vrc=$?
-# `if ! cmd` would collapse the verifier's own UNKNOWN into the drift branch, turning "I could not
-# check" into "the install is not on the pin" — the exact conflation this script's own exit contract
-# forbids, and it would point the caller at the wrong remedy.
-case "$vrc" in
+  verify_extra=()
+  [ -z "$verify_target" ] || verify_extra=(--installed "$verify_target")
+  "$VERIFY_CMD" --repo-root "$REPO_ROOT" --plugins-root "$PLUGINS_ROOT" --plugin-id "$PLUGIN_ID" \
+    --plugin-name "$PLUGIN_NAME" "${verify_pin[@]}" --submodule-path "$SUBMODULE_PATH" ${verify_extra[@]+"${verify_extra[@]}"} >/dev/null 2>&1 && vrc=0 || vrc=$?
+  # `if ! cmd` would collapse the verifier's own UNKNOWN into the drift branch, turning "I could not
+  # check" into "the install is not on the pin" — the exact conflation this script's own exit contract
+  # forbids, and it would point the caller at the wrong remedy.
+  case "$vrc" in
   0) : ;;
   2)
     say ""
@@ -888,7 +1004,7 @@ case "$vrc" in
     [ -z "$verify_target" ] || say "  The install that failed is the user-scope install new sessions inherit: $verify_target"
     exit 1
     ;;
-esac
+  esac
 done
 
 say ""

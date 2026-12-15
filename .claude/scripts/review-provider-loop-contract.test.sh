@@ -457,13 +457,13 @@ strip_leading_html_comments() {
     guard=$((guard + 1))
     body="${body#"${body%%[![:space:]]*}"}"
     case "${body}" in
-      '<!--'*)
-        rest="${body#*-->}"
-        # No closing delimiter: an unterminated comment must not consume the rest of the body.
-        if [ "${rest}" = "${body}" ]; then break; fi
-        body="${rest}"
-        ;;
-      *) break ;;
+    '<!--'*)
+      rest="${body#*-->}"
+      # No closing delimiter: an unterminated comment must not consume the rest of the body.
+      if [ "${rest}" = "${body}" ]; then break; fi
+      body="${rest}"
+      ;;
+    *) break ;;
     esac
   done
   printf '%s' "${body}"
@@ -472,25 +472,25 @@ strip_leading_html_comments() {
 # The fixed rule: prefix-tolerant, but still ANCHORED — never a substring search.
 cr_body_identifies_as_review() {
   case "$(strip_leading_html_comments "$1")" in
-    '**Actionable comments posted:'*) return 0 ;;
-    '> [!CAUTION]'$'\n''> Some comments are outside the diff'*) return 0 ;;
-    *) return 1 ;;
+  '**Actionable comments posted:'*) return 0 ;;
+  '> [!CAUTION]'$'\n''> Some comments are outside the diff'*) return 0 ;;
+  *) return 1 ;;
   esac
 }
 
 # The rule as it stood before #2748, kept ONLY as the ablation below.
 cr_body_identifies_pre_2748() {
   case "$(strip_leading_html_comments "$1")" in
-    '**Actionable comments posted:'*) return 0 ;;
-    *) return 1 ;;
+  '**Actionable comments posted:'*) return 0 ;;
+  *) return 1 ;;
   esac
 }
 
 # The rule as it stood before #2819, kept ONLY as the ablation below.
 cr_body_identifies_pre_2819() {
   case "$1" in
-    '**Actionable comments posted:'*) return 0 ;;
-    *) return 1 ;;
+  '**Actionable comments posted:'*) return 0 ;;
+  *) return 1 ;;
   esac
 }
 
@@ -505,8 +505,9 @@ cr_body_identifies_as_review "${cr_hint_body}" ||
 
 cr_outside_diff_body="$(cat "${cr_outside_diff_fixture}")"
 case "${cr_outside_diff_body}" in
-  *'Actionable comments posted'*)
-    fail "the outside-diff fixture carries the marker, so it no longer reproduces #2748" ;;
+*'Actionable comments posted'*)
+  fail "the outside-diff fixture carries the marker, so it no longer reproduces #2748"
+  ;;
 esac
 if cr_body_identifies_pre_2748 "${cr_outside_diff_body}"; then
   fail "the captured fixture no longer reproduces #2748 — the pre-fix rule matched it, so this guard is vacuous"

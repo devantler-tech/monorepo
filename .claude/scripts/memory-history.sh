@@ -54,12 +54,31 @@ layout=''
 message=''
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --store) [ "$#" -ge 2 ] || usage; store="$2"; shift 2 ;;
-    --git-dir) [ "$#" -ge 2 ] || usage; git_dir="$2"; shift 2 ;;
-    --layout) [ "$#" -ge 2 ] || usage; layout="$2"; shift 2 ;;
-    --message) [ "$#" -ge 2 ] || usage; message="$2"; shift 2 ;;
-    --) shift; break ;;
-    *) usage ;;
+  --store)
+    [ "$#" -ge 2 ] || usage
+    store="$2"
+    shift 2
+    ;;
+  --git-dir)
+    [ "$#" -ge 2 ] || usage
+    git_dir="$2"
+    shift 2
+    ;;
+  --layout)
+    [ "$#" -ge 2 ] || usage
+    layout="$2"
+    shift 2
+    ;;
+  --message)
+    [ "$#" -ge 2 ] || usage
+    message="$2"
+    shift 2
+    ;;
+  --)
+    shift
+    break
+    ;;
+  *) usage ;;
   esac
 done
 [ -n "${git_dir}" ] || usage
@@ -98,122 +117,127 @@ require_repo() {
 }
 
 case "${command_name}" in
-  init)
-    [ -n "${store}" ] && [ -n "${layout}" ] || usage
-    case "${layout}" in claude | codex) ;; *) usage ;; esac
-    [ -d "${store}" ] || refuse "store is not a directory: ${store}"
-    store="$(cd "${store}" && pwd -P)"
-    [ ! -e "${store}/.git" ] || refuse "${store} already holds a .git entry; keep git metadata outside the store"
-    # Compare physical paths, so a symlinked prefix cannot hide a git directory inside the store.
-    parent="$(dirname "${git_dir}")"
-    while [ ! -d "${parent}" ]; do parent="$(dirname "${parent}")"; done
-    physical="$(cd "${parent}" && pwd -P)${git_dir#"${parent}"}"
-    case "${physical}/" in
-      "${store}/"*) refuse "the git directory must live outside the store" ;;
-    esac
-    git_dir="${physical}"
-    if [ -e "${git_dir}" ]; then
-      wanted="${store}"
-      require_repo
-      [ "${store}" = "${wanted}" ] || refuse "${git_dir} already tracks another store"
-      echo "memory-history: already initialised: ${git_dir}"
-      exit 0
-    fi
-    mkdir -p "$(dirname "${git_dir}")"
-    git_store="${store}"
-    store=''
-    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git init -q --bare "${git_dir}" ||
-      die "git init failed for ${git_dir}"
-    store="${git_store}"
-    hgit config core.bare false
-    hgit config core.worktree "${store}"
-    hgit config user.name 'agent memory history'
-    hgit config user.email 'agent-memory-history@localhost'
-    case "${layout}" in
-      claude)
-        printf '%s\n' '/.memory-backups/' '/.memory-archive-backup-*/' '/.memory-rewrite-recovery*' \
-          '*.bak' '*.bak-*' '*.bak.*' '*.memory-rewrite.*' >"${git_dir}/info/exclude"
-        ;;
-      codex)
-        printf '%s\n' '/*' '!/*/' '/*/*' '!/*/memory.md' >"${git_dir}/info/exclude"
-        ;;
-    esac
-    hgit add -A || die "cannot stage ${store}"
-    hgit commit -q --allow-empty -m "memory-history: initial snapshot" || die "initial commit failed"
-    echo "memory-history: initialised ${git_dir} for ${store} ($(hgit ls-files | wc -l | tr -d ' ') files)"
-    ;;
-  commit)
+init)
+  [ -n "${store}" ] && [ -n "${layout}" ] || usage
+  case "${layout}" in claude | codex) ;; *) usage ;; esac
+  [ -d "${store}" ] || refuse "store is not a directory: ${store}"
+  store="$(cd "${store}" && pwd -P)"
+  [ ! -e "${store}/.git" ] || refuse "${store} already holds a .git entry; keep git metadata outside the store"
+  # Compare physical paths, so a symlinked prefix cannot hide a git directory inside the store.
+  parent="$(dirname "${git_dir}")"
+  while [ ! -d "${parent}" ]; do parent="$(dirname "${parent}")"; done
+  physical="$(cd "${parent}" && pwd -P)${git_dir#"${parent}"}"
+  case "${physical}/" in
+  "${store}/"*) refuse "the git directory must live outside the store" ;;
+  esac
+  git_dir="${physical}"
+  if [ -e "${git_dir}" ]; then
+    wanted="${store}"
     require_repo
-    attempt=0
-    # Several lanes write memory; a sibling's commit can hold the index lock for a moment.
-    until hgit add -A 2>/dev/null; do
-      attempt=$((attempt + 1))
-      [ "${attempt}" -lt 5 ] || die "cannot stage the store (index lock held?)"
-      sleep 1
-    done
+    [ "${store}" = "${wanted}" ] || refuse "${git_dir} already tracks another store"
+    echo "memory-history: already initialised: ${git_dir}"
+    exit 0
+  fi
+  mkdir -p "$(dirname "${git_dir}")"
+  git_store="${store}"
+  store=''
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git init -q --bare "${git_dir}" ||
+    die "git init failed for ${git_dir}"
+  store="${git_store}"
+  hgit config core.bare false
+  hgit config core.worktree "${store}"
+  hgit config user.name 'agent memory history'
+  hgit config user.email 'agent-memory-history@localhost'
+  case "${layout}" in
+  claude)
+    printf '%s\n' '/.memory-backups/' '/.memory-archive-backup-*/' '/.memory-rewrite-recovery*' \
+      '*.bak' '*.bak-*' '*.bak.*' '*.memory-rewrite.*' >"${git_dir}/info/exclude"
+    ;;
+  codex)
+    printf '%s\n' '/*' '!/*/' '/*/*' '!/*/memory.md' >"${git_dir}/info/exclude"
+    ;;
+  esac
+  hgit add -A || die "cannot stage ${store}"
+  hgit commit -q --allow-empty -m "memory-history: initial snapshot" || die "initial commit failed"
+  echo "memory-history: initialised ${git_dir} for ${store} ($(hgit ls-files | wc -l | tr -d ' ') files)"
+  ;;
+commit)
+  require_repo
+  attempt=0
+  # Several lanes write memory; a sibling's commit can hold the index lock for a moment.
+  until hgit add -A 2>/dev/null; do
+    attempt=$((attempt + 1))
+    [ "${attempt}" -lt 5 ] || die "cannot stage the store (index lock held?)"
+    sleep 1
+  done
+  if hgit diff --cached --quiet; then
+    echo "memory-history: unchanged"
+    exit 0
+  fi
+  attempt=0
+  until hgit commit -q -m "${message:-memory-history: run snapshot}" 2>/dev/null; do
+    attempt=$((attempt + 1))
+    [ "${attempt}" -lt 5 ] || die "commit failed"
+    sleep 1
     if hgit diff --cached --quiet; then
       echo "memory-history: unchanged"
       exit 0
     fi
-    attempt=0
-    until hgit commit -q -m "${message:-memory-history: run snapshot}" 2>/dev/null; do
-      attempt=$((attempt + 1))
-      [ "${attempt}" -lt 5 ] || die "commit failed"
-      sleep 1
-      if hgit diff --cached --quiet; then echo "memory-history: unchanged"; exit 0; fi
-    done
-    hgit rev-parse HEAD
-    ;;
-  git)
-    require_repo
-    [ "$#" -gt 0 ] || usage
-    verb="$1"
-    case "${verb}" in
-      log | diff | show | status | ls-files | blame | grep) ;;
-      restore)
-        # Only named files: restoring the whole store would overwrite a sibling's live writes.
-        # Each name must be a file the source revision tracks: never a directory, a pattern, an
-        # absolute path or a pathspec before `--`.
-        named=0
-        past=0
-        source_rev=HEAD
-        for arg in "${@:2}"; do
-          if [ "${past}" = 1 ]; then
-            case "${arg}" in
-              '' | /* | *..* | ./* | :* | *'*'* | *'?'* | *'['* | *"\\"*)
-                refuse "restore takes named files only, not '${arg}'" ;;
-            esac
-            [ ! -d "${store}/${arg}" ] || refuse "restore takes named files only, not the directory '${arg}'"
-            [ -n "$(hgit ls-tree --name-only "${source_rev}" -- "${arg}" 2>/dev/null)" ] ||
-              refuse "'${arg}' is not a file tracked at ${source_rev}"
-            named=1
-          else
-            case "${arg}" in
-              --) past=1 ;;
-              --source=?*) source_rev="${arg#--source=}" ;;
-              --staged | --worktree | -W | -S | --quiet | -q) ;;
-              *) refuse "restore takes only --source=REV, --staged, --worktree and --quiet before --, not '${arg}'" ;;
-            esac
-          fi
-        done
-        [ "${named}" = 1 ] || refuse "restore needs named files after --"
-        ;;
-      *) refuse "'${verb}' is not allowed here; use log, diff, show, status, ls-files, blame, grep or restore" ;;
-    esac
-    # Git accepts any unique abbreviation of a long option and bundles short ones, so refuse by
-    # prefix: anything that could write a file, run a program, read outside the store or take
-    # pathspecs from a file. In grep, a bundled -O (open in pager) runs a program too.
+  done
+  hgit rev-parse HEAD
+  ;;
+git)
+  require_repo
+  [ "$#" -gt 0 ] || usage
+  verb="$1"
+  case "${verb}" in
+  log | diff | show | status | ls-files | blame | grep) ;;
+  restore)
+    # Only named files: restoring the whole store would overwrite a sibling's live writes.
+    # Each name must be a file the source revision tracks: never a directory, a pattern, an
+    # absolute path or a pathspec before `--`.
+    named=0
+    past=0
+    source_rev=HEAD
     for arg in "${@:2}"; do
-      [ "${arg}" != -- ] || break
-      case "${arg}" in
-        --output* | --ext* | --tex* | --exe* | --up* | --rec* | --pathspec-f* | --contents* | --no-ind*)
-          refuse "option '${arg}' is not allowed here" ;;
-        --o*) [ "${verb}" != grep ] || refuse "option '${arg}' is not allowed here" ;;
-        --*) ;;
-        -*O*) [ "${verb}" != grep ] || refuse "option '${arg}' is not allowed here" ;;
-      esac
+      if [ "${past}" = 1 ]; then
+        case "${arg}" in
+        '' | /* | *..* | ./* | :* | *'*'* | *'?'* | *'['* | *"\\"*)
+          refuse "restore takes named files only, not '${arg}'"
+          ;;
+        esac
+        [ ! -d "${store}/${arg}" ] || refuse "restore takes named files only, not the directory '${arg}'"
+        [ -n "$(hgit ls-tree --name-only "${source_rev}" -- "${arg}" 2>/dev/null)" ] ||
+          refuse "'${arg}' is not a file tracked at ${source_rev}"
+        named=1
+      else
+        case "${arg}" in
+        --) past=1 ;;
+        --source=?*) source_rev="${arg#--source=}" ;;
+        --staged | --worktree | -W | -S | --quiet | -q) ;;
+        *) refuse "restore takes only --source=REV, --staged, --worktree and --quiet before --, not '${arg}'" ;;
+        esac
+      fi
     done
-    hgit "$@"
+    [ "${named}" = 1 ] || refuse "restore needs named files after --"
     ;;
-  *) usage ;;
+  *) refuse "'${verb}' is not allowed here; use log, diff, show, status, ls-files, blame, grep or restore" ;;
+  esac
+  # Git accepts any unique abbreviation of a long option and bundles short ones, so refuse by
+  # prefix: anything that could write a file, run a program, read outside the store or take
+  # pathspecs from a file. In grep, a bundled -O (open in pager) runs a program too.
+  for arg in "${@:2}"; do
+    [ "${arg}" != -- ] || break
+    case "${arg}" in
+    --output* | --ext* | --tex* | --exe* | --up* | --rec* | --pathspec-f* | --contents* | --no-ind*)
+      refuse "option '${arg}' is not allowed here"
+      ;;
+    --o*) [ "${verb}" != grep ] || refuse "option '${arg}' is not allowed here" ;;
+    --*) ;;
+    -*O*) [ "${verb}" != grep ] || refuse "option '${arg}' is not allowed here" ;;
+    esac
+  done
+  hgit "$@"
+  ;;
+*) usage ;;
 esac

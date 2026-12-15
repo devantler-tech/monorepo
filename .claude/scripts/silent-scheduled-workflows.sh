@@ -84,10 +84,22 @@ state_file=""
 now="$(date -u +%s)"
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --repo) [ "$#" -ge 2 ] || usage; repos+=("$2"); shift 2 ;;
-    --now) [ "$#" -ge 2 ] || usage; now="$2"; shift 2 ;;
-    --state-file) [ "$#" -ge 2 ] && [ -n "$2" ] || usage; state_file="$2"; shift 2 ;;
-    *) usage ;;
+  --repo)
+    [ "$#" -ge 2 ] || usage
+    repos+=("$2")
+    shift 2
+    ;;
+  --now)
+    [ "$#" -ge 2 ] || usage
+    now="$2"
+    shift 2
+    ;;
+  --state-file)
+    [ "$#" -ge 2 ] && [ -n "$2" ] || usage
+    state_file="$2"
+    shift 2
+    ;;
+  *) usage ;;
   esac
 done
 [ "${#repos[@]}" -gt 0 ] || usage
@@ -294,32 +306,32 @@ schedule_continuity() { # <repo> <path> <pinned head> <window start, ISO 8601> <
     total="" count="" more="" cursor=""
     while IFS= read -r line; do
       case "$line" in
-        "BEFORE "*) [ "$page" -eq 1 ] || continue ;; # every page repeats it
+      "BEFORE "*) [ "$page" -eq 1 ] || continue ;; # every page repeats it
       esac
       case "$line" in
-        "BEFORE NONE" | "BEFORE ABSENT" | "WINDOW ABSENT")
+      "BEFORE NONE" | "BEFORE ABSENT" | "WINDOW ABSENT")
+        echo GRACE
+        return 0
+        ;;
+      "BEFORE TEXT "* | "WINDOW TEXT "*)
+        if ! text="$(jq -r . <<<"${line#* TEXT }")" || [ -z "$text" ] || ! version_crons="$(crons_of "$text")"; then
+          # An empty body parses as "no schedule", so it is unparseable here, never a difference.
+          case "$line" in
+          BEFORE*) unparseable="file at the window start unparseable" ;;
+          *) unparseable="file version inside the window unparseable" ;;
+          esac
+          continue
+        fi
+        if [ "$version_crons" != "$5" ]; then
           echo GRACE
           return 0
-          ;;
-        "BEFORE TEXT "* | "WINDOW TEXT "*)
-          if ! text="$(jq -r . <<<"${line#* TEXT }")" || [ -z "$text" ] || ! version_crons="$(crons_of "$text")"; then
-            # An empty body parses as "no schedule", so it is unparseable here, never a difference.
-            case "$line" in
-              BEFORE*) unparseable="file at the window start unparseable" ;;
-              *) unparseable="file version inside the window unparseable" ;;
-            esac
-            continue
-          fi
-          if [ "$version_crons" != "$5" ]; then
-            echo GRACE
-            return 0
-          fi
-          ;;
-        "PAGE "*) read -r _ total count more cursor <<<"$line" ;;
-        *)
-          echo "UNKNOWN file history at the pinned head unreadable"
-          return 0
-          ;;
+        fi
+        ;;
+      "PAGE "*) read -r _ total count more cursor <<<"$line" ;;
+      *)
+        echo "UNKNOWN file history at the pinned head unreadable"
+        return 0
+        ;;
       esac
     done <<<"$out"
     if ! is_epoch "${total:-x}" || ! is_epoch "${count:-x}"; then
@@ -328,21 +340,21 @@ schedule_continuity() { # <repo> <path> <pinned head> <window start, ISO 8601> <
     fi
     seen=$((seen + count))
     case "$more" in
-      false)
-        if [ "$seen" -ne "$total" ]; then
-          echo "UNKNOWN file history inside the window incomplete (${seen} of ${total})"
-        elif [ -n "$unparseable" ]; then
-          echo "UNKNOWN ${unparseable}"
-        else
-          echo JUDGE
-        fi
-        return 0
-        ;;
-      true) ;;
-      *)
-        echo "UNKNOWN file history at the pinned head unreadable"
-        return 0
-        ;;
+    false)
+      if [ "$seen" -ne "$total" ]; then
+        echo "UNKNOWN file history inside the window incomplete (${seen} of ${total})"
+      elif [ -n "$unparseable" ]; then
+        echo "UNKNOWN ${unparseable}"
+      else
+        echo JUDGE
+      fi
+      return 0
+      ;;
+    true) ;;
+    *)
+      echo "UNKNOWN file history at the pinned head unreadable"
+      return 0
+      ;;
     esac
     if [ "$count" -eq 0 ] || ! after="$(jq -r . <<<"$cursor")" || [ -z "$after" ]; then
       echo "UNKNOWN file history at the pinned head unreadable"
@@ -379,7 +391,10 @@ saw_disabled() { # <repo> <path>
 }
 # The newest time <repo> <path> was seen disabled, from earlier sweeps; 0 when never.
 last_seen_disabled() { # <repo> <path>
-  [ "$state_mode" = on ] || { echo 0; return 0; }
+  [ "$state_mode" = on ] || {
+    echo 0
+    return 0
+  }
   awk -F'\t' -v r="$1" -v p="$2" '$1 == r && $2 == p && $3 + 0 > m { m = $3 + 0 } END { printf "%d\n", m }' "$sightings"
 }
 # Merges this sweep's sightings into the state file. The file is read again here, so the rows of a
@@ -430,18 +445,18 @@ scan_repo() { # <repo> <pinned head>
     case "$path" in .github/workflows/*) ;; *) continue ;; esac # dynamic / GitHub-managed
     # Whitelist the documented states: an unknown or future one is never assumed to be active.
     case "$state" in
-      active) ;;
-      disabled_inactivity) saw_disabled "$repo" "$path" ;;
-      disabled_manually)
-        saw_disabled "$repo" "$path"
-        continue # a decision
-        ;;
-      disabled_fork | deleted) continue ;; # a policy, or gone
-      *)
-        echo "QUERY-UNKNOWN ${repo} ${path} — unrecognised workflow state '${state}'"
-        scan_unknown=1
-        continue
-        ;;
+    active) ;;
+    disabled_inactivity) saw_disabled "$repo" "$path" ;;
+    disabled_manually)
+      saw_disabled "$repo" "$path"
+      continue # a decision
+      ;;
+    disabled_fork | deleted) continue ;; # a policy, or gone
+    *)
+      echo "QUERY-UNKNOWN ${repo} ${path} — unrecognised workflow state '${state}'"
+      scan_unknown=1
+      continue
+      ;;
     esac
     if [ "$wf_dir" != readable ]; then
       echo "QUERY-UNKNOWN ${repo} ${path} — workflow directory on the default branch unreadable"
@@ -524,7 +539,10 @@ scan_repo() { # <repo> <pinned head>
         fi
       done <<<"$rows"
       [ -n "$found" ] && break
-      [ "$oldest" -lt "$cutoff" ] && { verdict="edge"; break; }
+      [ "$oldest" -lt "$cutoff" ] && {
+        verdict="edge"
+        break
+      }
     done
     # A scheduled run inside the window proves the schedule fires, whenever it began, so only a
     # missing or unproven run needs the schedule's history (and its up to 300 file versions).
@@ -538,18 +556,18 @@ scan_repo() { # <repo> <pinned head>
     cutoff_iso="$(jq -rn --argjson e "$cutoff" '$e | todate')"
     continuity="$(schedule_continuity "$repo" "$path" "$head" "$cutoff_iso" "$crons")"
     case "$continuity" in
-      JUDGE) ;;
-      GRACE) continue ;;
-      "UNKNOWN "*)
-        echo "QUERY-UNKNOWN ${repo} ${path} — ${continuity#UNKNOWN }"
-        scan_unknown=1
-        continue
-        ;;
-      *)
-        echo "QUERY-UNKNOWN ${repo} ${path} — schedule history gave no verdict"
-        scan_unknown=1
-        continue
-        ;;
+    JUDGE) ;;
+    GRACE) continue ;;
+    "UNKNOWN "*)
+      echo "QUERY-UNKNOWN ${repo} ${path} — ${continuity#UNKNOWN }"
+      scan_unknown=1
+      continue
+      ;;
+    *)
+      echo "QUERY-UNKNOWN ${repo} ${path} — schedule history gave no verdict"
+      scan_unknown=1
+      continue
+      ;;
     esac
 
     # When this workflow was last seen disabled, from earlier sweeps (see the header).

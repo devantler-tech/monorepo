@@ -256,8 +256,8 @@ matches_agent_plugins_review_files() {
       (. as $f | [$changed[] | "\(.)/CHANGELOG.md"] | index($f) != null) or
       . == ".claude-plugin/marketplace.json")
   ' --argjson changed "$(jq -c --arg skill "${skill_re}" \
-      '[.[] | select(test($skill)) | capture("^(?<p>plugins/[^/]+)/skills/").p] | unique' \
-      <<<"${files_json}")" <<<"${files_json}" >/dev/null
+    '[.[] | select(test($skill)) | capture("^(?<p>plugins/[^/]+)/skills/").p] | unique' \
+    <<<"${files_json}")" <<<"${files_json}" >/dev/null
 }
 
 # A plugin changelog is written only by the release-notes bump (agent-plugins#247), and that bump
