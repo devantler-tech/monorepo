@@ -53,6 +53,12 @@ Never reopen or relabel an answered ask to bypass suppression.
 - **Destination:** the public monorepo ask issue, with only sanitized public context.
 - **Surface:** the reviewed daily and urgent GitHub workflows, never an agent's own assignment.
 
+On 15 December 2026 the maintainer authorized ordinary daily delivery for public-safe asks from
+`botantler-1[bot]` and `botantler-2[bot]`. Each App ask starts with the standard Agentic Engineer
+or Agent Improver disclosure. The daily workflow applies the same privacy checks and answered-ask
+suppression to both Apps. Urgent notification and cap-delayed priority require the maintainer's
+account. [Delivery issue](https://github.com/devantler-tech/monorepo/issues/5363)
+
 **Record intake and delivery separately.** After reading the filed ask back with the correct owner,
 number, open state and label, link it as the native *blocked by* issue of the work it holds
 (work-selection guide, *Every blocker is an issue*). The link is an intake receipt, never a claim

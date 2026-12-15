@@ -2,7 +2,7 @@ name: Maintainer digest
 
 # Opens the dated maintainer digest as an issue assigned to the maintainer, so GitHub emails it to
 # him (monorepo#4285). It runs as github-actions[bot] because GitHub never emails a user about their
-# own activity, and the agents act through his account. When the dated file is missing, the open
+# own activity, and host agents act through his account. When the dated file is missing, the open
 # asks go on their own. The logic and its tests live in .claude/scripts/maintainer-digest.sh.
 on:
   schedule:
