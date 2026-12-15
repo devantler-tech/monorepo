@@ -32,12 +32,12 @@ That route changes the wording of rules the contract tests pin, one paragraph at
 Reduce what is **always loaded**, not what is written. Sections move whole and unedited into topic
 guides that an agent reads when its work needs them.
 
-| Layer | Holds | Loaded |
-| --- | --- | --- |
-| Root `AGENTS.md` | the portfolio and stack maps, the deployment facts the plugin resolves by section name, the work-selection ladder, the rules that always apply, and an index of the guides with *read it before…* triggers | every session |
-| `.claude/guides/*.md` | the full text of each topic: procedures, edge cases and the evidence behind each rule | on demand, named by the index and by the run procedure |
-| Nested `AGENTS.md` (`docs/`, `.claude/scripts/`) | instructions for one directory, next to its code | when working there |
-| Product submodules | each product's own `AGENTS.md` with its `## Maintenance` section | in that repository |
+| Layer                                            | Holds                                                                                                                                                                                                      | Loaded                                                 |
+|--------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------|
+| Root `AGENTS.md`                                 | the portfolio and stack maps, the deployment facts the plugin resolves by section name, the work-selection ladder, the rules that always apply, and an index of the guides with *read it before…* triggers | every session                                          |
+| `.claude/guides/*.md`                            | the full text of each topic: procedures, edge cases and the evidence behind each rule                                                                                                                      | on demand, named by the index and by the run procedure |
+| Nested `AGENTS.md` (`docs/`, `.claude/scripts/`) | instructions for one directory, next to its code                                                                                                                                                           | when working there                                     |
+| Product submodules                               | each product's own `AGENTS.md` with its `## Maintenance` section                                                                                                                                           | in that repository                                     |
 
 Guides live under `.claude/`, which already holds this deployment's scripts, plugin-consumption files
 and overlays. Moving a section is lossless: only heading levels and relative link targets change, and
