@@ -165,14 +165,15 @@ func conditionalRead(endpoint string, reuse bool) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		if page.status == 304 && have {
+		switch {
+		case page.status == 304 && have:
 			page = forgePage{status: 200, validator: kept.Validator, next: kept.Next, body: kept.Body}
 			// A page still in use is not an old page.
 			now := time.Now()
 			os.Chtimes(keptPagePath(dir, target), now, now)
-		} else if page.status != 200 {
+		case page.status != 200:
 			return nil, errors.New("forge answered " + strconv.Itoa(page.status))
-		} else if dir != "" {
+		case dir != "":
 			storeKeptPage(dir, keptPage{Target: target, Validator: page.validator, Next: page.next, Body: page.body})
 		}
 		if page.next != "" && !strings.HasPrefix(page.next, forgeHost) {
