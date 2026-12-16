@@ -28,8 +28,9 @@
 #       or `<!-- cr-comment:v1:<id> -->` outside `Additional comments`. So the layout comment
 #       identifies the review and those markers are counted. A finding-free run posts no review
 #       object in this layout (its green is the summary comment), so a layout review with no
-#       counted finding is UNKNOWN, never GREEN, and so is any other layout version. One that
-#       says the review did not run is NONE did-not-run, as in every other layout.
+#       counted finding is UNKNOWN, never GREEN. A v1 review with no counted finding that says
+#       the review did not run is NONE did-not-run, as in the older layouts. Any other layout
+#       version is UNKNOWN even then: findings this helper cannot read are never discarded.
 #
 # USAGE
 #   coderabbit-review-verdict.sh --input -
@@ -60,7 +61,7 @@
 set -euo pipefail
 
 usage() {
-  sed -n '34,59p' "$0" >&2
+  sed -n '35,60p' "$0" >&2
   exit 2
 }
 
