@@ -3,6 +3,8 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"net"
 	"net/url"
 	"os"
@@ -106,39 +108,68 @@ func defaultOutDir(now time.Time) (string, error) {
 }
 
 // prepareOutDir creates the private output folder. Screenshots show internal
-// work, so the folder is owner-only and never inside a Git working tree.
-func prepareOutDir(dir string) (string, error) {
+// work, so the folder is owner-only and never inside a Git working tree. It
+// returns a handle on the folder, and every output is created through that
+// handle, so replacing a parent folder afterwards cannot redirect a file. An
+// existing folder is checked before anything changes it: a refused folder
+// keeps its mode.
+func prepareOutDir(dir string) (*os.Root, string, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
-		return "", errors.New("cannot resolve the output folder")
+		return nil, "", errors.New("cannot resolve the output folder")
 	}
 	if insideGitWorkTree(abs) {
-		return "", errors.New("the output folder is inside a Git working tree; screenshots must stay out of every checkout")
+		return nil, "", errors.New("the output folder is inside a Git working tree; screenshots must stay out of every checkout")
 	}
-	if err := os.MkdirAll(abs, 0o700); err != nil {
-		return "", errors.New("cannot create the output folder")
+	if err := os.MkdirAll(filepath.Dir(abs), 0o700); err != nil {
+		return nil, "", errors.New("cannot create the output folder")
 	}
-	if err := os.Chmod(abs, 0o700); err != nil {
-		return "", errors.New("cannot make the output folder private")
+	if err := os.Mkdir(abs, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return nil, "", errors.New("cannot create the output folder")
 	}
-	info, err := os.Lstat(abs)
-	if err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
-		return "", errors.New("the output folder is not a private directory")
+	// A link in the last place is refused; linked parents are resolved below.
+	if info, err := os.Lstat(abs); err != nil || !info.IsDir() {
+		return nil, "", errors.New("the output folder is not a directory")
 	}
-	entries, err := os.ReadDir(abs)
-	if err != nil {
-		return "", errors.New("cannot read the output folder")
-	}
-	if len(entries) != 0 {
-		return "", errors.New("the output folder is not empty")
-	}
-	// Resolve links only after the checks above, so a linked parent that
-	// points into a checkout is refused too.
+	// Resolve links before opening, so a linked parent that points into a
+	// checkout is refused too.
 	real, err := filepath.EvalSymlinks(abs)
 	if err != nil || insideGitWorkTree(real) {
-		return "", errors.New("the output folder resolves inside a Git working tree")
+		return nil, "", errors.New("the output folder resolves inside a Git working tree")
 	}
-	return real, nil
+	root, err := os.OpenRoot(real)
+	if err != nil {
+		return nil, "", errors.New("cannot open the output folder")
+	}
+	if err := checkOutRoot(root); err != nil {
+		_ = root.Close()
+		return nil, "", err
+	}
+	return root, real, nil
+}
+
+// checkOutRoot requires the opened folder to be empty, then makes it
+// owner-only. Both act on the handle, not on the path.
+func checkOutRoot(root *os.Root) error {
+	d, err := root.Open(".")
+	if err != nil {
+		return errors.New("cannot read the output folder")
+	}
+	names, err := d.Readdirnames(1)
+	_ = d.Close()
+	if len(names) != 0 {
+		return errors.New("the output folder is not empty")
+	}
+	if err != nil && !errors.Is(err, io.EOF) {
+		return errors.New("cannot read the output folder")
+	}
+	if err := root.Chmod(".", 0o700); err != nil {
+		return errors.New("cannot make the output folder private")
+	}
+	if info, err := root.Stat("."); err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
+		return errors.New("the output folder is not a private directory")
+	}
+	return nil
 }
 
 // insideGitWorkTree reports whether dir or any parent holds a .git entry.

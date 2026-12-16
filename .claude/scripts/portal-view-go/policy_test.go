@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -153,38 +154,81 @@ func TestReadCredential(t *testing.T) {
 	if _, err := readCredential(""); err == nil {
 		t.Error("an empty path was accepted")
 	}
+	// A FIFO with no writer is refused at once, not waited on.
+	fifo := filepath.Join(dir, "fifo")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { _, err := readCredential(fifo); done <- err }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("a FIFO was accepted")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("reading a FIFO credential hung")
+	}
 }
 
 func TestPrepareOutDir(t *testing.T) {
 	base := t.TempDir()
 	fresh := filepath.Join(base, "new", "run")
-	got, err := prepareOutDir(fresh)
+	root, got, err := prepareOutDir(fresh)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = root.Close() })
 	if info, err := os.Stat(got); err != nil || info.Mode().Perm() != 0o700 {
 		t.Fatalf("mode %v, %v", info.Mode(), err)
 	}
+	// An existing empty folder is made private.
+	open := filepath.Join(base, "open")
+	if err := os.Mkdir(open, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(open, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if r, _, err := prepareOutDir(open); err != nil {
+		t.Errorf("an empty existing folder was refused: %v", err)
+	} else {
+		_ = r.Close()
+	}
+	// A refused folder, or a link's target, keeps its mode.
 	busy := filepath.Join(base, "busy")
-	if err := os.MkdirAll(busy, 0o700); err != nil {
+	if err := os.Mkdir(busy, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(busy, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(busy, "x"), "x", 0o600)
-	if _, err := prepareOutDir(busy); err == nil {
+	if _, _, err := prepareOutDir(busy); err == nil {
 		t.Error("a non-empty folder was accepted")
+	}
+	link := filepath.Join(base, "link")
+	if err := os.Symlink(busy, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := prepareOutDir(link); err == nil {
+		t.Error("a link in the last place was accepted")
+	}
+	if info, err := os.Stat(busy); err != nil || info.Mode().Perm() != 0o755 {
+		t.Errorf("a refused folder changed mode: %v, %v", info.Mode(), err)
 	}
 	checkout := filepath.Join(base, "checkout")
 	if err := os.MkdirAll(filepath.Join(checkout, ".git"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := prepareOutDir(filepath.Join(checkout, "shots")); err == nil {
+	if _, _, err := prepareOutDir(filepath.Join(checkout, "shots")); err == nil {
 		t.Error("a folder inside a Git working tree was accepted")
 	}
 	linked := filepath.Join(base, "linked")
 	if err := os.Symlink(checkout, linked); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := prepareOutDir(filepath.Join(linked, "shots")); err == nil {
+	if _, _, err := prepareOutDir(filepath.Join(linked, "shots")); err == nil {
 		t.Error("a folder that resolves inside a Git working tree was accepted")
 	}
 }
@@ -197,6 +241,7 @@ type fakeIssuer struct {
 	token    func(n int64) string
 	issuer   string // what discovery claims; the server URL when empty
 	endpoint string // the token endpoint discovery names; the server's own when empty
+	onMint   func() // runs while a token is minted, before the answer is sent
 }
 
 func newFakeIssuer(t *testing.T) *fakeIssuer {
@@ -227,6 +272,9 @@ func newFakeIssuer(t *testing.T) *fakeIssuer {
 			return
 		}
 		n := f.mints.Add(1)
+		if f.onMint != nil {
+			f.onMint()
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": f.token(n), "token_type": "bearer", "expires_in": f.lifetime})
 	})
 	f.Server = httptest.NewServer(mux)
@@ -251,6 +299,30 @@ func TestTokenSource(t *testing.T) {
 	if later, _ := src.Token(context.Background()); later == first || f.mints.Load() != 2 {
 		t.Fatalf("a token near expiry was not replaced: %d mints", f.mints.Load())
 	}
+
+	// A slow answer: the lifetime counts from the request, not the reply.
+	slow := newTokenSource(iss, defaultClientID, []byte(fictionalSecret), f.Client())
+	var slowSeconds atomic.Int64
+	slowSeconds.Store(2_000_000)
+	slow.now = func() time.Time { return time.Unix(slowSeconds.Load(), 0) }
+	f.onMint = func() { slowSeconds.Add(25) }
+	if _, err := slow.Token(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	f.onMint = nil
+	if want := time.Unix(2_000_000, 0).Add(300 * time.Second); !slow.expires.Equal(want) {
+		t.Fatalf("expiry %v, want %v", slow.expires, want)
+	}
+
+	// A lifetime no longer than the refresh margin is refused.
+	for _, lifetime := range []int64{1, 60} {
+		f.lifetime = lifetime
+		short := newTokenSource(iss, defaultClientID, []byte(fictionalSecret), f.Client())
+		if _, err := short.Token(context.Background()); err == nil {
+			t.Errorf("a %d-second token was accepted", lifetime)
+		}
+	}
+	f.lifetime = 300
 }
 
 func TestTokenErrorsNeverQuoteSecrets(t *testing.T) {
@@ -286,8 +358,10 @@ func TestRunRefusesBeforeTouchingTheNetwork(t *testing.T) {
 		t.Fatalf("no credential: code %d, stderr %q", code, errOut.String())
 	}
 	errOut.Reset()
-	if code := run(context.Background(), []string{"https://evil.example/"}, env, &out, &errOut); code != 2 {
-		t.Fatalf("absolute route: code %d", code)
+	// Routes are checked before the credential, so the route must be the reason.
+	if code := run(context.Background(), []string{"https://evil.example/"}, env, &out, &errOut); code != 2 ||
+		!strings.Contains(errOut.String(), "a route must be a path") || strings.Contains(errOut.String(), "credential") {
+		t.Fatalf("absolute route: code %d, stderr %q", code, errOut.String())
 	}
 	errOut.Reset()
 	if code := run(context.Background(), nil, env, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), "usage") {

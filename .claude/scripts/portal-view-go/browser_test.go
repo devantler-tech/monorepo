@@ -87,6 +87,10 @@ func TestBrowserAgainstFixtures(t *testing.T) {
 		w.WriteHeader(http.StatusForbidden)
 		page(`<h1>Not for agents</h1>`)(w, r)
 	})
+	// A page that answers 200 on the portal, then navigates away by script.
+	mux.HandleFunc("GET /portal/away", page(fmt.Sprintf(`
+<h1>Leaving</h1>
+<script>location.replace('%s/elsewhere');</script>`, other.URL)))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == "/favicon.ico" {
 			w.WriteHeader(http.StatusNoContent)
@@ -113,7 +117,7 @@ func TestBrowserAgainstFixtures(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := run(context.Background(), []string{
 		"--credential-file", credential, "--portal", portal.URL, "--issuer", issuer.URL,
-		"--out", outDir, "/portal/company", "/portal/customer",
+		"--out", outDir, "/portal/company", "/portal/customer", "/portal/away",
 	}, env, &stdout, &stderr)
 	t.Logf("stdout:\n%s\nstderr:\n%s", stdout.String(), stderr.String())
 	// What the servers received is checked first, so a broken policy is
@@ -125,6 +129,10 @@ func TestBrowserAgainstFixtures(t *testing.T) {
 		if !strings.Contains(stdout.String(), "ok\t/portal/company\tstatus=200") ||
 			!strings.Contains(stdout.String(), "not-ok\t/portal/customer\tstatus=403") {
 			t.Errorf("missing route results in stdout")
+		}
+		// Its first response was a 200 on the portal; the script took it away.
+		if !strings.Contains(stdout.String(), "left-portal\t/portal/away\tstatus=200") {
+			t.Errorf("a page that navigated off the portal was not reported as left-portal")
 		}
 		if !strings.Contains(stdout.String(), "blocked ") {
 			t.Errorf("the blocked requests were not reported")
@@ -185,8 +193,8 @@ func TestBrowserAgainstFixtures(t *testing.T) {
 		t.Fatalf("output folder mode %v, %v", info.Mode(), err)
 	}
 	entries, err := os.ReadDir(real)
-	if err != nil || len(entries) != 4 {
-		t.Fatalf("got %d output files, want 4: %v", len(entries), err)
+	if err != nil || len(entries) != 6 {
+		t.Fatalf("got %d output files, want 6: %v", len(entries), err)
 	}
 	for _, e := range entries {
 		path := filepath.Join(real, e.Name())

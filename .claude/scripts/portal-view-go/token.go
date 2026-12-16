@@ -57,11 +57,14 @@ func (s *tokenSource) Token(ctx context.Context) (string, error) {
 		}
 		s.endpoint = endpoint
 	}
+	// The lifetime counts from when the issuer answered, so count it from
+	// before the request: a slow response never overstates what is left.
+	requested := s.now()
 	token, lifetime, err := s.mint(ctx)
 	if err != nil {
 		return "", err
 	}
-	s.token, s.expires = token, s.now().Add(lifetime)
+	s.token, s.expires = token, requested.Add(lifetime)
 	return s.token, nil
 }
 
@@ -146,7 +149,8 @@ func (s *tokenSource) mint(ctx context.Context) (string, time.Duration, error) {
 			return "", 0, errors.New("the token response has a malformed token")
 		}
 	}
-	if out.ExpiresIn <= 0 || out.ExpiresIn > 3600 {
+	// A token must outlive the refresh margin, or Token could not keep its promise.
+	if out.ExpiresIn <= int64(refreshMargin/time.Second) || out.ExpiresIn > 3600 {
 		return "", 0, errors.New("the token response has no usable lifetime")
 	}
 	return out.AccessToken, time.Duration(out.ExpiresIn) * time.Second, nil

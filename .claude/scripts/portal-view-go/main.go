@@ -4,9 +4,13 @@
 //
 // It mints the viewer's short-lived token with the client credentials grant
 // inside this process, sends it only to the portal's own origin, lets only GET
-// and HEAD requests leave the browser, and writes a screenshot and an
+// and HEAD requests leave the capture tab, and writes a screenshot and an
 // accessibility snapshot per route to a private folder outside every
-// checkout. The credential and the token never reach stdout, stderr, files,
+// checkout. That browser policy covers the capture tab, the only place the
+// token is ever attached; popups are blocked, and any other browser target
+// would hold no token. The enforced boundary is the portal's own: the viewer
+// grant answers GET and HEAD only and redacts customer data server-side.
+// Chrome always runs with its sandbox, so the helper refuses to run as root. The credential and the token never reach stdout, stderr, files,
 // URLs or process arguments. The portal redacts customer data for this
 // viewer, but screenshots still show internal work: never attach them to a
 // public issue, pull request or comment.
@@ -120,6 +124,12 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		fmt.Fprintf(stderr, "portal-view: %v\n", err)
 		return 2
 	}
+	// Chrome refuses its sandbox as root, and chromedp then drops it silently.
+	// Production pages are never rendered without the sandbox.
+	if os.Geteuid() == 0 {
+		fmt.Fprintln(stderr, "portal-view: refusing to run as root, where Chrome runs without its sandbox; run as an ordinary user")
+		return 2
+	}
 	secret, err := readCredential(cfg.credentialFile)
 	if err != nil {
 		fmt.Fprintf(stderr, "portal-view: %v\n", err)
@@ -135,10 +145,13 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		fmt.Fprintf(stderr, "portal-view: %v\n", err)
 		return 2
 	}
-	if cfg.outDir, err = prepareOutDir(cfg.outDir); err != nil {
+	out, outDir, err := prepareOutDir(cfg.outDir)
+	if err != nil {
 		fmt.Fprintf(stderr, "portal-view: %v\n", err)
 		return 2
 	}
+	defer out.Close()
+	cfg.outDir = outDir
 	session, err := startBrowser(ctx, cfg, tokens)
 	if err != nil {
 		fmt.Fprintf(stderr, "portal-view: %v\n", err)
@@ -149,7 +162,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	code := 0
 	for i, route := range cfg.routes {
 		target, _ := resolveRoute(cfg.portal, route)
-		res, err := session.visit(cfg, i, route, target)
+		res, err := session.visit(cfg, out, i, route, target)
 		if err != nil {
 			fmt.Fprintf(stderr, "portal-view: %v\n", err)
 			return 2

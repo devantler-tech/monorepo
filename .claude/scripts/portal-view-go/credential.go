@@ -24,7 +24,9 @@ func readCredential(path string) ([]byte, error) {
 	if err != nil {
 		return nil, errors.New("cannot open the credential file")
 	}
-	f, err := os.Open(real)
+	// Open without blocking, so a FIFO with no writer is refused below instead
+	// of hanging the run.
+	f, err := os.OpenFile(real, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, errors.New("cannot open the credential file")
 	}

@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 
 	"github.com/chromedp/cdproto/accessibility"
+	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
@@ -36,8 +37,13 @@ type browserSession struct {
 	cancel    context.CancelFunc
 	portal    *url.URL
 	tokens    *tokenSource
+	mainFrame cdp.FrameID
 	blocked   atomic.Int64
 	policyErr atomic.Pointer[error]
+	// leftPortal records a main-frame document requested off the portal
+	// during the current visit. It is set before that document can load, so
+	// a capture of off-portal content can never be reported as ok.
+	leftPortal atomic.Bool
 }
 
 // quiet swallows chromedp's own log lines. They can quote protocol messages,
@@ -79,6 +85,14 @@ func startBrowser(parent context.Context, cfg config, tokens *tokenSource) (*bro
 		s.cancel()
 		return nil, errors.New("cannot start headless Chrome; install Chrome or pass --chrome")
 	}
+	// Chrome names a tab's main frame after its target.
+	if c := chromedp.FromContext(ctx); c != nil && c.Target != nil {
+		s.mainFrame = cdp.FrameID(c.Target.TargetID)
+	}
+	if s.mainFrame == "" {
+		s.cancel()
+		return nil, errors.New("cannot identify the tab's main frame")
+	}
 	events := chromedp.Events(ctx, fetch.RequestPaused)
 	go func() {
 		for ev, err := range events {
@@ -103,6 +117,11 @@ func (s *browserSession) close() { s.cancel() }
 func (s *browserSession) handle(ev fetch.EventRequestPaused) {
 	if ev.Request == nil {
 		return
+	}
+	if ev.ResourceType == network.ResourceTypeDocument && ev.FrameID == s.mainFrame {
+		if u, err := url.Parse(ev.Request.URL); err != nil || !sameOrigin(u, s.portal) {
+			s.leftPortal.Store(true)
+		}
 	}
 	switch decide(s.portal, ev.Request.Method, ev.Request.URL, ev.Request.Headers) {
 	case withBearer:
@@ -154,10 +173,11 @@ func (s *browserSession) fail(id fetch.RequestID) {
 
 // visit loads one route, then saves a screenshot and an accessibility
 // snapshot in the private output folder.
-func (s *browserSession) visit(cfg config, index int, route string, target *url.URL) (pageResult, error) {
+func (s *browserSession) visit(cfg config, out *os.Root, index int, route string, target *url.URL) (pageResult, error) {
 	res := pageResult{route: route}
 	ctx, cancel := context.WithTimeout(s.ctx, cfg.timeout)
 	defer cancel()
+	s.leftPortal.Store(false)
 	resp, err := chromedp.Run(ctx, chromedp.NavigateResponse(target.String()))
 	if perr := s.policyErr.Load(); perr != nil {
 		return res, *perr
@@ -178,13 +198,19 @@ func (s *browserSession) visit(cfg config, index int, route string, target *url.
 	if err != nil {
 		return res, fmt.Errorf("route %s: cannot read the accessibility tree", route)
 	}
+	// The verdict covers the whole visit, not only the first response: a page
+	// that navigated away before or during the capture left the portal.
+	location, err := chromedp.Run(ctx, chromedp.Location())
+	if u, perr := url.Parse(location); err != nil || perr != nil || !sameOrigin(u, s.portal) || s.leftPortal.Load() {
+		res.leftOrigin = true
+	}
 	base := fmt.Sprintf("%02d-%s", index+1, slug(route))
 	res.screenshot = filepath.Join(cfg.outDir, base+".png")
 	res.snapshot = filepath.Join(cfg.outDir, base+".ax.txt")
-	if err := writePrivate(res.screenshot, shot); err != nil {
+	if err := writePrivate(out, base+".png", shot); err != nil {
 		return res, err
 	}
-	if err := writePrivate(res.snapshot, []byte(renderAXTree(tree.Nodes))); err != nil {
+	if err := writePrivate(out, base+".ax.txt", []byte(renderAXTree(tree.Nodes))); err != nil {
 		return res, err
 	}
 	return res, nil
@@ -203,8 +229,10 @@ func slug(route string) string {
 	return s
 }
 
-func writePrivate(path string, data []byte) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+// writePrivate creates name inside the output folder's handle, never through
+// a path, so a replaced parent folder cannot redirect it.
+func writePrivate(out *os.Root, name string, data []byte) error {
+	f, err := out.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return errors.New("cannot create an output file")
 	}
@@ -212,11 +240,11 @@ func writePrivate(path string, data []byte) error {
 	// error is the one reported, so a close after it is only cleanup.
 	if _, err := f.Write(data); err != nil {
 		_ = f.Close()
-		_ = os.Remove(path)
+		_ = out.Remove(name)
 		return errors.New("cannot write an output file")
 	}
 	if err := f.Close(); err != nil {
-		_ = os.Remove(path)
+		_ = out.Remove(name)
 		return errors.New("cannot write an output file")
 	}
 	return nil
