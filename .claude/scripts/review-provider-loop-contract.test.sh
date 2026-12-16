@@ -604,20 +604,28 @@ assert_prose "${maintenance_skill}" \
   '`**Actionable comments posted:` or the outside-diff `> [!CAUTION]` block, never an empty container' \
   "maintenance skill does not state how a CodeRabbit review object is positively identified"
 # monorepo#5360: since 2026-12 a findings review carries no marker, only a leading layout comment.
-# Every site that states the rule names it, or that site reads every findings review as none.
-assert_prose "${constitution}" \
+# Every site that states the rule names it, or that site reads every findings review as none. Each
+# is scoped to the rule's point of use, so the text cannot move elsewhere and still pass.
+assert_section_prose "${constitution}" '- **CodeRabbit** (`coderabbitai[bot]`)' \
+  '- **Codex** (`chatgpt-codex-connector[bot]`)' \
   'those leading comments include `<!-- actionable-findings-layout:v1 -->` (monorepo#5360)' \
   "constitution's green-review LANE TABLE does not identify a findings-layout review"
-assert_prose "${constitution}" \
+assert_section_prose "${constitution}" \
+  "**CodeRabbit success is about its review result, not GitHub's approval event:**" \
+  '**Discriminate on SUBSTANCE, not on comment type:**' \
   'and so is one whose leading comments include `<!-- actionable-findings-layout:v1 -->`' \
   "constitution's CodeRabbit-success paragraph does not identify a findings-layout review"
-assert_prose "${surveyor}" \
+assert_section_prose "${surveyor}" 'Report `cr@<sha>` for a finding-free CodeRabbit' \
+  'Judge each current-head CodeRabbit review object with the' \
   'carry `<!-- actionable-findings-layout:v1 -->` among those leading comments and no marker at all' \
   "surveyor's primary cr@<sha> instruction does not identify a findings-layout review"
-assert_prose "${parity_checklist}" \
+assert_section_prose "${parity_checklist}" '4d. **CodeRabbit review-object positive identification**' \
+  '4e. **CodeRabbit verdict-bearing command reply**' \
   'include `<!-- actionable-findings-layout:v1 -->` (monorepo#5360): it carries findings and no marker' \
   "surveyor parity checklist does not carry the findings-layout identification"
-assert_prose "${maintenance_skill}" \
+assert_section_prose "${maintenance_skill}" \
+  'Fetch `headRefOid` while deepening every actionable PR. A finding-free CodeRabbit' \
+  'bind its substantive auto-generated summary comment to the authenticated' \
   'or those comments include `<!-- actionable-findings-layout:v1 -->`, which always carries findings' \
   "maintenance skill does not identify a findings-layout review"
 

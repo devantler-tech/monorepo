@@ -201,8 +201,9 @@ only the count marker read every one of 26 such reviews across seven repositorie
 that had already arrived instead of fixing its findings. So the layout comment identifies a review
 and `coderabbit-review-verdict.sh` counts those markers. A finding-free run posts no review object in
 this layout, and its green is the summary comment, so a layout object with no countable finding, or
-any other layout version, is `UNKNOWN`, never a green. One that says the review did not run is
-`NONE did-not-run`, as in every other layout. The summary of a findings run carries no
+any other layout version, is `UNKNOWN`, never a green. Only a v1 object with no countable finding
+that says the review did not run is `NONE did-not-run`, as in the older layouts. Any other layout
+version stays `UNKNOWN` and is read by hand. The summary of a findings run carries no
 `recent_review` block, so the summary helper prints `NONE no-recent-review` for it. That does not
 mean no review ran: judge the review object.
 
