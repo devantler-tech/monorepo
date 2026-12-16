@@ -66,7 +66,9 @@ material refreshes. Validate with the Node 24 root application build before any 
   publish/refresh dates** and never advances for a draft, open PR, failed deployment, or review-only
   work.
   **Share each new post once, when it is first deployed, channel by channel** (maintainer direction
-  2026-12-16). Refreshes, and posts deployed before this rule, get no share.
+  2026-12-16). Refreshes, and posts deployed before this rule, get no share. Its share records,
+  `share pending` and the share ask below, belong to the deployment step: a run that finds a post
+  first deployed within the last 7 days whose experiment issue has neither adds them.
   - **Channels with a posting route this deployment holds and can use:** one of the kinds the egress
     guide lists, namely the channel's own official API, an MCP server or connector the channel itself
     publishes for that API, or Devantler Tech's own hosted posting server on it (monorepo#5492), each
@@ -81,8 +83,8 @@ material refreshes. Validate with the Node 24 root application build before any 
     check that profile for the post's link, since an earlier run may have posted and stopped before
     recording it; post only when the link is absent. Record `shared: <channel>, <link>` at once,
     which ends it, then retire the claim. A channel still pending 7 days after deployment gets the
-    same profile check: it is recorded as `shared` if the link is there, otherwise as
-    `not shared: <channel>`; it never becomes a share ask.
+    same claim, re-read and profile check: it is recorded as `shared` if the link is there,
+    otherwise as `not shared: <channel>`; it never becomes a share ask.
   - **Channels without such a route (today: LinkedIn and X):** the maintainer posts these himself.
     At deployment, file one public-safe `maintainer-ask` titled `Share: <post title>`, covering every
     such channel, for the daily digest to deliver to him:
@@ -97,7 +99,9 @@ material refreshes. Validate with the Node 24 root application build before any 
       `not shared: <channels>` on the experiment issue, then close the ask, so an interrupted run
       leaves the ask open rather than the post without an outcome.
 
-    When he answers, record on the experiment issue where he posted, then close the ask.
+    When he says where he posted, record `shared: <channel>, <link>` on the experiment issue for
+    each channel he names and `not shared: <channel>` for any he skips, then close the ask. A reply
+    that he will post later keeps the ask open until he confirms or its close date passes.
 
   Link the ask from the experiment issue, never as a blocker. Reddit and Hacker News stay off until
   monorepo#5483 finds an official integration. At the experiment's follow-up, read the reception:
