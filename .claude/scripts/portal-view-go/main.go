@@ -10,8 +10,9 @@
 // token is ever attached; popups are blocked, and any other browser target
 // would hold no token. The enforced boundary is the portal's own: the viewer
 // grant answers GET and HEAD only and redacts customer data server-side.
-// Chrome always runs with its sandbox, so the helper refuses to run as root. The credential and the token never reach stdout, stderr, files,
-// URLs or process arguments. The portal redacts customer data for this
+// Chrome always runs with its sandbox, so the helper refuses to run as root.
+// The credential and the token never reach stdout, stderr, files, URLs or
+// process arguments. The portal redacts customer data for this
 // viewer, but screenshots still show internal work: never attach them to a
 // public issue, pull request or comment.
 //
