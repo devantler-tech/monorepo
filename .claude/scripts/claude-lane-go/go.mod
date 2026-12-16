@@ -1,6 +1,6 @@
 module github.com/devantler-tech/monorepo/claude-lane
 
-go 1.26.11
+go 1.26.12
 
 // test-inputs: .claude/guides/** .claude/scripts/claude-dispatch-rate.sh
 // test-inputs: .claude/scripts/claude-dispatch-rate.test.sh .claude/scripts/claude-lane-liveness.sh
