@@ -64,6 +64,21 @@ material refreshes. Validate with the Node 24 root application build before any 
   after a material-refresh PR has merged and deployed; **`last_blog_stewardship` is the later of actual
   publish/refresh dates** and never advances for a draft, open PR, failed deployment, or review-only
   work.
+  **Share every deployed post** (maintainer direction 2026-12-16). Post it yourself only through a
+  free, official MCP server or connector the deployment holds, and only inside the maintainer's
+  sharing window, kept in private memory. A runtime that cannot read that window does not post.
+  Where no free route exists (today: LinkedIn and X), file one public-safe `maintainer-ask` titled
+  "Share: <post title>", so the daily digest emails it to him:
+  - `### Question`: whether to post it, with the post's link.
+  - `### Options`: post as drafted, or skip.
+  - `### Recommendation`: ready text for each channel, and the channel, day and time that should
+    reach the most readers.
+  - `### If unanswered`: close the ask after 14 days and record the post as not shared.
+
+  Link the ask from the experiment issue, never as a blocker. Reddit and Hacker News stay off until
+  monorepo#5483 finds an official integration. At the experiment's follow-up, read the reception:
+  referrers such as linkedin.com and t.co, stars, and Umami once readable. Record on the experiment
+  issue what worked and what did not, and use it for the next post and its share.
   Choose a worthwhile evidence-backed story, never filler. For shipped work use problem/context → why
   it matters → what Devantler Tech built or learned → verified outcome/trade-offs → clear next step.
   For a current initiative use problem → why now → current status, clearly separate shipped from
