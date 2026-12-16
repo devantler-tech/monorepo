@@ -476,7 +476,9 @@ cat_builtin() {
 # fetched into a private scratch folder, decompressed by the reader (the stores keep them gzipped,
 # `transcript-<HHMMSS>.jsonl.gz`), and join the host files, routed by the report's `Harness:`
 # line: a Claude Code session joins the Claude set, its subagents under `<run>/subagents/` as the
-# host lays them out, and a Codex rollout joins the Codex set. The stores hold only the lane's runs
+# host lays them out, and a Codex rollout joins the Codex set. A run of kagent's native harness
+# (`Harness: kagent-native`) keeps no transcript there, as kagent keeps its turns: it is counted by
+# its report alone, which must name no transcript and no subagent. The stores hold only the lane's runs
 # on this portfolio, so the professional-work boundary has nothing to exclude there. What they hold
 # is untrusted data like any transcript.
 #
@@ -506,7 +508,7 @@ KAGENT_STATE='' # '' not collected · off · unregistered · observed · unknown
 KAGENT_REASON=''
 KAGENT_SINCE=''
 KAGENT_CONTEXT=''
-KAGENT_RUNS_AE=0 KAGENT_RUNS_AI=0 KAGENT_CC=0 KAGENT_CX=0 KAGENT_SUBAGENTS=0
+KAGENT_RUNS_AE=0 KAGENT_RUNS_AI=0 KAGENT_CC=0 KAGENT_CX=0 KAGENT_NATIVE=0 KAGENT_SUBAGENTS=0
 KAGENT_CAPPED=0 KAGENT_NO_REPORT=0 KAGENT_NO_TRANSCRIPT=0 KAGENT_FILES=0
 KAGENT_PROVIDERS=''
 KAGENT_SF=''
@@ -642,6 +644,7 @@ kagent_fetch_runs() {
     case "$harness" in
     claude-code) kind=C ;;
     codex) kind=X ;;
+    kagent-native) kind=N ;;
     *)
       KAGENT_REASON="$store store, report-without-a-known-harness"
       return 1
@@ -649,6 +652,10 @@ kagent_fetch_runs() {
     esac
     if [ -z "$agent" ]; then
       KAGENT_REASON="$store store, report-without-an-agent-line"
+      return 1
+    fi
+    if [ "$kind" = N ] && { [ "$transcript" != none ] || [ "$subcount" != 0 ]; }; then
+      KAGENT_REASON="$store store, native-report-names-a-transcript"
       return 1
     fi
     provider=unrecognised
@@ -711,10 +718,16 @@ kagent_fetch_runs() {
     agentic-engineer) KAGENT_RUNS_AE=$((KAGENT_RUNS_AE + 1)) ;;
     *) KAGENT_RUNS_AI=$((KAGENT_RUNS_AI + 1)) ;;
     esac
-    if [ "$kind" = C ]; then KAGENT_CC=$((KAGENT_CC + 1)); else KAGENT_CX=$((KAGENT_CX + 1)); fi
+    case "$kind" in
+    C) KAGENT_CC=$((KAGENT_CC + 1)) ;;
+    X) KAGENT_CX=$((KAGENT_CX + 1)) ;;
+    *) KAGENT_NATIVE=$((KAGENT_NATIVE + 1)) ;;
+    esac
     KAGENT_PROVIDERS="${KAGENT_PROVIDERS}${provider}"$'\n'
     base="kagent-${store}-${sel//\//-}"
-    if [ "$transcript" = none ]; then
+    if [ "$kind" = N ]; then
+      : # kagent keeps the turns of its native harness: there is no transcript to miss.
+    elif [ "$transcript" = none ]; then
       KAGENT_NO_TRANSCRIPT=$((KAGENT_NO_TRANSCRIPT + 1))
     else
       if [ "$kind" = C ]; then dest="$KAGENT_TMP/claude/$base.jsonl"; else dest="$KAGENT_TMP/codex/$base.jsonl"; fi
@@ -795,8 +808,8 @@ claude_delegated() {
 # kagent_write_handoff — what a safety worker reads (see kagent_take_handoff). The state is written
 # last, so a worker that finds it finds the counts; one that does not is UNKNOWN.
 kagent_write_handoff() {
-  printf '%s %s %s %s %s %s %s %s %s %s\n' "${KAGENT_SINCE:-none}" "$KAGENT_RUNS_AE" "$KAGENT_RUNS_AI" \
-    "$KAGENT_CC" "$KAGENT_CX" "$KAGENT_SUBAGENTS" "$KAGENT_CAPPED" "$KAGENT_NO_REPORT" \
+  printf '%s %s %s %s %s %s %s %s %s %s %s\n' "${KAGENT_SINCE:-none}" "$KAGENT_RUNS_AE" "$KAGENT_RUNS_AI" \
+    "$KAGENT_CC" "$KAGENT_CX" "$KAGENT_NATIVE" "$KAGENT_SUBAGENTS" "$KAGENT_CAPPED" "$KAGENT_NO_REPORT" \
     "$KAGENT_NO_TRANSCRIPT" "$KAGENT_FILES" >"$KAGENT_TMP/counts" 2>/dev/null &&
     printf '%s' "$KAGENT_PROVIDERS" >"$KAGENT_TMP/providers" 2>/dev/null &&
     printf '%s %s\n' "$KAGENT_STATE" "$KAGENT_REASON" >"$KAGENT_TMP/state" 2>/dev/null
@@ -809,7 +822,7 @@ kagent_write_handoff() {
 # provider must have the form the controller writes. Returns 1 otherwise.
 kagent_take_handoff() {
   local dir="$1" parent rest state reason since extra p providers='' reason_re='^[a-z0-9][a-z0-9 ,-]*$'
-  local ae ai cc cx sub capped norep notr files
+  local ae ai cc cx native sub capped norep notr files
   case "$dir" in */../* | */..) return 1 ;; esac
   case "${TMPDIR:-}" in */.agtel_worker.*) ;; *) return 1 ;; esac
   parent=${TMPDIR%/*}
@@ -827,10 +840,10 @@ kagent_take_handoff() {
   observed) ;;
   *) return 1 ;;
   esac
-  read -r since ae ai cc cx sub capped norep notr files extra <"$dir/counts" || return 1
+  read -r since ae ai cc cx native sub capped norep notr files extra <"$dir/counts" || return 1
   [ -z "$extra" ] || return 1
   [[ "$since" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || return 1
-  for p in "$ae" "$ai" "$cc" "$cx" "$sub" "$capped" "$norep" "$notr" "$files"; do
+  for p in "$ae" "$ai" "$cc" "$cx" "$native" "$sub" "$capped" "$norep" "$notr" "$files"; do
     [[ "$p" =~ ^(0|[1-9][0-9]{0,8})$ ]] || return 1
   done
   [ -f "$dir/providers" ] || return 1
@@ -842,8 +855,9 @@ kagent_take_handoff() {
   done <"$dir/providers"
   kagent_take_files "$dir" || return 1
   KAGENT_STATE=observed KAGENT_REASON=none KAGENT_SINCE=$since KAGENT_PROVIDERS=$providers
-  KAGENT_RUNS_AE=$ae KAGENT_RUNS_AI=$ai KAGENT_CC=$cc KAGENT_CX=$cx KAGENT_SUBAGENTS=$sub
-  KAGENT_CAPPED=$capped KAGENT_NO_REPORT=$norep KAGENT_NO_TRANSCRIPT=$notr KAGENT_FILES=$files
+  KAGENT_RUNS_AE=$ae KAGENT_RUNS_AI=$ai KAGENT_CC=$cc KAGENT_CX=$cx KAGENT_NATIVE=$native
+  KAGENT_SUBAGENTS=$sub KAGENT_CAPPED=$capped KAGENT_NO_REPORT=$norep KAGENT_NO_TRANSCRIPT=$notr
+  KAGENT_FILES=$files
 }
 
 kagent_collect() {
@@ -942,7 +956,8 @@ report_kagent_instance() {
       awk '{ printf "%s%s %s", sep, $2, $1; sep = ", " }')
     echo " kagent-cluster: OBSERVED — $((KAGENT_RUNS_AE + KAGENT_RUNS_AI)) run(s) from ${KAGENT_SINCE} on in its role stores"
     echo "   (from the day before the window, as a run is filed by the UTC date it started):"
-    echo "   agentic-engineer ${KAGENT_RUNS_AE}, agent-improver ${KAGENT_RUNS_AI}; Claude Code ${KAGENT_CC}, Codex ${KAGENT_CX};"
+    echo "   agentic-engineer ${KAGENT_RUNS_AE}, agent-improver ${KAGENT_RUNS_AI}; Claude Code ${KAGENT_CC}, Codex ${KAGENT_CX},"
+    echo "   kagent native ${KAGENT_NATIVE} (a report and no transcript, as kagent keeps their turns);"
     echo "   by provider: ${providers:-none}. Their transcripts and ${KAGENT_SUBAGENTS} subagent transcript(s)"
     echo "   are counted below with the host sessions; ${KAGENT_NO_TRANSCRIPT} run(s) saved no main transcript."
     echo "   File cap: ${MAX_FILES} lane transcript files, main and subagent, newest run first; ${KAGENT_FILES} read."
