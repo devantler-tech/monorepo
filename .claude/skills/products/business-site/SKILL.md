@@ -64,21 +64,26 @@ material refreshes. Validate with the Node 24 root application build before any 
   after a material-refresh PR has merged and deployed; **`last_blog_stewardship` is the later of actual
   publish/refresh dates** and never advances for a draft, open PR, failed deployment, or review-only
   work.
-  **Share every deployed post** (maintainer direction 2026-12-16). Post it yourself only through a
-  free, official MCP server or connector the deployment holds, and only inside the maintainer's
-  sharing window, kept in private memory. A runtime that cannot read that window does not post.
-  It files the share ask instead. While the window is closed, record "share pending" on the
-  experiment issue. The first run inside the window that sees it posts the share. A share still
-  pending 7 days after deployment becomes a share ask. Where no free route exists (today: LinkedIn
-  and X), or the window cannot be read, file one public-safe `maintainer-ask` titled
-  "Share: <post title>", for the daily digest to deliver to him:
-  - `### Question`: whether to post it, with the post's link.
-  - `### Options`: post as drafted, or skip.
-  - `### Recommendation`: ready text for each channel, and the channel, day and time that should
-    reach the most readers.
-  - `### If unanswered`: the close date, 7 days after filing. The digest lists an open, unanswered
-    ask again every day, so a share ask must not linger. On that date, close the ask and record the
-    post as not shared.
+  **Share every deployed post, channel by channel** (maintainer direction 2026-12-16).
+  - **Channels with a free posting route the deployment holds:** an official MCP server or
+    connector, or Devantler Tech's own hosted MCP server for that channel (monorepo#5492), which is
+    built only where the channel's API terms allow automated posting. Post it yourself, only inside the maintainer's sharing window, kept in private memory. While the window
+    is closed, record "share pending: <channel>" on the experiment issue. The first run inside the
+    window that sees it posts the share and records "shared: <channel>, <link>", which ends it.
+    A channel still pending 7 days after deployment, or one whose window cannot be read, joins the
+    channels below.
+  - **Channels without such a route (today: LinkedIn and X):** the maintainer posts these himself.
+    File one public-safe `maintainer-ask` titled "Share: <post title>", covering every such channel,
+    for the daily digest to deliver to him:
+    - `### Question`: whether he will post it on those channels, with the post's link.
+    - `### Options`: post on all of them as drafted, post on some, or skip.
+    - `### Recommendation`: ready text for each channel, and the channel, day and time that should
+      reach the most readers.
+    - `### If unanswered`: the close date, 7 days after filing. The digest lists an open, unanswered
+      ask again every day, so a share ask must not linger. On that date, close the ask and record
+      the post as not shared on those channels.
+
+    When he answers, record on the experiment issue where he posted, and close the ask.
 
   Link the ask from the experiment issue, never as a blocker. Reddit and Hacker News stay off until
   monorepo#5483 finds an official integration. At the experiment's follow-up, read the reception:

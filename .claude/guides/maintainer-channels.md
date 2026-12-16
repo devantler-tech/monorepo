@@ -51,8 +51,8 @@ a genuinely new unresolved decision gets a linked follow-up ask with its own cle
 Never reopen or relabel an answered ask to bypass suppression.
 
 **Share asks are the one non-blocking kind** (maintainer direction 2026-12-16). For each deployed
-Journal post that has no free, official posting route, file one `Share: <post title>` ask, which
-holds ready text, the channel and the best time. The business-site product card's Blog Stewardship
+Journal post, file one `Share: <post title>` ask that covers every channel without a free posting
+route (an official connector, or Devantler Tech's own hosted MCP server); he posts those himself. It holds ready text, the channels and the best time. The business-site product card's Blog Stewardship
 task defines it. It blocks no work. Its `### If unanswered` names a close date. The every-run reply
 reconciliation below closes a share ask whose close date has passed, and records the post as not
 shared on its experiment issue.
