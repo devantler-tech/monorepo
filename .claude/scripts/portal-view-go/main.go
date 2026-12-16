@@ -56,7 +56,7 @@ flags:
   --client-id ID          the viewer client (env PORTAL_VIEW_CLIENT_ID, default business-portal-viewer)
   --portal URL            the portal's origin (env PORTAL_VIEW_PORTAL, default https://portal.devantler.tech)
   --issuer URL            the token issuer (env PORTAL_VIEW_ISSUER, default https://login.devantler.tech)
-  --out DIR               a new or empty private folder outside every checkout (default: the user cache)
+  --out DIR               a new private folder outside every checkout, created for this run (default: the user cache)
   --chrome PATH           the Chrome or Chromium executable (env PORTAL_VIEW_CHROME)
   --timeout DURATION      the limit for each route (default 60s)
 `)

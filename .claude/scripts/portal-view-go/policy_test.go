@@ -182,7 +182,11 @@ func TestPrepareOutDir(t *testing.T) {
 	if info, err := os.Stat(got); err != nil || info.Mode().Perm() != 0o700 {
 		t.Fatalf("mode %v, %v", info.Mode(), err)
 	}
-	// An existing empty folder is made private.
+	// Creating the folder reserves it: a second run cannot share it.
+	if _, _, err := prepareOutDir(fresh); err == nil {
+		t.Error("a folder another run holds was accepted")
+	}
+	// An existing folder is refused, even an empty one, and keeps its mode.
 	open := filepath.Join(base, "open")
 	if err := os.Mkdir(open, 0o755); err != nil {
 		t.Fatal(err)
@@ -190,10 +194,11 @@ func TestPrepareOutDir(t *testing.T) {
 	if err := os.Chmod(open, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if r, _, err := prepareOutDir(open); err != nil {
-		t.Errorf("an empty existing folder was refused: %v", err)
-	} else {
-		_ = r.Close()
+	if _, _, err := prepareOutDir(open); err == nil {
+		t.Error("an existing folder was accepted")
+	}
+	if info, err := os.Stat(open); err != nil || info.Mode().Perm() != 0o755 {
+		t.Errorf("a refused folder changed mode: %v, %v", info.Mode(), err)
 	}
 	// A refused folder, or a link's target, keeps its mode.
 	busy := filepath.Join(base, "busy")

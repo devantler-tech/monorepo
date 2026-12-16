@@ -108,11 +108,11 @@ func defaultOutDir(now time.Time) (string, error) {
 }
 
 // prepareOutDir creates the private output folder. Screenshots show internal
-// work, so the folder is owner-only and never inside a Git working tree. It
-// returns a handle on the folder, and every output is created through that
-// handle, so replacing a parent folder afterwards cannot redirect a file. An
-// existing folder is checked before anything changes it: a refused folder
-// keeps its mode.
+// work, so the folder is owner-only and never inside a Git working tree. The
+// folder must not exist yet: creating it reserves it for this run alone, and
+// the helper never changes a folder it did not create. It returns a handle on
+// the folder, and every output is created through that handle, so replacing
+// a parent folder afterwards cannot redirect a file.
 func prepareOutDir(dir string) (*os.Root, string, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
@@ -124,26 +124,31 @@ func prepareOutDir(dir string) (*os.Root, string, error) {
 	if err := os.MkdirAll(filepath.Dir(abs), 0o700); err != nil {
 		return nil, "", errors.New("cannot create the output folder")
 	}
-	if err := os.Mkdir(abs, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+	if err := os.Mkdir(abs, 0o700); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return nil, "", errors.New("the output folder already exists; name a new one, so each run has its own")
+		}
 		return nil, "", errors.New("cannot create the output folder")
 	}
-	// A link in the last place is refused; linked parents are resolved below.
-	if info, err := os.Lstat(abs); err != nil || !info.IsDir() {
-		return nil, "", errors.New("the output folder is not a directory")
+	// Past here the folder is this run's own and still empty: a refusal
+	// removes it again, and Remove cannot delete a folder with content.
+	refuse := func(msg string) (*os.Root, string, error) {
+		_ = os.Remove(abs)
+		return nil, "", errors.New(msg)
 	}
 	// Resolve links before opening, so a linked parent that points into a
 	// checkout is refused too.
 	real, err := filepath.EvalSymlinks(abs)
 	if err != nil || insideGitWorkTree(real) {
-		return nil, "", errors.New("the output folder resolves inside a Git working tree")
+		return refuse("the output folder resolves inside a Git working tree")
 	}
 	root, err := os.OpenRoot(real)
 	if err != nil {
-		return nil, "", errors.New("cannot open the output folder")
+		return refuse("cannot open the output folder")
 	}
 	if err := checkOutRoot(root); err != nil {
 		_ = root.Close()
-		return nil, "", err
+		return refuse(err.Error())
 	}
 	return root, real, nil
 }
