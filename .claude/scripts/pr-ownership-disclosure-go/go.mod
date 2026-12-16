@@ -1,6 +1,6 @@
 module github.com/devantler-tech/monorepo/pr-ownership-disclosure
 
-go 1.26.11
+go 1.26.12
 
 // test-inputs: .claude/agents/portfolio-surveyor.md .claude/guides/**
 // test-inputs: .claude/scripts/contract-text.sh .claude/scripts/go-helper-build.sh
