@@ -257,7 +257,10 @@ parse exits `2`, never an empty list. The other checks treat the lane like this:
   runs it left out. The stores are read once a report, in one kube context, and the safety workers
   take that fetch. Claude Code transcripts join the Claude figures and Codex transcripts the Codex
   figures, and the banner names `kagent-cluster: OBSERVED` with the runs per store, harness and
-  provider. When a store cannot be read, a report's `Harness:`, `Transcript:` or
+  provider. A run of kagent's native harness (`Harness: kagent-native`) leaves only its report, as
+  kagent keeps its turns: it is counted by that report alone, never as a missing transcript, and a
+  native report that names a transcript or a subagent is a form the miner does not know. When a
+  store cannot be read, a report's `Harness:`, `Transcript:` or
   `Subagent transcripts:` line has a form the miner does not know, or a run's subagent folder does
   not hold the number its report names, the banner names `kagent-cluster: UNKNOWN` with the reason
   and the run exits `2`: no figure counts the lane, and a zero there says nothing about it. The first
