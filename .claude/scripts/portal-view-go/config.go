@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -136,21 +137,57 @@ func prepareOutDir(dir string) (*os.Root, string, error) {
 		_ = os.Remove(abs)
 		return nil, "", errors.New(msg)
 	}
+	created, err := os.Lstat(abs)
+	if err != nil || !created.IsDir() {
+		return refuse("the output folder is not a directory")
+	}
 	// Resolve links before opening, so a linked parent that points into a
 	// checkout is refused too.
 	real, err := filepath.EvalSymlinks(abs)
 	if err != nil || insideGitWorkTree(real) {
 		return refuse("the output folder resolves inside a Git working tree")
 	}
+	// The checks above read paths. They hold for the folder that is opened
+	// only if no other user can change those paths in between.
+	if err := safeAncestry(real); err != nil {
+		return refuse(err.Error())
+	}
 	root, err := os.OpenRoot(real)
 	if err != nil {
 		return refuse("cannot open the output folder")
+	}
+	if opened, err := root.Stat("."); err != nil || !os.SameFile(created, opened) {
+		_ = root.Close()
+		return refuse("the output folder changed while it was prepared")
 	}
 	if err := checkOutRoot(root); err != nil {
 		_ = root.Close()
 		return refuse(err.Error())
 	}
 	return root, real, nil
+}
+
+// safeAncestry refuses a folder whose path another user could change. Every
+// folder above it must belong to this user or root and be writable by no one
+// else, unless its sticky bit stops others from moving entries they do not
+// own, as on /tmp.
+func safeAncestry(dir string) error {
+	for d := filepath.Dir(dir); ; d = filepath.Dir(d) {
+		info, err := os.Lstat(d)
+		if err != nil || !info.IsDir() {
+			return errors.New("cannot check the output folder's parents")
+		}
+		st, ok := info.Sys().(*syscall.Stat_t)
+		if !ok || (int(st.Uid) != os.Getuid() && st.Uid != 0) {
+			return errors.New("a parent of the output folder belongs to another user")
+		}
+		if info.Mode().Perm()&0o022 != 0 && info.Mode()&os.ModeSticky == 0 {
+			return errors.New("a parent of the output folder is writable by other users")
+		}
+		if filepath.Dir(d) == d {
+			return nil
+		}
+	}
 }
 
 // checkOutRoot requires the opened folder to be empty, then makes it

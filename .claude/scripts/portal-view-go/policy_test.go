@@ -182,6 +182,29 @@ func TestPrepareOutDir(t *testing.T) {
 	if info, err := os.Stat(got); err != nil || info.Mode().Perm() != 0o700 {
 		t.Fatalf("mode %v, %v", info.Mode(), err)
 	}
+	// A parent other users can change is refused, and the run's folder is
+	// removed again; a sticky parent, like /tmp, is fine.
+	shared := filepath.Join(base, "shared")
+	if err := os.Mkdir(shared, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(shared, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := prepareOutDir(filepath.Join(shared, "run")); err == nil {
+		t.Error("a folder under a parent writable by others was accepted")
+	}
+	if _, err := os.Lstat(filepath.Join(shared, "run")); !os.IsNotExist(err) {
+		t.Errorf("a refused run left its folder behind: %v", err)
+	}
+	if err := os.Chmod(shared, 0o777|os.ModeSticky); err != nil {
+		t.Fatal(err)
+	}
+	if r, _, err := prepareOutDir(filepath.Join(shared, "run")); err != nil {
+		t.Errorf("a folder under a sticky parent was refused: %v", err)
+	} else {
+		_ = r.Close()
+	}
 	// Creating the folder reserves it: a second run cannot share it.
 	if _, _, err := prepareOutDir(fresh); err == nil {
 		t.Error("a folder another run holds was accepted")
