@@ -655,7 +655,7 @@ kagent_fetch_runs() {
       return 1
     fi
     if [ "$kind" = N ] && { [ "$transcript" != none ] || [ "$subcount" != 0 ]; }; then
-      KAGENT_REASON="$store store, native-report-names-a-transcript"
+      KAGENT_REASON="$store store, native-report-names-a-transcript-or-subagent"
       return 1
     fi
     provider=unrecognised

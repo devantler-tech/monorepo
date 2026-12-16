@@ -14349,7 +14349,7 @@ for native in 'transcript-090000.jsonl completed 0' 'none completed 1'; do
   kreport agentic-engineer-claude-api kagent-native $native >"$E/runs_2026-12-07_report-090000.md"
   out=$(kagent_run efficiency); rc=$?
   check "kagent stores: a native report naming more than its report is UNKNOWN ($native)" "$out" \
-    "(agentic-engineer store, native-report-names-a-transcript)"
+    "(agentic-engineer store, native-report-names-a-transcript-or-subagent)"
   kexit "kagent stores: a native report naming more than its report exits 2 ($native)" 2 "$rc"
 done
 
