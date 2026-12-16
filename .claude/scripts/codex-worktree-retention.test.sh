@@ -501,6 +501,24 @@ git -C "$repo12" merge-base --is-ancestor "$dhead12" "$dref12" 2>/dev/null ||
 git -C "$repo12" rev-parse -q --verify "$lref12" >/dev/null || fail "12: no ref keeps the linked worktree's unpushed commit"
 [ -z "$(git -C "$repo12" for-each-ref 'refs/codex-archive/*/dirty' 'refs/codex-archive/*/gone')" ] ||
   fail '12: refs were made for folders without a linked worktree'
+# The archive holds them too, as a bundle that restores into a fresh clone of the remote, without
+# the repository the worktree belonged to.
+fresh12="${tmp}/fresh12"
+git clone -q "$remote" "$fresh12" || exit 2
+dbundle12=''
+while IFS= read -r b; do
+  if grep -qF " ${dref12}" <<<"$(git bundle list-heads "$b" 2>/dev/null)"; then dbundle12=$b; fi
+done < <(find "$restore12" -path '*/codex-archive-bundles/*.bundle' -print)
+if [ -z "$dbundle12" ]; then
+  fail "12: the archive holds no bundle of the detached worktree's commits"
+elif ! git -C "$fresh12" fetch -q "$dbundle12" "${dref12}:refs/restored" 2>/dev/null; then
+  fail '12: the bundle does not restore into a fresh clone of the remote'
+else
+  git -C "$fresh12" merge-base --is-ancestor "$dhead12" refs/restored 2>/dev/null ||
+    fail "12: the restored bundle lacks the detached worktree's unpushed commit"
+  [ "$(git -C "$fresh12" show refs/restored:staged-file 2>/dev/null)" = staged ] ||
+    fail "12: the restored bundle lacks the detached worktree's staged file"
+fi
 
 # A manifest row that cannot be written leaves the run UNKNOWN; the log names the archive.
 late12="${root12}/late"
@@ -514,6 +532,53 @@ if [ "$rc" -ne 2 ] || ! grep -qF "UNKNOWN: the manifest of ${day12} has no row f
   fail "12: an unwritten manifest row did not leave the run UNKNOWN with the archive named: $out"
 fi
 [ "$failures" -eq 0 ] && ok '12: folders holding work are archived, verified and removed after 3 idle days'
+
+# 13. Two runs at once (the hook's run and a manual or backstop one can always overlap) lose
+#     nothing: every folder that goes has an archive that holds its work, no temporary file is left,
+#     and a later run finishes what both kept.
+home13="${tmp}/home13"
+root13="${home13}/worktrees"
+arch13="${tmp}/archive13"
+repo13="${tmp}/repo13"
+mkdir -p "$root13" "$arch13" || exit 2
+git clone -q "$remote" "$repo13" && git -C "$repo13" remote set-url origin https://github.com/devantler-tech/fixture.git || exit 2
+run13() {
+  CODEX_WORKTREE_RETENTION_HOME="$home13" CODEX_WORKTREE_RETENTION_LSOF="${bin}/lsof" \
+    CODEX_WORKTREE_RETENTION_GH="${bin}/gh" CODEX_WORKTREE_RETENTION_ARCHIVE_DIR="$arch13" \
+    CODEX_WORKTREE_RETENTION_ARCHIVE_SAME_VOLUME=1 bash "$impl" apply 24h 2>&1
+}
+for i in 1 2 3 4 5 6; do
+  clone_into "${root13}/c${i}" && printf 'work %s\n' "$i" >"${root13}/c${i}/repo/work-${i}" || exit 2
+done
+for i in 1 2; do
+  mkdir -p "${root13}/w${i}" && git -C "$repo13" worktree add -q --detach "${root13}/w${i}/repo" main &&
+    printf 'work w%s\n' "$i" >"${root13}/w${i}/repo/work-w${i}" && git -C "${root13}/w${i}/repo" add "work-w${i}" || exit 2
+done
+age "$root13" && age "${repo13}/.git/worktrees"
+run13 >"${tmp}/run13a" &
+pa=$!
+run13 >"${tmp}/run13b" &
+pb=$!
+wait "$pa"
+wait "$pb"
+run13 >"${tmp}/run13c"
+rc=$?
+[ "$rc" -eq 0 ] || fail "13: the run after two overlapping ones exited ${rc}: $(cat "${tmp}/run13c")"
+[ -z "$(ls -A "$root13")" ] || fail "13: folders are left after the overlapping runs and one more: $(ls -A "$root13")"
+day13=$(find "$arch13" -mindepth 1 -maxdepth 1 -type d -print)
+[ -z "$(find "$arch13" -name '.*' -print)" ] || fail "13: a temporary archive file was left behind: $(find "$arch13" -name '.*')"
+restore13="${tmp}/restore13"
+for i in 1 2 3 4 5 6 w1 w2; do
+  case "$i" in w*) task="$i" file="${root13}/${i}/repo/work-${i}" ;; *) task="c${i}" file="${root13}/c${i}/repo/work-${i}" ;; esac
+  found=0
+  for f in "${day13}/${task}".*tar.zst "${day13}/${task}.tar.zst"; do
+    [ -f "$f" ] || continue
+    rm -rf "$restore13" && mkdir -p "$restore13" && zstd -dcq "$f" | tar -C "$restore13" -xf - 2>/dev/null &&
+      [ -f "${restore13}${file}" ] && found=1
+  done
+  [ "$found" -eq 1 ] || fail "13: no archive of ${task} holds its work"
+done
+[ "$failures" -eq 0 ] && ok '13: two runs at once lose nothing'
 
 tests_finished=1
 if [ "$failures" -gt 0 ]; then

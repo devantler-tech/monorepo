@@ -70,7 +70,8 @@
 # restore one without writing over a newer worktree. Each run writes its archive to a file only it
 # created and links it to its name once verified, so it never removes or replaces another run's
 # archive. A linked worktree's objects stay in its repository, so whatever it holds that no remote
-# has is kept there under refs/codex-archive/<date>/<task>/<name> before the folder goes. The
+# has is kept there under refs/codex-archive/<date>/<task>/<name>, and goes into the archive as a
+# git bundle that restores into a clone of the remote, before the folder goes. The
 # folder is removed only after the archive lists as many entries as were read, and after its age
 # and open files are read again; each day's manifest.tsv records every archive. The archive folder
 # must already exist (it is never created) and lie on another volume than the worktrees, since an
@@ -530,10 +531,14 @@ work that was not on a remote, or git could no longer read it, and nothing in it
 state had changed for at least 3 days. `manifest.tsv` has one row per folder: the folder, the
 archive, the paths archived, the size in KiB, the result, the time and the refs below.
 
-A linked worktree's objects live in its repository, not in the archive. So what it held that no
-remote has (its commits, and its staged and unstaged changes) stays in that repository as one
-commit, under `refs/codex-archive/<date>/<task>/<name>`, where garbage collection cannot remove
-it. Delete that ref once the work is restored or no longer wanted.
+A linked worktree's objects live in its repository, not in the folder. So what it held that no
+remote has (its commits, and its staged and unstaged changes, as one commit) is saved twice:
+
+- in that repository, under `refs/codex-archive/<date>/<task>/<name>`, where garbage collection
+  cannot remove it. Delete that ref once the work is restored or no longer wanted;
+- in the archive, as a git bundle under `.../codex-archive-bundles/<n>-<name>.bundle`, which needs
+  only a clone of the remote: `git bundle list-heads <bundle>` names the ref, and
+  `git -C <clone> fetch <bundle> '<ref>:<ref>'` brings the commit back.
 
 Restore into an empty folder first, never straight over `/` (the archive stores absolute paths
 without the leading `/`):
@@ -556,28 +561,41 @@ EOF
   ARCHIVE_DAY=$day
 }
 
-# keep_commits <task> keeps, in its repository, what each linked worktree of <task> holds that no
-# remote has: its commits, and its staged and unstaged changes, as one commit under
-# refs/codex-archive/<UTC date>/<task>/<registration name>. Those objects live in the repository,
-# not in the archive, and once the registration is pruned nothing else would stop git's garbage
-# collection from deleting them, after which the archive could no longer be restored. It writes the
-# refs it made to $work/keep-refs and fails when one could not be made.
+# keep_commits <task> saves what each linked worktree of <task> holds that no remote has (its
+# commits, and its staged and unstaged changes, as one commit), because those objects live in the
+# worktree's repository and not in the folder. It saves them twice: under
+# refs/codex-archive/<UTC date>/<task>/<registration name> in that repository, where git's garbage
+# collection cannot remove them once the registration is pruned, and as a git bundle in
+# $work/codex-archive-bundles, which goes into the archive and restores into any clone of the
+# remote without that repository. It writes the refs to $work/keep-refs and fails when one could
+# not be saved. It changes no worktree's index: `git stash create` works on a copy. A ref an
+# attempt made stays if the attempt then fails; it only keeps objects alive.
 keep_commits() {
-  local d=$1 c a keep ahead ref old
+  local d=$1 c a keep ahead ref old when bundle heads n=0
   : > "$work/keep-refs" || return 1
+  rm -rf -- "$work/codex-archive-bundles" && mkdir -- "$work/codex-archive-bundles" || return 1
   while IFS= read -r -d '' c && IFS= read -r -d '' a; do
     # Only registrations archived with the folder (one inside another is archived with it).
     grep -qxF -- "$a" <(sed '1d' "$work/archive-paths") || continue
     git --git-dir="$a" rev-parse -q --verify HEAD > /dev/null 2>&1 || return 1
-    # `git stash create` makes the commit of the changes without touching the stash list. When
-    # there are none it prints nothing, and older git (Apple's among them) also exits 1, so an
-    # empty answer counts only once a diff against HEAD confirms there is nothing to keep but HEAD.
-    keep=$(git -C "$c" stash create < /dev/null 2> /dev/null) || keep=''
-    if [ -z "$keep" ]; then
-      git --no-optional-locks -C "$c" diff --quiet HEAD < /dev/null > /dev/null 2>&1 || return 1
-      keep=$(git --git-dir="$a" rev-parse --verify HEAD 2> /dev/null) || return 1
+    keep=''
+    if [ -e "$a/index" ]; then
+      cp -p -- "$a/index" "$work/index.copy" || return 1
+      # `git stash create` makes the commit of the changes without touching the stash list. Dated
+      # like HEAD, the same state always gives the same commit, so a second attempt finds its ref.
+      # When there are no changes it prints nothing, and older git (Apple's among them) also exits
+      # 1, so an empty answer counts only once a diff against HEAD confirms there is nothing to
+      # keep but HEAD.
+      when=$(git --git-dir="$a" log -1 --format=%cd --date=raw HEAD 2> /dev/null) || return 1
+      keep=$(GIT_INDEX_FILE="$work/index.copy" GIT_AUTHOR_DATE="$when" GIT_COMMITTER_DATE="$when" \
+        git -C "$c" stash create < /dev/null 2> /dev/null) || keep=''
+      if [ -z "$keep" ]; then
+        GIT_INDEX_FILE="$work/index.copy" git --no-optional-locks -C "$c" diff --quiet HEAD \
+          < /dev/null > /dev/null 2>&1 || return 1
+      fi
     fi
-    ahead=$(git --git-dir="$a" rev-list -n 1 "$keep" --not --remotes 2>/dev/null) || return 1
+    [ -n "$keep" ] || keep=$(git --git-dir="$a" rev-parse --verify HEAD 2> /dev/null) || return 1
+    ahead=$(git --git-dir="$a" rev-list -n 1 "$keep" --not --remotes 2> /dev/null) || return 1
     [ -n "$ahead" ] || continue
     ref="refs/codex-archive/${ARCHIVE_DAY##*/}/${d##*/}/${a##*/}"
     git check-ref-format "$ref" || return 1
@@ -586,6 +604,13 @@ keep_commits() {
       [ "$old" = "$keep" ] || return 1
     fi
     printf '%s\n' "$ref" >> "$work/keep-refs" || return 1
+    # A bundle names its commits by a ref, never by a bare commit; it holds only what no
+    # remote-tracking branch has, so it restores into a fresh clone of the remote.
+    n=$((n + 1))
+    bundle="$work/codex-archive-bundles/${n}-${a##*/}.bundle"
+    git --git-dir="$a" bundle create "$bundle" "$ref" --not --remotes < /dev/null > /dev/null 2>&1 || return 1
+    heads=$(git bundle list-heads "$bundle" 2> /dev/null) || return 1
+    grep -qxF -- "${keep} ${ref}" <<< "$heads" || return 1
   done < "$work/linked.nul"
 }
 
@@ -603,7 +628,7 @@ manifest_row() {
 # archive_folder <task> <why> archives a folder that is kept only because it holds work (<why>),
 # verifies the archive, and removes the folder; or keeps it and says why.
 archive_folder() {
-  local d=$1 why=$2 blocker rc=0 rc2=0 kb name arc tmp refs n_src n_arc a result
+  local d=$1 why=$2 blocker rc=0 rc2=0 kb name arc tmp refs bundles n_src n_arc a result
   local -a paths=()
   blocker=$(archive_check "$d") || rc=$?
   if [ "$rc" -ne 0 ]; then
@@ -634,6 +659,15 @@ archive_folder() {
   fi
   while IFS= read -r a; do paths+=("$a"); done < "$work/archive-paths"
   name=${d##*/}
+  # Save the linked worktrees' local commits first, so that their bundles go into the archive.
+  if ! keep_commits "$d"; then
+    log "UNKNOWN: the local commits of a linked worktree in ${d} could not be saved; kept"
+    unknown=$((unknown + 1))
+    return 0
+  fi
+  refs=$(paste -s -d ';' "$work/keep-refs")
+  bundles=''
+  [ ! -s "$work/keep-refs" ] || bundles=$work/codex-archive-bundles
   # Each run writes to a file only it created, so a failure here never removes another run's
   # archive; it is published under a new name only once verified.
   tmp=$(mktemp "${ARCHIVE_DAY}/.${name}.XXXXXX" 2>/dev/null) || {
@@ -642,11 +676,14 @@ archive_folder() {
     return 0
   }
   # tar stores the paths without their leading slash; RESTORE.md restores them into an empty folder.
-  for a in "${paths[@]}"; do printf '%s\n' "${a#/}"; done > "$work/archive-list"
+  {
+    for a in "${paths[@]}"; do printf '%s\n' "${a#/}"; done
+    [ -z "$bundles" ] || printf '%s\n' "${bundles#/}"
+  } > "$work/archive-list"
   result=''
   if ! (umask 077 && cd / && tar -cf - -T "$work/archive-list" | "$ZSTD" -q -f -o "$tmp") > /dev/null 2>&1; then
     result='archive failed'
-  elif ! n_src=$(find "${paths[@]}" -print 2>/dev/null | wc -l | tr -d ' '); then
+  elif ! n_src=$(find "${paths[@]}" ${bundles:+"$bundles"} -print 2>/dev/null | wc -l | tr -d ' '); then
     result='the archived paths could not be counted'
   elif ! n_arc=$("$ZSTD" -dcq -- "$tmp" 2>/dev/null | tar -tf - 2>/dev/null | wc -l | tr -d ' '); then
     result='the archive could not be read back'
@@ -683,13 +720,6 @@ archive_folder() {
     kept_work=$((kept_work + 1))
     return 0
   fi
-  if ! keep_commits "$d"; then
-    rm -f -- "$tmp"
-    log "UNKNOWN: the local commits of a linked worktree in ${d} could not be kept in its repository; kept"
-    unknown=$((unknown + 1))
-    return 0
-  fi
-  refs=$(paste -s -d ';' "$work/keep-refs")
   # A hard link never replaces an existing file, so no other archive is overwritten.
   arc="${ARCHIVE_DAY}/${name}.tar.zst"
   if ! ln -- "$tmp" "$arc" 2>/dev/null; then

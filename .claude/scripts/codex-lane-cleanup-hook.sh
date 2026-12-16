@@ -57,8 +57,11 @@ lock_owner_alive() {
 
 # take_lock <lock dir> succeeds when this invocation now holds the lock. A lock left by a clean-up
 # that died is replaced only under a second, short-lived guard, and only after checking again under
-# it, so two turns that both find it stale cannot both replace it, and neither removes a lock the
-# other has just taken.
+# it. The lock only limits load: shell tools have no atomic "remove if still stale", so a rare
+# interleaving around a dead turn's guard can still start a second clean-up. That is harmless:
+# codex-worktree-retention.sh is safe when runs overlap (each archives to a file only it owns, and
+# re-reads everything before it removes), as it must be anyway, since a manual or backstop run can
+# overlap the hook's at any time.
 take_lock() {
   local lock=$1 guard=$1.takeover got=1
   mkdir "$lock" 2>/dev/null && return 0
