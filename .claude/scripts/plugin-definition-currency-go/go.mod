@@ -1,6 +1,6 @@
 module github.com/devantler-tech/monorepo/plugin-definition-currency
 
-go 1.26.11
+go 1.26.12
 
 // test-inputs: .claude/guides/** .claude/loaders/portable-agentic-engineer.md
 // test-inputs: .claude/scripts/contract-text.sh .claude/scripts/go-helper-build.sh
