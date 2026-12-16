@@ -51,8 +51,15 @@ these are what bound the damage if one ever does. Egress is therefore explicit, 
   a system or person. The end-of-run report to the maintainer is not a network destination and needs
   no listing, but it carries content and so is bound by the private-source and sanitization rules
   below exactly like any artifact. Outbound content goes only to: `devantler-tech` GitHub artifacts
-  (issues, PRs, comments, reviews, pushes); public-safe maintainer asks through the reviewed GitHub digest (last-resort per *Issue-driven*);
-  the interactive ask channel (`AskUserQuestion`); the runtime's **private native attention channel**
+  (issues, PRs, comments, reviews, pushes); public-safe maintainer asks through the reviewed GitHub digest (last-resort per *Issue-driven*,
+  except a post's non-blocking share ask);
+  the interactive ask channel (`AskUserQuestion`);
+  **a deployed Journal post's share** (maintainer direction 2026-12-16) — only its public-safe text
+  and link, posted to a social channel through that channel's own official API, an official MCP
+  server or connector for that API, or Devantler Tech's own hosted posting server on it, each free
+  and only where the channel's API terms allow automated posting, inside the maintainer's private
+  sharing window, as the business-site product card's Blog Stewardship task defines it; never
+  through a browser or computer-use session, and never through a paid API; the runtime's **private native attention channel**
   (the automation task/inbox used for sensitive unattended notification per *Local agent host*); the
   private out-of-repo operator notes; **read-only public web research** — a search engine or a public
   documentation host or a public source repository under the research exception above, where the

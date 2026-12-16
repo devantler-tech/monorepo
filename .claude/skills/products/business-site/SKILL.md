@@ -64,24 +64,28 @@ material refreshes. Validate with the Node 24 root application build before any 
   after a material-refresh PR has merged and deployed; **`last_blog_stewardship` is the later of actual
   publish/refresh dates** and never advances for a draft, open PR, failed deployment, or review-only
   work.
-  **Share every deployed post, channel by channel** (maintainer direction 2026-12-16).
-  - **Channels with a free posting route the deployment holds:** an official MCP server or
-    connector, or Devantler Tech's own hosted MCP server for that channel (monorepo#5492), which is
-    built only where the channel's API terms allow automated posting. Post it yourself, only inside the maintainer's sharing window, kept in private memory. While the window
-    is closed, record "share pending: <channel>" on the experiment issue. The first run inside the
-    window that sees it posts the share and records "shared: <channel>, <link>", which ends it.
-    A channel still pending 7 days after deployment, or one whose window cannot be read, joins the
-    channels below.
+  **Share every newly deployed post, channel by channel** (maintainer direction 2026-12-16). A
+  material refresh of a post already shared gets no new share.
+  - **Channels with a posting route the egress guide lists:** the channel's own official API, an
+    official MCP server or connector for that API, or Devantler Tech's own hosted posting server on
+    it (monorepo#5492), each free and only where the channel's API terms allow automated posting.
+    Never post through a browser or computer-use session. At deployment, record
+    `share pending: <channel>` on the experiment issue. Post only inside the maintainer's sharing
+    window, kept in private memory; a run that cannot read the window does not post. A run inside the
+    window re-reads the experiment issue, posts each channel still pending, and at once records
+    `shared: <channel>, <link>`, which ends it. A channel still pending 7 days after deployment is
+    recorded as `not shared: <channel>`; it never becomes a share ask.
   - **Channels without such a route (today: LinkedIn and X):** the maintainer posts these himself.
-    File one public-safe `maintainer-ask` titled "Share: <post title>", covering every such channel,
-    for the daily digest to deliver to him:
+    At deployment, file one public-safe `maintainer-ask` titled `Share: <post title>`, covering every
+    such channel, for the daily digest to deliver to him:
     - `### Question`: whether he will post it on those channels, with the post's link.
     - `### Options`: post on all of them as drafted, post on some, or skip.
-    - `### Recommendation`: ready text for each channel, and the channel, day and time that should
-      reach the most readers.
+    - `### Recommendation`: ready text for each channel, with any `@handle` in backticks so GitHub
+      notifies no one, and a suggested day and time inside his sharing window that should reach the
+      most readers. Never state the window itself; a runtime that cannot read it suggests no time.
     - `### If unanswered`: the close date, 7 days after filing. The digest lists an open, unanswered
       ask again every day, so a share ask must not linger. On that date, close the ask and record
-      the post as not shared on those channels.
+      `not shared: <channels>` on the experiment issue.
 
     When he answers, record on the experiment issue where he posted, and close the ask.
 
@@ -89,6 +93,7 @@ material refreshes. Validate with the Node 24 root application build before any 
   monorepo#5483 finds an official integration. At the experiment's follow-up, read the reception:
   referrers such as linkedin.com and t.co, stars, and Umami once readable. Record on the experiment
   issue what worked and what did not, and use it for the next post and its share.
+
   Choose a worthwhile evidence-backed story, never filler. For shipped work use problem/context → why
   it matters → what Devantler Tech built or learned → verified outcome/trade-offs → clear next step.
   For a current initiative use problem → why now → current status, clearly separate shipped from
