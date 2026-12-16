@@ -696,12 +696,18 @@ archive_folder() {
     [ -z "$bundles" ] || printf '%s\n' "${bundles#/}"
   } > "$work/archive-list"
   result=''
-  if ! (umask 077 && cd / && tar -cf - -T "$work/archive-list" | "$ZSTD" -q -f -o "$tmp") > /dev/null 2>&1; then
+  if ! (umask 077 && cd / && tar -cf - -T "$work/archive-list" | "$ZSTD" -q -f -o "$tmp") < /dev/null > /dev/null 2>&1; then
     result='archive failed'
   elif ! n_src=$(find "${paths[@]}" ${bundles:+"$bundles"} -print 2>/dev/null | wc -l | tr -d ' '); then
     result='the archived paths could not be counted'
-  elif ! n_arc=$("$ZSTD" -dcq -- "$tmp" 2>/dev/null | tar -tf - 2>/dev/null | wc -l | tr -d ' '); then
-    result='the archive could not be read back'
+  elif ! "$ZSTD" -tq -- "$tmp" < /dev/null > /dev/null 2>&1; then
+    result='the archive failed its integrity test'
+  # tar may stop at the end-of-archive marker before the padding after it, so cat reads the rest:
+  # zstd must never die of a closed pipe, which would fail a good archive.
+  elif ! "$ZSTD" -dcq -- "$tmp" < /dev/null 2> /dev/null | { tar -tf - 2> /dev/null && cat > /dev/null; } > "$work/archive-listing"; then
+    result="the archive could not be read back (zstd, tar: ${PIPESTATUS[*]})"
+  elif ! n_arc=$(wc -l < "$work/archive-listing" | tr -d ' '); then
+    result='the archive listing could not be counted'
   elif [ "$n_src" != "$n_arc" ] || [ "$n_arc" -eq 0 ]; then
     result="the archive lists ${n_arc} entries, not ${n_src}"
   fi

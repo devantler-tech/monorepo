@@ -423,13 +423,15 @@ if [ "$rc" -ne 2 ] || [ ! -d "$dirty12" ] || ! grep -qF 'on the same volume as t
 fi
 
 # An archive that cannot be read back keeps the folder and leaves no archive behind.
-# A zstd that writes, and reads back, something that is not an archive.
+# A zstd that writes, and reads back, something that is not an archive. Its integrity test reads
+# standard input, as no real one does, so a call that leaves the folder list there loses it; it
+# passes, or fails when $bin/zstd-t-fail exists.
 cat >"${bin}/bad-zstd" <<'EOF'
 #!/bin/sh
 out='' dec=0 last=''
 for a in "$@"; do last=$a; done
 while [ $# -gt 0 ]; do
-  case "$1" in -o) out=$2 ;; -d*) dec=1 ;; esac
+  case "$1" in -o) out=$2 ;; -d*) dec=1 ;; -t*) cat >/dev/null; [ ! -e "${0%/*}/zstd-t-fail" ]; exit ;; esac
   shift
 done
 if [ "$dec" = 1 ]; then cat -- "$last"; exit 0; fi
@@ -440,10 +442,20 @@ chmod +x "${bin}/bad-zstd"
 out=$(run12 env CODEX_WORKTREE_RETENTION_ZSTD="${bin}/bad-zstd" bash "$impl" apply 24h)
 rc=$?
 if [ "$rc" -ne 2 ] || [ ! -d "$dirty12" ] ||
-  ! grep -qF "${dirty12} holds work (uncommitted changes) and was not archived" <<<"$out"; then
+  ! grep -qF "${dirty12} holds work (uncommitted changes) and was not archived: the archive could not be read back" <<<"$out"; then
   fail "12: an unreadable archive did not keep the folder as UNKNOWN: $out"
 fi
 [ -z "$(find "$arch12" -name '*.tar.zst' -print)" ] || fail '12: an unverified archive was left behind'
+: >"${bin}/zstd-t-fail" || exit 2
+out=$(run12 env CODEX_WORKTREE_RETENTION_ZSTD="${bin}/bad-zstd" bash "$impl" apply 24h)
+rc=$?
+rm -f "${bin}/zstd-t-fail"
+if [ "$rc" -ne 2 ] || [ ! -d "$dirty12" ] ||
+  ! grep -qF "${dirty12} holds work (uncommitted changes) and was not archived: the archive failed its integrity test" <<<"$out"; then
+  fail "12: an archive that failed its integrity test did not keep the folder as UNKNOWN: $out"
+fi
+grep -qF 'examined=8 ' <<<"$out" || fail "12: a failed archive check stopped the run: $out"
+[ -z "$(find "$arch12" -name '*.tar.zst' -print)" ] || fail '12: an archive that failed its integrity test was left behind'
 
 # An archive another run already published under a folder's name is neither replaced nor removed.
 day12="${arch12}/$(date -u +%Y-%m-%d)"
