@@ -23,7 +23,7 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 SUT="$SCRIPT_DIR/worktree-inventory-merged-check.sh"
 INVENTORY="$SCRIPT_DIR/worktree-submodule-inventory.sh"
 
-# shellcheck source=worktree-inventory-test-lib.shlib
+# shellcheck source-path=SCRIPTDIR source=worktree-inventory-test-lib.shlib
 . "$SCRIPT_DIR/worktree-inventory-test-lib.shlib" || exit 1
 
 TMP=$(mktemp -d)
@@ -93,8 +93,10 @@ entry() { # worktree class [unpushed] [local_only] [path]
 }
 # seal <file> -> appends the closing line the inventory would print for those rows.
 seal() {
-  awk -F'\t' '$1 == "ENTRY" { e++; if ($4 == "unpushed") u++; if ($4 == "local-only") l++ }
-    END { printf "CHECKED\tworktrees=1\tentries=%d\tunpushed=%d\tlocal_only=%d\tbelow_min_idle=0\tunreadable=0\n", e, u, l }' "$1" >>"$1"
+  local footer
+  footer=$(awk -F'\t' '$1 == "ENTRY" { e++; if ($4 == "unpushed") u++; if ($4 == "local-only") l++ }
+    END { printf "CHECKED\tworktrees=1\tentries=%d\tunpushed=%d\tlocal_only=%d\tbelow_min_idle=0\tunreadable=0\n", e, u, l }' "$1") || return
+  printf '%s\n' "$footer" >>"$1"
 }
 
 run() { # stdin -> OUT, RC
@@ -254,7 +256,7 @@ check 'every entry answered: exit 0' rc_is 0
 check 'the comparison names this commit and the head that merged' \
   grep -q "^devantler-tech/ksail cmp-$(sha_of w-anc)-$H1 github.com " "$CALLS"
 check 'no comparison is made for a pull request that could not prove it' eval \
-  '! grep -q "cmp-$(sha_of w-anc-stacked)-\|cmp-$(sha_of w-anc-fork)-\|cmp-$(sha_of w-anc-open)-" "$CALLS"'
+  "! grep -q \"cmp-\$(sha_of w-anc-stacked)-\\|cmp-\$(sha_of w-anc-fork)-\\|cmp-\$(sha_of w-anc-open)-\" \"\$CALLS\""
 check 'the closing line counts them apart from merged' out_has $'^CHECKED\tmerged=0\tmerged_ancestor=3\tgithub_bot=0\tmerged_other_base=0\topen=0\tclosed=0\tother_head=4\t'
 anc_unknown() { # name worktree
   { entry "$2" unpushed; } >"$TMP/in"
@@ -269,7 +271,7 @@ anc_unknown 'an answer whose merge base is another commit but claims no divergen
 anc_unknown 'identical is never proof: the head that merged cannot be this commit' w-anc-ident
 anc_unknown 'an unreadable comparison beside one that says no is UNKNOWN, not other-head' w-anc-unsure
 anc_unknown 'a head that is not a commit id is never put in a request' w-anc-badhead
-check 'and no comparison was sent for it' eval '! grep -q " cmp-" "$CALLS"'
+check 'and no comparison was sent for it' eval "! grep -q \" cmp-\" \"\$CALLS\""
 printf '{"status":"ahead","behind_by":0}\n' >"$FIX/cmp-$(sha_of w-anc-fail)-$H1.json"
 anc_unknown 'an answer with no merge base' w-anc-fail
 printf '{"message":"Not Found"}\n' >"$FIX/cmp-$(sha_of w-anc-fail)-$H1.json"
@@ -362,12 +364,12 @@ expect "a person's commit below the bot's keeps the entry unsettled" w-bot-mixed
 expect 'a range too long to walk is not settled on a guess' w-bot-long 'no-pr pr=- other_local=0'
 check 'every entry answered: exit 0' rc_is 0
 check 'the commit below was asked about' grep -q "^devantler-tech/ksail $(parent_of w-bot-range) " "$CALLS"
-check 'the long range was not walked' eval '[ "$(grep -c "^devantler-tech/ksail " "$CALLS")" = 5 ]'
+check 'the long range was not walked' eval "[ \"\$(grep -c \"^devantler-tech/ksail \" \"\$CALLS\")\" = 5 ]"
 { entry w-bot-rfail unpushed 2 2; } >"$TMP/in"
 seal "$TMP/in"
 run <"$TMP/in"
 check 'a commit below that cannot be read is UNKNOWN, never github-bot' eval \
-  '[ "$RC" = 2 ] && out_has "^UNKNOWN	w-bot-rfail	sub	the pull request lookup failed$" && [ -z "$(verdict_of w-bot-rfail)" ]'
+  "[ \"\$RC\" = 2 ] && out_has \"^UNKNOWN	w-bot-rfail	sub	the pull request lookup failed\$\" && [ -z \"\$(verdict_of w-bot-rfail)\" ]"
 
 echo '== never queried'
 {
@@ -613,7 +615,7 @@ tip_is 'a branch tip whose pull request merged is merged' "$side" 'merged kind=b
 tip_is 'a tag GitHub holds at that commit is pushed-ref' "$tagged" 'pushed-ref kind=ref pr=-'
 tip_is 'a commit only this machine has is not-on-github' "$lost" 'not-on-github kind=reflog pr=-'
 tip_is 'a stash is reported, never looked up' "$stashed" 'stash kind=stash pr=-'
-check 'the stash never reached GitHub' eval '! grep -q "$stashed" "$CALLS"'
+check 'the stash never reached GitHub' eval "! grep -q \"\$stashed\" \"\$CALLS\""
 check 'the entry row still says its HEAD was not looked up' out_has '^MERGE-CHECK	wt	sub	not-checked	'
 check 'the closing line totals the tips' out_has '	tips=4	tips_merged=1	tips_merged_ancestor=0	tips_github_bot=0	tips_pushed_ref=1	tips_unsettled=2	tips_other_classes=0$'
 check 'and exits 0' rc_is 0
@@ -641,14 +643,14 @@ tips_run
 tip_is 'a tag GitHub does not have falls back to the commit lookup' "$tagged" 'open kind=ref pr=42'
 rm -f "$FIX/ref-v1.json"
 tips_run
-check 'a failed ref lookup is UNKNOWN, never pushed-ref' eval '[ -z "$(tip_of "$tagged")" ] && grep -q "^UNKNOWN	wt	sub	the ref lookup failed" <<<"$OUT" && [ "$RC" = 2 ]'
+check 'a failed ref lookup is UNKNOWN, never pushed-ref' eval "[ -z \"\$(tip_of \"\$tagged\")\" ] && grep -q \"^UNKNOWN	wt	sub	the ref lookup failed\" <<<\"\$OUT\" && [ \"\$RC\" = 2 ]"
 printf '{"data":{"repository":{}},"errors":[{"message":"x"}]}\n' >"$FIX/ref-v1.json"
 tips_run
-check 'a ref answer carrying errors is UNKNOWN' eval '[ -z "$(tip_of "$tagged")" ] && [ "$RC" = 2 ]'
+check 'a ref answer carrying errors is UNKNOWN' eval "[ -z \"\$(tip_of \"\$tagged\")\" ] && [ \"\$RC\" = 2 ]"
 ref_fix "{\"target\":{\"oid\":\"$tagged\"}}"
 rm -f "$FIX/$lost.json"
 tips_run
-check 'a failed commit lookup for a tip is UNKNOWN' eval '[ -z "$(tip_of "$lost")" ] && grep -q "^UNKNOWN	wt	sub	the pull request lookup failed for a commit held away" <<<"$OUT" && [ "$RC" = 2 ]'
+check 'a failed commit lookup for a tip is UNKNOWN' eval "[ -z \"\$(tip_of \"\$lost\")\" ] && grep -q \"^UNKNOWN	wt	sub	the pull request lookup failed for a commit held away\" <<<\"\$OUT\" && [ \"\$RC\" = 2 ]"
 commit_fix "$lost" null
 
 tips_bad() { # name sed-expression expected-stderr
@@ -663,41 +665,41 @@ tips_bad 'a TIP row with an unknown kind is malformed' 's/kind=reflog/kind=surpr
 tips_bad 'a TIP row with a short commit is malformed' "s/tip=$lost/tip=abc123/" 'malformed'
 { grep -v '^TIP' "$TMP/tips.in" | sed 's/	tips=4$/	tips=0/'; } >"$TMP/tips.bad"
 tips_run "$TMP/tips.bad"
-check 'an entry holding such commits but naming none is incomplete' eval '[ "$RC" = 2 ] && grep -q "names none of them" "$TMP/err"'
+check 'an entry holding such commits but naming none is incomplete' eval "[ \"\$RC\" = 2 ] && grep -q \"names none of them\" \"\$TMP/err\""
 sed "s/\(tip=$side.*\)commits=1/\1commits=5/" "$TMP/tips.in" >"$TMP/tips.bad"
 tips_run "$TMP/tips.bad"
-check 'a tip whose commit count no longer matches is UNKNOWN' eval '[ -z "$(tip_of "$side")" ] && grep -q "changed since the inventory" <<<"$OUT" && [ "$RC" = 2 ]'
+check 'a tip whose commit count no longer matches is UNKNOWN' eval "[ -z \"\$(tip_of \"\$side\")\" ] && grep -q \"changed since the inventory\" <<<\"\$OUT\" && [ \"\$RC\" = 2 ]"
 # A TIP row before any entry describes nothing.
 {
   grep '^TIP' "$TMP/tips.in" | head -n 1
   cat "$TMP/tips.in"
 } | sed 's/	tips=4$/	tips=5/' >"$TMP/tips.bad"
 tips_run "$TMP/tips.bad"
-check 'a TIP row before any entry is malformed' eval '[ "$RC" = 2 ] && grep -q "malformed" "$TMP/err"'
+check 'a TIP row before any entry is malformed' eval "[ \"\$RC\" = 2 ] && grep -q \"malformed\" \"\$TMP/err\""
 # Tips of an entry in another class are counted, not looked up.
 echo edit >"$ts/f.new"
 bash "$INVENTORY" "$T" --tips >"$TMP/tips.other"
 tips_run "$TMP/tips.other"
-check 'tips of an untracked entry are counted, not looked up' eval 'grep -q "	tips=4	tips_merged=0	tips_merged_ancestor=0	tips_github_bot=0	tips_pushed_ref=0	tips_unsettled=0	tips_other_classes=4$" <<<"$OUT" && [ ! -s "$CALLS" ] && [ "$RC" = 0 ]'
+check 'tips of an untracked entry are counted, not looked up' eval "grep -q \"	tips=4	tips_merged=0	tips_merged_ancestor=0	tips_github_bot=0	tips_pushed_ref=0	tips_unsettled=0	tips_other_classes=4\$\" <<<\"\$OUT\" && [ ! -s \"\$CALLS\" ] && [ \"\$RC\" = 0 ]"
 rm -f "$ts/f.new"
 # One of the entry's OWN worktrees, holding no file of its own, is not a change (monorepo#4085).
 g -C "$ts" worktree add -q --detach "$ts/.claude/worktrees/w" origin/main
 bash "$INVENTORY" "$T" --tips >"$TMP/tips.own"
 tips_run "$TMP/tips.own"
-check 'an own worktree holding no file leaves the entry checked' eval 'grep -q "^MERGE-CHECK	wt	sub	not-checked	" <<<"$OUT" && ! grep -q "^UNKNOWN" <<<"$OUT" && grep -q "	tips=4	tips_merged=1	" <<<"$OUT" && [ "$RC" = 0 ]'
+check 'an own worktree holding no file leaves the entry checked' eval "grep -q \"^MERGE-CHECK	wt	sub	not-checked	\" <<<\"\$OUT\" && ! grep -q \"^UNKNOWN\" <<<\"\$OUT\" && grep -q \"	tips=4	tips_merged=1	\" <<<\"\$OUT\" && [ \"\$RC\" = 0 ]"
 echo new >"$ts/.claude/worktrees/w/new.txt"
 tips_run "$TMP/tips.own"
-check 'a file added to an own worktree since the inventory is UNKNOWN' eval 'grep -q "^UNKNOWN	wt	sub	it changed since the inventory" <<<"$OUT" && [ "$RC" = 2 ]'
+check 'a file added to an own worktree since the inventory is UNKNOWN' eval "grep -q \"^UNKNOWN	wt	sub	it changed since the inventory\" <<<\"\$OUT\" && [ \"\$RC\" = 2 ]"
 rm -f "$ts/.claude/worktrees/w/new.txt"
 echo edit >"$ts/.claude/worktrees/w/f"
 tips_run "$TMP/tips.own"
-check 'a file edited in an own worktree since the inventory is UNKNOWN' eval 'grep -q "^UNKNOWN	wt	sub	it changed since the inventory" <<<"$OUT" && [ "$RC" = 2 ]'
+check 'a file edited in an own worktree since the inventory is UNKNOWN' eval "grep -q \"^UNKNOWN	wt	sub	it changed since the inventory\" <<<\"\$OUT\" && [ \"\$RC\" = 2 ]"
 g -C "$ts" worktree remove --force "$ts/.claude/worktrees/w"
 # Another repository in the same place is a change, however clean it is.
 g clone -q "$TMP/remote.git" "$TMP/tips-foreign"
 g -C "$TMP/tips-foreign" worktree add -q --detach "$ts/.claude/worktrees/w"
 tips_run "$TMP/tips.own"
-check 'another repository where the own worktree stood is UNKNOWN' eval 'grep -q "^UNKNOWN	wt	sub	it changed since the inventory" <<<"$OUT" && [ "$RC" = 2 ]'
+check 'another repository where the own worktree stood is UNKNOWN' eval "grep -q \"^UNKNOWN	wt	sub	it changed since the inventory\" <<<\"\$OUT\" && [ \"\$RC\" = 2 ]"
 g -C "$TMP/tips-foreign" worktree remove --force "$ts/.claude/worktrees/w"
 rm -rf "$ts/.claude"
 
@@ -847,7 +849,7 @@ seal "$TMP/content.in"
 before=$(objects_of)
 c_run "$TMP/content.in" "$REF"
 after=$(objects_of)
-check 'the fixture inventory lists the eight compared entries' eval '[ "$(grep -c "^ENTRY" "$TMP/content.in")" = 8 ]'
+check 'the fixture inventory lists the eight compared entries' eval "[ \"\$(grep -c \"^ENTRY\" \"\$TMP/content.in\")\" = 8 ]"
 content_is 'the sum of two commits merged as one is same-change' c-same "same-change commit=$(c_sha c-same) base=$ref_base same_as=$same_as"
 content_is 'a change the default branch later built on is same-change' c-moved "same-change commit=$(c_sha c-moved) base=$ref_base same_as=$moved_as"
 content_is 'a change the default branch never got differs' c-differs "differs commit=$(c_sha c-differs) base=$ref_base same_as=-"
@@ -856,11 +858,11 @@ content_is 'a commit that leaves the files as they were is no-change' c-empty "n
 content_is 'a commit the default branch contains is reached' c-reached "reached commit=$(c_sha c-reached) base=$ref_base same_as=-"
 content_is 'a binary file with other content differs' c-binary "differs commit=$(c_sha c-binary) base=$ref_base same_as=-"
 content_is 'a merged entry is not compared' c-merged ''
-check 'the comparison keeps the pull-request verdicts' eval '[ "$(printf "%s\n" "$OUT" | grep -c "^MERGE-CHECK	c-.*	no-pr	")" = 7 ] && grep -q "^MERGE-CHECK	c-merged	sub	merged	" <<<"$OUT"'
-check 'the closing line carries the content totals' eval 'grep -q "	content_reached=1	content_same_change=2	content_no_change=1	content_clean_merge=0	content_differs=3	content_no_reference=0	files_same_as_default=0	files_default_ignores=0	files_differ=0	files_no_reference=0$" <<<"$OUT" && [ "$RC" = 0 ]'
+check 'the comparison keeps the pull-request verdicts' eval "[ \"\$(printf \"%s\\n\" \"\$OUT\" | grep -c \"^MERGE-CHECK	c-.*	no-pr	\")\" = 7 ] && grep -q \"^MERGE-CHECK	c-merged	sub	merged	\" <<<\"\$OUT\""
+check 'the closing line carries the content totals' eval "grep -q \"	content_reached=1	content_same_change=2	content_no_change=1	content_clean_merge=0	content_differs=3	content_no_reference=0	files_same_as_default=0	files_default_ignores=0	files_differ=0	files_no_reference=0\$\" <<<\"\$OUT\" && [ \"\$RC\" = 0 ]"
 check 'the comparison writes to neither repository' [ "$before" = "$after" ]
 c_run "$TMP/content.in"
-check 'without a reference nothing is compared' eval '! grep -q "CONTENT-CHECK\|content_" <<<"$OUT" && [ "$RC" = 0 ]'
+check 'without a reference nothing is compared' eval "! grep -q \"CONTENT-CHECK\\|content_\" <<<\"\$OUT\" && [ \"\$RC\" = 0 ]"
 
 c_one() { # worktree -> an inventory holding that entry alone
   sed -n "/^ENTRY	$1	/p" "$TMP/content.all" >"$TMP/content.one"
@@ -890,7 +892,7 @@ g -C "$TMP/ref-nohead/sub" config remote.origin.url "$URL"
 g -C "$TMP/ref-nohead/sub" symbolic-ref -d refs/remotes/origin/HEAD
 c_one c-nohead
 c_run "$TMP/content.one" "$TMP/ref-nohead"
-check 'a reference with no default branch is UNKNOWN' eval '[ -z "$(content_of c-nohead)" ] && grep -q "^UNKNOWN	c-nohead	sub	cannot read the default branch in the reference checkout" <<<"$OUT" && [ "$RC" = 2 ]'
+check 'a reference with no default branch is UNKNOWN' eval "[ -z \"\$(content_of c-nohead)\" ] && grep -q \"^UNKNOWN	c-nohead	sub	cannot read the default branch in the reference checkout\" <<<\"\$OUT\" && [ \"\$RC\" = 2 ]"
 # A repository can configure programs for git to run while it prints commits and patches.
 # None of them may run here: the comparison reads repositories other sessions own.
 cat >"$BIN/ran" <<'RAN'
@@ -916,12 +918,12 @@ rm -f "$CR/c-same/sub/.git/info/attributes"
 c_one c-same
 OUT=$(PATH="$BIN:$PATH" bash -c 'git() { case " $* " in *" patch-id "*) return 3 ;; esac; command git "$@"; }; export -f git; bash "$0" "$1" --content-reference "$2" < "$3"' "$SUT" "$CR" "$REF" "$TMP/content.one" 2>"$TMP/err")
 RC=$?
-check 'a failed patch read is UNKNOWN, never differs' eval '[ -z "$(content_of c-same)" ] && grep -q "^UNKNOWN	c-same	sub	cannot" <<<"$OUT" && [ "$RC" = 2 ]'
+check 'a failed patch read is UNKNOWN, never differs' eval "[ -z \"\$(content_of c-same)\" ] && grep -q \"^UNKNOWN	c-same	sub	cannot\" <<<\"\$OUT\" && [ \"\$RC\" = 2 ]"
 c_run "$TMP/content.in" "$TMP/no-such-reference"
-check 'a missing reference directory is a usage error' eval '[ "$RC" = 2 ] && grep -q "not a directory" "$TMP/err"'
+check 'a missing reference directory is a usage error' eval "[ \"\$RC\" = 2 ] && grep -q \"not a directory\" \"\$TMP/err\""
 OUT=$(PATH="$BIN:$PATH" bash "$SUT" "$CR" --surprise "$REF" <"$TMP/content.in" 2>"$TMP/err")
 RC=$?
-check 'an unknown option is a usage error' eval '[ "$RC" = 2 ] && grep -q "usage:" "$TMP/err"'
+check 'an unknown option is a usage error' eval "[ \"\$RC\" = 2 ] && grep -q \"usage:\" \"\$TMP/err\""
 
 echo "== a merge commit that adds no change of its own"
 before=$(objects_of)
@@ -929,9 +931,9 @@ c_one c-cm
 c_run "$TMP/content.one" "$REF"
 after=$(objects_of)
 content_is 'a clean merge of a merged commit and the default branch is clean-merge' c-cm "clean-merge commit=$(c_sha c-cm) base=$ref_base same_as=-"
-check 'the closing line counts the clean merge' eval 'grep -q "	content_no_change=0	content_clean_merge=1	content_differs=0	" <<<"$OUT" && [ "$RC" = 0 ]'
+check 'the closing line counts the clean merge' eval "grep -q \"	content_no_change=0	content_clean_merge=1	content_differs=0	\" <<<\"\$OUT\" && [ \"\$RC\" = 0 ]"
 check 'making the merge again writes to neither repository' [ "$before" = "$after" ]
-check 'the parent on the default branch is not looked up' eval '[ "$(grep -c . "$CALLS")" = 2 ]'
+check 'the parent on the default branch is not looked up' eval "[ \"\$(grep -c . \"\$CALLS\")\" = 2 ]"
 c_one c-cmopen
 c_run "$TMP/content.one" "$REF"
 content_is 'a clean merge with a parent nothing settles differs' c-cmopen "differs commit=$(c_sha c-cmopen) base=$ref_base same_as=-"
@@ -955,12 +957,12 @@ rm -f "$CR/c-cm/sub/.git/info/attributes"
 c_one c-cm
 OUT=$(PATH="$BIN:$PATH" bash -c 'git() { case " $* " in *" merge-tree "*) return 3 ;; esac; command git "$@"; }; export -f git; bash "$0" "$1" --content-reference "$2" < "$3"' "$SUT" "$CR" "$REF" "$TMP/content.one" 2>"$TMP/err")
 RC=$?
-check 'a failed merge read is UNKNOWN' eval '[ -z "$(content_of c-cm)" ] && grep -q "^UNKNOWN	c-cm	sub	cannot read a merge commit" <<<"$OUT" && [ "$RC" = 2 ]'
+check 'a failed merge read is UNKNOWN' eval "[ -z \"\$(content_of c-cm)\" ] && grep -q \"^UNKNOWN	c-cm	sub	cannot read a merge commit\" <<<\"\$OUT\" && [ \"\$RC\" = 2 ]"
 # The lookup of a parent that fails must not read as an unsettled parent.
 c_one c-cm
 mv "$FIX/$cm_side.json" "$TMP/cm-side.json"
 c_run "$TMP/content.one" "$REF"
-check 'a failed parent lookup is UNKNOWN' eval '[ -z "$(content_of c-cm)" ] && grep -q "^UNKNOWN	c-cm	sub	cannot read a merge commit" <<<"$OUT" && [ "$RC" = 2 ]'
+check 'a failed parent lookup is UNKNOWN' eval "[ -z \"\$(content_of c-cm)\" ] && grep -q \"^UNKNOWN	c-cm	sub	cannot read a merge commit\" <<<\"\$OUT\" && [ \"\$RC\" = 2 ]"
 mv "$TMP/cm-side.json" "$FIX/$cm_side.json"
 
 # A commit held away from HEAD is compared the same way, after its own TIP-CHECK row.
@@ -1066,7 +1068,7 @@ file_is() { # name worktree want
 }
 f_objects() { find "$FR"/*/sub/.git "$REF/sub/.git" -type f -exec cksum {} + | LC_ALL=C sort | cksum; }
 bash "$INVENTORY" "$FR" --tips >"$TMP/files.all"
-check 'the fixture inventory reads all nine entries as untracked' eval '[ "$(grep -c "^ENTRY	f-[a-z]*	sub	untracked	" "$TMP/files.all")" = 9 ]'
+check 'the fixture inventory reads all nine entries as untracked' eval "[ \"\$(grep -c \"^ENTRY	f-[a-z]*	sub	untracked	\" \"\$TMP/files.all\")\" = 9 ]"
 # A clean filter is a program the repository configures: hashing must not run it. It is
 # set after the inventory, which reads an entry whose filter fails as unreadable.
 printf 'z filter=probe\n' >"$FR/f-filter/sub/.git/info/attributes"
@@ -1082,28 +1084,30 @@ file_is 'a symbolic link to a copy is not a copy' f-link "differs files=1 same=0
 file_is 'a file is hashed as it is on disk' f-filter "same-as-default files=1 same=1 default_ignores=0 base=$ref_base"
 check 'the clean filter the repository configures is never run' [ ! -e "$RAN_MARK" ]
 file_is 'more files than are compared differ, copy or not' f-many "differs files=201 same=0 default_ignores=0 base=$ref_base"
-check 'an entry holding files only gets no commit verdict' eval '! grep -qE "^MERGE-CHECK	f-(copy|part|other|link|filter|many)	" <<<"$OUT"'
+check 'an entry holding files only gets no commit verdict' eval "! grep -qE \"^MERGE-CHECK	f-(copy|part|other|link|filter|many)	\" <<<\"\$OUT\""
 file_is 'a copy beside a held commit is still compared' f-tip "same-as-default files=1 same=1 default_ignores=0 base=$ref_base"
 f_tip_ok() {
   grep -q "^MERGE-CHECK	f-tip	sub	not-checked	head=$root_sha	repo=-	pr=-	other_local=1$" <<<"$OUT" || return 1
   grep -q "^TIP-CHECK	f-tip	sub	merged	tip=$f_tip	kind=branch	ref=side	repo=devantler-tech/ksail	pr=61	commits=1$" <<<"$OUT"
 }
 check 'the commit it holds away from HEAD is looked up' f_tip_ok
-check 'an unpushed HEAD beside a copy is looked up' eval 'grep -q "^MERGE-CHECK	f-head	sub	merged	head=$(f_sha f-head)	repo=devantler-tech/ksail	pr=62	other_local=0$" <<<"$OUT"'
-check 'an open pull request beside a copy stays open' eval 'grep -q "^MERGE-CHECK	f-open	sub	open	head=$(f_sha f-open)	repo=devantler-tech/ksail	pr=63	other_local=0$" <<<"$OUT"'
-check 'each FILE-CHECK row comes before its entry'"'"'s commit rows' eval '[ "$(grep -n "^FILE-CHECK	f-tip	" <<<"$OUT" | cut -d: -f1)" -lt "$(grep -n "^MERGE-CHECK	f-tip	" <<<"$OUT" | cut -d: -f1)" ]'
-check 'the closing line carries the file totals' eval 'grep -q "	files_same_as_default=5	files_default_ignores=0	files_differ=4	files_no_reference=0$" <<<"$OUT" && [ "$RC" = 0 ]'
-check 'only the three commits are looked up' eval '[ "$(grep -c . "$CALLS")" = 3 ]'
+check 'an unpushed HEAD beside a copy is looked up' eval "grep -q \"^MERGE-CHECK	f-head	sub	merged	head=\$(f_sha f-head)	repo=devantler-tech/ksail	pr=62	other_local=0\$\" <<<\"\$OUT\""
+check 'an open pull request beside a copy stays open' eval "grep -q \"^MERGE-CHECK	f-open	sub	open	head=\$(f_sha f-open)	repo=devantler-tech/ksail	pr=63	other_local=0\$\" <<<\"\$OUT\""
+check 'each FILE-CHECK row comes before its entry'"'"'s commit rows' eval "[ \"\$(grep -n \"^FILE-CHECK	f-tip	\" <<<\"\$OUT\" | cut -d: -f1)\" -lt \"\$(grep -n \"^MERGE-CHECK	f-tip	\" <<<\"\$OUT\" | cut -d: -f1)\" ]"
+check 'the closing line carries the file totals' eval "grep -q \"	files_same_as_default=5	files_default_ignores=0	files_differ=4	files_no_reference=0\$\" <<<\"\$OUT\" && [ \"\$RC\" = 0 ]"
+check 'only the three commits are looked up' eval "[ \"\$(grep -c . \"\$CALLS\")\" = 3 ]"
 check 'the file comparison writes to neither repository' [ "$before" = "$after" ]
-check 'the classification joins the two texts' eval '[ "$(printf "%s\n" "$OUT" | bash "$SCRIPT_DIR/worktree-inventory-classify.sh" --inventory "$TMP/files.all" | awk -F"\t" "\$1 == \"CLASS\" { printf \"%s=%s \", \$2, \$4 }")" = "f-copy=merged-in-content f-filter=merged-in-content f-head=merged-in-content f-link=needs-a-person f-many=needs-a-person f-open=work-in-flight f-other=needs-a-person f-part=needs-a-person f-tip=merged-in-content " ]'
+check 'the classification joins the two texts' eval "[ \"\$(printf \"%s\\n\" \"\$OUT\" | bash \"\$SCRIPT_DIR/worktree-inventory-classify.sh\" --inventory \"\$TMP/files.all\" | awk -F\"\\t\" \"\\\$1 == \\\"CLASS\\\" { printf \\\"%s=%s \\\", \\\$2, \\\$4 }\")\" = \"f-copy=merged-in-content f-filter=merged-in-content f-head=merged-in-content f-link=needs-a-person f-many=needs-a-person f-open=work-in-flight f-other=needs-a-person f-part=needs-a-person f-tip=merged-in-content \" ]"
 
 f_run "$TMP/files.all"
-check 'without a reference no file is compared and no commit looked up' eval '! grep -qE "FILE-CHECK|files_|^MERGE-CHECK" <<<"$OUT" && [ ! -s "$CALLS" ] && [ "$RC" = 0 ]'
+check 'without a reference no file is compared and no commit looked up' eval "! grep -qE \"FILE-CHECK|files_|^MERGE-CHECK\" <<<\"\$OUT\" && [ ! -s \"\$CALLS\" ] && [ \"\$RC\" = 0 ]"
 
 f_one() { # worktree -> an inventory holding that entry alone, with its TIP rows
+  local footer
   grep "^[A-Z]*	$1	" "$TMP/files.all" >"$TMP/files.one"
-  awk -F'\t' '$1 == "ENTRY" { e++; if ($4 == "unpushed") u++; if ($4 == "local-only") l++ } $1 == "TIP" { t++ }
-    END { printf "CHECKED\tworktrees=1\tentries=%d\tunpushed=%d\tlocal_only=%d\tbelow_min_idle=0\tunreadable=0\ttips=%d\n", e, u, l, t }' "$TMP/files.one" >>"$TMP/files.one"
+  footer=$(awk -F'\t' '$1 == "ENTRY" { e++; if ($4 == "unpushed") u++; if ($4 == "local-only") l++ } $1 == "TIP" { t++ }
+    END { printf "CHECKED\tworktrees=1\tentries=%d\tunpushed=%d\tlocal_only=%d\tbelow_min_idle=0\tunreadable=0\ttips=%d\n", e, u, l, t }' "$TMP/files.one") || return
+  printf '%s\n' "$footer" >>"$TMP/files.one"
 }
 f_one f-copy
 f_run "$TMP/files.one" "$TMP/ref-empty"
@@ -1116,29 +1120,29 @@ file_is 'a reference holding another repository compares no file' f-copy "no-ref
 f_one f-copy
 OUT=$(PATH="$BIN:$PATH" bash -c 'git() { case " $* " in *" hash-object "*) return 3 ;; esac; command git "$@"; }; export -f git; bash "$0" "$1" --content-reference "$2" < "$3"' "$SUT" "$FR" "$REF" "$TMP/files.one" 2>"$TMP/err")
 RC=$?
-check 'a file that cannot be hashed is UNKNOWN' eval '[ -z "$(file_of f-copy)" ] && grep -q "^UNKNOWN	f-copy	sub	cannot read an untracked file" <<<"$OUT" && [ "$RC" = 2 ]'
+check 'a file that cannot be hashed is UNKNOWN' eval "[ -z \"\$(file_of f-copy)\" ] && grep -q \"^UNKNOWN	f-copy	sub	cannot read an untracked file\" <<<\"\$OUT\" && [ \"\$RC\" = 2 ]"
 OUT=$(PATH="$BIN:$PATH" bash -c 'git() { case " $* " in *" ls-tree "*) return 3 ;; esac; command git "$@"; }; export -f git; bash "$0" "$1" --content-reference "$2" < "$3"' "$SUT" "$FR" "$REF" "$TMP/files.one" 2>"$TMP/err")
 RC=$?
-check 'a default branch that cannot be read is UNKNOWN' eval '[ -z "$(file_of f-copy)" ] && grep -q "^UNKNOWN	f-copy	sub	cannot read a file of the default branch" <<<"$OUT" && [ "$RC" = 2 ]'
+check 'a default branch that cannot be read is UNKNOWN' eval "[ -z \"\$(file_of f-copy)\" ] && grep -q \"^UNKNOWN	f-copy	sub	cannot read a file of the default branch\" <<<\"\$OUT\" && [ \"\$RC\" = 2 ]"
 # The entry changed after the inventory read it: nothing is claimed.
 echo later >"$FR/f-copy/sub/later"
 f_run "$TMP/files.one" "$REF"
-check 'one more untracked file than the row counts is UNKNOWN' eval '[ -z "$(file_of f-copy)" ] && grep -q "^UNKNOWN	f-copy	sub	it changed since the inventory" <<<"$OUT" && [ "$RC" = 2 ]'
+check 'one more untracked file than the row counts is UNKNOWN' eval "[ -z \"\$(file_of f-copy)\" ] && grep -q \"^UNKNOWN	f-copy	sub	it changed since the inventory\" <<<\"\$OUT\" && [ \"\$RC\" = 2 ]"
 rm -f "$FR/f-copy/sub/later"
 echo edited >>"$FR/f-copy/sub/f"
 rm -f "$FR/f-copy/sub/added"
 f_run "$TMP/files.one" "$REF"
-check 'a changed tracked file in place of an untracked one is UNKNOWN' eval '[ -z "$(file_of f-copy)" ] && grep -q "^UNKNOWN	f-copy	sub	it changed since the inventory" <<<"$OUT" && [ "$RC" = 2 ]'
+check 'a changed tracked file in place of an untracked one is UNKNOWN' eval "[ -z \"\$(file_of f-copy)\" ] && grep -q \"^UNKNOWN	f-copy	sub	it changed since the inventory\" <<<\"\$OUT\" && [ \"\$RC\" = 2 ]"
 g -C "$FR/f-copy/sub" checkout -q -- f
 echo new >"$FR/f-copy/sub/added"
 sed 's/	untracked=2	/	untracked=x	/' "$TMP/files.one" >"$TMP/files.bad"
 f_run "$TMP/files.bad" "$REF"
-check 'a row without an untracked file count is UNKNOWN' eval '[ -z "$(file_of f-copy)" ] && grep -q "^UNKNOWN	f-copy	sub	the row carries no untracked file count" <<<"$OUT" && [ "$RC" = 2 ]'
+check 'a row without an untracked file count is UNKNOWN' eval "[ -z \"\$(file_of f-copy)\" ] && grep -q \"^UNKNOWN	f-copy	sub	the row carries no untracked file count\" <<<\"\$OUT\" && [ \"\$RC\" = 2 ]"
 # The tip of an untracked entry is held to the same checks as any other tip.
 f_one f-tip
 mv "$FIX/$f_tip.json" "$TMP/f-tip.json"
 f_run "$TMP/files.one" "$REF"
-check 'a failed lookup of a commit beside copies is UNKNOWN' eval 'grep -q "^UNKNOWN	f-tip	sub	the pull request lookup failed for a commit held away from HEAD" <<<"$OUT" && ! grep -q "^TIP-CHECK" <<<"$OUT" && [ "$RC" = 2 ]'
+check 'a failed lookup of a commit beside copies is UNKNOWN' eval "grep -q \"^UNKNOWN	f-tip	sub	the pull request lookup failed for a commit held away from HEAD\" <<<\"\$OUT\" && ! grep -q \"^TIP-CHECK\" <<<\"\$OUT\" && [ \"\$RC\" = 2 ]"
 mv "$TMP/f-tip.json" "$FIX/$f_tip.json"
 
 echo "== untracked files the default branch ignores"
@@ -1187,7 +1191,7 @@ cm_pr "$(f_sha i-head)" 71
 printf '{"data":{"repository":{"defaultBranchRef":{"name":"main"},"object":{"__typename":"Commit","associatedPullRequests":{"totalCount":1,"nodes":[%s]}}}}}\n' \
   "$(node 72 OPEN "$(f_sha i-open)")" >"$FIX/$(f_sha i-open).json"
 bash "$INVENTORY" "$FR" --tips >"$TMP/ignores.all"
-check 'the fixture inventory reads all twelve entries as untracked' eval '[ "$(grep -c "^ENTRY	i-[a-z]*	sub	untracked	" "$TMP/ignores.all")" = 12 ]'
+check 'the fixture inventory reads all twelve entries as untracked' eval "[ \"\$(grep -c \"^ENTRY	i-[a-z]*	sub	untracked	\" \"\$TMP/ignores.all\")\" = 12 ]"
 f_objects() { find "$FR"/*/sub/.git "$IREF/sub/.git" -type f -exec cksum {} + | LC_ALL=C sort | cksum; }
 before=$(f_objects)
 f_run "$TMP/ignores.all" "$IREF"
@@ -1202,10 +1206,10 @@ file_is 'a path the default branch holds is never ignored, rule or not' i-held "
 file_is 'a file is not covered by a rule for a directory' i-dir "differs files=1 same=0 default_ignores=0 base=$iref_base"
 file_is 'letter case is kept apart' i-case "differs files=1 same=0 default_ignores=0 base=$iref_base"
 file_is 'only rules the default branch holds count' i-own "differs files=1 same=0 default_ignores=0 base=$iref_base"
-check 'a merged HEAD beside an ignored file is looked up' eval 'grep -q "^MERGE-CHECK	i-head	sub	merged	head=$(f_sha i-head)	repo=devantler-tech/ksail	pr=71	other_local=0$" <<<"$OUT"'
-check 'the closing line counts the ignored entries' eval 'grep -q "	files_same_as_default=0	files_default_ignores=5	files_differ=7	files_no_reference=0$" <<<"$OUT" && [ "$RC" = 0 ]'
+check 'a merged HEAD beside an ignored file is looked up' eval "grep -q \"^MERGE-CHECK	i-head	sub	merged	head=\$(f_sha i-head)	repo=devantler-tech/ksail	pr=71	other_local=0\$\" <<<\"\$OUT\""
+check 'the closing line counts the ignored entries' eval "grep -q \"	files_same_as_default=0	files_default_ignores=5	files_differ=7	files_no_reference=0\$\" <<<\"\$OUT\" && [ \"\$RC\" = 0 ]"
 check 'reading the rules writes to neither repository' [ "$before" = "$after" ]
-check 'the classification never puts ignored files below tool output' eval '[ "$(printf "%s\n" "$OUT" | bash "$SCRIPT_DIR/worktree-inventory-classify.sh" --inventory "$TMP/ignores.all" | awk -F"\t" "\$1 == \"CLASS\" { printf \"%s=%s \", \$2, \$4 }")" = "i-all=tool-output i-case=needs-a-person i-deep=tool-output i-dir=needs-a-person i-head=tool-output i-held=needs-a-person i-mix=tool-output i-neg=needs-a-person i-open=work-in-flight i-own=needs-a-person i-part=needs-a-person i-top=needs-a-person " ]'
+check 'the classification never puts ignored files below tool output' eval "[ \"\$(printf \"%s\\n\" \"\$OUT\" | bash \"\$SCRIPT_DIR/worktree-inventory-classify.sh\" --inventory \"\$TMP/ignores.all\" | awk -F\"\\t\" \"\\\$1 == \\\"CLASS\\\" { printf \\\"%s=%s \\\", \\\$2, \\\$4 }\")\" = \"i-all=tool-output i-case=needs-a-person i-deep=tool-output i-dir=needs-a-person i-head=tool-output i-held=needs-a-person i-mix=tool-output i-neg=needs-a-person i-open=work-in-flight i-own=needs-a-person i-part=needs-a-person i-top=needs-a-person \" ]"
 i_one() { # worktree -> an inventory holding that entry alone
   grep "^[A-Z]*	$1	" "$TMP/ignores.all" >"$TMP/ignores.one"
   printf 'CHECKED\tworktrees=1\tentries=1\tunpushed=0\tlocal_only=0\tbelow_min_idle=0\tunreadable=0\ttips=0\n' >>"$TMP/ignores.one"
@@ -1234,7 +1238,7 @@ i_one i-all
 for verb in check-ignore cat-file init; do
   OUT=$(PATH="$BIN:$PATH" V="$verb" bash -c 'git() { case " $* " in *" $V "*) return 3 ;; esac; command git "$@"; }; export -f git; bash "$0" "$1" --content-reference "$2" < "$3"' "$SUT" "$FR" "$IREF" "$TMP/ignores.one" 2>"$TMP/err")
   RC=$?
-  check "a failed $verb is UNKNOWN" eval '[ -z "$(file_of i-all)" ] && grep -q "^UNKNOWN	i-all	sub	cannot read the ignore rules of the default branch" <<<"$OUT" && [ "$RC" = 2 ]'
+  check "a failed $verb is UNKNOWN" eval "[ -z \"\$(file_of i-all)\" ] && grep -q \"^UNKNOWN	i-all	sub	cannot read the ignore rules of the default branch\" <<<\"\$OUT\" && [ \"\$RC\" = 2 ]"
 done
 
 # An inventory that fails (a root with no worktree) must not read as an empty, clean result.
