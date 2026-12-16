@@ -49,8 +49,8 @@ note_fail() {
 format_fixture_epoch() {
   local epoch=$1 format=$2
   shift 2
-  date "$@" -r "$epoch" "$format" 2>/dev/null ||
-    date "$@" -d "@$epoch" "$format" 2>/dev/null
+  date -r "$epoch" "$@" "$format" 2>/dev/null ||
+    date -d "@$epoch" "$@" "$format" 2>/dev/null
 }
 
 iso_at() {
