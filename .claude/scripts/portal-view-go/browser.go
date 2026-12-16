@@ -208,11 +208,15 @@ func writePrivate(path string, data []byte) error {
 	if err != nil {
 		return errors.New("cannot create an output file")
 	}
+	// A failed write or close leaves no partial file behind. The write's own
+	// error is the one reported, so a close after it is only cleanup.
 	if _, err := f.Write(data); err != nil {
-		f.Close()
+		_ = f.Close()
+		_ = os.Remove(path)
 		return errors.New("cannot write an output file")
 	}
 	if err := f.Close(); err != nil {
+		_ = os.Remove(path)
 		return errors.New("cannot write an output file")
 	}
 	return nil
