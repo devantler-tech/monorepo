@@ -77,11 +77,12 @@ material refreshes. Validate with the Node 24 root application build before any 
     window, kept in private memory, at the time inside it that should reach the most readers; a run
     that cannot read the window does not post. To post, take the shared claim on the experiment
     issue (`.claude/scripts/agent-claim.sh acquire <issue> --transport api --repo
-    devantler-tech/business-site`), re-read the issue, post each channel still pending, record
-    `shared: <channel>, <link>` at once, which ends it, then retire the claim. When a post's outcome
-    is unknown, check that profile for the post's link before posting again. A channel still
-    pending 7 days after deployment is recorded as `not shared: <channel>`; it never becomes a
-    share ask.
+    devantler-tech/business-site`) and re-read the issue. For each channel still pending, first
+    check that profile for the post's link, since an earlier run may have posted and stopped before
+    recording it; post only when the link is absent. Record `shared: <channel>, <link>` at once,
+    which ends it, then retire the claim. A channel still pending 7 days after deployment gets the
+    same profile check: it is recorded as `shared` if the link is there, otherwise as
+    `not shared: <channel>`; it never becomes a share ask.
   - **Channels without such a route (today: LinkedIn and X):** the maintainer posts these himself.
     At deployment, file one public-safe `maintainer-ask` titled `Share: <post title>`, covering every
     such channel, for the daily digest to deliver to him:
@@ -92,10 +93,11 @@ material refreshes. Validate with the Node 24 root application build before any 
       day and time inside his sharing window that should reach the most readers. Never state the
       window itself; a runtime that cannot read it suggests no time.
     - `### If unanswered`: the close date, 7 days after filing. The digest lists an open, unanswered
-      ask again every day, so a share ask must not linger. On or after that date, close the ask and
-      record `not shared: <channels>` on the experiment issue.
+      ask again every day, so a share ask must not linger. On or after that date, record
+      `not shared: <channels>` on the experiment issue, then close the ask, so an interrupted run
+      leaves the ask open rather than the post without an outcome.
 
-    When he answers, record on the experiment issue where he posted, and close the ask.
+    When he answers, record on the experiment issue where he posted, then close the ask.
 
   Link the ask from the experiment issue, never as a blocker. Reddit and Hacker News stay off until
   monorepo#5483 finds an official integration. At the experiment's follow-up, read the reception:
