@@ -67,13 +67,16 @@ material refreshes. Validate with the Node 24 root application build before any 
   **Share every deployed post** (maintainer direction 2026-12-16). Post it yourself only through a
   free, official MCP server or connector the deployment holds, and only inside the maintainer's
   sharing window, kept in private memory. A runtime that cannot read that window does not post.
-  Where no free route exists (today: LinkedIn and X), file one public-safe `maintainer-ask` titled
-  "Share: <post title>", so the daily digest emails it to him:
+  It files the share ask instead. Where no free route exists (today: LinkedIn and X), or the window
+  cannot be read, file one public-safe `maintainer-ask` titled "Share: <post title>", so the daily
+  digest emails it to him:
   - `### Question`: whether to post it, with the post's link.
   - `### Options`: post as drafted, or skip.
   - `### Recommendation`: ready text for each channel, and the channel, day and time that should
     reach the most readers.
-  - `### If unanswered`: close the ask after 14 days and record the post as not shared.
+  - `### If unanswered`: the close date, 7 days after filing. The digest emails him every day while
+    an ask is open, so a share ask must not linger. On that date, close the ask and record the post
+    as not shared.
 
   Link the ask from the experiment issue, never as a blocker. Reddit and Hacker News stay off until
   monorepo#5483 finds an official integration. At the experiment's follow-up, read the reception:

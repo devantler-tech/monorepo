@@ -53,7 +53,9 @@ Never reopen or relabel an answered ask to bypass suppression.
 **Share asks are the one non-blocking kind** (maintainer direction 2026-12-16). For each deployed
 Journal post that has no free, official posting route, file one `Share: <post title>` ask, which
 holds ready text, the channel and the best time. The business-site product card's Blog Stewardship
-task defines it. It blocks no work.
+task defines it. It blocks no work. Its `### If unanswered` names a close date. The every-run reply
+reconciliation below closes a share ask whose close date has passed, and records the post as not
+shared on its experiment issue.
 
 - **Destination:** the public monorepo ask issue, with only sanitized public context.
 - **Surface:** the reviewed daily and urgent GitHub workflows, never an agent's own assignment.
