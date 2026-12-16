@@ -603,6 +603,23 @@ assert_prose "${parity_checklist}" \
 assert_prose "${maintenance_skill}" \
   '`**Actionable comments posted:` or the outside-diff `> [!CAUTION]` block, never an empty container' \
   "maintenance skill does not state how a CodeRabbit review object is positively identified"
+# monorepo#5360: since 2026-12 a findings review carries no marker, only a leading layout comment.
+# Every site that states the rule names it, or that site reads every findings review as none.
+assert_prose "${constitution}" \
+  'those leading comments include `<!-- actionable-findings-layout:v1 -->` (monorepo#5360)' \
+  "constitution's green-review LANE TABLE does not identify a findings-layout review"
+assert_prose "${constitution}" \
+  'and so is one whose leading comments include `<!-- actionable-findings-layout:v1 -->`' \
+  "constitution's CodeRabbit-success paragraph does not identify a findings-layout review"
+assert_prose "${surveyor}" \
+  'carry `<!-- actionable-findings-layout:v1 -->` among those leading comments and no marker at all' \
+  "surveyor's primary cr@<sha> instruction does not identify a findings-layout review"
+assert_prose "${parity_checklist}" \
+  'include `<!-- actionable-findings-layout:v1 -->` (monorepo#5360): it carries findings and no marker' \
+  "surveyor parity checklist does not carry the findings-layout identification"
+assert_prose "${maintenance_skill}" \
+  'or those comments include `<!-- actionable-findings-layout:v1 -->`, which always carries findings' \
+  "maintenance skill does not identify a findings-layout review"
 
 # monorepo#2758, measured on platform#3051 head 992a93caecd1: the head's status read
 # `Review completed`, the newest review object was an empty container at an OLDER head, and the

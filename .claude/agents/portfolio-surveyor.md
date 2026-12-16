@@ -841,7 +841,9 @@ public and private — no per-repo loop needed to enumerate):
      never merely a non-empty body. The one other opening is the outside-diff block — `> [!CAUTION]` then
      `> Some comments are outside the diff` — which a review carries **instead of** the marker when every
      finding sits outside the diff (monorepo#2748); it always carries a finding, so on its own it identifies a
-     review with findings, never a green. CodeRabbit prefixes every real body with an agent-hint block
+     review with findings, never a green. Since 2026-12 a review may instead carry
+     `<!-- actionable-findings-layout:v1 -->` among those leading comments and no marker at all
+     (monorepo#5360); that identifies a review with findings too, never a green. CodeRabbit prefixes every real body with an agent-hint block
      (`<!-- coderabbit-cli-agent-hint:v3 … -->`), so an unstripped BEGINS-WITH test matches **no**
      genuine current review and reports `green_review=none` over a real green (monorepo#2819;
      measured 2026-08-13 on four substantive bodies across monorepo#2810 and #2723). Strip only the
