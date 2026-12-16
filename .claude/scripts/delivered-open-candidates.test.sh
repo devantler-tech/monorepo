@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-inputs: .claude/scripts/test-fixture-cleanup.shlib
 # test-inputs: .claude/scripts/go-helper-build.sh .claude/scripts/issue-body-references-go/**
 # test-inputs: .github/workflows/ci.yaml
 # delivered-open-candidates.test.sh — RED/GREEN coverage for delivered-open-candidates.sh
@@ -12,23 +13,11 @@ set -euo pipefail
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 SCRIPT="$SCRIPT_DIR/delivered-open-candidates.sh"
-[ -f "$SCRIPT" ] || { echo "FAIL: script not found at $SCRIPT" >&2; exit 1; }
-command -v jq >/dev/null 2>&1 || { echo "FAIL: jq is required" >&2; exit 1; }
-
-FIX=$(mktemp -d)
+# shellcheck source-path=SCRIPTDIR source=test-fixture-cleanup.shlib
+. "$SCRIPT_DIR/test-fixture-cleanup.shlib"
+FIX=$(prepare_json_test_fixture "$SCRIPT")
 test_run_completed=0
-# bash 3.2 can report a set -u abort as exit 0 once an EXIT trap runs, so require completion.
-# shellcheck disable=SC2329 # Invoked indirectly by the EXIT trap.
-on_exit() {
-  local status=$?
-  rm -rf "$FIX"
-  if [ "${test_run_completed}" != 1 ]; then
-    echo "delivered-open-candidates.test.sh: aborted before finishing; reporting failure rather than a clean pass" >&2
-    [ "${status}" != 0 ] || status=1
-    exit "${status}"
-  fi
-}
-trap on_exit EXIT
+trap 'finish_test_fixture "$?" "$FIX" "$test_run_completed" "delivered-open-candidates.test.sh"' EXIT
 pass=0
 fail=0
 
@@ -65,18 +54,19 @@ jq -n '{resources:{search:{limit:30,remaining:30,reset:2000000000}}}' >"$FIX/rat
 # pr <kind> <number> <state> [closing] — one timeline node
 pr() {
   case "$1" in
-    xref) jq -nc --argjson n "$2" --arg s "$3" --argjson c "${4:-false}" \
-      '{__typename: "CrossReferencedEvent", willCloseTarget: $c, source: {__typename: "PullRequest", number: $n, state: $s, repository: {nameWithOwner: "o/r"}}}' ;;
-    link) jq -nc --argjson n "$2" --arg s "$3" \
-      '{__typename: "ConnectedEvent", subject: {__typename: "PullRequest", number: $n, state: $s, repository: {nameWithOwner: "o/r"}}}' ;;
-    issue) jq -nc '{__typename: "CrossReferencedEvent", willCloseTarget: false, source: {__typename: "Issue"}}' ;;
-    commit) jq -nc '{__typename: "ReferencedEvent", commit: {associatedPullRequests: {totalCount: 0, nodes: []}}}' ;;
+  xref) jq -nc --argjson n "$2" --arg s "$3" --argjson c "${4:-false}" \
+    '{__typename: "CrossReferencedEvent", willCloseTarget: $c, source: {__typename: "PullRequest", number: $n, state: $s, repository: {nameWithOwner: "o/r"}}}' ;;
+  link) jq -nc --argjson n "$2" --arg s "$3" \
+    '{__typename: "ConnectedEvent", subject: {__typename: "PullRequest", number: $n, state: $s, repository: {nameWithOwner: "o/r"}}}' ;;
+  issue) jq -nc '{__typename: "CrossReferencedEvent", willCloseTarget: false, source: {__typename: "Issue"}}' ;;
+  commit) jq -nc '{__typename: "ReferencedEvent", commit: {associatedPullRequests: {totalCount: 0, nodes: []}}}' ;;
   esac
 }
 
 # gql <issue> <total> <next-cursor|""> <file-suffix> <node>... — one GraphQL page
 gql() {
-  local n=$1 total=$2 next=$3 suffix=$4; shift 4
+  local n=$1 total=$2 next=$3 suffix=$4
+  shift 4
   printf '%s\n' "$@" | jq -s --argjson total "$total" --arg next "$next" '{data: {repository: {issue: {
       state: "OPEN", subIssuesSummary: {total: 2, completed: 1},
       timelineItems: {totalCount: $total, pageInfo: {hasNextPage: ($next != ""), endCursor: (if $next == "" then null else $next end)}, nodes: .}}}}}' \
@@ -85,7 +75,8 @@ gql() {
 
 # mention <issue> [<number>:<state>:<body>]... — a mention-search result; state is merged|open|closed
 mention() {
-  local n=$1; shift
+  local n=$1
+  shift
   printf '%s\n' "$@" | jq -R 'select(length > 0) | split(":") as $p | {
       repository_url: "https://api.github.com/repos/o/r", number: ($p[0] | tonumber),
       state: (if $p[1] == "open" then "open" else "closed" end),
@@ -98,19 +89,27 @@ run() { DELIVERED_OPEN_GH="$FIX/gh" "${TEST_BASH:-bash}" "$SCRIPT" "$@" 2>&1; }
 
 # check <name> <want-rc> <want-substring|""> <reject-substring|""> args...
 check() {
-  local name=$1 want_rc=$2 want=$3 reject=$4; shift 4
+  local name=$1 want_rc=$2 want=$3 reject=$4
+  shift 4
   local out rc=0
   out=$(run "$@") || rc=$?
   if [ "$rc" -ne "$want_rc" ]; then
-    echo "FAIL: $name — exit $rc, want $want_rc: $out"; fail=$((fail + 1)); return
+    echo "FAIL: $name — exit $rc, want $want_rc: $out"
+    fail=$((fail + 1))
+    return
   fi
   if [ -n "$want" ] && ! grep -qF -- "$want" <<<"$out"; then
-    echo "FAIL: $name — missing '$want': $out"; fail=$((fail + 1)); return
+    echo "FAIL: $name — missing '$want': $out"
+    fail=$((fail + 1))
+    return
   fi
   if [ -n "$reject" ] && grep -qF -- "$reject" <<<"$out"; then
-    echo "FAIL: $name — must not print '$reject': $out"; fail=$((fail + 1)); return
+    echo "FAIL: $name — must not print '$reject': $out"
+    fail=$((fail + 1))
+    return
   fi
-  echo "ok: $name"; pass=$((pass + 1))
+  echo "ok: $name"
+  pass=$((pass + 1))
 }
 
 # 1 — one merged PR, the platform#2972 shape
@@ -183,7 +182,7 @@ check "a longer local URL and foreign qualified reference stay excluded" 0 "merg
 gql 209 0 "" ""
 mention 209 '2090:merged:placeholder'
 jq '.items[0].body = "See [#209][upstream].\n\n[upstream]: https://github.com/other/repo/issues/209"' \
-  "$FIX/mention-209.json" > "$FIX/mention-209-new.json"
+  "$FIX/mention-209.json" >"$FIX/mention-209-new.json"
 mv "$FIX/mention-209-new.json" "$FIX/mention-209.json"
 check "a foreign reference-style link label stays excluded" 0 "merged=0 open=0" "CANDIDATE-SINGLE" --issue o/r#209
 
@@ -276,7 +275,7 @@ check "--type without --oldest is UNKNOWN" 2 "--type needs --oldest" "" --issue 
 check "--oldest above the page size is UNKNOWN" 2 "--oldest must be 1..100" "" --oldest 101
 
 # A complete requested list must make bounded progress, with an exact continuation.
-for ((n=1001; n<=1100; n++)); do
+for ((n = 1001; n <= 1100; n++)); do
   gql "$n" 0 "" ""
   mention "$n"
 done
@@ -286,9 +285,13 @@ jq -n '{total_count:100,incomplete_results:false,items:[range(1001;1101)|
 check "100 issues yield a bounded resumable batch" 2 \
   "completed=6 remaining=94" "o/r#1007 state=" --oldest 100
 if [ "$(grep -c 'search/issues' "$FIX/calls")" = 7 ] &&
-   [ "$(grep -c 'api rate_limit' "$FIX/calls")" = 1 ]; then
-  echo "ok: a batch spends at most one quarter of the search limit"; pass=$((pass+1))
-else echo "FAIL: unbounded search requests"; fail=$((fail+1)); fi
+  [ "$(grep -c 'api rate_limit' "$FIX/calls")" = 1 ]; then
+  echo "ok: a batch spends at most one quarter of the search limit"
+  pass=$((pass + 1))
+else
+  echo "FAIL: unbounded search requests"
+  fail=$((fail + 1))
+fi
 check "continuation uses explicit unchecked issues" 0 "o/r#1008 state=" "o/r#1006 state=" \
   --issue o/r#1007 --issue o/r#1008
 # Exercise the actual printed command, with only this test's synthetic repository names.
@@ -297,24 +300,36 @@ resume=$(sed -n 's/^resume: //p' <<<"$first")
 continued_rc=0
 continued=$(DELIVERED_OPEN_GH="$FIX/gh" "${TEST_BASH:-bash}" -c "$resume" 2>&1) || continued_rc=$?
 if [ "$continued_rc" = 2 ] && grep -qF 'o/r#1007 state=' <<<"$continued" &&
-   grep -qF 'completed=7 remaining=87' <<<"$continued" &&
-   ! grep -qF 'o/r#1006 state=' <<<"$continued"; then
-  echo "ok: the printed continuation advances without repeating completed issues"; pass=$((pass+1))
-else echo "FAIL: printed continuation did not advance: $continued"; fail=$((fail+1)); fi
+  grep -qF 'completed=7 remaining=87' <<<"$continued" &&
+  ! grep -qF 'o/r#1006 state=' <<<"$continued"; then
+  echo "ok: the printed continuation advances without repeating completed issues"
+  pass=$((pass + 1))
+else
+  echo "FAIL: printed continuation did not advance: $continued"
+  fail=$((fail + 1))
+fi
 
 jq -n '{resources:{search:{limit:30,remaining:4,reset:2000000000}}}' >"$FIX/rate.json"
 : >"$FIX/calls"
 check "low allowance preserves checked progress" 2 "completed=1 remaining=1" "o/r#1002 state=" \
   --issue o/r#1001 --issue o/r#1002
 if [ "$(grep -c 'search/issues' "$FIX/calls")" = 1 ]; then
-  echo "ok: low allowance leaves three quarters available"; pass=$((pass+1))
-else echo "FAIL: low allowance was overspent"; fail=$((fail+1)); fi
+  echo "ok: low allowance leaves three quarters available"
+  pass=$((pass + 1))
+else
+  echo "FAIL: low allowance was overspent"
+  fail=$((fail + 1))
+fi
 jq -n '{resources:{search:{limit:30,remaining:0,reset:2000000000}}}' >"$FIX/rate.json"
 : >"$FIX/calls"
 check "empty allowance defers the original selection" 2 "--oldest 100" "state=" --oldest 100
 if ! grep -q 'search/issues' "$FIX/calls"; then
-  echo "ok: empty allowance makes no search request"; pass=$((pass+1))
-else echo "FAIL: empty allowance still searched"; fail=$((fail+1)); fi
+  echo "ok: empty allowance makes no search request"
+  pass=$((pass + 1))
+else
+  echo "FAIL: empty allowance still searched"
+  fail=$((fail + 1))
+fi
 
 jq -n '{resources:{search:{limit:30,remaining:30,reset:2000000000}}}' >"$FIX/rate.json"
 printf '%s\n' 'gh: API rate limit exceeded (HTTP 403)' >"$FIX/mention-1002.json.fail"
@@ -346,8 +361,12 @@ jq -n '{total_count:1,incomplete_results:false,items:[{number:9}]}' >"$FIX/org-c
 : >"$FIX/calls"
 check 'a contradicted filtered zero is UNKNOWN' 2 'empty archived-filter discovery not confirmed' 'CANDIDATE' --oldest 1 --type Security
 if [ "$(grep -c 'type:Security' "$FIX/calls")" -eq 2 ]; then
-  echo 'ok: the zero control preserves the selected issue type'; pass=$((pass+1))
-else echo 'FAIL: the zero control lost the issue type'; fail=$((fail+1)); fi
+  echo 'ok: the zero control preserves the selected issue type'
+  pass=$((pass + 1))
+else
+  echo 'FAIL: the zero control lost the issue type'
+  fail=$((fail + 1))
+fi
 jq -n '{total_count:0,items:[]}' >"$FIX/org-control.json"
 check 'an incomplete control shape is UNKNOWN' 2 'empty archived-filter discovery not confirmed' 'CANDIDATE' --oldest 1
 jq -n '{total_count:0,incomplete_results:false,items:[]}' >"$FIX/org-control.json"

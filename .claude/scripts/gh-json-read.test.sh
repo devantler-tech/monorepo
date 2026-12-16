@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-inputs: .claude/scripts/test-fixture-cleanup.shlib
 # test-inputs: .claude/guides/** .claude/guides/git-and-worktrees.md
 # test-inputs: .claude/scripts/contract-text.sh .claude/scripts/security-advisory-sweep.sh
 # test-inputs: .claude/scripts/security-advisory-sweep.test.sh
@@ -21,29 +22,11 @@ SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 SCRIPT="$SCRIPT_DIR/gh-json-read.sh"
 REPO_ROOT=$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd)
 CONSTITUTION="${AGENTS_FILE:-$REPO_ROOT/.claude/guides/merge-policy.md}"
-[ -f "$SCRIPT" ] || {
-  echo "FAIL: script not found at $SCRIPT" >&2
-  exit 1
-}
-command -v jq >/dev/null 2>&1 || {
-  echo "FAIL: jq is required" >&2
-  exit 1
-}
-
-FIX=$(mktemp -d)
+# shellcheck source-path=SCRIPTDIR source=test-fixture-cleanup.shlib
+. "$SCRIPT_DIR/test-fixture-cleanup.shlib"
+FIX=$(prepare_json_test_fixture "$SCRIPT")
 test_run_completed=0
-# bash 3.2 can report a set -u abort as exit 0 once an EXIT trap runs, so require completion.
-# shellcheck disable=SC2329 # Invoked indirectly by the EXIT trap.
-on_exit() {
-  local status=$?
-  rm -rf "$FIX"
-  if [ "${test_run_completed}" != 1 ]; then
-    echo "gh-json-read.test.sh: aborted before finishing; reporting failure rather than a clean pass" >&2
-    [ "${status}" != 0 ] || status=1
-    exit "${status}"
-  fi
-}
-trap on_exit EXIT
+trap 'finish_test_fixture "$?" "$FIX" "$test_run_completed" "gh-json-read.test.sh"' EXIT
 mkdir -p "$FIX/bin"
 pass=0
 fail=0

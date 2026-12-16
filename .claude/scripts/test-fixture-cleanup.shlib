@@ -1,0 +1,27 @@
+# shellcheck shell=bash
+
+prepare_json_test_fixture() {
+  local script=$1
+  if [ ! -f "$script" ]; then
+    printf 'FAIL: script not found at %s\n' "$script" >&2
+    return 1
+  fi
+  if ! command -v jq >/dev/null 2>&1; then
+    printf 'FAIL: jq is required\n' >&2
+    return 1
+  fi
+  mktemp -d
+}
+
+# Independent Bash 3.2 tests can otherwise exit successfully after an early set -u abort.
+finish_test_fixture() {
+  local status=$1 scratch=$2 completed=$3 script=$4
+  rm -rf -- "$scratch"
+  if [ "$completed" = 1 ]; then
+    return
+  fi
+
+  printf '%s: aborted before finishing; reporting failure rather than a clean pass\n' "$script" >&2
+  [ "$status" -ne 0 ] || status=1
+  exit "$status"
+}
