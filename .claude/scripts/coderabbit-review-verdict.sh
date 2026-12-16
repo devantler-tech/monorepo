@@ -28,9 +28,8 @@
 #       or `<!-- cr-comment:v1:<id> -->` outside `Additional comments`. So the layout comment
 #       identifies the review and those markers are counted. A finding-free run posts no review
 #       object in this layout (its green is the summary comment), so a layout review with no
-#       counted finding is UNKNOWN, never GREEN. A v1 review with no counted finding that says
-#       the review did not run is NONE did-not-run, as in the older layouts. Any other layout
-#       version is UNKNOWN even then: findings this helper cannot read are never discarded.
+#       counted finding is UNKNOWN, never GREEN, even when it says the review did not run, and so
+#       is any other layout version or spelling: findings it cannot read are never discarded.
 #
 # USAGE
 #   coderabbit-review-verdict.sh --input -
@@ -50,9 +49,8 @@
 #                    hidden-finding-sections
 #   UNKNOWN <reason> an identified review whose result cannot be read; <reason> is one of
 #                    unparsable-section-title (a `… comments` title whose count cannot be read),
-#                    uncounted-findings (a findings-layout review with no finding marker that
-#                    does not say it did not run) or
-#                    unknown-layout (a findings layout other than v1)
+#                    uncounted-findings (a findings-layout review with no finding marker) or
+#                    unknown-layout (a findings layout other than the exact v1 comment)
 #
 # EXIT CODES
 #   0  GREEN
@@ -61,7 +59,7 @@
 set -euo pipefail
 
 usage() {
-  sed -n '35,60p' "$0" >&2
+  sed -n '34,58p' "$0" >&2
   exit 2
 }
 
@@ -116,7 +114,8 @@ result="$(jq -r '
   | ($lead | test("^> \\[!CAUTION\\][ \\t]*\\r?\\n> Some comments are outside the diff")) as $outside
   | ($body | leading) as $comments
   | ($comments | any(. == "<!-- actionable-findings-layout:v1 -->")) as $layout
-  | ($comments | any(startswith("<!-- actionable-findings-layout:"))) as $any_layout
+  # Any spelling of a layout comment other than the exact v1 one is a layout this helper cannot read.
+  | ($comments | any(test("^<!--\\s*actionable-findings-layout"))) as $any_layout
   # The count is read from the anchored marker only; a marker whose count cannot be parsed fails
   # the $marker test above, so an unknown count can never read as zero.
   | ([$lead | scan("^\\*\\*Actionable comments posted: ([0-9]+)\\*\\*") | .[0] | tonumber] | first // 0) as $actionable
@@ -161,10 +160,11 @@ result="$(jq -r '
     # The outside-diff shape always carries a finding; a zero count there is a parse miss, not a green.
     elif $outside then "FINDINGS 1"
     elif $walk.odd > 0 then "UNKNOWN unparsable-section-title"
-    elif $notrun then "NONE did-not-run"
     # The findings layout has no finding-free shape: a clean run posts no review object, only the
-    # summary comment. A layout review with no counted finding is therefore unread, never green.
+    # summary comment. A layout review with no counted finding is therefore unread, never green,
+    # and a did-not-run marker beside it cannot vouch for findings whose markers went uncounted.
     elif $layout then "UNKNOWN uncounted-findings"
+    elif $notrun then "NONE did-not-run"
     elif ($balanced | not) then "NONE unbalanced-sections"
     # No tag walk can tell quoted tags from real ones, so GREEN needs no finding-shaped title anywhere.
     elif $walk.hidden > 0 then "NONE hidden-finding-sections"

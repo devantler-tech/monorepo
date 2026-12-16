@@ -311,12 +311,19 @@ layout_prose_first="Thanks for the update.
 expect "a layout comment further in is not a review" 1 "NONE not-a-review" "$(payload "${layout_prose_first}")"
 layout_v2="$(sed 's/actionable-findings-layout:v1/actionable-findings-layout:v2/' "${layout_inline_fixture}")"
 expect "another layout version is UNKNOWN, not an absent review" 2 "UNKNOWN unknown-layout" "$(payload "${layout_v2}")"
-expect "a did-not-run marker in an unmarked layout review is not green" 1 "NONE did-not-run" \
-  "$(payload "<!-- actionable-findings-layout:v1 -->
+# A did-not-run marker cannot vouch for findings whose markers went uncounted (a respelt marker).
+layout_notrun="<!-- actionable-findings-layout:v1 -->
 
 ## Review comments
 
-> ## Review limit reached")"
+<!-- actionable-inline:ABC123 -->
+
+> ## Review limit reached"
+expect "a did-not-run marker in an uncounted layout review is still UNKNOWN" 2 "UNKNOWN uncounted-findings" \
+  "$(payload "${layout_notrun}")"
+layout_spaced="$(sed 's/<!-- actionable-findings-layout:v1 -->/<!--actionable-findings-layout:v1-->/' "${layout_inline_fixture}")"
+expect "another spelling of the layout comment is UNKNOWN, not an absent review" 2 "UNKNOWN unknown-layout" \
+  "$(payload "${layout_spaced}")"
 
 # Malformed input judges nothing.
 for bad in '{}' '{"head":"x","author":"a","commit_id":"y","body":""}' \
@@ -438,6 +445,10 @@ ablate "an unmarked layout review reads green" 'elif $layout then "UNKNOWN uncou
   "$(payload "${layout_unmarked}")" "UNKNOWN uncounted-findings"
 ablate "another layout version reads as no review" 'elif $any_layout and ($layout | not) then' 'elif false then' \
   "$(payload "${layout_v2}")" "UNKNOWN unknown-layout"
+ablate "another layout spelling reads as no review" 'any(test("^<!--\\s*actionable-findings-layout"))' \
+  'any(startswith("<!-- actionable-findings-layout:"))' "$(payload "${layout_spaced}")" "UNKNOWN unknown-layout"
+ablate "a did-not-run marker discards uncounted layout findings" 'elif $layout then "UNKNOWN uncounted-findings"' \
+  'elif $layout and ($notrun | not) then "UNKNOWN uncounted-findings"' "$(payload "${layout_notrun}")" "UNKNOWN uncounted-findings"
 
 completed=1
 if [ "${failures}" -gt 0 ]; then
