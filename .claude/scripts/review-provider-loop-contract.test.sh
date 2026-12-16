@@ -118,7 +118,7 @@ assert_prose "${constitution}" '**CodeRabbit where it is not free** — a privat
   "the local review round does not count CodeRabbit as not delivering where it is not free"
 assert_prose "${constitution}" 'On a private repository CodeRabbit Free posts a PR summary only, never a review' \
   "the contract does not exclude private repositories from CodeRabbit requests"
-assert_prose "${constitution}" 'CodeRabbit skips every PR whose author has `is_bot: true`' \
+assert_prose "${constitution}" "CodeRabbit skips every PR whose author has \`is_bot: true\`" \
   "the contract does not exclude bot-authored PRs from CodeRabbit requests"
 assert_prose "${constitution}" 'post no CodeRabbit request and start the walk at Codex' \
   "the contract does not say where the walk starts when CodeRabbit is not free"
@@ -131,14 +131,14 @@ assert_prose "${constitution}" 'Codex answers only a request a user account post
   "the contract does not say which identities Codex answers"
 assert_prose "${constitution}" 'So a run acting as a GitHub App, the kagent lane, posts no Codex request' \
   "the contract still lets an App lane post a Codex request nobody answers"
-assert_prose "${constitution}" 'An App'"'"'s Codex request marker or `codex:no-gate` record is never a live request or a completed Codex step at that head' \
+assert_prose "${constitution}" "An App's Codex request marker or \`codex:no-gate\` record is never a live request or a completed Codex step at that head" \
   "the contract lets an unanswered App request stand for Codex at the head"
 assert_prose "${constitution}" '**Codex for a request only a GitHub App can post**' \
   "the local review round does not count Codex as not delivering for an App's request"
 # The surveyor reports the same state the guide reasons about. If it still counts an App's Codex
 # marker as pending, or its expiry as a completed Codex step, a host lane reads the digest and skips
 # the one Codex request that would be answered, while a later user request must stay visible.
-assert_prose "${surveyor}" 'a `provider=codex` request marker whose author'"'"'s REST login ends in `[bot]`, and a `codex` no-gate record whose `request=` names such a comment, count toward neither `review_pending` nor `review_progress`' \
+assert_prose "${surveyor}" "a \`provider=codex\` request marker whose author's REST login ends in \`[bot]\`, and a \`codex\` no-gate record whose \`request=\` names such a comment, count toward neither \`review_pending\` nor \`review_progress\`" \
   "the surveyor still counts an App-posted Codex request as pending or as a completed Codex step"
 assert_prose "${surveyor}" 'a later user-account Codex request at that head is pending as usual' \
   "the surveyor's App-request filter could also hide a user-account Codex request at the same head"
@@ -160,13 +160,13 @@ assert_section_prose "${constitution}" "${chat_start}" "${chat_end}" \
   'the first chat reply at a head → repost once immediately in the composed shape' \
   "the request discipline does not require one immediate composed repost after the first chat reply"
 assert_section_prose "${constitution}" "${chat_start}" "${chat_end}" \
-  'record `cr:no-gate@<sha>` with `reason=service-failure` and advance to Codex' \
+  "record \`cr:no-gate@<sha>\` with \`reason=service-failure\` and advance to Codex" \
   "the request discipline gives a repeated CodeRabbit chat reply no bounded, surveyor-readable exit"
 assert_section_prose "${constitution}" "${chat_start}" "${chat_end}" \
-  'first** `coderabbitai[bot]` reply after that request' \
+  "first** \`coderabbitai[bot]\` reply after that request" \
   "the request discipline does not bind a chat reply to the request that drew it"
 assert_section_prose "${constitution}" "${chat_start}" "${chat_end}" \
-  'is the per-PR `CR-DECLINED` refusal instead' \
+  "is the per-PR \`CR-DECLINED\` refusal instead" \
   "the request discipline lets a declined chat reply be reposted as a parse failure"
 assert_section_prose "${constitution}" "${chat_start}" "${chat_end}" \
   'The count starts again whenever findings restart the loop at CodeRabbit' \
@@ -179,7 +179,7 @@ grep -Fq 'A reaction earns a generous bounded wait, not an infinite lease' "${co
   fail "an acknowledged provider can stall the review loop forever"
 grep -Fq 'body_findings=0-resolved@<sha>' "${surveyor}" ||
   fail "surveyor cannot clear a same-head CodeRabbit body finding after a recorded refutation"
-grep -Fq '`body_findings=0-resolved@<sha>` counts as zero for CodeRabbit success' "${surveyor}" ||
+grep -Fq "\`body_findings=0-resolved@<sha>\` counts as zero for CodeRabbit success" "${surveyor}" ||
   fail "a resolved repeated CodeRabbit finding can trap the provider loop"
 grep -Fq 'same-SHA Codex clean supersedes findings only after all finding threads are resolved and a later re-request produces the clean marker' "${surveyor}" ||
   fail "a successful same-head Codex retry cannot terminate the loop"
@@ -187,7 +187,7 @@ grep -Fq 'same-SHA Bugbot success supersedes findings only after all finding thr
   fail "Bugbot retries have no deterministic same-head supersession rule"
 grep -Fq 'A later successful provider in the authenticated restarted sequence clears those resolved findings' "${surveyor}" ||
   fail "a successful restarted provider cannot clear resolved findings from another lane"
-grep -Fq 'author exactly `devantler` and carry the structural disclosure prefix' "${constitution}" ||
+grep -Fq "author exactly \`devantler\` and carry the structural disclosure prefix" "${constitution}" ||
   fail "an external account can spoof a same-head body-finding resolution record"
 grep -Fq 'An identical repeated same-SHA CodeRabbit finding preserves its authenticated resolution record' "${constitution}" ||
   fail "an unchanged CodeRabbit false positive can reopen forever"
@@ -197,11 +197,11 @@ grep -Fq 'review_pending=<cr@<sha>|codex@<sha>|bugbot@<sha>|none>' "${surveyor}"
   fail "surveyor does not expose an in-flight provider request to sibling instances"
 grep -Fq 'A request marker is authoritative only from a registered author with the structural disclosure' "${constitution}" ||
   fail "an external comment can spoof an in-flight provider request"
-assert_prose "${constitution}" 'The registered authors are the exact `rest` logins under `authors` and `furtherAuthors` of every instance in the [instance registry](../plugin-consumption/agent-instances.json)' \
+assert_prose "${constitution}" "The registered authors are the exact \`rest\` logins under \`authors\` and \`furtherAuthors\` of every instance in the [instance registry](../plugin-consumption/agent-instances.json)" \
   "the marker rule names no single source of registered authors"
 assert_prose "${constitution}" 'When the registry cannot be read whole, no marker is authenticated and the answer is UNKNOWN' \
   "an unreadable registry could authenticate a marker"
-assert_prose "${surveyor}" 'Accept a marker only from an exact author registered in `.claude/plugin-consumption/agent-instances.json`' \
+assert_prose "${surveyor}" "Accept a marker only from an exact author registered in \`.claude/plugin-consumption/agent-instances.json\`" \
   "the surveyor accepts markers from another set of authors than the readers do"
 assert_prose "${maintenance_skill}" 'accept markers only from an exact author registered in the instance registry with the structural agent disclosure' \
   "the run loop accepts markers from another set of authors than the readers do"
@@ -219,7 +219,7 @@ grep -Fq 'There is no pre-trigger reservation surface to scan' "${surveyor}" ||
   fail "surveyor can resurrect a reservation surface from stray legacy markers"
 ! grep -Fq 'review_reservation=' "${surveyor}" ||
   fail "surveyor still reports a retired reservation field"
-assert_prose "${surveyor}" 'pair it with the next exact-author comment whose first nonblank line names `@cursor review`' \
+assert_prose "${surveyor}" "pair it with the next exact-author comment whose first nonblank line names \`@cursor review\`" \
   'Cursor request accounting can lose a first-line trigger with a connector footer'
 for pairing_definition in "${surveyor}" "${maintenance_skill}" "${constitution}"; do
   assert_prose "${pairing_definition}" 'command below a disclosure line neither pairs nor closes' \
@@ -231,11 +231,11 @@ grep -Fq 'review_progress=<cr:no-gate@<sha>|codex:no-gate@<sha>|bugbot:no-gate@<
   fail "a completed provider outcome without a green artifact is not durable across runs"
 grep -Fq 'review-progress-head: <full sha> provider=<lane> outcome=no-gate' "${surveyor}" ||
   fail "silent provider expiry cannot persist progression across runs"
-grep -Fq '`review_progress` is the furthest completed lane by provider order, never the latest artifact by time' "${surveyor}" ||
+grep -Fq "\`review_progress\` is the furthest completed lane by provider order, never the latest artifact by time" "${surveyor}" ||
   fail "a delayed provider response can move review progression backward"
 grep -Fq 'CodeRabbit is first and foremost a review provider' "${constitution}" ||
   fail "constitution still treats CodeRabbit primarily as a pre-merge evaluator"
-grep -Fq 'a finding-free current-head CodeRabbit review completion is `cr@<sha>` even without `APPROVED`' "${constitution}" ||
+grep -Fq "a finding-free current-head CodeRabbit review completion is \`cr@<sha>\` even without \`APPROVED\`" "${constitution}" ||
   fail "a successful CodeRabbit review still cannot satisfy the review gate"
 grep -Fq 'auto-generated summary comment' "${surveyor}" ||
   fail "CodeRabbit success has no recognizable substantive completion artifact"
@@ -243,11 +243,11 @@ grep -Fq 'auto-generated summary comment' "${surveyor}" ||
 # discarded. The verdict-bearing form of that same type is the third satisfier pinned below.
 assert_prose "${surveyor}" 'is an acknowledgement and never a review' \
   "CodeRabbit acknowledgement can be mistaken for a successful review"
-grep -Fq 'review object `submitted_at` must be later than the latest authenticated CodeRabbit request marker' "${surveyor}" ||
+grep -Fq "review object \`submitted_at\` must be later than the latest authenticated CodeRabbit request marker" "${surveyor}" ||
   fail "an old same-head CodeRabbit review can satisfy a later retry"
 grep -Fq 'Missing or delayed pre-merge output never blocks promotion' "${constitution}" ||
   fail "absent ancillary CodeRabbit output can still block a reviewed PR"
-grep -Fq 'fold it into `body_findings`' "${surveyor}" ||
+grep -Fq "fold it into \`body_findings\`" "${surveyor}" ||
   fail "an explicit CodeRabbit pre-merge problem is not preserved as a review finding"
 
 # With `reviews.fail_commit_status: false`, the `CodeRabbit` commit status carries `state: success`
@@ -259,11 +259,11 @@ grep -Fq 'fold it into `body_findings`' "${surveyor}" ||
 # all three overlays that describe the swept surfaces.
 assert_prose "${constitution}" 'Review skipped: automatic reviews are disabled' \
   "constitution does not name the not-run CodeRabbit status description"
-assert_prose "${constitution}" 'the `description` is the only discriminator' \
+assert_prose "${constitution}" "the \`description\` is the only discriminator" \
   "constitution does not make the status description the discriminator"
 
 # Read edited quota evidence; a read never extends the provider's timer.
-assert_prose "${constitution}" 'Read CodeRabbit'"'"'s edited summary by `updated_at`' \
+assert_prose "${constitution}" "Read CodeRabbit's edited summary by \`updated_at\`" \
   "constitution omits the edited summary quota surface"
 assert_prose "${constitution}" 'bind a relative timer to its provider event rather than extending it on reads' \
   "a provider timer could restart whenever an agent reads it"
@@ -273,7 +273,7 @@ assert_prose "${constitution}" 'required corroborator, never a satisfier' \
   "the CodeRabbit commit status can satisfy the green-review gate on its own"
 assert_prose "${surveyor}" 'Review skipped: automatic reviews are disabled' \
   "surveyor lost the not-run CodeRabbit status marker"
-assert_prose "${surveyor}" 'the `description` is the discriminator, never the state' \
+assert_prose "${surveyor}" "the \`description\` is the discriminator, never the state" \
   "surveyor can read a skipped CodeRabbit review as a green"
 assert_prose "${maintenance_skill}" 'Review skipped: automatic reviews are disabled' \
   "portfolio-maintenance is blind to the not-run CodeRabbit status"
@@ -304,13 +304,13 @@ assert_prose "${constitution}" 'no status at all' \
   "constitution does not treat an ABSENT CodeRabbit status as uninformative (#3015)"
 assert_prose "${constitution}" 'durable record of a refusal is the reply comment body' \
   "constitution does not move refusal detection onto the durable reply body (#3015)"
-assert_absent "${surveyor}" 'or `Review rate limited` when none did' \
+assert_absent "${surveyor}" "or \`Review rate limited\` when none did" \
   "surveyor still claims the skipped description evidences that no review ran (#3015)"
-assert_absent "${surveyor}" 'fails closed to `none`' \
+assert_absent "${surveyor}" "fails closed to \`none\`" \
   "surveyor still fails an absent CodeRabbit status closed to none (#3015)"
 assert_prose "${surveyor}" 'uninformative status' \
   "surveyor lost the uninformative-status class (#3015)"
-assert_absent "${surveyor}" '**And** the head must also carry a CodeRabbit commit status whose `description` begins `Review completed`' \
+assert_absent "${surveyor}" "**And** the head must also carry a CodeRabbit commit status whose \`description\` begins \`Review completed\`" \
   "surveyor still makes the transient Review-completed status a required green-review conjunct (#3015)"
 assert_prose "${maintenance_skill}" 'uninformative status' \
   "portfolio-maintenance lost the uninformative-status class (#3015)"
@@ -352,7 +352,7 @@ done
 # a general rule and migrates onto the durable reply, where it is a fail-open (see the round binding
 # immediately below) — which is exactly how it reached the maintenance skill.
 for status_scoped_file in "${constitution}" "${surveyor}" "${parity_checklist}"; do
-  assert_prose "${status_scoped_file}" 'status `updated_at`' \
+  assert_prose "${status_scoped_file}" "status \`updated_at\`" \
     "${status_scoped_file} does not tie the artifact-recency test to the status updated_at, so it can migrate onto the durable reply"
 done
 # The DURABLE REPLY is bound by ROUND, never by artifact recency. A refusal is what CAUSES the
@@ -567,32 +567,32 @@ fi
 # begins-with predicate while a later explanatory paragraph kept the phrase and the suite stayed
 # green. Those are the occurrences a run actually executes, so each is asserted separately.
 assert_prose "${constitution}" \
-  'begins `**Actionable comments posted:` — **after stripping any leading HTML comments and the whitespace around them**, since CodeRabbit prefixes real bodies' \
+  "begins \`**Actionable comments posted:\` — **after stripping any leading HTML comments and the whitespace around them**, since CodeRabbit prefixes real bodies" \
   "constitution's green-review LANE TABLE lost the strip, so its operational row rejects every real review"
 assert_prose "${constitution}" \
-  'its body begins `**Actionable comments posted:` **after stripping any leading HTML comments and the whitespace around them**, because' \
+  "its body begins \`**Actionable comments posted:\` **after stripping any leading HTML comments and the whitespace around them**, because" \
   "constitution's CodeRabbit-success paragraph lost the strip, so a real review reads as none"
 assert_prose "${surveyor}" \
-  '`**Actionable comments posted:`, after stripping any leading HTML comments and the whitespace around them** — a positive' \
+  "\`**Actionable comments posted:\`, after stripping any leading HTML comments and the whitespace around them** — a positive" \
   "surveyor's primary cr@<sha> instruction lost the strip, so the digest reports green_review=none over a real green"
 assert_prose "${surveyor}" \
-  'begins `**Actionable comments posted: N**` **once its leading HTML comments and surrounding whitespace are stripped**' \
+  "begins \`**Actionable comments posted: N**\` **once its leading HTML comments and surrounding whitespace are stripped**" \
   "surveyor's artifact-shape rationale lost the strip, so the two surveyor sites can drift apart"
 assert_prose "${parity_checklist}" \
-  'begins `**Actionable comments posted:` **after stripping any leading HTML comments and the whitespace around them**; an empty object is a reply' \
+  "begins \`**Actionable comments posted:\` **after stripping any leading HTML comments and the whitespace around them**; an empty object is a reply" \
   "surveyor parity checklist does not carry the prefix-tolerant identification"
 # The widening must not become a bare commit_id match — the empty-container measurement still stands.
 assert_prose "${constitution}" 'never weaken this to a bare' \
   "constitution lost the prohibition on weakening identification to a bare commit_id match"
 # monorepo#2748: every site that states the rule also names the outside-diff opening.
 assert_prose "${constitution}" \
-  'or, when every finding sits outside the diff, the body instead begins with the outside-diff `> [!CAUTION]` block' \
+  "or, when every finding sits outside the diff, the body instead begins with the outside-diff \`> [!CAUTION]\` block" \
   "constitution's green-review LANE TABLE does not identify a review that opens with the outside-diff block"
 assert_prose "${constitution}" \
-  'a body opening instead with the outside-diff `> [!CAUTION]` block is a review too' \
+  "a body opening instead with the outside-diff \`> [!CAUTION]\` block is a review too" \
   "constitution's CodeRabbit-success paragraph does not identify a review that opens with the outside-diff block"
 assert_prose "${constitution}" \
-  'that exact two-line opening identifies a review too; any other `CAUTION` text does' \
+  "that exact two-line opening identifies a review too; any other \`CAUTION\` text does" \
   "constitution lost the anchored outside-diff identification and its narrowing to that exact block"
 assert_prose "${surveyor}" \
   'which a review carries **instead of** the marker when every' \
@@ -601,7 +601,7 @@ assert_prose "${parity_checklist}" \
   'A body opening instead with the outside-diff' \
   "surveyor parity checklist does not carry the outside-diff identification"
 assert_prose "${maintenance_skill}" \
-  '`**Actionable comments posted:` or the outside-diff `> [!CAUTION]` block, never an empty container' \
+  "\`**Actionable comments posted:\` or the outside-diff \`> [!CAUTION]\` block, never an empty container" \
   "maintenance skill does not state how a CodeRabbit review object is positively identified"
 
 # monorepo#2758, measured on platform#3051 head 992a93caecd1: the head's status read
@@ -622,14 +622,14 @@ for f in "${constitution}" "${surveyor}" "${maintenance_skill}"; do
     "$(basename "${f}") does not accept CodeRabbit's verdict-bearing command reply, so a real green at head reads as none"
   assert_prose "${f}" 'I found no actionable issues' \
     "$(basename "${f}") does not pin the verdict line that discriminates a review from an acknowledgement"
-  assert_prose "${f}" 'prefix of `headRefOid`' \
+  assert_prose "${f}" "prefix of \`headRefOid\`" \
     "$(basename "${f}") does not require the reply's sha to PREFIX-match the head, so a reply naming an older head would satisfy the gate"
   assert_prose "${f}" 'is an acknowledgement and never a review' \
     "$(basename "${f}") no longer rejects a bare Action-performed shell, so an acknowledgement carrying no verdict satisfies the gate"
   # Measured on the same corpus: platform#3051 comment 5236900950 carries the verdict phrase with NO
   # `at <sha>` clause and reviews an EARLIER head. Dropping the sha conjunct is the obvious
   # simplification and it fails OPEN, so each surface must keep saying both are required.
-  assert_prose "${f}" 'no `at <sha>` clause' \
+  assert_prose "${f}" "no \`at <sha>\` clause" \
     "$(basename "${f}") does not record that a verdict can omit the sha, so a stale review would satisfy the gate"
   # Freshness is the THIRD conjunct and the easiest to lose: without it a reply posted BEFORE the
   # request satisfies a later round at the same head. The review object and the summary already
@@ -662,7 +662,7 @@ assert_prose "${parity_checklist}" 'CodeRabbit review-object positive identifica
 # two prose surfaces but absent here is a fail-open with every other assertion above still green.
 assert_prose "${parity_checklist}" 'CodeRabbit verdict-bearing command reply' \
   "removing the surveyor overlay would silently drop the third CodeRabbit satisfier"
-assert_prose "${parity_checklist}" 'prefix-matching `headRefOid`' \
+assert_prose "${parity_checklist}" "prefix-matching \`headRefOid\`" \
   "parity checklist does not require the reply's sha to prefix-match the head"
 assert_prose "${parity_checklist}" 'I found no actionable issues' \
   "parity checklist does not require the verdict line, so an acknowledgement would satisfy a plugin implementation"
@@ -688,7 +688,7 @@ for f in "${constitution}" "${surveyor}" "${maintenance_skill}" "${parity_checkl
     "$(basename "${f}") does not recognise the completion wording of \`@coderabbitai full review\`, so a real current-head green reads as none and the metered lanes are spent"
   assert_prose "${f}" 'I found no blocking issues' \
     "$(basename "${f}") does not pin \`full review\`'s verdict line, so its completion cannot be told from an acknowledgement"
-  assert_prose "${f}" 'must still match `headRefOid`' \
+  assert_prose "${f}" "must still match \`headRefOid\`" \
     "$(basename "${f}") accepts the completion wording without binding it to the head, so a completion naming an older head satisfies the gate"
   # The author bind read "all THREE artifacts" while there are now four forms, so the newest one sat
   # OUTSIDE the spoofing guard — any account could post the completion wording at the head and be read
@@ -707,7 +707,7 @@ assert_prose "${constitution}" 'Those two wordings are examples, not the definit
 if grep -Fq 'pre-merge summary parsing' "${parity_checklist}"; then
   fail "plugin-parity checklist can reintroduce the removed pre-merge gate"
 fi
-grep -Fq 'finding-free CodeRabbit completion without requiring `APPROVED`' "${parity_checklist}" ||
+grep -Fq "finding-free CodeRabbit completion without requiring \`APPROVED\`" "${parity_checklist}" ||
   fail "plugin-parity checklist does not recognize CodeRabbit review completions"
 
 # The consumer contract, surveyor overlay, and deployment run-loop overlay must remain independently
@@ -727,9 +727,9 @@ grep -Fq 'a successful current-head review from any one provider completes the r
 # covering that surface.
 assert_prose "${constitution}" 'its green and its findings in comment form' \
   "constitution still claims Codex findings are only ever review objects"
-assert_prose "${constitution}" '`## Review finding` section is a non-thread review finding' \
+assert_prose "${constitution}" "\`## Review finding\` section is a non-thread review finding" \
   "a Codex comment-form finding does not count toward the non-thread finding gate"
-assert_prose "${surveyor}" '`## Review finding` section is a non-thread review finding' \
+assert_prose "${surveyor}" "\`## Review finding\` section is a non-thread review finding" \
   "surveyor item (c) is blind to a Codex comment-form finding"
 assert_prose "${surveyor}" 'full 40-character sha in its blob permalinks' \
   "surveyor has no way to attribute a Codex comment-form finding to a head"
@@ -737,7 +737,7 @@ assert_prose "${surveyor}" 'counts as CURRENT-HEAD until an authenticated disclo
   "an unattributable Codex comment finding fails OPEN instead of closed"
 assert_prose "${surveyor}" 'A newer Codex clean-pass comment never clears an older same-head comment finding' \
   "the 41-second ordering trap can clear an open Codex comment finding"
-assert_prose "${maintenance_skill}" '`## Review finding` section is a non-thread review finding' \
+assert_prose "${maintenance_skill}" "\`## Review finding\` section is a non-thread review finding" \
   "portfolio-maintenance does not sweep the Codex comment-finding surface"
 
 # Behavioural: the documented attribution mechanism must actually recover the reviewed head from a
@@ -804,14 +804,14 @@ assert_section_prose "${constitution}" '**Incremental reviews' 'Codex reads the 
   "incremental reviews force a doomed external request after every push (#3733)"
 assert_prose "${maintenance_skill}" 'every push stales the verdict and requires a fresh substantive provider or local review' \
   "the run loop still mandates external re-requesting after every push (#3733)"
-assert_prose "${constitution}" 'verify current applicable unavailability, then stop requesting a `DOWN` lane' \
+assert_prose "${constitution}" "verify current applicable unavailability, then stop requesting a \`DOWN\` lane" \
   "an aggregate DOWN label independently suppresses a provider (#3733)"
 # #3319: the same-comment rule held only as prose, and lanes kept posting bare triggers that the
 # disambiguator reads as the maintainer. The composer is the enforced path; both the constitution
 # and the run loop must name it, and CI must execute its round-trip test.
 assert_prose "${constitution}" 'Compose every review-request comment with' \
   "the constitution does not require the review-request composer, so bare triggers can return"
-assert_prose "${maintenance_skill}" 'compose it with `.claude/scripts/review-request-comment.sh`, never by hand' \
+assert_prose "${maintenance_skill}" "compose it with \`.claude/scripts/review-request-comment.sh\`, never by hand" \
   "the run loop does not route review requests through the composer"
 # #2894: the marker re-read is not atomic with the post, so two instances requested the same head
 # and provider seconds apart (13 of 2,001 keys within 60 s, 2026-09-14 → 09-28). The atomic ref lock
@@ -838,13 +838,13 @@ assert_section_prose "${constitution}" "${no_gate_start}" "${no_gate_end}" \
   'that head carries a delivered review and a refusal at the same time' \
   "the review loop does not say one head can carry both a served request and a refused duplicate"
 assert_section_prose "${constitution}" "${no_gate_start}" "${no_gate_end}" \
-  'before recording any `<provider>:no-gate@<sha>`, run [`review-no-gate-guard.sh --repo <owner>/<repo> --pr <n> --head <headRefOid> --provider <cr|codex|bugbot>`]' \
+  "before recording any \`<provider>:no-gate@<sha>\`, run [\`review-no-gate-guard.sh --repo <owner>/<repo> --pr <n> --head <headRefOid> --provider <cr|codex|bugbot>\`]" \
   "the review loop records a no-gate without first reading that lane's reviews at the head"
 assert_section_prose "${constitution}" "${no_gate_start}" "${no_gate_end}" \
   'that review governs, whatever a later reply says' \
   "a later refusal can still outrank a review the lane already published at the head"
 assert_section_prose "${constitution}" "${no_gate_start}" "${no_gate_end}" \
-  'Exit `2` is UNKNOWN — a failed or partial read, or a head that has moved — and authorizes no record' \
+  "Exit \`2\` is UNKNOWN — a failed or partial read, or a head that has moved — and authorizes no record" \
   "a failed or partial read of the lane's reviews can still admit a no-gate record"
 assert_section_prose "${constitution}" "${no_gate_start}" "${no_gate_end}" \
   'give the time of that resolution record, never the time of a request' \
@@ -857,7 +857,7 @@ assert_section_prose "${constitution}" "${no_gate_start}" "${no_gate_end}" \
 assert_section_prose "${constitution}" "${no_gate_start}" "${no_gate_end}" \
   'a review that lands after a no-gate was recorded supersedes that record' \
   "the review loop does not say what happens to a no-gate recorded before the served request's review landed"
-assert_prose "${maintenance_skill}" 'only after `.claude/scripts/review-no-gate-guard.sh` exits `0` for that head and provider' \
+assert_prose "${maintenance_skill}" "only after \`.claude/scripts/review-no-gate-guard.sh\` exits \`0\` for that head and provider" \
   "the run loop persists a no-gate without the guard, so a duplicate request's refusal is recorded as the head's"
 
 # Behavioural: the guard must reject the no-gate on the REAL head that exposed the defect, and the
@@ -903,25 +903,25 @@ fi
 # #2737: CodeRabbit published `success — Review completed` one second after its summary recorded
 # `## Review failed`, with no review object at the head. The status therefore proves only that an
 # attempt ended; the artifact decides, and an errored review advances the lane as a service failure.
-assert_absent "${constitution}" '| `Review completed` | evidences a run |' \
+assert_absent "${constitution}" "| \`Review completed\` | evidences a run |" \
   "the constitution still treats a 'Review completed' status as evidence that a review produced a result"
-assert_absent "${constitution}" '`Review completed` says a run happened' \
+assert_absent "${constitution}" "\`Review completed\` says a run happened" \
   "the refusal read still says a 'Review completed' status means a review happened"
-assert_prose "${constitution}" '`Review completed` is published over an ERRORED review too — the artifact decides, never the status' \
+assert_prose "${constitution}" "\`Review completed\` is published over an ERRORED review too — the artifact decides, never the status" \
   "the constitution does not warn that 'Review completed' accompanies an errored review"
-assert_prose "${constitution}" 'An auto-generated summary carrying `## Review failed` is a **service failure**: never a finding and never a green, so record `cr:no-gate@<sha>` and advance to the next lane' \
+assert_prose "${constitution}" "An auto-generated summary carrying \`## Review failed\` is a **service failure**: never a finding and never a green, so record \`cr:no-gate@<sha>\` and advance to the next lane" \
   "the constitution does not route an errored CodeRabbit review to cr:no-gate"
-assert_prose "${constitution}" 'for CodeRabbit, a summary carrying `## Review failed` is one' \
+assert_prose "${constitution}" "for CodeRabbit, a summary carrying \`## Review failed\` is one" \
   "the review loop does not list an errored CodeRabbit review among the lane-advancing service failures"
 assert_prose "${constitution}" 'latest-wins and keeps no history' \
   "the constitution does not say the CodeRabbit status can only corroborate at the moment it is read"
-assert_absent "${surveyor}" '`Review completed` evidences a run;' \
+assert_absent "${surveyor}" "\`Review completed\` evidences a run;" \
   "the surveyor still treats 'Review completed' as evidence of a review result"
-assert_prose "${surveyor}" 'a `## Review failed` summary beside it is a service failure: `cr:no-gate`' \
+assert_prose "${surveyor}" "a \`## Review failed\` summary beside it is a service failure: \`cr:no-gate\`" \
   "the surveyor does not classify an errored CodeRabbit review as a service failure"
-assert_absent "${maintenance_skill}" 'beginning `Review completed` evidences a run' \
+assert_absent "${maintenance_skill}" "beginning \`Review completed\` evidences a run" \
   "the run loop still treats 'Review completed' as evidence of a review result"
-assert_prose "${maintenance_skill}" 'a summary carrying `## Review failed` beside it is a service failure' \
+assert_prose "${maintenance_skill}" "a summary carrying \`## Review failed\` beside it is a service failure" \
   "the run loop does not classify an errored CodeRabbit review as a service failure"
 test_inventory="$(bash "${repo_root}/.claude/scripts/run-affected-tests.sh" --root "${repo_root}" --all --list-json)" ||
   fail "cannot read the CI test inventory"
