@@ -336,8 +336,12 @@ unreadable_pr() {
   head=$(sed -n '1p' "$g/HEAD" 2>/dev/null) || return 1
   case "$head" in
     'ref: refs/heads/'?*) branch=${head#ref: refs/heads/} ;;
-    '' | *[!0-9a-f]*) return 1 ;;
-    *) return 0 ;;
+    *)
+      # Detached only when it is a full object name (SHA-1 or SHA-256); anything else is unknown.
+      case "${#head}" in 40 | 64) ;; *) return 1 ;; esac
+      case "$head" in *[!0-9a-f]*) return 1 ;; esac
+      return 0
+      ;;
   esac
   slug=$(repo_slug "$c") || return 1
   pr_lookup "$slug" "$branch"

@@ -531,6 +531,17 @@ if [ "$rc" -ne 2 ] || ! grep -qF "UNKNOWN: the manifest of ${day12} has no row f
   [ ! -f "${day12}/late.tar.zst" ]; then
   fail "12: an unwritten manifest row did not leave the run UNKNOWN with the archive named: $out"
 fi
+# A checkout git cannot read whose HEAD file names no full object is not taken for a detached one:
+# its open pull-request rule cannot be settled, so it is kept and the run is UNKNOWN.
+badhead12="${root12}/bad-head"
+clone_into "$badhead12" && printf 'work\n' >"$badhead12/repo/new-file" && printf 'abc\n' >"$badhead12/repo/.git/HEAD" &&
+  age "$badhead12" || exit 2
+out=$(run12 bash "$impl" apply 24h)
+rc=$?
+if [ "$rc" -ne 2 ] || [ ! -d "$badhead12" ] || ! grep -qF "UNKNOWN: a checkout under ${badhead12} could not be judged; kept" <<<"$out"; then
+  fail "12: a malformed HEAD was taken for a detached one: $out"
+fi
+rm -rf "$badhead12"
 [ "$failures" -eq 0 ] && ok '12: folders holding work are archived, verified and removed after 3 idle days'
 
 # 13. Two runs at once (the hook's run and a manual or backstop one can always overlap) lose
