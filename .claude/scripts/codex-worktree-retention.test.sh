@@ -591,6 +591,41 @@ for i in 1 2 3 4 5 6 w1 w2; do
 done
 [ "$failures" -eq 0 ] && ok '13: two runs at once lose nothing'
 
+# 14. The day's manifest and restore note are made by another run after this run found them
+#     missing and before it wrote them (a mktemp on PATH makes them at exactly that point): this
+#     run keeps the other's rows and note, and adds its own row.
+home14="${tmp}/home14"
+root14="${home14}/worktrees"
+arch14="${tmp}/archive14"
+race14="${tmp}/race14"
+mkdir -p "$root14" "$arch14" "$race14" || exit 2
+cat >"${race14}/mktemp" <<EOF || exit 2
+#!/bin/bash
+case "\${1:-}" in
+  */.manifest.tsv.XXXXXX) printf 'folder\tarchive\n/other/run\tother.tar.zst\n' >"\${1%/*}/manifest.tsv" ;;
+  */.RESTORE.md.XXXXXX) printf 'the other run wrote this\n' >"\${1%/*}/RESTORE.md" ;;
+esac
+exec $(command -v mktemp) "\$@"
+EOF
+chmod +x "${race14}/mktemp" || exit 2
+clone_into "${root14}/c1" && printf 'work\n' >"${root14}/c1/repo/work-1" || exit 2
+age "$root14"
+# shellcheck disable=SC2031 # only case 9 changes PATH, inside its own subshell; this is the test's own PATH
+out=$(PATH="${race14}:${PATH}" CODEX_WORKTREE_RETENTION_HOME="$home14" CODEX_WORKTREE_RETENTION_LSOF="${bin}/lsof" \
+  CODEX_WORKTREE_RETENTION_GH="${bin}/gh" CODEX_WORKTREE_RETENTION_ARCHIVE_DIR="$arch14" \
+  CODEX_WORKTREE_RETENTION_ARCHIVE_SAME_VOLUME=1 bash "$impl" apply 24h 2>&1)
+rc=$?
+day14=$(find "$arch14" -mindepth 1 -maxdepth 1 -type d -print)
+[ "$rc" -eq 0 ] || fail "14: the run exited ${rc}: ${out}"
+grep -qxF "$(printf '/other/run\tother.tar.zst')" "${day14}/manifest.tsv" 2>/dev/null ||
+  fail "14: the other run's manifest row was lost: $(cat "${day14}/manifest.tsv" 2>&1)"
+grep -qF "$(printf '%s\t' "${root14}/c1")" "${day14}/manifest.tsv" 2>/dev/null ||
+  fail "14: this run's manifest row is missing: $(cat "${day14}/manifest.tsv" 2>&1)"
+[ "$(cat "${day14}/RESTORE.md" 2>/dev/null)" = 'the other run wrote this' ] ||
+  fail "14: the other run's restore note was replaced"
+[ -z "$(find "$day14" -name '.*' -print)" ] || fail "14: a temporary file was left behind: $(find "$day14" -name '.*')"
+[ "$failures" -eq 0 ] && ok "14: a manifest another run makes at the same time is never replaced"
+
 tests_finished=1
 if [ "$failures" -gt 0 ]; then
   printf '%d failure(s)\n' "$failures" >&2

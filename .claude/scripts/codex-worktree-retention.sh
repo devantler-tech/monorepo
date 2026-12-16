@@ -514,6 +514,17 @@ archive_setup() {
   }
 }
 
+# place_new <file> <dest> puts the content of <file> at <dest> unless <dest> exists, and never
+# replaces it: a copy beside <dest> is hard-linked to that name, which fails when it is taken.
+place_new() {
+  local tmp rc=0
+  [ ! -e "$2" ] || return 0
+  tmp=$(mktemp "${2%/*}/.${2##*/}.XXXXXX" 2> /dev/null) || return 1
+  { cp -- "$1" "$tmp" && ln -- "$tmp" "$2" 2> /dev/null; } || [ -e "$2" ] || rc=1
+  rm -f -- "$tmp"
+  return "$rc"
+}
+
 # archive_day_ready makes today's archive folder with its manifest and restore note.
 archive_day_ready() {
   local day
@@ -521,11 +532,11 @@ archive_day_ready() {
   day="${ARCHIVE_ROOT}/$(date -u +%Y-%m-%d)"
   if [ ! -d "$day" ]; then mkdir -m 700 -- "$day" 2>/dev/null || [ -d "$day" ] || return 1; fi
   [ -w "$day" ] || return 1
-  if [ ! -e "$day/manifest.tsv" ]; then
-    printf 'folder\tarchive\tarchived_paths\tsize_kb\tresult\tutc\tkept_refs\n' > "$day/manifest.tsv" || return 1
-  fi
-  if [ ! -e "$day/RESTORE.md" ]; then
-    cat > "$day/RESTORE.md" << 'EOF' || return 1
+  # Both files are written whole to a file of this run's own and then linked into place: a link
+  # never replaces a file, so a run that starts at the same time never truncates the other's rows.
+  printf 'folder\tarchive\tarchived_paths\tsize_kb\tresult\tutc\tkept_refs\n' > "$work/manifest.head" || return 1
+  place_new "$work/manifest.head" "$day/manifest.tsv" || return 1
+  cat > "$work/restore.md" << 'EOF' || return 1
 # Codex lane worktree archives
 
 Each `.tar.zst` here holds one Codex task folder that `codex-worktree-retention.sh` archived and
@@ -561,7 +572,7 @@ If the restored HEAD no longer resolves, check out the `refs/codex-archive/...` 
 Then `touch <folder>`: the files keep their old times, so without it the next clean-up would find
 the folder idle and archive it again. Check each worktree with `git -C <checkout> status`.
 EOF
-  fi
+  place_new "$work/restore.md" "$day/RESTORE.md" || return 1
   ARCHIVE_DAY=$day
 }
 
