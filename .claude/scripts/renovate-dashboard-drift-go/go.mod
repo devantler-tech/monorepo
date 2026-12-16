@@ -1,6 +1,6 @@
 module github.com/devantler-tech/monorepo/renovate-dashboard-drift
 
-go 1.26.11
+go 1.26.12
 
 // test-inputs: .claude/scripts/go-helper-build.sh .claude/scripts/renovate-dashboard-drift.sh
 // test-inputs: .github/renovate.json .github/renovate.json5 .github/workflows/ci.yaml .gitmodules
