@@ -62,9 +62,15 @@
 #     3 days (or min_age, if longer); every keep rule above still holds;
 #   * every `.git` file in it points inside it, at a linked worktree's registration folder
 #     (<repository>/worktrees/<name>, not locked, not in use) or at a repository that is gone;
-#   * no worktree outside it still depends on a repository inside it.
-# The archive is <dir>/<UTC date>/<task>.tar.zst, holding the folder and the registration folders
-# of its worktrees, so it restores in place with `zstd -dcq <archive> | tar -C / -xpf -`. The
+#   * no worktree outside it still depends on a repository inside it;
+#   * a checkout git cannot read is not on the branch of an open pull request (its HEAD file is
+#     read instead), and anything that leaves this unknown keeps the folder.
+# The archive is <dir>/<UTC date>/<task>.tar.zst (another unused name if that is taken), holding
+# the folder and the registration folders of its worktrees; each day's RESTORE.md says how to
+# restore one without writing over a newer worktree. Each run writes its archive to a file only it
+# created and links it to its name once verified, so it never removes or replaces another run's
+# archive. A linked worktree's objects stay in its repository, so whatever it holds that no remote
+# has is kept there under refs/codex-archive/<date>/<task>/<name> before the folder goes. The
 # folder is removed only after the archive lists as many entries as were read, and after its age
 # and open files are read again; each day's manifest.tsv records every archive. The archive folder
 # must already exist (it is never created) and lie on another volume than the worktrees, since an
@@ -290,16 +296,50 @@ judge_checkout() {
   # A detached checkout is on no branch, so no pull request can be open on it.
   if branch=$(git -C "$c" symbolic-ref -q --short HEAD 2>/dev/null); then
     if slug=$(repo_slug "$c"); then
-      [ -n "$GH" ] || return 3
-      prs=$("$GH" pr list --repo "$slug" --head "$branch" --state open --json number --jq 'length' < /dev/null 2>/dev/null) || return 3
-      case "$prs" in '' | *[!0-9]*) return 3 ;; esac
-      if [ "$prs" -gt 0 ]; then printf 'hard open pull request on %s' "$branch"; return 0; fi
+      prs=$(pr_lookup "$slug" "$branch") || return 3
+      if [ -n "$prs" ]; then printf '%s' "$prs"; return 0; fi
     elif [ -z "$soft" ]; then
       soft="branch ${branch} of a repository not on GitHub"
     fi
   fi
   [ -z "$soft" ] || printf 'soft %s' "$soft"
   return 0
+}
+
+# pr_lookup <owner/repo> <branch> prints `hard open pull request on <branch>` when a pull request
+# from that branch is open, and fails when that cannot be read.
+pr_lookup() {
+  local prs
+  [ -n "$GH" ] || return 1
+  prs=$("$GH" pr list --repo "$1" --head "$2" --state open --json number --jq 'length' < /dev/null 2>/dev/null) || return 1
+  case "$prs" in '' | *[!0-9]*) return 1 ;; esac
+  [ "$prs" -eq 0 ] || printf 'hard open pull request on %s' "$2"
+  return 0
+}
+
+# unreadable_pr <checkout> applies the open pull-request rule to a checkout git cannot read, which
+# the archive may otherwise take. It reads the branch from the HEAD file itself and prints
+# `hard open pull request on <branch>` when one is open; it prints nothing when none can be (the
+# repository is gone, or HEAD is detached), and fails when that cannot be told, so the folder is
+# kept: the archive saves the files, but not the keep rule.
+unreadable_pr() {
+  local c=$1 g line head branch slug
+  if [ -d "$c/.git" ] && [ ! -L "$c/.git" ]; then
+    g=$c/.git
+  else
+    line=$(sed -n '1p' "$c/.git" 2>/dev/null) || return 1
+    case "$line" in 'gitdir: '?*) g=${line#gitdir: } ;; *) return 1 ;; esac
+    case "$g" in /*) ;; *) g=$c/$g ;; esac
+    if gone "$g"; then return 0; fi
+  fi
+  head=$(sed -n '1p' "$g/HEAD" 2>/dev/null) || return 1
+  case "$head" in
+    'ref: refs/heads/'?*) branch=${head#ref: refs/heads/} ;;
+    '' | *[!0-9a-f]*) return 1 ;;
+    *) return 0 ;;
+  esac
+  slug=$(repo_slug "$c") || return 1
+  pr_lookup "$slug" "$branch"
 }
 
 # gone <path> succeeds when <path> is really absent: its nearest existing parent is a folder this
@@ -324,6 +364,7 @@ archive_check() {
   find "$d" -name .git -type f -print0 > "$work/gitfiles.nul" 2>/dev/null || return 1
   : > "$work/admins"
   : > "$work/others"
+  : > "$work/linked.nul"
   while IFS= read -r -d '' f; do
     line=$(sed -n '1p' "$f" 2>/dev/null) || return 1
     case "$line" in 'gitdir: '?*) g=${line#gitdir: } ;; *) printf 'a .git file that names no repository'; return 0 ;; esac
@@ -334,6 +375,7 @@ archive_check() {
     # A linked worktree's registration folder is <repository>/worktrees/<name>.
     if [ "$(basename -- "$(dirname -- "$g")")" = worktrees ]; then
       printf '%s\n' "$g" >> "$work/admins"
+      printf '%s\0%s\0' "$(dirname -- "$f")" "$g" >> "$work/linked.nul"
     else
       printf '%s\n' "$g" >> "$work/others"
     fi
@@ -348,6 +390,8 @@ archive_check() {
     if [ "$nested" -eq 0 ]; then printf 'a checkout whose repository %s is outside the folder' "$g"; return 0; fi
   done < "$work/others"
   printf '%s\n' "$d" > "$work/archive-paths"
+  # A failed sort must not read as "no registration folders".
+  LC_ALL=C sort -u "$work/admins" > "$work/admins.sorted" || return 1
   while IFS= read -r a; do
     if [ -e "$a/locked" ]; then printf 'locked worktree'; return 0; fi
     if held "$a" "$work/open"; then printf 'a process is using %s' "$a"; return 0; fi
@@ -361,7 +405,7 @@ archive_check() {
       case "$a/" in "$x"/*) nested=1 ;; esac
     done < "$work/archive-paths"
     [ "$nested" -eq 1 ] || printf '%s\n' "$a" >> "$work/archive-paths"
-  done < <(LC_ALL=C sort -u "$work/admins")
+  done < "$work/admins.sorted"
   # A repository inside the folder whose linked worktree lives outside it would lose its index,
   # HEAD and objects. Relative to the folder, so the folder's own path never matches.
   (cd -- "$d" && find . -path '*/worktrees/*/gitdir' -type f -print0) > "$work/dependents.nul" 2>/dev/null || return 1
@@ -473,7 +517,7 @@ archive_day_ready() {
   if [ ! -d "$day" ]; then mkdir -m 700 -- "$day" 2>/dev/null || [ -d "$day" ] || return 1; fi
   [ -w "$day" ] || return 1
   if [ ! -e "$day/manifest.tsv" ]; then
-    printf 'folder\tarchive\tarchived_paths\tsize_kb\tresult\tutc\n' > "$day/manifest.tsv" || return 1
+    printf 'folder\tarchive\tarchived_paths\tsize_kb\tresult\tutc\tkept_refs\n' > "$day/manifest.tsv" || return 1
   fi
   if [ ! -e "$day/RESTORE.md" ]; then
     cat > "$day/RESTORE.md" << 'EOF' || return 1
@@ -481,28 +525,85 @@ archive_day_ready() {
 
 Each `.tar.zst` here holds one Codex task folder that `codex-worktree-retention.sh` archived and
 then removed from the internal disk (monorepo#2831), together with the git registration folders of
-its linked worktrees that lived outside it. The folder still held work that was not on a remote, or
-git could no longer read it, and nothing in it or in its git state had changed for at least 3 days.
-`manifest.tsv` has one row per folder: the folder, the archive, the paths archived, the size in
-KiB, the result and the time.
+its linked worktrees that lived outside it (`<git dir>/worktrees/<name>`). The folder still held
+work that was not on a remote, or git could no longer read it, and nothing in it or in its git
+state had changed for at least 3 days. `manifest.tsv` has one row per folder: the folder, the
+archive, the paths archived, the size in KiB, the result, the time and the refs below.
 
-Restore a folder to its original paths (the archive stores absolute paths without the leading
-`/`), then touch it:
+A linked worktree's objects live in its repository, not in the archive. So what it held that no
+remote has (its commits, and its staged and unstaged changes) stays in that repository as one
+commit, under `refs/codex-archive/<date>/<task>/<name>`, where garbage collection cannot remove
+it. Delete that ref once the work is restored or no longer wanted.
 
-    zstd -dcq <archive>.tar.zst | tar -C / -xpf -
-    touch <folder>
+Restore into an empty folder first, never straight over `/` (the archive stores absolute paths
+without the leading `/`):
 
-The files keep their old times, so without the `touch` the next clean-up would find the folder
-idle and archive it again. Check each worktree in it with `git -C <folder>/<repo> status`.
+    mkdir <scratch> && zstd -dcq <archive>.tar.zst | tar -C <scratch> -xpf -
+
+Move the task folder back to its path only if nothing is there. Move each registration folder back
+to `<git dir>/worktrees/<name>` only if that path is free: git reuses the names of pruned
+registrations, so another worktree may hold it now. If it is taken, use an unused name and point
+the two ends at each other:
+
+    printf 'gitdir: %s\n' <git dir>/worktrees/<new name> > <checkout>/.git
+    printf '%s\n' <checkout>/.git > <git dir>/worktrees/<new name>/gitdir
+
+If the restored HEAD no longer resolves, check out the `refs/codex-archive/...` commit instead.
+Then `touch <folder>`: the files keep their old times, so without it the next clean-up would find
+the folder idle and archive it again. Check each worktree with `git -C <checkout> status`.
 EOF
   fi
   ARCHIVE_DAY=$day
 }
 
+# keep_commits <task> keeps, in its repository, what each linked worktree of <task> holds that no
+# remote has: its commits, and its staged and unstaged changes, as one commit under
+# refs/codex-archive/<UTC date>/<task>/<registration name>. Those objects live in the repository,
+# not in the archive, and once the registration is pruned nothing else would stop git's garbage
+# collection from deleting them, after which the archive could no longer be restored. It writes the
+# refs it made to $work/keep-refs and fails when one could not be made.
+keep_commits() {
+  local d=$1 c a keep ahead ref old
+  : > "$work/keep-refs" || return 1
+  while IFS= read -r -d '' c && IFS= read -r -d '' a; do
+    # Only registrations archived with the folder (one inside another is archived with it).
+    grep -qxF -- "$a" <(sed '1d' "$work/archive-paths") || continue
+    git --git-dir="$a" rev-parse -q --verify HEAD > /dev/null 2>&1 || return 1
+    # `git stash create` makes the commit of the changes without touching the stash list. When
+    # there are none it prints nothing, and older git (Apple's among them) also exits 1, so an
+    # empty answer counts only once a diff against HEAD confirms there is nothing to keep but HEAD.
+    keep=$(git -C "$c" stash create < /dev/null 2> /dev/null) || keep=''
+    if [ -z "$keep" ]; then
+      git --no-optional-locks -C "$c" diff --quiet HEAD < /dev/null > /dev/null 2>&1 || return 1
+      keep=$(git --git-dir="$a" rev-parse --verify HEAD 2> /dev/null) || return 1
+    fi
+    ahead=$(git --git-dir="$a" rev-list -n 1 "$keep" --not --remotes 2>/dev/null) || return 1
+    [ -n "$ahead" ] || continue
+    ref="refs/codex-archive/${ARCHIVE_DAY##*/}/${d##*/}/${a##*/}"
+    git check-ref-format "$ref" || return 1
+    if ! git --git-dir="$a" update-ref "$ref" "$keep" '' 2> /dev/null; then
+      old=$(git --git-dir="$a" rev-parse -q --verify "$ref" 2> /dev/null) || return 1
+      [ "$old" = "$keep" ] || return 1
+    fi
+    printf '%s\n' "$ref" >> "$work/keep-refs" || return 1
+  done < "$work/linked.nul"
+}
+
+# manifest_row <folder> <archive> <size kb> <result> <refs> appends a row to the day's manifest,
+# with the archived paths of the caller's `paths`. A row that cannot be written leaves the run
+# UNKNOWN, and the log names the archive and refs instead.
+manifest_row() {
+  if ! printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$(IFS=';' && printf '%s' "${paths[*]}")" "$3" "$4" \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$5" 2> /dev/null >> "${ARCHIVE_DAY}/manifest.tsv"; then
+    log "UNKNOWN: the manifest of ${ARCHIVE_DAY} has no row for ${1} (archive ${2}, refs ${5:-none})"
+    unknown=$((unknown + 1))
+  fi
+}
+
 # archive_folder <task> <why> archives a folder that is kept only because it holds work (<why>),
 # verifies the archive, and removes the folder; or keeps it and says why.
 archive_folder() {
-  local d=$1 why=$2 blocker rc=0 rc2=0 kb name arc n_src n_arc a result
+  local d=$1 why=$2 blocker rc=0 rc2=0 kb name arc tmp refs n_src n_arc a result
   local -a paths=()
   blocker=$(archive_check "$d") || rc=$?
   if [ "$rc" -ne 0 ]; then
@@ -533,22 +634,27 @@ archive_folder() {
   fi
   while IFS= read -r a; do paths+=("$a"); done < "$work/archive-paths"
   name=${d##*/}
-  arc="${ARCHIVE_DAY}/${name}.tar.zst"
-  [ ! -e "$arc" ] || arc="${ARCHIVE_DAY}/${name}.$(date -u +%Y%m%dT%H%M%SZ).tar.zst"
-  # tar stores the paths without their leading slash, so `tar -C /` restores them in place.
+  # Each run writes to a file only it created, so a failure here never removes another run's
+  # archive; it is published under a new name only once verified.
+  tmp=$(mktemp "${ARCHIVE_DAY}/.${name}.XXXXXX" 2>/dev/null) || {
+    log "UNKNOWN: no archive file could be made under ${ARCHIVE_DAY}; ${d} kept"
+    unknown=$((unknown + 1))
+    return 0
+  }
+  # tar stores the paths without their leading slash; RESTORE.md restores them into an empty folder.
   for a in "${paths[@]}"; do printf '%s\n' "${a#/}"; done > "$work/archive-list"
   result=''
-  if ! (umask 077 && cd / && tar -cf - -T "$work/archive-list" | "$ZSTD" -q -o "$arc") > /dev/null 2>&1; then
+  if ! (umask 077 && cd / && tar -cf - -T "$work/archive-list" | "$ZSTD" -q -f -o "$tmp") > /dev/null 2>&1; then
     result='archive failed'
   elif ! n_src=$(find "${paths[@]}" -print 2>/dev/null | wc -l | tr -d ' '); then
     result='the archived paths could not be counted'
-  elif ! n_arc=$("$ZSTD" -dcq -- "$arc" 2>/dev/null | tar -tf - 2>/dev/null | wc -l | tr -d ' '); then
+  elif ! n_arc=$("$ZSTD" -dcq -- "$tmp" 2>/dev/null | tar -tf - 2>/dev/null | wc -l | tr -d ' '); then
     result='the archive could not be read back'
   elif [ "$n_src" != "$n_arc" ] || [ "$n_arc" -eq 0 ]; then
     result="the archive lists ${n_arc} entries, not ${n_src}"
   fi
   if [ -n "$result" ]; then
-    rm -f -- "$arc"
+    rm -f -- "$tmp"
     log "UNKNOWN: ${d} holds work (${why}) and was not archived: ${result}; kept"
     unknown=$((unknown + 1))
     return 0
@@ -556,9 +662,14 @@ archive_folder() {
   # Read age, ownership and open files again: the folder must not have changed while it was
   # archived.
   if ! open_snapshot "$work/open"; then
-    rm -f -- "$arc"
+    rm -f -- "$tmp"
     log "UNKNOWN: the open-file list could not be read again; ${d} kept"
     unknown=$((unknown + 1))
+    return 0
+  fi
+  if [ ! -e "$d" ] && [ ! -L "$d" ]; then
+    rm -f -- "$tmp"
+    log "${d} was removed by another run while it was archived"
     return 0
   fi
   rc=0
@@ -567,23 +678,39 @@ archive_folder() {
   foreign "$d" || rc2=$?
   if [ "$rc" -ne 0 ] || [ -n "$blocker" ] || [ "$rc2" -ne 1 ] || [ -L "$d" ] || held "$d" "$work/open" ||
     ! cmp -s "$work/archive-paths" <(printf '%s\n' "${paths[@]}"); then
-    rm -f -- "$arc"
+    rm -f -- "$tmp"
     log "kept ${d}: changed while it was archived"
     kept_work=$((kept_work + 1))
     return 0
   fi
-  remove_tree "$d"
-  if [ -e "$d" ] || [ -L "$d" ]; then
-    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$d" "$arc" "$(IFS=';' && printf '%s' "${paths[*]}")" "$kb" \
-      'PARTIAL:removal failed' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "${ARCHIVE_DAY}/manifest.tsv" || :
-    log "removal of ${d} failed after it was archived to ${arc}"
-    failed=$((failed + 1))
+  if ! keep_commits "$d"; then
+    rm -f -- "$tmp"
+    log "UNKNOWN: the local commits of a linked worktree in ${d} could not be kept in its repository; kept"
+    unknown=$((unknown + 1))
     return 0
   fi
-  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$d" "$arc" "$(IFS=';' && printf '%s' "${paths[*]}")" "$kb" \
-    "REMOVED:entries=${n_arc}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "${ARCHIVE_DAY}/manifest.tsv" ||
-    log "note: the manifest of ${ARCHIVE_DAY} could not be written"
+  refs=$(paste -s -d ';' "$work/keep-refs")
+  # A hard link never replaces an existing file, so no other archive is overwritten.
+  arc="${ARCHIVE_DAY}/${name}.tar.zst"
+  if ! ln -- "$tmp" "$arc" 2>/dev/null; then
+    arc="${tmp%/*}/${name}.${tmp##*.}.tar.zst"
+    ln -- "$tmp" "$arc" 2>/dev/null || arc=''
+  fi
+  rm -f -- "$tmp"
+  if [ -z "$arc" ]; then
+    log "UNKNOWN: the verified archive of ${d} could not be given a name under ${ARCHIVE_DAY}; kept"
+    unknown=$((unknown + 1))
+    return 0
+  fi
+  remove_tree "$d"
+  if [ -e "$d" ] || [ -L "$d" ]; then
+    log "removal of ${d} failed after it was archived to ${arc}"
+    failed=$((failed + 1))
+    manifest_row "$d" "$arc" "$kb" 'PARTIAL:removal failed' "$refs"
+    return 0
+  fi
   log "archived ${d} (${why}; ~$((kb / 1024)) MB) to ${arc}, then removed it"
+  manifest_row "$d" "$arc" "$kb" "REMOVED:entries=${n_arc}" "$refs"
   archived=$((archived + 1))
   kb_total=$((kb_total + kb))
   # Its checkouts' repositories, and those of its linked worktrees, are pruned below.
@@ -677,8 +804,13 @@ while IFS= read -r -d '' d; do
     c=${g%/.git}
     rc=0
     why=$(judge_checkout "$c" "$d") || rc=$?
-    # Git cannot read it: only the archive may take it, and only if no other checkout keeps it.
-    if [ "$rc" -eq 1 ] && [ "$ARCHIVE" = 1 ]; then unreadable=1; continue; fi
+    # Git cannot read it: only the archive may take it, only if no other checkout keeps it, and
+    # never while its branch is the head of an open pull request.
+    if [ "$rc" -eq 1 ] && [ "$ARCHIVE" = 1 ]; then
+      rc=0
+      why=$(unreadable_pr "$c") || rc=3
+      if [ "$rc" -eq 0 ] && [ -z "$why" ]; then unreadable=1; continue; fi
+    fi
     if [ "$rc" -ne 0 ]; then bad=1; break; fi
     case "$why" in
       'hard '*) reason=${why#hard }; break ;;

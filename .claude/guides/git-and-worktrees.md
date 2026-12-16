@@ -382,7 +382,9 @@ worktree's index, HEAD and HEAD reflog, which live outside the folder. A folder 
 unpushed or uncommitted work, or that git cannot read, is archived to the folder named in
 `<codex home>/lane-cleanup/archive-dir` (on another volume), verified and removed once 3 days idle;
 every keep rule still applies, and without that file such a folder is kept (maintainer's choice,
-2026-12-16). Measured 2026-12-15: 150 to 230 new folders, about 25 GiB, a day, which filled the disk
+2026-12-16). A linked worktree's local commits and changes stay in its repository under
+`refs/codex-archive/<date>/<task>/<name>`; each archive day's `RESTORE.md` says how to restore.
+Measured 2026-12-15: 150 to 230 new folders, about 25 GiB, a day, which filled the disk
 within a day of each manual rescue ([#2831](https://github.com/devantler-tech/monorepo/issues/2831)).
 A new or changed hook runs only after the maintainer trusts it in Codex (Settings > Hooks).
 In both lanes, before each worktree root it sweeps, it also sweeps the worktrees **nested in the

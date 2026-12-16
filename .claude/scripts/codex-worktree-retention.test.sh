@@ -370,22 +370,31 @@ gone12="${root12}/gone"           # a checkout whose repository is gone, so git 
 young12="${root12}/young"         # uncommitted work, idle 2 days: kept until 3
 pr12="${root12}/pr"               # uncommitted work on an open pull request's branch: kept
 foreign12="${root12}/foreign-git" # a checkout of a repository that is not a worktree registration: kept
+detached12="${root12}/detached"   # a detached linked worktree with an unpushed commit and a staged file: archived
+corrupt12="${root12}/corrupt"     # git cannot read its index, and its branch heads an open pull request: kept
 clone_into "$dirty12" && printf 'work\n' >"$dirty12/repo/new-file" || exit 2
 mkdir -p "$linked12" && git -C "$repo12" worktree add -q -b codex/linked12 "$linked12/repo" main &&
   git -C "$linked12/repo" commit -q --allow-empty -m unpushed || exit 2
 admin12=$(git -C "$linked12/repo" rev-parse --absolute-git-dir) || exit 2
+mkdir -p "$detached12" && git -C "$repo12" worktree add -q --detach "$detached12/repo" main &&
+  git -C "$detached12/repo" commit -q --allow-empty -m 'detached unpushed' &&
+  printf 'staged\n' >"$detached12/repo/staged-file" && git -C "$detached12/repo" add staged-file || exit 2
+dadmin12=$(git -C "$detached12/repo" rev-parse --absolute-git-dir) || exit 2
+dhead12=$(git -C "$detached12/repo" rev-parse HEAD) || exit 2
+clone_into "$corrupt12" && git -C "$corrupt12/repo" switch -q -c codex/feature-12b &&
+  printf 'work\n' >"$corrupt12/repo/new-file" && printf 'not an index\n' >"$corrupt12/repo/.git/index" || exit 2
 mkdir -p "$gone12/repo" && printf 'gitdir: %s\n' "${tmp}/removed-repo/.git/worktrees/gone" >"$gone12/repo/.git" &&
   printf 'work\n' >"$gone12/repo/file" || exit 2
 clone_into "$young12" && printf 'work\n' >"$young12/repo/new-file" || exit 2
 clone_into "$pr12" && git -C "$pr12/repo" switch -q -c codex/feature-12 && printf 'work\n' >"$pr12/repo/new-file" || exit 2
 git -C "$pr12/repo" update-ref refs/remotes/origin/codex/feature-12 HEAD || exit 2
-printf 'codex/feature-1\ncodex/feature-12\n' >"${bin}/prs"
+printf 'codex/feature-1\ncodex/feature-12\ncodex/feature-12b\n' >"${bin}/prs"
 mkdir -p "$foreign12/repo" && printf 'gitdir: %s\n' "${other12}/.git" >"$foreign12/repo/.git" || exit 2
 # Local clones share their object files (hard links), so the 2-day stamp goes first and the 30-day
 # one then wins on every shared file; the young clone keeps its own files at 2 days.
 find "$young12" -exec touch -h -t "$two_days" {} +
-for d in "$dirty12" "$linked12" "$gone12" "$pr12" "$foreign12"; do age "$d"; done
-age "$admin12" && age "${other12}/.git"
+for d in "$dirty12" "$linked12" "$gone12" "$pr12" "$foreign12" "$detached12" "$corrupt12"; do age "$d"; done
+age "$admin12" && age "$dadmin12" && age "${other12}/.git"
 
 # Without the archive folder those folders are kept, as before.
 out=$(CODEX_WORKTREE_RETENTION_HOME="$home12" CODEX_WORKTREE_RETENTION_LSOF="${bin}/lsof" \
@@ -397,7 +406,7 @@ grep -qF "kept ${dirty12}: uncommitted changes" <<<"$out" || fail "12: without a
 out=$(run12 bash "$impl" dry-run 24h)
 rc=$?
 [ "$rc" -eq 0 ] || fail "12: a dry run with an archive exited ${rc}: $out"
-grep -qF 'would archive=3 ' <<<"$out" || fail "12: the dry run did not count three folders to archive: $out"
+grep -qF 'would archive=4 ' <<<"$out" || fail "12: the dry run did not count four folders to archive: $out"
 [ -z "$(ls -A "$arch12")" ] || fail '12: a dry run wrote to the archive folder'
 
 # A missing archive folder, or one on the worktrees' volume, archives nothing and is UNKNOWN.
@@ -436,14 +445,24 @@ if [ "$rc" -ne 2 ] || [ ! -d "$dirty12" ] ||
 fi
 [ -z "$(find "$arch12" -name '*.tar.zst' -print)" ] || fail '12: an unverified archive was left behind'
 
-# Apply archives exactly those three, keeps the rest, and records each archive.
+# An archive another run already published under a folder's name is neither replaced nor removed.
+day12="${arch12}/$(date -u +%Y-%m-%d)"
+mkdir -p "$day12" && printf 'another run\n' >"${day12}/dirty.tar.zst" || exit 2
+
+# Apply archives exactly those four, keeps the rest, and records each archive.
 out=$(run12 bash "$impl" apply 24h)
 rc=$?
 [ "$rc" -eq 0 ] || fail "12: an apply with an archive exited ${rc}: $out"
-for d in "$dirty12" "$linked12" "$gone12"; do
+for d in "$dirty12" "$linked12" "$gone12" "$detached12"; do
   [ -e "$d" ] && fail "12: ${d} was not archived and removed: $out"
 done
-grep -qF 'archived=3 ' <<<"$out" || fail "12: apply did not count three archives: $out"
+grep -qF 'archived=4 ' <<<"$out" || fail "12: apply did not count four archives: $out"
+grep -qF "kept ${corrupt12}: open pull request on codex/feature-12b" <<<"$out" ||
+  fail "12: a checkout git cannot read, on an open pull request's branch, was not kept: $out"
+[ "$(cat "${day12}/dirty.tar.zst")" = 'another run' ] || fail "12: another run's archive was replaced"
+[ -n "$(find "$day12" -name 'dirty.*.tar.zst' -print)" ] || fail '12: the dirty clone was not archived under a new name'
+[ -z "$(find "$day12" -name '.*' -print)" ] || fail "12: a temporary archive file was left behind: $(ls -A "$day12")"
+rm -f "${day12}/dirty.tar.zst"
 grep -qF "kept ${young12}: uncommitted changes (not archived: written within 3d)" <<<"$out" ||
   fail "12: a 2-day-idle folder with work was not kept: $out"
 grep -qF "kept ${pr12}: open pull request on codex/feature-12" <<<"$out" ||
@@ -452,7 +471,7 @@ grep -qF "kept ${foreign12}: uncommitted changes (not archived: a checkout whose
   fail "12: a checkout of a repository outside the folder was not kept: $out"
 day12=$(find "$arch12" -mindepth 1 -maxdepth 1 -type d -print)
 [ -f "${day12}/RESTORE.md" ] || fail "12: the day's archive folder has no restore note"
-[ "$(grep -c 'REMOVED:entries=' "${day12}/manifest.tsv")" -eq 3 ] || fail '12: the manifest does not hold three removals'
+[ "$(grep -c 'REMOVED:entries=' "${day12}/manifest.tsv")" -eq 4 ] || fail '12: the manifest does not hold four removals'
 # The registration folder outside the task folder went into the archive, and the repository no
 # longer lists the removed worktree.
 grep -qF "${linked12};${admin12}" "${day12}/manifest.tsv" || fail '12: the linked worktree was archived without its registration'
@@ -464,6 +483,36 @@ mkdir -p "$restore12"
 for f in "${day12}"/*.tar.zst; do zstd -dcq "$f" | tar -C "$restore12" -xf - || fail "12: ${f} does not extract"; done
 [ -f "${restore12}${dirty12}/repo/new-file" ] && [ -f "${restore12}${gone12}/repo/file" ] &&
   [ -f "${restore12}${admin12}/HEAD" ] || fail '12: an archive does not hold the work it should'
+# What a linked worktree held that no remote has is kept in its repository by a ref the manifest
+# names, and survives the repository's garbage collection once the registration is pruned: its
+# unpushed commit and its staged file.
+dref12="refs/codex-archive/${day12##*/}/detached/${dadmin12##*/}"
+lref12="refs/codex-archive/${day12##*/}/linked/${admin12##*/}"
+if ! grep -qF "$dref12" "${day12}/manifest.tsv" || ! grep -qF "$lref12" "${day12}/manifest.tsv"; then
+  fail "12: the manifest does not name the refs that keep the linked worktrees' commits"
+fi
+if ! git -C "$repo12" reflog expire --expire-unreachable=now --all || ! git -C "$repo12" gc -q --prune=now; then
+  fail '12: gc failed'
+fi
+git -C "$repo12" merge-base --is-ancestor "$dhead12" "$dref12" 2>/dev/null ||
+  fail "12: the detached worktree's unpushed commit did not survive garbage collection"
+[ "$(git -C "$repo12" show "${dref12}:staged-file" 2>/dev/null)" = staged ] ||
+  fail "12: the detached worktree's staged file did not survive garbage collection"
+git -C "$repo12" rev-parse -q --verify "$lref12" >/dev/null || fail "12: no ref keeps the linked worktree's unpushed commit"
+[ -z "$(git -C "$repo12" for-each-ref 'refs/codex-archive/*/dirty' 'refs/codex-archive/*/gone')" ] ||
+  fail '12: refs were made for folders without a linked worktree'
+
+# A manifest row that cannot be written leaves the run UNKNOWN; the log names the archive.
+late12="${root12}/late"
+clone_into "$late12" && printf 'work\n' >"$late12/repo/new-file" && age "$late12" || exit 2
+chmod a-w "${day12}/manifest.tsv"
+out=$(run12 bash "$impl" apply 24h)
+rc=$?
+chmod u+w "${day12}/manifest.tsv"
+if [ "$rc" -ne 2 ] || ! grep -qF "UNKNOWN: the manifest of ${day12} has no row for ${late12} (archive ${day12}/late.tar.zst" <<<"$out" ||
+  [ ! -f "${day12}/late.tar.zst" ]; then
+  fail "12: an unwritten manifest row did not leave the run UNKNOWN with the archive named: $out"
+fi
 [ "$failures" -eq 0 ] && ok '12: folders holding work are archived, verified and removed after 3 idle days'
 
 tests_finished=1

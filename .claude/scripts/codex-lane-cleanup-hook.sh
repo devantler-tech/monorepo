@@ -55,8 +55,31 @@ lock_owner_alive() {
   esac
 }
 
+# take_lock <lock dir> succeeds when this invocation now holds the lock. A lock left by a clean-up
+# that died is replaced only under a second, short-lived guard, and only after checking again under
+# it, so two turns that both find it stale cannot both replace it, and neither removes a lock the
+# other has just taken.
+take_lock() {
+  local lock=$1 guard=$1.takeover got=1
+  mkdir "$lock" 2>/dev/null && return 0
+  lock_owner_alive "$lock" && return 1
+  if ! mkdir "$guard" 2>/dev/null; then
+    # A guard older than a minute was left by a turn that died while taking over. Clear it, but
+    # do not take over in the same turn: a later turn will.
+    if [ -n "$(find "$guard" -prune -mmin +1 -print 2>/dev/null)" ]; then rmdir "$guard" 2>/dev/null; fi
+    return 1
+  fi
+  if mkdir "$lock" 2>/dev/null; then
+    got=0
+  elif ! lock_owner_alive "$lock"; then
+    rm -rf -- "$lock" 2>/dev/null && mkdir "$lock" 2>/dev/null && got=0
+  fi
+  rmdir "$guard" 2>/dev/null
+  return "$got"
+}
+
 main() {
-  local home state log stamp lock interval min_age retention pid archive=''
+  local home state log stamp lock interval min_age retention archive=''
   if [ -n "${CODEX_LANE_CLEANUP_HOME:-}" ]; then
     home=$CODEX_LANE_CLEANUP_HOME
   elif [ -n "${CODEX_HOME:-}" ]; then
@@ -81,11 +104,11 @@ main() {
   if [ -e "$stamp" ] && [ -n "$(find "$stamp" -prune -mmin -"$interval" -print 2>/dev/null)" ]; then
     return 0
   fi
-  if ! mkdir "$lock" 2>/dev/null; then
-    if lock_owner_alive "$lock"; then return 0; fi
-    # The clean-up that held it died without releasing it.
-    rm -rf -- "$lock" 2>/dev/null
-    mkdir "$lock" 2>/dev/null || return 0
+  take_lock "$lock" || return 0
+  # Another turn may have started one between the check above and taking the lock.
+  if [ -e "$stamp" ] && [ -n "$(find "$stamp" -prune -mmin -"$interval" -print 2>/dev/null)" ]; then
+    rmdir "$lock" 2>/dev/null
+    return 0
   fi
   touch "$stamp" 2>/dev/null || :
 
@@ -98,19 +121,23 @@ main() {
   if [ -z "$retention" ] || [ ! -f "$retention" ]; then
     printf 'codex-lane-cleanup-hook: cannot start: the retention script %s is missing\n' \
       "${retention:-(unresolved)}" >>"$log" 2>/dev/null
-    rm -rf -- "$lock" 2>/dev/null
+    rmdir "$lock" 2>/dev/null
     return 0
   fi
 
   # Detach: its own process group (job control) and no hang-up, so the end of the turn or of the
-  # session does not stop it, and no working directory inside a worktree it may judge.
+  # session does not stop it, and no working directory inside a worktree it may judge. The job
+  # writes its own pid into the lock first, and at the end releases the lock only while that pid
+  # is still the one in it. It sweeps the same home this hook keeps its state in.
   cd / || :
   set -m
-  CODEX_WORKTREE_RETENTION_ARCHIVE_DIR=$archive nohup /bin/bash -c '/bin/bash "$1" apply "$2" >>"$3" 2>&1; rm -rf -- "$4"' \
+  # shellcheck disable=SC2016 # The single quotes are the inner script; its $1..$4 are its arguments.
+  CODEX_WORKTREE_RETENTION_HOME=$home CODEX_WORKTREE_RETENTION_ARCHIVE_DIR=$archive nohup /bin/bash -c '
+    printf "%s\n" "$$" >"$4/pid"
+    /bin/bash "$1" apply "$2" >>"$3" 2>&1
+    if [ "$(cat "$4/pid" 2>/dev/null)" = "$$" ]; then rm -rf -- "$4"; fi' \
     codex-lane-cleanup "$retention" "$min_age" "$log" "$lock" </dev/null >/dev/null 2>&1 &
-  pid=$!
   set +m
-  printf '%s\n' "$pid" >"$lock/pid" 2>/dev/null || :
   return 0
 }
 

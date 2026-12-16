@@ -41,12 +41,12 @@ tmp=$(cd -P -- "$tmp" && pwd -P) || exit 2
 home="${tmp}/codex"
 state="${home}/lane-cleanup"
 calls="${tmp}/calls"
-# Stub retention: records its arguments and the archive folder it got, then waits while $tmp/hold
-# exists.
+# Stub retention: records its arguments and the archive folder and Codex home it got, then waits
+# while $tmp/hold exists.
 stub="${tmp}/retention.sh"
 cat >"$stub" <<EOF
 #!/bin/bash
-printf '%s archive=%s\n' "\$*" "\${CODEX_WORKTREE_RETENTION_ARCHIVE_DIR:-}" >>'${calls}'
+printf '%s archive=%s home=%s\n' "\$*" "\${CODEX_WORKTREE_RETENTION_ARCHIVE_DIR:-}" "\${CODEX_WORKTREE_RETENTION_HOME:-}" >>'${calls}'
 while [ -e '${tmp}/hold' ]; do sleep 0.1; done
 echo 'codex-worktree-retention: summary: stub'
 EOF
@@ -85,7 +85,7 @@ hook
 [ -z "$err" ] || fail "1: the hook printed on stderr: $err"
 [ $(($(date +%s) - start)) -lt 5 ] || fail '1: the hook waited for the clean-up'
 wait_for called 1 || fail '1: the clean-up was not started'
-[ "$(head -1 "$calls" 2>/dev/null)" = 'apply 24h archive=' ] || fail "1: the clean-up got other arguments: $(cat "$calls")"
+[ "$(head -1 "$calls" 2>/dev/null)" = "apply 24h archive= home=${home}" ] || fail "1: the clean-up got other arguments: $(cat "$calls")"
 [ -d "${state}/running" ] || fail '1: no lock while the clean-up runs'
 [ "$failures" -eq 0 ] && ok '1: a turn end starts one detached clean-up and returns at once'
 
@@ -183,10 +183,49 @@ rm -f "${state}/last-start"
 printf '%s\n' "${tmp}/archive volume" >"${state}/archive-dir"
 hook
 wait_for called 5 || fail '10: no clean-up started with an archive folder configured'
-[ "$(tail -n 1 "$calls" 2>/dev/null)" = "apply 24h archive=${tmp}/archive volume" ] ||
+[ "$(tail -n 1 "$calls" 2>/dev/null)" = "apply 24h archive=${tmp}/archive volume home=${home}" ] ||
   fail "10: the clean-up did not get the archive folder: $(cat "$calls")"
 grep -qF "archive ${tmp}/archive volume" "${state}/worktree-retention.log" || fail '10: the log does not name the archive folder'
 rm -f "${state}/archive-dir"
+wait_for lock_gone || fail '10: the lock was not released'
+
+# 11. A dead clean-up's lock is replaced by one turn at a time: while another turn holds the
+#     takeover guard, a turn end leaves the lock alone and starts nothing. A guard left by a turn
+#     that died is cleared, and the turn after that takes over.
+rm -f "${state}/last-start"
+mkdir -p "${state}/running" "${state}/running.takeover" && printf '999999\n' >"${state}/running/pid"
+hook
+sleep 0.5
+[ "$(ncalls)" -eq 5 ] || fail '11: a clean-up started while another turn held the takeover guard'
+[ "$(cat "${state}/running/pid" 2>/dev/null)" = 999999 ] || fail '11: the lock was replaced while another turn held the takeover guard'
+touch -t "$(date -v-2M +%Y%m%d%H%M 2>/dev/null || date -d "2 minutes ago" +%Y%m%d%H%M)" "${state}/running.takeover"
+hook
+sleep 0.5
+[ ! -e "${state}/running.takeover" ] || fail '11: a takeover guard left by a dead turn was not cleared'
+[ "$(ncalls)" -eq 5 ] || fail '11: the turn that cleared a dead guard also took over'
+hook
+wait_for called 6 || fail '11: no turn took over once the dead guard was cleared'
+wait_for lock_gone || fail '11: the lock was not released'
+[ ! -e "${state}/running.takeover" ] || fail '11: the takeover guard was left behind'
+
+# 12. The clean-up writes its own pid into the lock, and at the end releases the lock only while it
+#     still holds it.
+rm -f "${state}/last-start"
+: >"${tmp}/hold"
+hook
+wait_for called 7 || fail '12: no clean-up started'
+job=$(cat "${state}/running/pid" 2>/dev/null)
+case "$job" in '' | *[!0-9]*) fail "12: the clean-up did not write its pid into the lock: ${job}" ;; *)
+  kill -0 "$job" 2>/dev/null || fail "12: the pid in the lock, ${job}, is not running"
+  ;;
+esac
+printf '%s\n' "$$" >"${state}/running/pid" # as if another turn had taken the lock meanwhile
+rm -f "${tmp}/hold"
+job_done() { [ -n "$job" ] && ! kill -0 "$job" 2>/dev/null; }
+wait_for job_done || fail '12: the clean-up did not finish'
+[ -d "${state}/running" ] || fail '12: the clean-up removed a lock it no longer held'
+rm -rf "${state}/running"
+[ "$failures" -eq 0 ] && ok '10-12: archive folder and home passed; one takeover at a time; a lock is released only by its holder'
 
 wait_for lock_gone || :
 tests_finished=1
