@@ -1,10 +1,10 @@
 module github.com/devantler-tech/monorepo/issue-body-references
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/yuin/goldmark v1.7.17
-	golang.org/x/net v0.60.0
+	golang.org/x/net v0.64.0
 )
 
 // test-inputs: .claude/scripts/delivered-open-candidates.sh
