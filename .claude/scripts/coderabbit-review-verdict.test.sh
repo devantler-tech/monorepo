@@ -275,6 +275,20 @@ layout_info="${layout_inline}
 </blockquote></details>
 </blockquote></details>"
 expect "an informational cr-comment is not a finding" 1 "FINDINGS 2" "$(payload "${layout_info}")"
+# A layout finding inside a counted section carries a marker too: it is one finding, not two.
+layout_section="${layout_arch}
+<details>
+<summary>${icon} Nitpick comments: 2</summary><blockquote>
+<details>
+<summary>docs/example.md-12-12: 1</summary><blockquote>
+<!-- cr-comment:v1:1a2b3c4d5e6f708192a3b4c5 -->
+</blockquote></details>
+<details>
+<summary>docs/example.md-40-40: 1</summary><blockquote>
+<!-- cr-comment:v1:6f5e4d3c2b1a0918273645ab -->
+</blockquote></details>
+</blockquote></details>"
+expect "a marked finding in a counted section is counted once" 1 "FINDINGS 3" "$(payload "${layout_section}")"
 # Negative controls: the layout comment identifies a review but never makes it green.
 layout_unmarked="$(sed -E 's/<!-- (actionable-inline:[0-9a-f]+|actionable-architecture-row:start|cr-comment:v1:[0-9a-f]+) -->//g' "${layout_inline_fixture}")"
 checks=$((checks + 1))
@@ -413,11 +427,13 @@ ablate "architecture rows not counted" '|actionable-architecture-row:start|' '|'
   "$(payload "${layout_both}")" "FINDINGS 3"
 ablate "outside-diff markers not counted" '|cr-comment:v1:[0-9a-f]+) -->' ') -->' \
   "$(payload "${layout_outside}")" "FINDINGS 2"
-ablate "informational markers counted" 'if $layout and .skip == null then' 'if $layout then' \
+ablate "informational markers counted" 'then (if .skip == null then .marks += 1 else . end)' 'then (.marks += 1)' \
   "$(payload "${layout_info}")" "FINDINGS 2"
-# Older layouts put `cr-comment` on section-counted findings too, so counting it there double-counts.
-ablate "markers counted in every layout" 'if $layout and .skip == null then' 'if .skip == null then' \
+# Older layouts put `cr-comment` on section-counted findings too, so a sum counts them twice.
+ablate "markers added to section counts in an older layout" '([$actionable + $sections, $walk.marks] | max) as $n' '($actionable + $sections + $walk.marks) as $n' \
   "$(payload "${outside_body}")" "FINDINGS 1"
+ablate "markers added to section counts" '([$actionable + $sections, $walk.marks] | max) as $n' '($actionable + $sections + $walk.marks) as $n' \
+  "$(payload "${layout_section}")" "FINDINGS 3"
 ablate "an unmarked layout review reads green" 'elif $layout then "UNKNOWN uncounted-findings"' 'elif false then "UNKNOWN uncounted-findings"' \
   "$(payload "${layout_unmarked}")" "UNKNOWN uncounted-findings"
 ablate "another layout version reads as no review" 'elif $any_layout and ($layout | not) then' 'elif false then' \

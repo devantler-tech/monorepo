@@ -28,7 +28,8 @@
 #       or `<!-- cr-comment:v1:<id> -->` outside `Additional comments`. So the layout comment
 #       identifies the review and those markers are counted. A finding-free run posts no review
 #       object in this layout (its green is the summary comment), so a layout review with no
-#       counted finding is UNKNOWN, never GREEN, and so is any other layout version.
+#       counted finding is UNKNOWN, never GREEN, and so is any other layout version. One that
+#       says the review did not run is NONE did-not-run, as in every other layout.
 #
 # USAGE
 #   coderabbit-review-verdict.sh --input -
@@ -42,13 +43,14 @@
 # OUTPUT (one line on stdout)
 #   GREEN            an identified CodeRabbit review of --head with zero actionable findings
 #   FINDINGS <n>     an identified review carrying <n> findings (actionable + finding sections, or
-#                    the per-finding markers of the findings layout)
+#                    the per-finding markers of the findings layout if there are more of those)
 #   NONE <reason>    not a review result for this head; <reason> is one of not-coderabbit,
 #                    other-head, empty-container, not-a-review, did-not-run, unbalanced-sections,
 #                    hidden-finding-sections
 #   UNKNOWN <reason> an identified review whose result cannot be read; <reason> is one of
 #                    unparsable-section-title (a `… comments` title whose count cannot be read),
-#                    uncounted-findings (a findings-layout review with no finding marker) or
+#                    uncounted-findings (a findings-layout review with no finding marker that
+#                    does not say it did not run) or
 #                    unknown-layout (a findings layout other than v1)
 #
 # EXIT CODES
@@ -58,7 +60,7 @@
 set -euo pipefail
 
 usage() {
-  sed -n '33,57p' "$0" >&2
+  sed -n '34,59p' "$0" >&2
   exit 2
 }
 
@@ -123,14 +125,14 @@ result="$(jq -r '
   # the full $body, because the CodeRabbit rate-limit marker is itself a comment.
   # In the findings layout every finding carries a marker of its own, and they ride the same walk:
   # a `cr-comment` inside `Additional comments` (informational) is skipped, one under
-  # `Outside the diff` counts. Older layouts put `cr-comment` on informational and section-counted
-  # findings alike, so there the markers count for nothing and the section titles decide.
+  # `Outside the diff` counts. Older layouts put `cr-comment` on section-counted findings too, so
+  # the count below is the larger of the two, never their sum.
   | ([$lead | scan("<details[^>]*>|</details>|<summary>(?:<picture>.*?</picture>)?[^<]*</summary>|<!-- (?:actionable-inline:[0-9a-f]+|actionable-architecture-row:start|cr-comment:v1:[0-9a-f]+) -->")]
       | reduce .[] as $t ({d: 0, skip: null, n: 0, marks: 0, under: false, hidden: 0, odd: 0};
           if ($t | startswith("</details")) then
             (if .skip != null and .d <= .skip then .skip = null else . end) | .d -= 1 | (if .d < 0 then .under = true else . end)
           elif ($t | startswith("<details")) then .d += 1
-          elif ($t | startswith("<!--")) then (if $layout and .skip == null then .marks += 1 else . end)
+          elif ($t | startswith("<!--")) then (if .skip == null then .marks += 1 else . end)
           # Inside the skipped section, a finding-shaped title is only COUNTED, never trusted: it may be
           # quoted text, or a real section that balanced quoted tags pulled inside the skip.
           elif .skip != null then .hidden += ($t | section_count)
@@ -143,7 +145,8 @@ result="$(jq -r '
   # never closed may have hidden a real section after it, so an unbalanced walk is never GREEN.
   # A close before its open (depth below zero) is unbalanced too, even if the depth returns to zero.
   | ($walk.d == 0 and $walk.skip == null and ($walk.under | not)) as $balanced
-  | ($actionable + $sections + $walk.marks) as $n
+  # A marked finding inside a counted section would be counted twice by a sum.
+  | ([$actionable + $sections, $walk.marks] | max) as $n
   # Only did-not-run markers owned by CodeRabbit count: its structural comment, or a service-shell
   # heading at the start of a line. Prose anywhere in a review can quote those phrases.
   | ($body | test("rate limited by coderabbit\\.ai -->|(\\A|\\n)(> )?#+ (Review limit reached|Review failed|Review skipped)")) as $notrun
