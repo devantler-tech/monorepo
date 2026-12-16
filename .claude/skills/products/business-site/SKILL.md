@@ -65,28 +65,35 @@ material refreshes. Validate with the Node 24 root application build before any 
   after a material-refresh PR has merged and deployed; **`last_blog_stewardship` is the later of actual
   publish/refresh dates** and never advances for a draft, open PR, failed deployment, or review-only
   work.
-  **Share every newly deployed post, channel by channel** (maintainer direction 2026-12-16). A
-  material refresh of a post already shared gets no new share.
-  - **Channels with a posting route the egress guide lists:** the channel's own official API, an
-    official MCP server or connector for that API, or Devantler Tech's own hosted posting server on
-    it (monorepo#5492), each free and only where the channel's API terms allow automated posting.
-    Never post through a browser or computer-use session. At deployment, record
+  **Share each new post once, when it is first deployed, channel by channel** (maintainer direction
+  2026-12-16). Refreshes, and posts deployed before this rule, get no share.
+  - **Channels with a posting route this deployment holds and can use:** one of the kinds the egress
+    guide lists, namely the channel's own official API, an MCP server or connector the channel itself
+    publishes for that API, or Devantler Tech's own hosted posting server on it (monorepo#5492), each
+    free and only where the channel's API terms allow automated posting. Post only to the
+    maintainer's or Devantler Tech's own profile on that channel, never into a group, community,
+    thread or reply, and never through a browser or computer-use session. At deployment, record
     `share pending: <channel>` on the experiment issue. Post only inside the maintainer's sharing
-    window, kept in private memory; a run that cannot read the window does not post. A run inside the
-    window re-reads the experiment issue, posts each channel still pending, and at once records
-    `shared: <channel>, <link>`, which ends it. A channel still pending 7 days after deployment is
-    recorded as `not shared: <channel>`; it never becomes a share ask.
+    window, kept in private memory, at the time inside it that should reach the most readers; a run
+    that cannot read the window does not post. To post, take the shared claim on the experiment
+    issue (`.claude/scripts/agent-claim.sh acquire <issue> --transport api --repo
+    devantler-tech/business-site`), re-read the issue, post each channel still pending, record
+    `shared: <channel>, <link>` at once, which ends it, then retire the claim. When a post's outcome
+    is unknown, check that profile for the post's link before posting again. A channel still
+    pending 7 days after deployment is recorded as `not shared: <channel>`; it never becomes a
+    share ask.
   - **Channels without such a route (today: LinkedIn and X):** the maintainer posts these himself.
     At deployment, file one public-safe `maintainer-ask` titled `Share: <post title>`, covering every
     such channel, for the daily digest to deliver to him:
     - `### Question`: whether he will post it on those channels, with the post's link.
     - `### Options`: post on all of them as drafted, post on some, or skip.
-    - `### Recommendation`: ready text for each channel, with any `@handle` in backticks so GitHub
-      notifies no one, and a suggested day and time inside his sharing window that should reach the
-      most readers. Never state the window itself; a runtime that cannot read it suggests no time.
+    - `### Recommendation`: ready text for each channel, with every social handle written without
+      its `@`, so no GitHub user or bot is notified (he adds it back when posting), and a suggested
+      day and time inside his sharing window that should reach the most readers. Never state the
+      window itself; a runtime that cannot read it suggests no time.
     - `### If unanswered`: the close date, 7 days after filing. The digest lists an open, unanswered
-      ask again every day, so a share ask must not linger. On that date, close the ask and record
-      `not shared: <channels>` on the experiment issue.
+      ask again every day, so a share ask must not linger. On or after that date, close the ask and
+      record `not shared: <channels>` on the experiment issue.
 
     When he answers, record on the experiment issue where he posted, and close the ask.
 

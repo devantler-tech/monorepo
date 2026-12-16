@@ -55,11 +55,12 @@ these are what bound the damage if one ever does. Egress is therefore explicit, 
   except a post's non-blocking share ask);
   the interactive ask channel (`AskUserQuestion`);
   **a deployed Journal post's share** (maintainer direction 2026-12-16) — only its public-safe text
-  and link, posted to a social channel through that channel's own official API, an official MCP
-  server or connector for that API, or Devantler Tech's own hosted posting server on it, each free
-  and only where the channel's API terms allow automated posting, inside the maintainer's private
-  sharing window, as the business-site product card's Blog Stewardship task defines it; never
-  through a browser or computer-use session, and never through a paid API; the runtime's **private native attention channel**
+  and link, posted to the maintainer's or Devantler Tech's own profile on a social channel (never
+  into a group, community, thread or reply) through that channel's own official API, an MCP server
+  or connector the channel itself publishes for that API, or Devantler Tech's own hosted posting
+  server on it, each free and only where the channel's API terms allow automated posting, inside the
+  maintainer's private sharing window, as the business-site product card's Blog Stewardship task
+  defines it, and never through a browser, a computer-use session or a paid API; the runtime's **private native attention channel**
   (the automation task/inbox used for sensitive unattended notification per *Local agent host*); the
   private out-of-repo operator notes; **read-only public web research** — a search engine or a public
   documentation host or a public source repository under the research exception above, where the
