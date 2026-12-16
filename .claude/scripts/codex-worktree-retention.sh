@@ -49,6 +49,10 @@
 #     `git worktree lock`, no commit that no remote-tracking branch contains (for a clone whose
 #     repository lives inside the folder: on ANY local branch or tag, and no stash), and is not
 #     on a branch that is the head of an open pull request.
+#   * Every repository kept in such a checkout's git folder (a submodule populated in a linked
+#     worktree keeps its repository in <repository>/worktrees/<name>/modules, which the prune
+#     below deletes) has no commit on any local branch or tag that no remote-tracking branch
+#     contains, no stash, and no checkout outside the folder.
 #   * Immediately before removal its age, ownership and open files are read again.
 # After a removal, each git repository a removed checkout belonged to is pruned, so its worktree
 # list stops naming the deleted folder. Nothing outside <home>/worktrees is touched.
@@ -62,7 +66,8 @@
 #     3 days (or min_age, if longer); every keep rule above still holds;
 #   * every `.git` file in it points inside it, at a linked worktree's registration folder
 #     (<repository>/worktrees/<name>, not locked, not in use) or at a repository that is gone;
-#   * no worktree outside it still depends on a repository inside it;
+#   * no worktree outside it still depends on a repository inside it, or inside one of those
+#     registration folders;
 #   * a checkout git cannot read is not on the branch of an open pull request (its HEAD file is
 #     read instead), and anything that leaves this unknown keeps the folder.
 # The archive is <dir>/<UTC date>/<task>.tar.zst (another unused name if that is taken), holding
@@ -239,13 +244,64 @@ repo_slug() {
   printf '%s' "$url"
 }
 
+# outside <path> <base> <task> succeeds when a checkout at <path> (relative to <base> when it is
+# relative, as git writes it with worktree.useRelativePaths) may exist outside the task folder:
+# it is there, or its absence cannot be shown. A repository it uses must then stay.
+outside() {
+  local p=$1
+  case "$p" in /*) ;; *) p=$2/$p ;; esac
+  if [ -e "$p" ]; then
+    p=$(cd -P -- "$p" 2> /dev/null && pwd -P) || return 0
+    case "$p/" in "$3"/*) return 1 ;; esac
+    return 0
+  fi
+  if gone "$p"; then return 1; fi
+  return 0
+}
+
+# registration_repos <registration folder> <task> judges every repository kept inside the
+# registration folder of a linked worktree in the task folder: a submodule populated in a linked
+# worktree keeps its repository there, and the prune at the end deletes that folder, with all of
+# it, once the task folder is gone. So each must pass the rules of a repository that dies with the
+# folder. It prints `hard <reason>` or `soft <reason>` as judge_checkout does, nothing when nothing
+# there is at stake, and fails when one of them cannot be read.
+registration_repos() {
+  local reg=$1 task=$2 f r g line cw n rc soft=''
+  [ -d "$reg/modules" ] || return 0
+  find "$reg/modules" -name HEAD -type f -print0 > "$work/nested.nul" 2> /dev/null || return 1
+  while IFS= read -r -d '' f; do
+    r=${f%/HEAD}
+    # A repository's own folder holds objects and refs; any other HEAD (in its logs, its refs or
+    # its own worktrees' registrations) belongs to one.
+    [ -d "$r/objects" ] && [ -d "$r/refs" ] || continue
+    # Its checkouts: the main one, which core.worktree names relative to the repository, and its
+    # linked ones. One outside the folder would lose its repository.
+    rc=0
+    cw=$(git --git-dir="$r" config --get core.worktree 2> /dev/null) || rc=$?
+    [ "$rc" -le 1 ] || return 1
+    if [ -n "$cw" ] && outside "$cw" "$r" "$task"; then printf 'hard repository of a worktree outside the folder'; return 0; fi
+    for g in "$r"/worktrees/*/gitdir; do
+      [ -f "$g" ] || continue
+      line=$(sed -n '1p' "$g" 2> /dev/null) || return 1
+      if outside "${line%/.git}" "${g%/gitdir}" "$task"; then printf 'hard repository of a worktree outside the folder'; return 0; fi
+    done
+    [ -z "$soft" ] || continue
+    if git --git-dir="$r" rev-parse -q --verify refs/stash > /dev/null 2>&1; then soft='a stash'; continue; fi
+    n=$(git --git-dir="$r" rev-list --count HEAD --branches --tags --not --remotes 2> /dev/null) || return 1
+    case "$n" in '' | *[!0-9]*) return 1 ;; esac
+    [ "$n" -eq 0 ] || soft="unpushed commits in the repository of submodule ${r#"$reg"/modules/}"
+  done < "$work/nested.nul"
+  [ -z "$soft" ] || printf 'soft %s' "$soft"
+  return 0
+}
+
 # judge_checkout <checkout> <task dir> prints why the checkout must be kept: `hard <reason>` for a
 # rule that always keeps it, `soft <reason>` for work only the archive may take, nothing when it
 # is removable. It fails with 1 when git cannot read the checkout and with 3 when the open
 # pull-request lookup cannot be made. Without an archive it stops at the first soft reason, as a
 # soft reason keeps the folder anyway; with one it goes on to the open pull-request check.
 judge_checkout() {
-  local c=$1 task=$2 st flags gitdir common branch ahead slug prs wts wl f recent soft=''
+  local c=$1 task=$2 st flags gitdir common branch ahead slug prs wts wl f recent nested soft=''
   gitdir=$(git -C "$c" rev-parse --absolute-git-dir 2>/dev/null) || return 1
   common=$(git -C "$c" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
   # A linked worktree someone protected with `git worktree lock`.
@@ -273,7 +329,8 @@ judge_checkout() {
   if [ -n "$soft" ] && [ "$ARCHIVE" != 1 ]; then printf 'soft %s' "$soft"; return 0; fi
   # A clone whose repository lives inside the task folder dies with it, so every local branch,
   # tag and stash must exist elsewhere. A linked worktree's repository survives the removal and
-  # keeps its own refs, so only what its HEAD holds is at stake there.
+  # keeps its own refs, so only what its HEAD holds is at stake there, and in any repository kept
+  # in its registration folder, which goes too.
   case "$common/" in
     "$task"/*)
       if [ -z "$soft" ] && git -C "$c" rev-parse -q --verify refs/stash > /dev/null 2>&1; then soft='a stash'; fi
@@ -290,6 +347,13 @@ judge_checkout() {
       ahead=$(git -C "$c" rev-list --count HEAD --branches --tags --not --remotes 2>/dev/null) || return 1
       ;;
     *) ahead=$(git -C "$c" rev-list --count HEAD --not --remotes 2>/dev/null) || return 1 ;;
+  esac
+  # Submodule repositories kept in this checkout's git folder go with the folder either way: inside
+  # it, or in a registration folder the prune deletes.
+  nested=$(registration_repos "$gitdir" "$task") || return 1
+  case "$nested" in
+    'hard '*) printf '%s' "$nested"; return 0 ;;
+    'soft '*) [ -n "$soft" ] || soft=${nested#soft } ;;
   esac
   case "$ahead" in '' | *[!0-9]*) return 1 ;; esac
   if [ -z "$soft" ] && [ "$ahead" -gt 0 ]; then soft='unpushed commits'; fi
@@ -411,16 +475,20 @@ archive_check() {
     done < "$work/archive-paths"
     [ "$nested" -eq 1 ] || printf '%s\n' "$a" >> "$work/archive-paths"
   done < "$work/admins.sorted"
-  # A repository inside the folder whose linked worktree lives outside it would lose its index,
-  # HEAD and objects. Relative to the folder, so the folder's own path never matches.
-  (cd -- "$d" && find . -path '*/worktrees/*/gitdir' -type f -print0) > "$work/dependents.nul" 2>/dev/null || return 1
-  while IFS= read -r -d '' f; do
-    line=$(sed -n '1p' "$d/${f#./}" 2>/dev/null) || return 1
-    wt=${line%/.git}
-    [ -n "$wt" ] || continue
-    case "$wt/" in "$d"/*) continue ;; esac
-    if [ -e "$wt" ] || ! gone "$wt"; then printf 'repository of a worktree outside the folder'; return 0; fi
-  done < "$work/dependents.nul"
+  # A repository inside the folder, or inside a registration folder archived with it (a submodule
+  # of a linked worktree keeps its repository there), whose linked worktree lives outside it would
+  # lose its index, HEAD and objects. Relative to each folder, so the folder's own path, or a
+  # registration's own gitdir file, never matches.
+  while IFS= read -r a; do
+    (cd -- "$a" && find . -path '*/worktrees/*/gitdir' -type f -print0) > "$work/dependents.nul" 2>/dev/null || return 1
+    while IFS= read -r -d '' f; do
+      f=$a/${f#./}
+      line=$(sed -n '1p' "$f" 2>/dev/null) || return 1
+      wt=${line%/.git}
+      [ -n "$wt" ] || continue
+      if outside "$wt" "$(dirname -- "$f")" "$d"; then printf 'repository of a worktree outside the folder'; return 0; fi
+    done < "$work/dependents.nul"
+  done < "$work/archive-paths"
   return 0
 }
 

@@ -638,6 +638,83 @@ grep -qF "$(printf '%s\t' "${root14}/c1")" "${day14}/manifest.tsv" 2>/dev/null |
 [ -z "$(find "$day14" -name '.*' -print)" ] || fail "14: a temporary file was left behind: $(find "$day14" -name '.*')"
 [ "$failures" -eq 0 ] && ok "14: a manifest another run makes at the same time is never replaced"
 
+# 15. A submodule populated in a linked worktree keeps its repository inside that worktree's
+#     registration folder (<repository>/.git/worktrees/<name>/modules/<sub>), and the prune at the
+#     end of a run deletes that folder with all of it. So such a repository is judged as one that
+#     dies with the task folder: no branch only it holds, no worktree of it elsewhere. Archived, it
+#     goes into the archive whole. A control whose submodule holds nothing unpushed still goes.
+home15="${tmp}/home15"
+root15="${home15}/worktrees"
+arch15="${tmp}/archive15"
+subremote15="${tmp}/sub15.git"
+superremote15="${tmp}/super15.git"
+repo15="${tmp}/repo15"
+mkdir -p "$root15" "$arch15" || exit 2
+git init -q --bare -b main "$subremote15" && git init -q --bare -b main "$superremote15" || exit 2
+git init -q -b main "${tmp}/subseed15" && git -C "${tmp}/subseed15" commit -q --allow-empty -m sub &&
+  git -C "${tmp}/subseed15" push -q "$subremote15" main || exit 2
+git init -q -b main "${tmp}/superseed15" &&
+  git -C "${tmp}/superseed15" -c protocol.file.allow=always submodule add -q "$subremote15" sub &&
+  git -C "${tmp}/superseed15" commit -q -m super && git -C "${tmp}/superseed15" push -q "$superremote15" main || exit 2
+git clone -q "$superremote15" "$repo15" || exit 2
+# wt15 <task> adds a detached linked worktree of repo15 at <task>/repo and populates its submodule.
+wt15() {
+  mkdir -p "$1" && git -C "$repo15" worktree add -q --detach "$1/repo" main &&
+    git -C "$1/repo" -c protocol.file.allow=always submodule update -q --init
+}
+branch15="${root15}/branch"     # the submodule's repository holds a branch no remote has: kept, then archived
+outside15="${root15}/outside"   # the submodule's repository has a worktree outside the folder: kept
+clean15="${root15}/clean"       # the submodule's repository holds nothing unpushed: removed
+unread15="${root15}/unreadable" # git cannot read the worktree; its submodule has a worktree outside: kept
+outwt15="${tmp}/outside15-wt"
+unreadwt15="${tmp}/unreadable15-wt"
+wt15 "$branch15" && wt15 "$outside15" && wt15 "$clean15" && wt15 "$unread15" || exit 2
+case "$(git -C "$branch15/repo/sub" rev-parse --path-format=absolute --git-common-dir)" in
+  "${repo15}/.git/worktrees/"*/modules/sub) ;;
+  *) fail '15: the fixture submodule does not keep its repository in the registration folder' ;;
+esac
+git -C "$branch15/repo/sub" switch -q -c local-work && git -C "$branch15/repo/sub" commit -q --allow-empty -m 'local only' &&
+  git -C "$branch15/repo/sub" switch -q --detach HEAD~1 || exit 2
+git -C "$outside15/repo/sub" worktree add -q --detach "$outwt15" HEAD &&
+  git -C "$unread15/repo/sub" worktree add -q --detach "$unreadwt15" HEAD || exit 2
+age "$root15" && age "${repo15}/.git/worktrees"
+out=$(CODEX_WORKTREE_RETENTION_HOME="$home15" CODEX_WORKTREE_RETENTION_LSOF="${bin}/lsof" \
+  CODEX_WORKTREE_RETENTION_GH="${bin}/gh" bash "$impl" apply 24h 2>&1)
+rc=$?
+[ "$rc" -eq 0 ] || fail "15: the run without an archive exited ${rc}: ${out}"
+grep -qF "kept ${branch15}: unpushed commits" <<<"$out" ||
+  fail "15: a branch only the submodule's repository holds did not keep the folder: ${out}"
+grep -qF "kept ${outside15}: repository of a worktree outside the folder" <<<"$out" ||
+  fail "15: a worktree of the submodule's repository outside the folder did not keep it: ${out}"
+[ ! -e "$clean15" ] || fail "15: a folder whose submodule holds nothing unpushed was kept: ${out}"
+git -C "$branch15/repo/sub" rev-parse -q --verify refs/heads/local-work >/dev/null 2>&1 ||
+  fail "15: the submodule's local branch is gone"
+# Now git cannot read the last worktree, so only the archive may take it, and only the archive's
+# own check can see the submodule's worktree outside.
+printf 'not an index\n' >"$(git -C "$unread15/repo" rev-parse --absolute-git-dir)/index" || exit 2
+age "$unread15" && age "${repo15}/.git/worktrees"
+out=$(CODEX_WORKTREE_RETENTION_HOME="$home15" CODEX_WORKTREE_RETENTION_LSOF="${bin}/lsof" \
+  CODEX_WORKTREE_RETENTION_GH="${bin}/gh" CODEX_WORKTREE_RETENTION_ARCHIVE_DIR="$arch15" \
+  CODEX_WORKTREE_RETENTION_ARCHIVE_SAME_VOLUME=1 bash "$impl" apply 24h 2>&1)
+rc=$?
+[ "$rc" -eq 0 ] || fail "15: the run with an archive exited ${rc}: ${out}"
+grep -qF "archived ${branch15} (unpushed commits" <<<"$out" ||
+  fail "15: the folder whose submodule holds a local branch was not archived: ${out}"
+found15=0
+for f in "$arch15"/*/branch*.tar.zst; do
+  [ -f "$f" ] || continue
+  grep -q 'modules/sub/refs/heads/local-work$' <<<"$(zstd -dcq "$f" | tar -tf - 2>/dev/null)" && found15=1
+done
+[ "$found15" -eq 1 ] || fail "15: the archive does not hold the submodule's local branch"
+grep -qF "kept ${outside15}: repository of a worktree outside the folder" <<<"$out" ||
+  fail "15: with an archive, a worktree of the submodule's repository outside the folder did not keep it: ${out}"
+grep -qF "kept ${unread15}: git cannot read a checkout in it (not archived: repository of a worktree outside the folder)" <<<"$out" ||
+  fail "15: the archive took a folder whose submodule's repository has a worktree outside it: ${out}"
+for w in "$outwt15" "$unreadwt15"; do
+  git -C "$w" rev-parse -q --verify HEAD >/dev/null 2>&1 || fail "15: the submodule's worktree ${w} outside the folder is broken"
+done
+[ "$failures" -eq 0 ] && ok '15: a repository in a pruned registration folder is judged as one that goes with the folder'
+
 tests_finished=1
 if [ "$failures" -gt 0 ]; then
   printf '%d failure(s)\n' "$failures" >&2

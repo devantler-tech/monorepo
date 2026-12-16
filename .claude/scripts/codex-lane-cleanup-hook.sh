@@ -46,12 +46,15 @@ cat >/dev/null 2>&1 || :
 
 # lock_owner_alive <lock dir> succeeds while the clean-up that took the lock still runs. A lock
 # without a pid is young only for a minute: that is the gap between taking it and starting the job.
+# One older than 6 hours is stale whatever its pid says: a clean-up that died with the machine
+# leaves its pid behind, and after a restart another process may hold that pid for good, which
+# would stop every clean-up after it. A clean-up still running then overlaps the next, which is safe.
 lock_owner_alive() {
   local pid
   pid=$(cat "$1/pid" 2>/dev/null) || pid=''
   case "$pid" in
   '' | *[!0-9]*) [ -n "$(find "$1" -prune -mmin -1 -print 2>/dev/null)" ] ;;
-  *) kill -0 "$pid" 2>/dev/null ;;
+  *) kill -0 "$pid" 2>/dev/null && [ -n "$(find "$1" -prune -mmin -360 -print 2>/dev/null)" ] ;;
   esac
 }
 

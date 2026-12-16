@@ -126,6 +126,12 @@ mkdir -p "${state}/running" && printf '%s\n' "$$" >"${state}/running/pid"
 hook
 sleep 0.5
 [ "$(ncalls)" -eq 4 ] || fail '5: a live clean-up'"'"'s lock was taken over'
+# The same live pid in a lock older than 6 hours: a pid that outlived a restart in another
+# process must not stop every clean-up after it.
+touch -t "$(date -v-7H +%Y%m%d%H%M 2>/dev/null || date -d "7 hours ago" +%Y%m%d%H%M)" "${state}/running"
+hook
+wait_for called 5 || fail '5: a lock older than 6 hours whose pid is alive blocked a new clean-up'
+wait_for lock_gone || fail '5: the lock taken over after 6 hours was not released'
 rm -rf "${state}/running"
 
 # 6. A clean-up that cannot start still leaves the turn alone, and says why in the log.
@@ -182,7 +188,7 @@ fi
 rm -f "${state}/last-start"
 printf '%s\n' "${tmp}/archive volume" >"${state}/archive-dir"
 hook
-wait_for called 5 || fail '10: no clean-up started with an archive folder configured'
+wait_for called 6 || fail '10: no clean-up started with an archive folder configured'
 [ "$(tail -n 1 "$calls" 2>/dev/null)" = "apply 24h archive=${tmp}/archive volume home=${home}" ] ||
   fail "10: the clean-up did not get the archive folder: $(cat "$calls")"
 grep -qF "archive ${tmp}/archive volume" "${state}/worktree-retention.log" || fail '10: the log does not name the archive folder'
@@ -196,15 +202,15 @@ rm -f "${state}/last-start"
 mkdir -p "${state}/running" "${state}/running.takeover" && printf '999999\n' >"${state}/running/pid"
 hook
 sleep 0.5
-[ "$(ncalls)" -eq 5 ] || fail '11: a clean-up started while another turn held the takeover guard'
+[ "$(ncalls)" -eq 6 ] || fail '11: a clean-up started while another turn held the takeover guard'
 [ "$(cat "${state}/running/pid" 2>/dev/null)" = 999999 ] || fail '11: the lock was replaced while another turn held the takeover guard'
 touch -t "$(date -v-2M +%Y%m%d%H%M 2>/dev/null || date -d "2 minutes ago" +%Y%m%d%H%M)" "${state}/running.takeover"
 hook
 sleep 0.5
 [ ! -e "${state}/running.takeover" ] || fail '11: a takeover guard left by a dead turn was not cleared'
-[ "$(ncalls)" -eq 5 ] || fail '11: the turn that cleared a dead guard also took over'
+[ "$(ncalls)" -eq 6 ] || fail '11: the turn that cleared a dead guard also took over'
 hook
-wait_for called 6 || fail '11: no turn took over once the dead guard was cleared'
+wait_for called 7 || fail '11: no turn took over once the dead guard was cleared'
 wait_for lock_gone || fail '11: the lock was not released'
 [ ! -e "${state}/running.takeover" ] || fail '11: the takeover guard was left behind'
 
@@ -213,7 +219,7 @@ wait_for lock_gone || fail '11: the lock was not released'
 rm -f "${state}/last-start"
 : >"${tmp}/hold"
 hook
-wait_for called 7 || fail '12: no clean-up started'
+wait_for called 8 || fail '12: no clean-up started'
 job=$(cat "${state}/running/pid" 2>/dev/null)
 case "$job" in '' | *[!0-9]*) fail "12: the clean-up did not write its pid into the lock: ${job}" ;; *)
   kill -0 "$job" 2>/dev/null || fail "12: the pid in the lock, ${job}, is not running"
