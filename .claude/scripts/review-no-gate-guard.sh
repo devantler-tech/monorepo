@@ -269,6 +269,18 @@ judge() {
   [ "$rc" -le 1 ] || return 2
   printf '%s\n' "$out"
 }
+# judge_review <payload> — judge, for a CodeRabbit review object. A findings-layout review with no
+# finding marker, or a layout version the helper does not know, is still CodeRabbit's review of the
+# head, so it blocks the no-gate rather than stopping the guard (monorepo#5360). Every other exit 2
+# is a failed judgement.
+judge_review() {
+  local out rc=0
+  out="$(bash "${here}/coderabbit-review-verdict.sh" --input - <<<"$1")" || rc=$?
+  case "${rc}:${out}" in
+  [01]:* | "2:UNKNOWN uncounted-findings" | "2:UNKNOWN unknown-layout") printf '%s\n' "$out" ;;
+  *) return 2 ;;
+  esac
+}
 
 case "$provider" in
 cr)
@@ -302,12 +314,13 @@ cr)
       payload="$(jq -c --arg head "$head" --argjson i "$index" \
         '.[$i] | {head: $head, author: .user.login, commit_id, body: (.body // "")}' <<<"$reviews")" ||
         unknown "cannot read review $id"
-      verdict="$(judge coderabbit-review-verdict.sh "$payload")" || unknown "cannot judge review $id"
+      verdict="$(judge_review "$payload")" || unknown "cannot judge review $id"
       case "$verdict" in
       GREEN) record "$at" "$id" GREEN review ;;
       FINDINGS\ *) record "$at" "$id" FINDINGS review ;;
       # An identified review whose finding count cannot be trusted is still a review.
-      "NONE unbalanced-sections" | "NONE hidden-finding-sections") record "$at" "$id" UNJUDGED review ;;
+      "NONE unbalanced-sections" | "NONE hidden-finding-sections" | "UNKNOWN uncounted-findings" | \
+        "UNKNOWN unknown-layout") record "$at" "$id" UNJUDGED review ;;
       # An approval or a change request CodeRabbit submitted at this head is its verdict,
       # whatever the body holds.
       *) case "$state" in APPROVED | CHANGES_REQUESTED) record "$at" "$id" UNJUDGED review ;; esac ;;
