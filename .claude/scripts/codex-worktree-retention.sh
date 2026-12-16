@@ -8,10 +8,17 @@
 # touched for more than 7 days, never one a process is using or one on an open pull request's
 # branch (option A of monorepo#4329).
 #
-# Usage:
-#   codex-worktree-retention.sh [dry-run|apply] [min_age_days]
+# The same rules now also run from the Codex lane itself, at the end of every Codex turn
+# (codex-lane-cleanup-hook.sh, monorepo#2831). The scheduled Codex runs that used to sweep the lane
+# at pre-flight stopped on 2026-12-05, and the Codex goal threads that replaced them leave 150 to
+# 230 task folders a day, about 25 GiB, which filled the 460 GiB disk within a day of each manual
+# rescue. At that rate a 7-day window cannot fit on the disk, so the lane passes a 24-hour one.
 #
-# Defaults: dry-run, 7 days. Values below 7 are refused.
+# Usage:
+#   codex-worktree-retention.sh [dry-run|apply] [min_age]
+#
+# min_age is whole days (`7`) or whole hours (`24h`). Defaults: dry-run, 7 days. Anything below
+# 24 hours is refused.
 #
 # Exit: 0 every task directory was judged; 2 a usage error, or a root, the open-file list, a
 # checkout or the pull-request lookup that could not be read (logged as UNKNOWN -- what could not
@@ -30,10 +37,12 @@
 # <home>/worktrees is removed only when ALL of these hold; anything that cannot be read is KEPT:
 #   * It is a plain directory owned by this user, holds nothing owned by anyone else, and its name
 #     has no line break. The worktrees root itself must not be a symbolic link.
-#   * Nothing inside it (file, directory or link) was written within min_age_days.
+#   * Nothing inside it (file, directory or link) was written within min_age.
 #   * No process holds a file open, or has its working directory, at or below it. The open-file
 #     list counts only when lsof exits 0 with a non-empty list.
 #   * Every git checkout inside it (any `.git` at any depth, so populated submodules too)
+#     had no change to its index, HEAD or HEAD reflog within min_age (a linked worktree keeps
+#     them in its repository, outside the folder, where the age test above cannot see them),
 #     has no uncommitted change (untracked files always counted, whatever the repository's
 #     status.showUntrackedFiles says; Codex's own `.codex/` and `.agents/` tool folders aside), no
 #     path marked assume-unchanged or skip-worktree (status cannot see edits to those), no
@@ -46,8 +55,8 @@
 set -euo pipefail
 
 MODE=${1:-dry-run}
-MIN_AGE_DAYS=${2:-7}
-MIN_ALLOWED_DAYS=7
+MIN_AGE=${2:-7}
+MIN_ALLOWED_MINUTES=1440
 
 log() { printf 'codex-worktree-retention: %s\n' "$*"; }
 
@@ -58,22 +67,30 @@ case "$MODE" in
     exit 2
     ;;
 esac
-case "$MIN_AGE_DAYS" in
+# A bare number is days, as it always was; a trailing h makes it hours.
+age_unit=1440
+age_number=$MIN_AGE
+case "$MIN_AGE" in *h)
+  age_unit=60
+  age_number=${MIN_AGE%h}
+  ;;
+esac
+case "$age_number" in
   '' | *[!0-9]*)
-    log 'min_age_days must be a whole number of days' >&2
+    log 'min_age must be whole days (7) or whole hours (24h)' >&2
     exit 2
     ;;
 esac
-if [ "${#MIN_AGE_DAYS}" -gt 5 ]; then
-  log "min_age_days is out of range: ${MIN_AGE_DAYS}" >&2
+if [ "${#age_number}" -gt 5 ]; then
+  log "min_age is out of range: ${MIN_AGE}" >&2
   exit 2
 fi
-MIN_AGE_DAYS=$((10#$MIN_AGE_DAYS))
-if [ "$MIN_AGE_DAYS" -lt "$MIN_ALLOWED_DAYS" ]; then
-  log "min_age_days must be at least ${MIN_ALLOWED_DAYS}, got ${MIN_AGE_DAYS}" >&2
+MIN_AGE_MINUTES=$((10#$age_number * age_unit))
+if [ "$MIN_AGE_MINUTES" -lt "$MIN_ALLOWED_MINUTES" ]; then
+  log "min_age must be at least 24 hours, got ${MIN_AGE}" >&2
   exit 2
 fi
-MIN_AGE_MINUTES=$((MIN_AGE_DAYS * 1440))
+if [ "$age_unit" -eq 60 ]; then AGE_LABEL="$((10#$age_number))h"; else AGE_LABEL="$((10#$age_number))d"; fi
 
 work=$(mktemp -d) || { log 'UNKNOWN: cannot create a work directory' >&2; exit 2; }
 retention_finished=0
@@ -187,11 +204,19 @@ repo_slug() {
 # judge_checkout <checkout> <task dir> prints why the checkout must be kept (empty = removable),
 # or fails when it cannot be read.
 judge_checkout() {
-  local c=$1 task=$2 st flags gitdir common branch ahead slug prs wts wl
+  local c=$1 task=$2 st flags gitdir common branch ahead slug prs wts wl f recent
   gitdir=$(git -C "$c" rev-parse --absolute-git-dir 2>/dev/null) || return 1
   common=$(git -C "$c" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
   # A linked worktree someone protected with `git worktree lock`.
   if [ -e "$gitdir/locked" ]; then printf 'locked worktree'; return 0; fi
+  # A commit, checkout or reset writes the index, HEAD or the HEAD reflog. A linked worktree
+  # keeps them in its repository, outside the task folder, where the folder's own age test cannot
+  # see them; a recent one means someone is still working here.
+  for f in "$gitdir/index" "$gitdir/HEAD" "$gitdir/logs/HEAD"; do
+    [ -e "$f" ] || continue
+    recent=$(find "$f" -prune -mmin -"$MIN_AGE_MINUTES" -print 2>/dev/null) || return 1
+    if [ -n "$recent" ]; then printf 'recent git activity'; return 0; fi
+  done
   # --no-optional-locks: a plain status may rewrite the index, which would itself read as a recent
   # write and keep the worktree another min_age_days. --untracked-files=all overrides a
   # repository's status.showUntrackedFiles=no, which would otherwise hide authored files.
@@ -400,9 +425,9 @@ fi
 mb=$((kb_total / 1024))
 kept=$((kept_young + kept_open + kept_work))
 if [ "$MODE" = apply ]; then
-  log "summary: age>${MIN_AGE_DAYS}d examined=${examined} removed=${removed} kept=${kept} (young=${kept_young} in_use=${kept_open} work=${kept_work}) failed=${failed} reclaimed=~${mb} MB"
+  log "summary: age>${AGE_LABEL} examined=${examined} removed=${removed} kept=${kept} (young=${kept_young} in_use=${kept_open} work=${kept_work}) failed=${failed} reclaimed=~${mb} MB"
 else
-  log "summary: age>${MIN_AGE_DAYS}d examined=${examined} would remove=${removed} kept=${kept} (young=${kept_young} in_use=${kept_open} work=${kept_work}) would reclaim=~${mb} MB (dry-run: nothing deleted)"
+  log "summary: age>${AGE_LABEL} examined=${examined} would remove=${removed} kept=${kept} (young=${kept_young} in_use=${kept_open} work=${kept_work}) would reclaim=~${mb} MB (dry-run: nothing deleted)"
 fi
 if [ "$failed" -gt 0 ]; then
   log "UNKNOWN: ${failed} removal(s) failed"

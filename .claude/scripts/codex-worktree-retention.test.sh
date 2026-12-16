@@ -180,9 +180,13 @@ rm -f "${bin}/gh-fail"
 grep -qF "UNKNOWN: a checkout under ${open_pr} could not be judged; kept" <<<"$out" ||
   fail "4: the folder with an unchecked branch was not kept as UNKNOWN: $out"
 
-# 5. Usage errors: a too-short age, a bad mode, and a root that is a symbolic link.
-run apply 6 >/dev/null
-[ $? -eq 2 ] || fail '5: an age below 7 days was not refused'
+# 5. Usage errors: a window under 24 hours or not a whole number of days or hours, a bad mode,
+#    and a root that is a symbolic link. None of them may delete anything.
+for bad in 23h 0 0h h 1d 2x -1 24H 123456h; do
+  out=$(run apply "$bad")
+  [ $? -eq 2 ] || fail "5: the window '${bad}' was not refused: $out"
+done
+[ -d "$idle" ] && [ -d "$clean" ] || fail '5: a refused window still removed a folder'
 run remove >/dev/null
 [ $? -eq 2 ] || fail '5: an unknown mode was not refused'
 linked="${tmp}/linked-home"
@@ -203,7 +207,9 @@ wt_repo="${tmp}/wt-main"
 git clone -q "$remote" "$wt_repo" || exit 2
 wt="${root}/registered/repo"
 mkdir -p "${root}/registered" && git -C "$wt_repo" worktree add -q --detach "$wt" main || exit 2
-age "${root}/registered"
+# Its index, HEAD and reflog live in the repository, outside the folder: old too (case 10 keeps
+# one that is not).
+age "${root}/registered" && age "${wt_repo}/.git/worktrees"
 out=$(run apply)
 rc=$?
 [ "$rc" -eq 0 ] || fail "7: a clean apply exited ${rc}: $out"
@@ -283,6 +289,65 @@ fixture9
 out=$(run9)
 [ $? -eq 0 ] && [ -d "${home9}/worktrees/branch" ] || fail "9: an open pull request did not keep the folder: $out"
 mv "${tmp}/prs.saved" "${bin}/prs"
+
+# 10. A linked worktree whose folder is old but whose index, HEAD or HEAD reflog (kept in its
+#     repository, outside the folder) changed within the window is still in use: kept. The same
+#     folder with all three old is removed, so the recent file alone is what keeps it.
+home10="${tmp}/home10"
+repo10="${tmp}/repo10"
+git clone -q "$remote" "$repo10" || exit 2
+git -C "$repo10" remote set-url origin https://github.com/devantler-tech/fixture.git
+run10() {
+  CODEX_WORKTREE_RETENTION_HOME="$home10" CODEX_WORKTREE_RETENTION_LSOF="${bin}/lsof" \
+    CODEX_WORKTREE_RETENTION_GH="${bin}/gh" bash "$impl" "$@" 2>&1
+}
+for f in index HEAD logs/HEAD; do
+  rm -rf "$home10" && mkdir -p "${home10}/worktrees/task" || exit 2
+  git -C "$repo10" worktree prune
+  git -C "$repo10" worktree add -q --detach "${home10}/worktrees/task/repo" main || exit 2
+  admin=$(git -C "${home10}/worktrees/task/repo" rev-parse --absolute-git-dir) || exit 2
+  case "$admin" in "${home10}"/*) fail "10: the fixture's admin folder is inside the task folder" ;; esac
+  age "${home10}/worktrees/task" && age "$admin"
+  [ -e "${admin}/${f}" ] || fail "10: the fixture has no ${f}"
+  touch "${admin}/${f}"
+  out=$(run10 apply)
+  rc=$?
+  if [ "$rc" -ne 0 ] || [ ! -d "${home10}/worktrees/task" ] ||
+    ! grep -qF "kept ${home10}/worktrees/task: recent git activity" <<<"$out"; then
+    fail "10: a recent ${f} outside the folder did not keep it: $out"
+  fi
+done
+age "$admin"
+out=$(run10 apply)
+rc=$?
+if [ "$rc" -ne 0 ] || [ -e "${home10}/worktrees/task" ]; then
+  fail "10: the same folder with old git state was not removed: $out"
+fi
+[ "$failures" -eq 0 ] && ok '10: a recent index, HEAD or reflog outside the folder keeps it'
+
+# 11. The window can be whole hours: a folder untouched for two days goes at 24h and stays at 3
+#     days. A bare number is still days.
+home11="${tmp}/home11"
+mkdir -p "${home11}/worktrees/task/sub" && printf 'x\n' >"${home11}/worktrees/task/sub/file" || exit 2
+two_days=$(date -v-50H +%Y%m%d%H%M 2>/dev/null || date -d '50 hours ago' +%Y%m%d%H%M)
+find "${home11}/worktrees/task" -exec touch -h -t "$two_days" {} +
+run11() {
+  CODEX_WORKTREE_RETENTION_HOME="$home11" CODEX_WORKTREE_RETENTION_LSOF="${bin}/lsof" \
+    CODEX_WORKTREE_RETENTION_GH="${bin}/gh" bash "$impl" "$@" 2>&1
+}
+out=$(run11 dry-run 3)
+rc=$?
+if [ "$rc" -ne 0 ] || ! grep -qF "summary: age>3d " <<<"$out" || ! grep -qF "young=1 " <<<"$out"; then
+  fail "11: a 3-day window did not keep a 2-day-old folder: $out"
+fi
+out=$(run11 dry-run 72h)
+grep -qF 'young=1 ' <<<"$out" || fail "11: a 72h window did not keep a 2-day-old folder: $out"
+out=$(run11 apply 24h)
+rc=$?
+if [ "$rc" -ne 0 ] || ! grep -qF "summary: age>24h " <<<"$out" || [ -e "${home11}/worktrees/task" ]; then
+  fail "11: a 24h window did not remove a 2-day-old folder: $out"
+fi
+[ "$failures" -eq 0 ] && ok '11: the window can be given in hours, down to 24'
 
 tests_finished=1
 if [ "$failures" -gt 0 ]; then
