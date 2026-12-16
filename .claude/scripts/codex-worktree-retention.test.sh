@@ -349,6 +349,123 @@ if [ "$rc" -ne 0 ] || ! grep -qF "summary: age>24h " <<<"$out" || [ -e "${home11
 fi
 [ "$failures" -eq 0 ] && ok '11: the window can be given in hours, down to 24'
 
+# 12. The archive (monorepo#2831): a folder kept only because it holds work, or because git cannot
+#     read it, is archived, verified and removed once 3 days idle; every keep rule still holds.
+home12="${tmp}/home12"
+root12="${home12}/worktrees"
+arch12="${tmp}/archive12"
+repo12="${tmp}/repo12"
+other12="${tmp}/other12"
+mkdir -p "$root12" "$arch12" || exit 2
+git clone -q "$remote" "$repo12" && git -C "$repo12" remote set-url origin https://github.com/devantler-tech/fixture.git || exit 2
+git clone -q "$remote" "$other12" || exit 2
+run12() {
+  CODEX_WORKTREE_RETENTION_HOME="$home12" CODEX_WORKTREE_RETENTION_LSOF="${bin}/lsof" \
+    CODEX_WORKTREE_RETENTION_GH="${bin}/gh" CODEX_WORKTREE_RETENTION_ARCHIVE_DIR="$arch12" \
+    CODEX_WORKTREE_RETENTION_ARCHIVE_SAME_VOLUME=1 "$@" 2>&1
+}
+dirty12="${root12}/dirty"         # uncommitted work in a clone: archived
+linked12="${root12}/linked"       # a linked worktree with an unpushed commit: archived with its registration
+gone12="${root12}/gone"           # a checkout whose repository is gone, so git cannot read it: archived
+young12="${root12}/young"         # uncommitted work, idle 2 days: kept until 3
+pr12="${root12}/pr"               # uncommitted work on an open pull request's branch: kept
+foreign12="${root12}/foreign-git" # a checkout of a repository that is not a worktree registration: kept
+clone_into "$dirty12" && printf 'work\n' >"$dirty12/repo/new-file" || exit 2
+mkdir -p "$linked12" && git -C "$repo12" worktree add -q -b codex/linked12 "$linked12/repo" main &&
+  git -C "$linked12/repo" commit -q --allow-empty -m unpushed || exit 2
+admin12=$(git -C "$linked12/repo" rev-parse --absolute-git-dir) || exit 2
+mkdir -p "$gone12/repo" && printf 'gitdir: %s\n' "${tmp}/removed-repo/.git/worktrees/gone" >"$gone12/repo/.git" &&
+  printf 'work\n' >"$gone12/repo/file" || exit 2
+clone_into "$young12" && printf 'work\n' >"$young12/repo/new-file" || exit 2
+clone_into "$pr12" && git -C "$pr12/repo" switch -q -c codex/feature-12 && printf 'work\n' >"$pr12/repo/new-file" || exit 2
+git -C "$pr12/repo" update-ref refs/remotes/origin/codex/feature-12 HEAD || exit 2
+printf 'codex/feature-1\ncodex/feature-12\n' >"${bin}/prs"
+mkdir -p "$foreign12/repo" && printf 'gitdir: %s\n' "${other12}/.git" >"$foreign12/repo/.git" || exit 2
+# Local clones share their object files (hard links), so the 2-day stamp goes first and the 30-day
+# one then wins on every shared file; the young clone keeps its own files at 2 days.
+find "$young12" -exec touch -h -t "$two_days" {} +
+for d in "$dirty12" "$linked12" "$gone12" "$pr12" "$foreign12"; do age "$d"; done
+age "$admin12" && age "${other12}/.git"
+
+# Without the archive folder those folders are kept, as before.
+out=$(CODEX_WORKTREE_RETENTION_HOME="$home12" CODEX_WORKTREE_RETENTION_LSOF="${bin}/lsof" \
+  CODEX_WORKTREE_RETENTION_GH="${bin}/gh" bash "$impl" apply 24h 2>&1)
+for d in "$dirty12" "$linked12" "$gone12"; do [ -d "$d" ] || fail "12: ${d} went without an archive: $out"; done
+grep -qF "kept ${dirty12}: uncommitted changes" <<<"$out" || fail "12: without an archive the dirty clone was not kept: $out"
+
+# A dry run names what it would archive and writes nothing.
+out=$(run12 bash "$impl" dry-run 24h)
+rc=$?
+[ "$rc" -eq 0 ] || fail "12: a dry run with an archive exited ${rc}: $out"
+grep -qF 'would archive=3 ' <<<"$out" || fail "12: the dry run did not count three folders to archive: $out"
+[ -z "$(ls -A "$arch12")" ] || fail '12: a dry run wrote to the archive folder'
+
+# A missing archive folder, or one on the worktrees' volume, archives nothing and is UNKNOWN.
+out=$(CODEX_WORKTREE_RETENTION_HOME="$home12" CODEX_WORKTREE_RETENTION_LSOF="${bin}/lsof" \
+  CODEX_WORKTREE_RETENTION_GH="${bin}/gh" CODEX_WORKTREE_RETENTION_ARCHIVE_DIR="${tmp}/not-mounted" \
+  CODEX_WORKTREE_RETENTION_ARCHIVE_SAME_VOLUME=1 bash "$impl" apply 24h 2>&1)
+[ $? -eq 2 ] && [ -d "$dirty12" ] && [ ! -e "${tmp}/not-mounted" ] ||
+  fail "12: a missing archive folder was not refused, or was created: $out"
+out=$(CODEX_WORKTREE_RETENTION_HOME="$home12" CODEX_WORKTREE_RETENTION_LSOF="${bin}/lsof" \
+  CODEX_WORKTREE_RETENTION_GH="${bin}/gh" CODEX_WORKTREE_RETENTION_ARCHIVE_DIR="$arch12" bash "$impl" apply 24h 2>&1)
+rc=$?
+if [ "$rc" -ne 2 ] || [ ! -d "$dirty12" ] || ! grep -qF 'on the same volume as the worktrees' <<<"$out"; then
+  fail "12: an archive folder on the worktrees' volume was not refused: $out"
+fi
+
+# An archive that cannot be read back keeps the folder and leaves no archive behind.
+# A zstd that writes, and reads back, something that is not an archive.
+cat >"${bin}/bad-zstd" <<'EOF'
+#!/bin/sh
+out='' dec=0 last=''
+for a in "$@"; do last=$a; done
+while [ $# -gt 0 ]; do
+  case "$1" in -o) out=$2 ;; -d*) dec=1 ;; esac
+  shift
+done
+if [ "$dec" = 1 ]; then cat -- "$last"; exit 0; fi
+cat >/dev/null
+printf 'not an archive\n' >"$out"
+EOF
+chmod +x "${bin}/bad-zstd"
+out=$(run12 env CODEX_WORKTREE_RETENTION_ZSTD="${bin}/bad-zstd" bash "$impl" apply 24h)
+rc=$?
+if [ "$rc" -ne 2 ] || [ ! -d "$dirty12" ] ||
+  ! grep -qF "${dirty12} holds work (uncommitted changes) and was not archived" <<<"$out"; then
+  fail "12: an unreadable archive did not keep the folder as UNKNOWN: $out"
+fi
+[ -z "$(find "$arch12" -name '*.tar.zst' -print)" ] || fail '12: an unverified archive was left behind'
+
+# Apply archives exactly those three, keeps the rest, and records each archive.
+out=$(run12 bash "$impl" apply 24h)
+rc=$?
+[ "$rc" -eq 0 ] || fail "12: an apply with an archive exited ${rc}: $out"
+for d in "$dirty12" "$linked12" "$gone12"; do
+  [ -e "$d" ] && fail "12: ${d} was not archived and removed: $out"
+done
+grep -qF 'archived=3 ' <<<"$out" || fail "12: apply did not count three archives: $out"
+grep -qF "kept ${young12}: uncommitted changes (not archived: written within 3d)" <<<"$out" ||
+  fail "12: a 2-day-idle folder with work was not kept: $out"
+grep -qF "kept ${pr12}: open pull request on codex/feature-12" <<<"$out" ||
+  fail "12: uncommitted work on an open pull request's branch was not kept: $out"
+grep -qF "kept ${foreign12}: uncommitted changes (not archived: a checkout whose repository" <<<"$out" ||
+  fail "12: a checkout of a repository outside the folder was not kept: $out"
+day12=$(find "$arch12" -mindepth 1 -maxdepth 1 -type d -print)
+[ -f "${day12}/RESTORE.md" ] || fail "12: the day's archive folder has no restore note"
+[ "$(grep -c 'REMOVED:entries=' "${day12}/manifest.tsv")" -eq 3 ] || fail '12: the manifest does not hold three removals'
+# The registration folder outside the task folder went into the archive, and the repository no
+# longer lists the removed worktree.
+grep -qF "${linked12};${admin12}" "${day12}/manifest.tsv" || fail '12: the linked worktree was archived without its registration'
+grep -qF "$linked12" <<<"$(git -C "$repo12" worktree list --porcelain)" && fail '12: the archived worktree is still registered'
+git -C "$repo12" rev-parse -q --verify refs/heads/codex/linked12 >/dev/null || fail '12: the branch of the archived worktree is gone'
+# Each archive restores the work it held.
+restore12="${tmp}/restore12"
+mkdir -p "$restore12"
+for f in "${day12}"/*.tar.zst; do zstd -dcq "$f" | tar -C "$restore12" -xf - || fail "12: ${f} does not extract"; done
+[ -f "${restore12}${dirty12}/repo/new-file" ] && [ -f "${restore12}${gone12}/repo/file" ] &&
+  [ -f "${restore12}${admin12}/HEAD" ] || fail '12: an archive does not hold the work it should'
+[ "$failures" -eq 0 ] && ok '12: folders holding work are archived, verified and removed after 3 idle days'
+
 tests_finished=1
 if [ "$failures" -gt 0 ]; then
   printf '%d failure(s)\n' "$failures" >&2

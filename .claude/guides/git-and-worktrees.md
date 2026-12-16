@@ -378,10 +378,13 @@ judges there. So the repository's Codex Stop hook (`.codex/hooks.json`)
 runs [`codex-lane-cleanup-hook.sh`](../scripts/codex-lane-cleanup-hook.sh) at the end of every Codex
 turn. At most once an hour it starts the same retention in the background with a 24-hour window and
 logs to `<codex home>/lane-cleanup/worktree-retention.log`. The window also covers a linked
-worktree's index, HEAD and HEAD reflog, which live outside the folder. Measured 2026-12-15: 150 to
-230 new folders, about 25 GiB, a day, which filled the disk within a day of each manual rescue
-([#2831](https://github.com/devantler-tech/monorepo/issues/2831)). A new or changed hook runs only after
-the maintainer trusts it in Codex (Settings > Hooks).
+worktree's index, HEAD and HEAD reflog, which live outside the folder. A folder that still holds
+unpushed or uncommitted work, or that git cannot read, is archived to the folder named in
+`<codex home>/lane-cleanup/archive-dir` (on another volume), verified and removed once 3 days idle;
+every keep rule still applies, and without that file such a folder is kept (maintainer's choice,
+2026-12-16). Measured 2026-12-15: 150 to 230 new folders, about 25 GiB, a day, which filled the disk
+within a day of each manual rescue ([#2831](https://github.com/devantler-tech/monorepo/issues/2831)).
+A new or changed hook runs only after the maintainer trusts it in Codex (Settings > Hooks).
 In both lanes, before each worktree root it sweeps, it also sweeps the worktrees **nested in the
 populated submodules of that root's session worktrees** (`<session>/<sub>/.claude/worktrees/*`), with
 salvage off because their repository dies with the parent, and never inside a session worktree a live

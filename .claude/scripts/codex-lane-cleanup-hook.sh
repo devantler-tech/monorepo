@@ -14,7 +14,10 @@
 #
 # The rules that decide what may go live in codex-worktree-retention.sh: nothing in use, nothing
 # written or committed within the window, nothing locked, nothing another worktree depends on,
-# nothing on an open pull request's branch, and only work that is already on a remote.
+# nothing on an open pull request's branch. A folder whose work is all on a remote goes after a
+# day. When <codex home>/lane-cleanup/archive-dir names a folder on another volume, a folder that
+# still holds work, or that git cannot read, is archived there, verified and then removed after
+# 3 idle days (the maintainer's choice of 2026-12-16 on monorepo#2831); without that file it is kept.
 #
 # Usage: codex-lane-cleanup-hook.sh      (as a Codex Stop hook, with the hook's JSON on stdin)
 #
@@ -32,6 +35,8 @@
 #   CODEX_LANE_CLEANUP_MIN_AGE    the retention's min_age; default 24h
 #   CODEX_LANE_CLEANUP_RETENTION  the retention script; default codex-worktree-retention.sh beside
 #                                 this one
+# The archive folder is host configuration, so it lives in <codex home>/lane-cleanup/archive-dir
+# (one absolute path), not in this repository.
 set -uo pipefail
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P) || script_dir=''
@@ -51,7 +56,7 @@ lock_owner_alive() {
 }
 
 main() {
-  local home state log stamp lock interval min_age retention pid
+  local home state log stamp lock interval min_age retention pid archive=''
   if [ -n "${CODEX_LANE_CLEANUP_HOME:-}" ]; then
     home=$CODEX_LANE_CLEANUP_HOME
   elif [ -n "${CODEX_HOME:-}" ]; then
@@ -70,6 +75,7 @@ main() {
   case "$interval" in '' | *[!0-9]*) interval=60 ;; esac
   min_age=${CODEX_LANE_CLEANUP_MIN_AGE:-24h}
   retention=${CODEX_LANE_CLEANUP_RETENTION:-${script_dir:+$script_dir/codex-worktree-retention.sh}}
+  if [ -f "$state/archive-dir" ]; then IFS= read -r archive <"$state/archive-dir" || :; fi
 
   # Once per interval is enough: every turn of every thread ends here.
   if [ -e "$stamp" ] && [ -n "$(find "$stamp" -prune -mmin -"$interval" -print 2>/dev/null)" ]; then
@@ -87,8 +93,8 @@ main() {
   if [ -n "$(find "$log" -prune -size +10240 -print 2>/dev/null)" ]; then
     mv -f -- "$log" "$log.1" 2>/dev/null || :
   fi
-  printf '\n===== %s  codex lane clean-up (min_age %s) =====\n' \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$min_age" >>"$log" 2>/dev/null
+  printf '\n===== %s  codex lane clean-up (min_age %s, archive %s) =====\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$min_age" "${archive:-none}" >>"$log" 2>/dev/null
   if [ -z "$retention" ] || [ ! -f "$retention" ]; then
     printf 'codex-lane-cleanup-hook: cannot start: the retention script %s is missing\n' \
       "${retention:-(unresolved)}" >>"$log" 2>/dev/null
@@ -100,7 +106,7 @@ main() {
   # session does not stop it, and no working directory inside a worktree it may judge.
   cd / || :
   set -m
-  nohup /bin/bash -c '/bin/bash "$1" apply "$2" >>"$3" 2>&1; rm -rf -- "$4"' \
+  CODEX_WORKTREE_RETENTION_ARCHIVE_DIR=$archive nohup /bin/bash -c '/bin/bash "$1" apply "$2" >>"$3" 2>&1; rm -rf -- "$4"' \
     codex-lane-cleanup "$retention" "$min_age" "$log" "$lock" </dev/null >/dev/null 2>&1 &
   pid=$!
   set +m

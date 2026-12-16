@@ -41,11 +41,12 @@ tmp=$(cd -P -- "$tmp" && pwd -P) || exit 2
 home="${tmp}/codex"
 state="${home}/lane-cleanup"
 calls="${tmp}/calls"
-# Stub retention: records its arguments, then waits while $tmp/hold exists.
+# Stub retention: records its arguments and the archive folder it got, then waits while $tmp/hold
+# exists.
 stub="${tmp}/retention.sh"
 cat >"$stub" <<EOF
 #!/bin/bash
-printf '%s\n' "\$*" >>'${calls}'
+printf '%s archive=%s\n' "\$*" "\${CODEX_WORKTREE_RETENTION_ARCHIVE_DIR:-}" >>'${calls}'
 while [ -e '${tmp}/hold' ]; do sleep 0.1; done
 echo 'codex-worktree-retention: summary: stub'
 EOF
@@ -84,7 +85,7 @@ hook
 [ -z "$err" ] || fail "1: the hook printed on stderr: $err"
 [ $(($(date +%s) - start)) -lt 5 ] || fail '1: the hook waited for the clean-up'
 wait_for called 1 || fail '1: the clean-up was not started'
-[ "$(head -1 "$calls" 2>/dev/null)" = 'apply 24h' ] || fail "1: the clean-up got other arguments: $(cat "$calls")"
+[ "$(head -1 "$calls" 2>/dev/null)" = 'apply 24h archive=' ] || fail "1: the clean-up got other arguments: $(cat "$calls")"
 [ -d "${state}/running" ] || fail '1: no lock while the clean-up runs'
 [ "$failures" -eq 0 ] && ok '1: a turn end starts one detached clean-up and returns at once'
 
@@ -175,6 +176,17 @@ else
   [ "$got" = "${main_checkout}/.claude/scripts/codex-lane-cleanup-hook.sh" ] ||
     fail "9: the Stop hook resolves to ${got}, not the main checkout's hook"
 fi
+
+# 10. The archive folder named in <codex home>/lane-cleanup/archive-dir is handed to the clean-up;
+#     without that file it gets none (case 1).
+rm -f "${state}/last-start"
+printf '%s\n' "${tmp}/archive volume" >"${state}/archive-dir"
+hook
+wait_for called 5 || fail '10: no clean-up started with an archive folder configured'
+[ "$(tail -n 1 "$calls" 2>/dev/null)" = "apply 24h archive=${tmp}/archive volume" ] ||
+  fail "10: the clean-up did not get the archive folder: $(cat "$calls")"
+grep -qF "archive ${tmp}/archive volume" "${state}/worktree-retention.log" || fail '10: the log does not name the archive folder'
+rm -f "${state}/archive-dir"
 
 wait_for lock_gone || :
 tests_finished=1

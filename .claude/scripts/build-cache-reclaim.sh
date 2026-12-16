@@ -67,8 +67,9 @@
 #   5c. The Codex app's task worktrees nobody touched for 7 days, approved on 2026-10-19
 #      (monorepo#4329), through codex-worktree-retention.sh, which owns the rules: in use,
 #      uncommitted, unpushed or open-pull-request work is always kept. The Codex lane applies the
-#      same rules itself at the end of every Codex turn, with a 24-hour window (monorepo#2831);
-#      this 7-day pass is the backstop for when that does not run.
+#      same rules itself at the end of every Codex turn, with a 24-hour window, and there also
+#      archives folders that still hold work once 3 days idle (monorepo#2831); this 7-day pass,
+#      which archives nothing, is the backstop for when that does not run.
 #   5d. The Codex automations' per-run evidence folders older than 14 days that no open issue or
 #      pull request links to, approved on 2026-11-25 (monorepo#5193, #5189), through
 #      codex-evidence-retention.sh, which owns the rules.
