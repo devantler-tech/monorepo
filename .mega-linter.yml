@@ -7,3 +7,6 @@ COPYPASTE_JSCPD_ARGUMENTS: --formats-exts bash:shlib
 # Give each tracked Go module its own package and dependency context.
 GO_GOLANGCI_LINT_CLI_EXECUTABLE: [bash, .claude/scripts/lint-go-modules.sh]
 GO_GOLANGCI_LINT_ARGUMENTS: --path-mode=abs
+
+# Use the Go version declared by each module for OSV call analysis.
+REPOSITORY_OSV_SCANNER_CLI_EXECUTABLE: [env, GOTOOLCHAIN=auto, osv-scanner]
