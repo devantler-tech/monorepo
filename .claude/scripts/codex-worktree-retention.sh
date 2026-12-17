@@ -301,7 +301,7 @@ registration_repos() {
 # pull-request lookup cannot be made. Without an archive it stops at the first soft reason, as a
 # soft reason keeps the folder anyway; with one it goes on to the open pull-request check.
 judge_checkout() {
-  local c=$1 task=$2 st flags gitdir common branch ahead slug prs wts wl f recent nested soft=''
+  local c=$1 task=$2 st flags gitdir common head branch ahead slug prs wts wl f recent nested soft=''
   gitdir=$(git -C "$c" rev-parse --absolute-git-dir 2>/dev/null) || return 1
   common=$(git -C "$c" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
   # A linked worktree someone protected with `git worktree lock`.
@@ -331,6 +331,15 @@ judge_checkout() {
   # tag and stash must exist elsewhere. A linked worktree's repository survives the removal and
   # keeps its own refs, so only what its HEAD holds is at stake there, and in any repository kept
   # in its registration folder, which goes too.
+  # HEAD on a branch with no commit yet (a `git init` with files only staged) names no commit, so
+  # it is left out of the count: anything it could later hold is on that branch, which the clone's
+  # --branches counts and a linked worktree's repository keeps. A detached HEAD that does not
+  # resolve still fails.
+  head=HEAD
+  if ! git -C "$c" rev-parse -q --verify HEAD > /dev/null 2>&1 &&
+    git -C "$c" symbolic-ref -q HEAD > /dev/null 2>&1; then
+    head=''
+  fi
   case "$common/" in
     "$task"/*)
       if [ -z "$soft" ] && git -C "$c" rev-parse -q --verify refs/stash > /dev/null 2>&1; then soft='a stash'; fi
@@ -344,9 +353,9 @@ judge_checkout() {
           'worktree '*) printf 'hard repository of a worktree outside the folder'; return 0 ;;
         esac
       done <<<"$wts"
-      ahead=$(git -C "$c" rev-list --count HEAD --branches --tags --not --remotes 2>/dev/null) || return 1
+      ahead=$(git -C "$c" rev-list --count ${head:+"$head"} --branches --tags --not --remotes 2>/dev/null) || return 1
       ;;
-    *) ahead=$(git -C "$c" rev-list --count HEAD --not --remotes 2>/dev/null) || return 1 ;;
+    *) ahead=$(git -C "$c" rev-list --count ${head:+"$head"} --not --remotes 2>/dev/null) || return 1 ;;
   esac
   # Submodule repositories kept in this checkout's git folder go with the folder either way: inside
   # it, or in a registration folder the prune deletes.

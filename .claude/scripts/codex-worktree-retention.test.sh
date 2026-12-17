@@ -715,6 +715,36 @@ for w in "$outwt15" "$unreadwt15"; do
 done
 [ "$failures" -eq 0 ] && ok '15: a repository in a pruned registration folder is judged as one that goes with the folder'
 
+# 16. A scratch `git init` with files staged and nothing committed yet has an unborn HEAD and no
+#     remote. Codex leaves such checkouts (3 on 2026-12-17). HEAD names no commit, so it holds
+#     nothing the branches do not: the folder is judged by its staged work, kept without an
+#     archive and archived with one. Before, `rev-list HEAD` failed and the folder stayed UNKNOWN
+#     on every run, never archived, and every run exited 2.
+home16="${tmp}/home16"
+root16="${home16}/worktrees"
+arch16="${tmp}/archive16"
+unborn16="${root16}/unborn"
+mkdir -p "${unborn16}" "$arch16" || exit 2
+git init -q -b main "${unborn16}/source" && printf 'staged\n' >"${unborn16}/source/work" &&
+  git -C "${unborn16}/source" add work || exit 2
+age "$root16"
+run16() {
+  CODEX_WORKTREE_RETENTION_HOME="$home16" CODEX_WORKTREE_RETENTION_LSOF="${bin}/lsof" \
+    CODEX_WORKTREE_RETENTION_GH="${bin}/gh" "$@" bash "$impl" apply 24h 2>&1
+}
+out=$(run16 env)
+rc=$?
+[ "$rc" -eq 0 ] || fail "16: the run without an archive exited ${rc}: ${out}"
+grep -qF "kept ${unborn16}: uncommitted changes" <<<"$out" ||
+  fail "16: staged work in a checkout with no commit did not keep the folder: ${out}"
+out=$(run16 env CODEX_WORKTREE_RETENTION_ARCHIVE_DIR="$arch16" CODEX_WORKTREE_RETENTION_ARCHIVE_SAME_VOLUME=1)
+rc=$?
+[ "$rc" -eq 0 ] || fail "16: the run with an archive exited ${rc}: ${out}"
+grep -qF "archived ${unborn16} (uncommitted changes" <<<"$out" ||
+  fail "16: a checkout with no commit was not archived: ${out}"
+[ ! -e "$unborn16" ] || fail "16: the archived folder is still there: ${out}"
+[ "$failures" -eq 0 ] && ok '16: a checkout with nothing committed yet is judged by its staged work'
+
 tests_finished=1
 if [ "$failures" -gt 0 ]; then
   printf '%d failure(s)\n' "$failures" >&2
