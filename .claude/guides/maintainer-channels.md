@@ -122,7 +122,7 @@ ignore quotations and fenced examples. A reply is an instruction for that ask on
 loosen a guardrail. Quote its public-safe meaning on the original work, link the comment, state the
 next action, then act. Remove `blocked` when the remaining work is ours, close resolved asks, and
 never ask them again. On or after a share ask's close date, record each of its channels still without an outcome as
-not shared on the post's experiment issue, then close the ask. Ambiguous replies are not executable approval; use the clarification path above.
+not shared on the post's experiment issue, then close the ask. Recording a share reply and this expiry both take the shared claim on that experiment issue and first re-read the ask's replies and recorded outcomes. Ambiguous replies are not executable approval; use the clarification path above.
 The sender suppresses responses automatically; suppression does not claim the requested work is done.
 
 **The run that files an ask prepares its changelog** ([ADR 0012](https://github.com/devantler-tech/monorepo/blob/main/docs/adr/0012-digest-changelog-when-an-ask-is-filed.md)).

@@ -100,9 +100,12 @@ material refreshes. Validate with the Node 24 root application build before any 
     Each channel in the ask ends with one outcome on the experiment issue: `shared: <channel>,
     <link>` when he says he posted it, or `not shared: <channel>` when he skips it. Close the ask
     once every channel has an outcome; a reply about only some channels, or that he will post
-    later, keeps it open. On or after the close date, record `not shared` for each channel still
-    without an outcome, then close the ask, so an interrupted run leaves the ask open rather than a
-    channel without an outcome.
+    later, keeps it open for a further reply, though the digest does not deliver it again once he
+    has replied. On or after the close date, record `not shared` for each channel still without an
+    outcome, then close the ask, so an interrupted run leaves the ask open rather than a channel
+    without an outcome. Recording a reply and expiring the ask both take the shared claim on the
+    experiment issue and first re-read the ask's replies and the recorded outcomes, so a channel
+    never gets two outcomes.
 
   Link the ask from the experiment issue, never as a blocker. Reddit and Hacker News stay off until
   monorepo#5483 finds an official integration. At the experiment's follow-up, read the reception:
