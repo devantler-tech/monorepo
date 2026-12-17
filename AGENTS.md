@@ -213,7 +213,7 @@ only from the per-lane bound. Review cadences, trials, full rules and kagent exc
 Three channels reach the maintainer: **(1) a draft PR** for his steering; **(2) the native ask tool**
 with one-click options in interactive sessions; **(3) a public-safe `maintainer-ask` issue in this
 repository, delivered by the daily bot digest or urgent workflow** — last resort, only after trying
-to resolve a genuine blocker. Read replies on asks and open or closed digests every run; record the
+to resolve a genuine blocker (post share asks excepted). Read replies on asks and open or closed digests every run; record the
 answer on the original work and act. Never repeat answered asks. Slack is retired; confidential
 asks require the interactive tool or a separately approved private channel. Reports,
 `@devantler` mentions and push notifications are not channels.

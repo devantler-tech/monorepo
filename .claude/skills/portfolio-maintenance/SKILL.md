@@ -848,7 +848,7 @@ measurement the first valuable slice when evidence is missing. Record `last_valu
    tried and evaluated it as a user, **self-promote it and drive it to merge** (contract *Autonomy*;
    definition PRs included — their separate gate was retired by maintainer direction 2026-07-18, so
    they no longer wait on him and there is nothing to ping about (the digest stays last-resort,
-   genuinely-blocked-only — contract *Issue-driven → attention channels*)). **A merge-gated or parked PR is NOT
+   genuinely-blocked-only apart from a post's share ask — contract *Issue-driven → attention channels*)). **A merge-gated or parked PR is NOT
    exempt** (maintainer direction 2026-07-01): the
    gate excuses the *merge*, never red CI / open threads / conflicts / applicable current-head
    review findings — those
