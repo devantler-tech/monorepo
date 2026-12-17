@@ -95,13 +95,14 @@ material refreshes. Validate with the Node 24 root application build before any 
       day and time inside his sharing window that should reach the most readers. Never state the
       window itself; a runtime that cannot read it suggests no time.
     - `### If unanswered`: the close date, 7 days after filing. The digest lists an open, unanswered
-      ask again every day, so a share ask must not linger. On or after that date, record
-      `not shared: <channels>` on the experiment issue, then close the ask, so an interrupted run
-      leaves the ask open rather than the post without an outcome.
+      ask again every day, so a share ask must not linger.
 
-    When he says where he posted, record `shared: <channel>, <link>` on the experiment issue for
-    each channel he names and `not shared: <channel>` for any he skips, then close the ask. A reply
-    that he will post later keeps the ask open until he confirms or its close date passes.
+    Each channel in the ask ends with one outcome on the experiment issue: `shared: <channel>,
+    <link>` when he says he posted it, or `not shared: <channel>` when he skips it. Close the ask
+    once every channel has an outcome; a reply about only some channels, or that he will post
+    later, keeps it open. On or after the close date, record `not shared` for each channel still
+    without an outcome, then close the ask, so an interrupted run leaves the ask open rather than a
+    channel without an outcome.
 
   Link the ask from the experiment issue, never as a blocker. Reddit and Hacker News stay off until
   monorepo#5483 finds an official integration. At the experiment's follow-up, read the reception:
