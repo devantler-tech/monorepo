@@ -287,7 +287,8 @@ The surveyor reads this repo's `AGENTS.md` contract sections (*Portfolio map*, *
   review completion counts as `cr@<sha>` even without `APPROVED`: bind a review object by REST
   `commit_id` **and require `submitted_at` after the latest authenticated request for that head**
   (positively identified as a review: after leading HTML comments and whitespace, its body opens with
-  `**Actionable comments posted:` or the outside-diff `> [!CAUTION]` block, never an empty container), or
+  `**Actionable comments posted:` or the outside-diff `> [!CAUTION]` block, never an empty container,
+  or those comments include `<!-- actionable-findings-layout:v1 -->`, which always carries findings), or
   bind its substantive auto-generated summary comment to the authenticated
   current-head request by `updated_at` plus an explicit head reference, or bind its
   **command-invocation reply comment carrying a verdict** — a body stating
@@ -847,7 +848,7 @@ measurement the first valuable slice when evidence is missing. Record `last_valu
    tried and evaluated it as a user, **self-promote it and drive it to merge** (contract *Autonomy*;
    definition PRs included — their separate gate was retired by maintainer direction 2026-07-18, so
    they no longer wait on him and there is nothing to ping about (the digest stays last-resort,
-   genuinely-blocked-only — contract *Issue-driven → attention channels*)). **A merge-gated or parked PR is NOT
+   genuinely-blocked-only apart from a post's share ask — contract *Issue-driven → attention channels*)). **A merge-gated or parked PR is NOT
    exempt** (maintainer direction 2026-07-01): the
    gate excuses the *merge*, never red CI / open threads / conflicts / applicable current-head
    review findings — those
