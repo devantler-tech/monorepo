@@ -66,7 +66,10 @@
 #      codex-transcript-retention.sh, which owns the rules.
 #   5c. The Codex app's task worktrees nobody touched for 7 days, approved on 2026-10-19
 #      (monorepo#4329), through codex-worktree-retention.sh, which owns the rules: in use,
-#      uncommitted, unpushed or open-pull-request work is always kept.
+#      uncommitted, unpushed or open-pull-request work is always kept. The Codex lane applies the
+#      same rules itself at the end of every Codex turn, with a 24-hour window, and there also
+#      archives folders that still hold work once 3 days idle (monorepo#2831); this 7-day pass,
+#      which archives nothing, is the backstop for when that does not run.
 #   5d. The Codex automations' per-run evidence folders older than 14 days that no open issue or
 #      pull request links to, approved on 2026-11-25 (monorepo#5193, #5189), through
 #      codex-evidence-retention.sh, which owns the rules.
@@ -106,7 +109,8 @@
 #   BUILD_CACHE_RECLAIM_CODEX_TRANSCRIPTS     `off` skips (5b); default on
 #   BUILD_CACHE_RECLAIM_CODEX_TRANSCRIPT_DAYS retention for (5b); default 7, at least 7
 #   BUILD_CACHE_RECLAIM_CODEX_WORKTREES_RETENTION `off` skips (5c); default on
-#   BUILD_CACHE_RECLAIM_CODEX_WORKTREE_DAYS   retention for (5c); default 7, at least 7
+#   BUILD_CACHE_RECLAIM_CODEX_WORKTREE_DAYS   retention for (5c); default 7 (days, or hours as 24h); the
+#                                             helper refuses under 24 hours
 #   BUILD_CACHE_RECLAIM_CODEX_EVIDENCE_RETENTION `off` skips (5d); default on
 #   BUILD_CACHE_RECLAIM_CODEX_EVIDENCE_DAYS   retention for (5d); default 14, at least 14
 #   BUILD_CACHE_RECLAIM_LOW_FREE_GB           free space below which (6) names the largest

@@ -118,9 +118,10 @@ role behaviour changes in its owning upstream first** (resolve a bundled skill's
   15 points) they end after rung 0 ([pacing](.claude/guides/cadence.md#weekly-pacing-claude-lane)). A run unsure of its entry is not paced.
   Codex engineers pace first too (same guide).
 - **Before acting on a plugin-sourced role**, run `.claude/scripts/plugin-definition-currency.sh
-  --runtime <claude|codex|git-ref>`. On `DRIFT` or `UNKNOWN` (exit `2` is never "current"), follow the
-  reviewed definition at the default branch's gitlink and report it — never halt the run. A Claude
-  `DRIFT` also runs `.claude/scripts/plugin-definition-refresh.sh`.
+  --runtime <claude|codex|git-ref>` with your registered adapter: kagent passes `--runtime claude
+  --installed <mounted plugin>` on either harness. On `DRIFT` or `UNKNOWN` (exit `2` is never
+  "current"), follow the reviewed definition at the default branch's gitlink and report it — never
+  halt the run. A Claude `DRIFT` also runs `.claude/scripts/plugin-definition-refresh.sh`.
 - **Codex runs the portfolio survey inline** and never dispatches a surveyor subagent (monorepo#3057).
 - Run `.claude/scripts/platform-live-health.sh`: `nothing_on_fire` holds only when it exits `0`.
   Run `.claude/scripts/review-lane-health.sh` before requesting any review.
@@ -212,7 +213,7 @@ only from the per-lane bound. Review cadences, trials, full rules and kagent exc
 Three channels reach the maintainer: **(1) a draft PR** for his steering; **(2) the native ask tool**
 with one-click options in interactive sessions; **(3) a public-safe `maintainer-ask` issue in this
 repository, delivered by the daily bot digest or urgent workflow** — last resort, only after trying
-to resolve a genuine blocker. Read replies on asks and open or closed digests every run; record the
+to resolve a genuine blocker (post share asks excepted). Read replies on asks and open or closed digests every run; record the
 answer on the original work and act. Never repeat answered asks. Slack is retired; confidential
 asks require the interactive tool or a separately approved private channel. Reports,
 `@devantler` mentions and push notifications are not channels.

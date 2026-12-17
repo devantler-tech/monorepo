@@ -205,6 +205,30 @@ guard "an identified review whose finding count cannot be trusted still blocks t
 
 <details>
 <summary>🔇 Additional comments (1)</summary>")")" "$(list "${req}" "${refusal}")" '[]')" "${head}" cr
+# CodeRabbit's findings layout (monorepo#5360): the layout comment identifies the review and each
+# finding carries a marker. One the helper cannot count is still CodeRabbit's review of the head.
+layout_comment='<!-- actionable-findings-layout:v1 -->'
+guard "a findings-layout review with a finding marker is a review with findings" 1 \
+  "REVIEWED cr@${head} FINDINGS review:11 ${t_review}" \
+  "$(doc "$(list "$(review 11 "${cr}" "${head}" "${t_review}" "${layout_comment}
+
+## Review comments
+
+<!-- actionable-architecture-row:start -->")")" "$(list "${req}" "${refusal}")" '[]')" "${head}" cr
+guard "a findings-layout review with no finding marker still blocks the no-gate" 1 \
+  "REVIEWED cr@${head} UNJUDGED review:11 ${t_review}" \
+  "$(doc "$(list "$(review 11 "${cr}" "${head}" "${t_review}" "${layout_comment}
+
+## Review comments")")" "$(list "${req}" "${refusal}")" '[]')" "${head}" cr
+guard "a findings layout the helper does not know still blocks the no-gate" 1 \
+  "REVIEWED cr@${head} UNJUDGED review:11 ${t_review}" \
+  "$(doc "$(list "$(review 11 "${cr}" "${head}" "${t_review}" "<!-- actionable-findings-layout:v2 -->
+
+## Review comments")")" "$(list "${req}" "${refusal}")" '[]')" "${head}" cr
+guard "a review whose section count cannot be read still stops the guard" 2 "" \
+  "$(doc "$(list "$(review 11 "${cr}" "${head}" "${t_review}" "${green_body}
+
+<summary>🧹 Nitpick comments</summary>")")" "$(list "${req}" "${refusal}")" '[]')" "${head}" cr
 guard "an approval CodeRabbit submitted at the head is its verdict, whatever the body holds" 1 \
   "REVIEWED cr@${head} UNJUDGED review:11 ${t_review}" \
   "$(doc "$(list "$(review 11 "${cr}" "${head}" "${t_review}" "Looks good." APPROVED)")" "$(list "${req}" "${refusal}")" '[]')" "${head}" cr
@@ -802,6 +826,20 @@ ablate "dropping the UTC rule drops a review whose offset time sorts before the 
 ablate "dropping the running-run stop admits a no-gate while Bugbot is still reviewing" \
   'if [ -z "$found" ] && [ -n "$running" ]; then' 'if false; then' 0 "ADMIT bugbot@${head}" \
   --input "$(doc '[]' '[]' "$(list "$(check 31 cursor "${head}" in_progress null 'Bugbot Review' "")")")" --head "${head}" --provider bugbot
+# Without the findings-layout pass-through, an identified review the helper cannot count stops the
+# guard, and the run never learns that CodeRabbit already reviewed the head (monorepo#5360).
+ablate "treating an uncounted findings-layout review as a failed judgement stops the guard" \
+  '[01]:* | "2:UNKNOWN uncounted-findings" | "2:UNKNOWN unknown-layout")' '[01]:*)' 2 "" \
+  --input "$(doc "$(list "$(review 11 "${cr}" "${head}" "${t_review}" "${layout_comment}
+
+## Review comments")")" "$(list "${req}" "${refusal}")" '[]')" --head "${head}" --provider cr
+# Without the pass-through being bounded to those two reasons, any helper exit 2 would pass as a
+# verdict: a review whose section count cannot be read would then be dropped and admit the no-gate.
+ablate "passing every helper exit 2 through drops an unreadable review and admits the no-gate" \
+  '[01]:* | "2:UNKNOWN uncounted-findings" | "2:UNKNOWN unknown-layout")' '*)' 0 "ADMIT cr@${head}" \
+  --input "$(doc "$(list "$(review 11 "${cr}" "${head}" "${t_review}" "${green_body}
+
+<summary>🧹 Nitpick comments</summary>")")" "$(list "${req}" "${refusal}")" '[]')" --head "${head}" --provider cr
 # Without the single-document rule, a second document is read past.
 ablate "dropping the single-document rule reads past a second document" \
   'if length == 1 and (.[0] | type == "object") then .[0] else error("not one object") end' '.[0]' 0 \

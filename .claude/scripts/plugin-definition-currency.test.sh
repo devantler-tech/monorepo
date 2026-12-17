@@ -1322,6 +1322,25 @@ case "${section}" in
   ;;
 *) fail "the plugin contract section does not bound the declared source-ref check" ;;
 esac
+# A lane passes its REGISTERED adapter, not the harness it happens to run on. Read as "pass your
+# runtime", the contract sent the kagent lane's Codex runs to `--runtime codex --installed`, which
+# refuses an explicit directory by design (exit 2, no verdict): 50 of 60 working Codex runs on 14
+# and 15 December 2026, about 41 seconds each, then a retry with the `claude` adapter. The rule is
+# bound to the instance registry so the prose and the adapter it names cannot drift apart.
+kagent_adapter="$(jq -r '.instances["kagent-cluster"].definitionAdapter // empty' \
+  "${repo_root}/.claude/plugin-consumption/agent-instances.json")"
+[ "${kagent_adapter}" = "claude" ] ||
+  fail "the instance registry no longer names claude as the kagent adapter; update the contract's kagent rule with it"
+case "${section}" in
+  *"A kagent run passes \`--runtime ${kagent_adapter} --installed <mounted plugin>\` on either harness"*)
+    ok "the contract names the kagent lane's registered adapter for both harnesses" ;;
+  *) fail "the plugin contract section does not name the kagent lane's registered adapter for both harnesses" ;;
+esac
+case "${section}" in
+  *"a kagent Codex run never passes it"*)
+    ok "the contract keeps kagent Codex runs off the adapter that refuses --installed" ;;
+  *) fail "the plugin contract section does not keep kagent Codex runs off --runtime codex" ;;
+esac
 
 # ── 10. The fallback must be EXECUTABLE, not just named ───────────────────────
 # monorepo#2854: naming the reviewed definition as the fallback is not enough, because neither way a
