@@ -745,6 +745,56 @@ grep -qF "archived ${unborn16} (uncommitted changes" <<<"$out" ||
 [ ! -e "$unborn16" ] || fail "16: the archived folder is still there: ${out}"
 [ "$failures" -eq 0 ] && ok '16: a checkout with nothing committed yet is judged by its staged work'
 
+# 17. A writer that comes back between the last check and the removal never loses its write
+#     (CodeRabbit on #5499). The folder is renamed aside before it is checked for the last time,
+#     so a write by its path after that lands in a new folder of that name, which stays; a write
+#     into the renamed folder, or a process holding it open, is seen by the last check, and the
+#     folder goes back to its name.
+#     The test hook writes at those moments, on both the plain and the archive path.
+home17="${tmp}/home17"
+root17="${home17}/worktrees"
+arch17="${tmp}/archive17"
+late17="${root17}/late"       # clean: removed, then written by its path
+latearc17="${root17}/latearc" # holds work: archived and removed, then written by its path
+back17="${root17}/back"       # clean: written into while renamed aside: kept under its name
+busy17="${root17}/busy"       # clean: opened by a process while renamed aside: kept under its name
+mkdir -p "$arch17" || exit 2
+clone_into "$late17" && clone_into "$latearc17" && clone_into "$back17" && clone_into "$busy17" || exit 2
+printf 'work\n' >"${latearc17}/repo/work" || exit 2
+cat >"${bin}/hook17" <<'EOF'
+#!/bin/sh
+case "$1:$2:${3:-}" in
+  removing:*/late:* | removing:*/latearc:*) mkdir -p "$2" && printf 'late\n' >"$2/late-work" ;;
+  renamed:*:*/back) printf 'late\n' >"$2/late-work" ;;
+  renamed:*:*/busy) printf '%s\n' "$2" >>"$HOOK17_OPEN" ;;
+esac
+exit 0
+EOF
+chmod +x "${bin}/hook17" || exit 2
+age "$root17"
+cp "${bin}/open" "${tmp}/open17.saved" || exit 2
+out=$(CODEX_WORKTREE_RETENTION_HOME="$home17" CODEX_WORKTREE_RETENTION_LSOF="${bin}/lsof" \
+  CODEX_WORKTREE_RETENTION_GH="${bin}/gh" CODEX_WORKTREE_RETENTION_ARCHIVE_DIR="$arch17" \
+  CODEX_WORKTREE_RETENTION_ARCHIVE_SAME_VOLUME=1 CODEX_WORKTREE_RETENTION_TEST_HOOK="${bin}/hook17" \
+  HOOK17_OPEN="${bin}/open" bash "$impl" apply 24h 2>&1)
+rc=$?
+mv "${tmp}/open17.saved" "${bin}/open" || exit 2
+[ "$rc" -eq 0 ] || fail "17: the run exited ${rc}: ${out}"
+for w in "$late17" "$latearc17" "$back17"; do
+  [ -f "${w}/late-work" ] || fail "17: a write into ${w} after its last check was lost: ${out}"
+done
+[ ! -e "${late17}/repo" ] || fail "17: the judged folder ${late17} was not removed: ${out}"
+grep -qF "archived ${latearc17} (uncommitted changes" <<<"$out" || fail "17: the folder holding work was not archived: ${out}"
+grep -qF "kept ${back17}: changed as it was removed" <<<"$out" ||
+  fail "17: a folder written into after it was renamed aside was not kept: ${out}"
+[ -d "${back17}/repo/.git" ] || fail "17: the kept folder ${back17} did not go back to its name whole"
+grep -qF "kept ${busy17}: changed as it was removed" <<<"$out" ||
+  fail "17: a folder a process opened after it was renamed aside was not kept: ${out}"
+[ -d "${busy17}/repo/.git" ] || fail "17: the kept folder ${busy17} did not go back to its name whole"
+[ -z "$(find "$root17" -mindepth 1 -maxdepth 1 -name '.retiring.*' -print)" ] ||
+  fail "17: a folder was left renamed aside: $(ls -A "$root17")"
+[ "$failures" -eq 0 ] && ok '17: a write after the last check is never removed'
+
 tests_finished=1
 if [ "$failures" -gt 0 ]; then
   printf '%d failure(s)\n' "$failures" >&2
