@@ -53,9 +53,7 @@
 #     worktree keeps its repository in <repository>/worktrees/<name>/modules, which the prune
 #     below deletes) has no commit on any local branch or tag that no remote-tracking branch
 #     contains, no stash, and no checkout outside the folder.
-#   * Immediately before removal its age, ownership and open files are read again, after it is
-#     renamed aside, so a write by its path after that check makes a new folder, which stays, and
-#     a folder written meanwhile goes back to its name.
+#   * Immediately before removal its age, ownership and open files are read again.
 # After a removal, each git repository a removed checkout belonged to is pruned, so its worktree
 # list stops naming the deleted folder. Nothing outside <home>/worktrees is touched.
 #
@@ -80,17 +78,15 @@
 # has is kept there under refs/codex-archive/<date>/<task>/<name>, and goes into the archive as a
 # git bundle that restores into a clone of the remote, before the folder goes. The
 # folder is removed only after the archive lists as many entries as were read, and after its age
-# and open files are read again, the last time after it is renamed aside; a folder that changed
-# goes back to its name and its archive is dropped. Each day's manifest.tsv records every archive.
-# The archive folder must already exist (it is never created) and lie on another volume than the
-# worktrees, since an archive on the same disk frees nothing. If it cannot be used, nothing is
-# archived and the run is UNKNOWN.
+# and open files are read again; each day's manifest.tsv records every archive. The archive folder
+# must already exist (it is never created) and lie on another volume than the worktrees, since an
+# archive on the same disk frees nothing. If it cannot be used, nothing is archived and the run is
+# UNKNOWN.
 #   CODEX_WORKTREE_RETENTION_ARCHIVE_DIR          the archive folder; unset: archive nothing
 #   CODEX_WORKTREE_RETENTION_ZSTD                 zstd; default from PATH, then /opt/homebrew/bin
 #                                                 and /usr/local/bin
 #   CODEX_WORKTREE_RETENTION_ARCHIVE_SAME_VOLUME  1 allows an archive on the worktrees' volume
 #                                                 (for the tests' fixtures only)
-#   CODEX_WORKTREE_RETENTION_TEST_HOOK            run at a removal's exposed moments (tests only)
 set -euo pipefail
 
 MODE=${1:-dry-run}
@@ -505,13 +501,6 @@ archive_check() {
   return 0
 }
 
-# test_hook <phase> <path> runs CODEX_WORKTREE_RETENTION_TEST_HOOK when it is set, so a test can
-# write into a folder at the moment its removal is most exposed to a writer. Only the tests set
-# it. It reads no stdin: the main loop's folder list is on stdin.
-test_hook() {
-  [ -z "${CODEX_WORKTREE_RETENTION_TEST_HOOK:-}" ] || "$CODEX_WORKTREE_RETENTION_TEST_HOOK" "$@" < /dev/null || :
-}
-
 # remove_tree <dir> deletes a judged folder. Go's module cache is read-only, which makes a plain
 # rm fail half-way (the 2026-12-15 rescue met one), so a failed removal makes the rest writable
 # and tries once more. Its caller judges the result by what is left.
@@ -519,45 +508,6 @@ remove_tree() {
   rm -rf -- "$1" 2>/dev/null && return 0
   chmod -R u+w -- "$1" 2>/dev/null || :
   rm -rf -- "$1" 2>/dev/null || :
-}
-
-# retire <dir> <minutes> removes a judged folder so that no write is lost between the last check
-# and the removal (CodeRabbit on #5499). It first renames the folder aside, in its own parent:
-# from then on no process reaches it by its old path, and a write by that path makes a new folder
-# of that name, which stays. Then it reads open files (under either name), age (within <minutes>)
-# and ownership once more, which sees any write made before the rename or through a file still
-# open, and only then deletes it. A folder that changed goes back to its name.
-# Status: 0 removed; 1 changed, back under its name; 2 not checked again (it could not be renamed
-# or the open-file list could not be read), under its name; 3 changed and left renamed aside, as
-# its name was taken; 4 the removal failed. On 3 and 4 it prints where the folder is.
-retire() {
-  local d=$1 minutes=$2 aside why='' rc=0 rc2=0
-  aside="$(dirname -- "$d")/.retiring.${d##*/}.$$"
-  # mv onto an existing directory would move the folder into it.
-  if [ -e "$aside" ] || [ -L "$aside" ]; then return 2; fi
-  mv -- "$d" "$aside" 2>/dev/null || return 2
-  test_hook renamed "$aside" "$d"
-  if ! open_snapshot "$work/open.retire"; then
-    why=2
-  elif held "$aside" "$work/open.retire" || held "$d" "$work/open.retire"; then
-    why=1
-  else
-    fresh "$aside" "$minutes" || rc=$?
-    foreign "$aside" || rc2=$?
-    if [ "$rc" -ne 1 ] || [ "$rc2" -ne 1 ]; then why=1; fi
-  fi
-  if [ -n "$why" ]; then
-    if [ ! -e "$d" ] && [ ! -L "$d" ] && mv -- "$aside" "$d" 2>/dev/null; then return "$why"; fi
-    printf '%s' "$aside"
-    return 3
-  fi
-  test_hook removing "$d"
-  remove_tree "$aside"
-  if [ -e "$aside" ] || [ -L "$aside" ]; then
-    printf '%s' "$aside"
-    return 4
-  fi
-  return 0
 }
 
 dir_kb() {
@@ -770,7 +720,7 @@ manifest_row() {
 # archive_folder <task> <why> archives a folder that is kept only because it holds work (<why>),
 # verifies the archive, and removes the folder; or keeps it and says why.
 archive_folder() {
-  local d=$1 why=$2 blocker rc=0 rc2=0 kb name arc tmp refs bundles n_src n_arc a result left
+  local d=$1 why=$2 blocker rc=0 rc2=0 kb name arc tmp refs bundles n_src n_arc a result
   local -a paths=()
   blocker=$(archive_check "$d") || rc=$?
   if [ "$rc" -ne 0 ]; then
@@ -880,27 +830,13 @@ archive_folder() {
     unknown=$((unknown + 1))
     return 0
   fi
-  rc=0
-  left=$(retire "$d" "$ARCHIVE_MINUTES") || rc=$?
-  case "$rc" in
-    0) ;;
-    4)
-      log "removal of ${d} failed after it was archived to ${arc}; what is left is in ${left}"
-      failed=$((failed + 1))
-      manifest_row "$d" "$arc" "$kb" 'PARTIAL:removal failed' "$refs"
-      return 0
-      ;;
-    *)
-      # The folder stays, so its archive is not needed.
-      rm -f -- "$arc"
-      case "$rc" in
-        1) log "kept ${d}: changed as it was removed"; kept_work=$((kept_work + 1)) ;;
-        2) log "UNKNOWN: ${d} could not be checked again before its removal; kept"; unknown=$((unknown + 1)) ;;
-        *) log "UNKNOWN: ${d} changed as it was removed and its name was taken; kept as ${left}"; unknown=$((unknown + 1)) ;;
-      esac
-      return 0
-      ;;
-  esac
+  remove_tree "$d"
+  if [ -e "$d" ] || [ -L "$d" ]; then
+    log "removal of ${d} failed after it was archived to ${arc}"
+    failed=$((failed + 1))
+    manifest_row "$d" "$arc" "$kb" 'PARTIAL:removal failed' "$refs"
+    return 0
+  fi
   log "archived ${d} (${why}; ~$((kb / 1024)) MB) to ${arc}, then removed it"
   manifest_row "$d" "$arc" "$kb" "REMOVED:entries=${n_arc}" "$refs"
   archived=$((archived + 1))
@@ -1065,32 +1001,16 @@ while IFS= read -r -d '' d; do
     kept_work=$((kept_work + 1))
     continue
   fi
-  rc=0
-  left=$(retire "$d" "$MIN_AGE_MINUTES") || rc=$?
-  case "$rc" in
-    0)
-      log "removed ${d} (~$((kb / 1024)) MB)"
-      removed=$((removed + 1))
-      kb_total=$((kb_total + kb))
-      cat "$work/these-repos" >> "$work/repos"
-      ;;
-    1)
-      log "kept ${d}: changed as it was removed"
-      kept_work=$((kept_work + 1))
-      ;;
-    2)
-      log "UNKNOWN: ${d} could not be checked again before its removal; kept"
-      unknown=$((unknown + 1))
-      ;;
-    3)
-      log "UNKNOWN: ${d} changed as it was removed and its name was taken; kept as ${left}"
-      unknown=$((unknown + 1))
-      ;;
-    *)
-      log "removal of ${d} failed; what is left is in ${left}"
-      failed=$((failed + 1))
-      ;;
-  esac
+  remove_tree "$d"
+  if [ ! -e "$d" ] && [ ! -L "$d" ]; then
+    log "removed ${d} (~$((kb / 1024)) MB)"
+    removed=$((removed + 1))
+    kb_total=$((kb_total + kb))
+    cat "$work/these-repos" >> "$work/repos"
+  else
+    log "removal of ${d} failed"
+    failed=$((failed + 1))
+  fi
 done < "$work/children.nul"
 
 # Prune each repository a removed checkout belonged to, so `git worktree list` stops naming it.
