@@ -479,14 +479,15 @@ echo
 # lifted out of the real script and run with the same abort placed right after its trap line.
 echo "nested handler (agent-role-delivery-contract.test.sh, the spend cases subshell):"
 nested_src="$script_dir/agent-role-delivery-contract.test.sh"
+nested_handler="$(sed -n '/^spend_cleanup() {$/,/^}$/p' "$nested_src")"
 # shellcheck disable=SC2016 # A literal pattern for the script's own text, not an expansion.
 nested_setup="$(sed -n '/^  spend_tmp="\$(mktemp -d)"$/,/^  trap spend_cleanup EXIT$/p' "$nested_src")"
-if ! grep -q '^  trap spend_cleanup EXIT$' <<<"$nested_setup"; then
+if [ -z "$nested_handler" ] || ! grep -q '^  trap spend_cleanup EXIT$' <<<"$nested_setup"; then
   fail "agent-role-delivery-contract.test.sh: the spend cases handler was not found, so it is not proven"
 else
   nested="$tmp/nested-spend.sh"
   {
-    printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' '('
+    printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' "$nested_handler" '('
     printf '%s\n' "$nested_setup"
     # shellcheck disable=SC2016 # Written literally into the fixture, expanded when it runs.
     printf '%s\n' '  printf reached > "$CLEANUP_TRAP_TEST_REACHED"' '  : "${CLEANUP_TRAP_TEST_UNSET_VAR}"' \
