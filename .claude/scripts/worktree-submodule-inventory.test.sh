@@ -21,7 +21,7 @@ set -uo pipefail
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 SUT="$SCRIPT_DIR/worktree-submodule-inventory.sh"
 
-# shellcheck source=worktree-inventory-test-lib.shlib
+# shellcheck source-path=SCRIPTDIR source=worktree-inventory-test-lib.shlib
 . "$SCRIPT_DIR/worktree-inventory-test-lib.shlib" || exit 1
 
 TMP=$(mktemp -d)
@@ -121,14 +121,22 @@ mkdir "$ROOT/j-plain-directory"
 
 out=$(bash "$SUT" "$ROOT" 2>&1)
 rc=$?
-[ "$rc" -eq 0 ] && ok "a readable root exits 0" || bad "a readable root exits 0" "rc=$rc: $out"
+if [ "$rc" -eq 0 ]; then
+  ok "a readable root exits 0"
+else
+  bad "a readable root exits 0" "rc=$rc: $out"
+fi
 
 row() { printf '%s\n' "$out" | awk -F'\t' -v w="$1" '$1 == "ENTRY" && $2 == w'; }
 class_of() { row "$1" | awk -F'\t' '{ print $4 }'; }
 expect_class() {
   local got
   got=$(class_of "$1")
-  [ "$got" = "$2" ] && ok "$1 is classified $2" || bad "$1 is classified $2" "got '$got'"
+  if [ "$got" = "$2" ]; then
+    ok "$1 is classified $2"
+  else
+    bad "$1 is classified $2" "got '$got'"
+  fi
 }
 expect_class a-clean clean
 expect_class b-unpushed unpushed
@@ -150,13 +158,26 @@ case "$(row b-unpushed)" in *$'\tunpushed=1\t'*) ok "an unpushed commit is count
 case "$(row d-untracked)" in *$'\tuntracked=2\t'*) ok "untracked files are counted" ;; *) bad "untracked files are counted" "$(row d-untracked)" ;; esac
 case "$(row e-nested)" in *$'\tnested=1\tignored=0') ok "a nested repository is counted apart from untracked files" ;; *) bad "a nested repository is counted apart from untracked files" "$(row e-nested)" ;; esac
 case "$(row g-precedence)" in *$'\tunpushed=1\t'*$'\tmodified=1\t'*$'untracked=1\t'*) ok "the lower-precedence counts stay visible" ;; *) bad "the lower-precedence counts stay visible" "$(row g-precedence)" ;; esac
-[ "$(row h-spaced | awk -F'\t' '{ print $3 }')" = 'sub dir' ] &&
-  ok "a submodule path holding a space is kept whole" || bad "a submodule path holding a space is kept whole" "$(row h-spaced)"
-[ -z "$(row i-unpopulated)" ] && ok "an unpopulated submodule has no row" || bad "an unpopulated submodule has no row" "$(row i-unpopulated)"
-grep -q $'^SKIP\tj-plain-directory\t' <<<"$out" &&
-  ok "a directory that is not a worktree is reported, not classified" || bad "a non-worktree directory is reported" "$out"
-grep -q $'^CHECKED\tworktrees=14\tentries=13\tmodified=5\tnested=2\tuntracked=2\tunpushed=1\tlocal_only=1\tignored=1\tclean=1\tbelow_min_idle=0\tskipped=1\tunreadable=0$' <<<"$out" &&
-  ok "the closing line totals every class" || bad "the closing line totals every class" "$(printf '%s\n' "$out" | tail -n 1)"
+if [ "$(row h-spaced | awk -F'\t' '{ print $3 }')" = 'sub dir' ]; then
+  ok "a submodule path holding a space is kept whole"
+else
+  bad "a submodule path holding a space is kept whole" "$(row h-spaced)"
+fi
+if [ -z "$(row i-unpopulated)" ]; then
+  ok "an unpopulated submodule has no row"
+else
+  bad "an unpopulated submodule has no row" "$(row i-unpopulated)"
+fi
+if grep -q $'^SKIP\tj-plain-directory\t' <<<"$out"; then
+  ok "a directory that is not a worktree is reported, not classified"
+else
+  bad "a non-worktree directory is reported" "$out"
+fi
+if grep -q $'^CHECKED\tworktrees=14\tentries=13\tmodified=5\tnested=2\tuntracked=2\tunpushed=1\tlocal_only=1\tignored=1\tclean=1\tbelow_min_idle=0\tskipped=1\tunreadable=0$' <<<"$out"; then
+  ok "the closing line totals every class"
+else
+  bad "the closing line totals every class" "$(printf '%s\n' "$out" | tail -n 1)"
+fi
 
 # Read-only: the run must not rewrite another session's index (GIT_OPTIONAL_LOCKS=0).
 idx="$ROOT/c-modified/sub/.git/index"
@@ -164,16 +185,26 @@ touch -t 202001010000 "$idx" "$ROOT/c-modified/sub/.git/HEAD"
 before=$(stat -c %Y "$idx" 2>/dev/null || stat -f %m "$idx")
 bash "$SUT" "$ROOT" >/dev/null 2>&1
 after=$(stat -c %Y "$idx" 2>/dev/null || stat -f %m "$idx")
-[ "$before" = "$after" ] && ok "a run leaves the submodule index untouched" || bad "a run leaves the submodule index untouched" "$before -> $after"
+if [ "$before" = "$after" ]; then
+  ok "a run leaves the submodule index untouched"
+else
+  bad "a run leaves the submodule index untouched" "$before -> $after"
+fi
 
 # --min-idle-days lists only entries idle that long, and counts the rest.
 out=$(bash "$SUT" "$ROOT" --min-idle-days 30 2>&1)
 rc=$?
 n=$(printf '%s\n' "$out" | grep -c $'^ENTRY\t')
-{ [ "$rc" -eq 0 ] && [ "$n" -eq 1 ] && [ "$(class_of c-modified)" = modified ]; } &&
-  ok "--min-idle-days keeps only the old entry" || bad "--min-idle-days keeps only the old entry" "rc=$rc rows=$n"
-grep -q $'\tentries=1\t.*\tbelow_min_idle=12\t' <<<"$out" &&
-  ok "entries below the idle floor are counted, not dropped silently" || bad "below-floor entries are counted" "$(printf '%s\n' "$out" | tail -n 1)"
+if { [ "$rc" -eq 0 ] && [ "$n" -eq 1 ] && [ "$(class_of c-modified)" = modified ]; }; then
+  ok "--min-idle-days keeps only the old entry"
+else
+  bad "--min-idle-days keeps only the old entry" "rc=$rc rows=$n"
+fi
+if grep -q $'\tentries=1\t.*\tbelow_min_idle=12\t' <<<"$out"; then
+  ok "entries below the idle floor are counted, not dropped silently"
+else
+  bad "below-floor entries are counted" "$(printf '%s\n' "$out" | tail -n 1)"
+fi
 
 # NEGATIVE CONTROL 1: a submodule whose .git points nowhere is UNREADABLE and the run is
 # incomplete (exit 2). It must not appear as an ENTRY.
@@ -186,8 +217,11 @@ rm -rf "$s/.git"
 printf 'gitdir: /nonexistent/gone\n' >"$s/.git"
 out=$(bash "$SUT" "$BROKEN" 2>&1)
 rc=$?
-{ [ "$rc" -eq 2 ] && grep -q $'^UNREADABLE\tk-dangling\tsub\t' <<<"$out" && [ -z "$(row k-dangling)" ]; } &&
-  ok "a dangling submodule git directory is UNREADABLE and exits 2" || bad "a dangling submodule is UNREADABLE" "rc=$rc: $out"
+if { [ "$rc" -eq 2 ] && grep -q $'^UNREADABLE\tk-dangling\tsub\t' <<<"$out" && [ -z "$(row k-dangling)" ]; }; then
+  ok "a dangling submodule git directory is UNREADABLE and exits 2"
+else
+  bad "a dangling submodule is UNREADABLE" "rc=$rc: $out"
+fi
 
 # NEGATIVE CONTROL 2: an EMPTY .git directory makes `git -C` answer for the parent
 # repository. The parent here is clean, so a naive read would print `clean`.
@@ -199,12 +233,17 @@ rm -rf "$s/.git"
 mkdir "$s/.git"
 out=$(bash "$SUT" "$BROKEN2" 2>&1)
 rc=$?
-{ [ "$rc" -eq 2 ] && grep -q $'^UNREADABLE\tl-parent-answers\tsub\tgit resolves it to another working tree$' <<<"$out" &&
-  [ -z "$(row l-parent-answers)" ]; } &&
-  ok "a submodule git answers for the parent is UNREADABLE, never clean" ||
+if { [ "$rc" -eq 2 ] && grep -q $'^UNREADABLE\tl-parent-answers\tsub\tgit resolves it to another working tree$' <<<"$out" &&
+  [ -z "$(row l-parent-answers)" ]; }; then
+  ok "a submodule git answers for the parent is UNREADABLE, never clean"
+else
   bad "a submodule git answers for the parent is UNREADABLE" "rc=$rc: $out"
-grep -q $'\tclean=0\t.*\tunreadable=1$' <<<"$out" &&
-  ok "the unreadable entry is not counted as clean" || bad "the unreadable entry is not counted as clean" "$(printf '%s\n' "$out" | tail -n 1)"
+fi
+if grep -q $'\tclean=0\t.*\tunreadable=1$' <<<"$out"; then
+  ok "the unreadable entry is not counted as clean"
+else
+  bad "the unreadable entry is not counted as clean" "$(printf '%s\n' "$out" | tail -n 1)"
+fi
 ROOT=$ROOT_SAVE
 
 # NEGATIVE CONTROL 3: a worktree whose own .git is an empty directory, inside another
@@ -214,15 +253,21 @@ g init -q -b main "$OUTER"
 mkdir -p "$OUTER/wts/r-outer-answers/.git"
 out=$(bash "$SUT" "$OUTER/wts" 2>&1)
 rc=$?
-{ [ "$rc" -eq 2 ] && grep -q $'^UNREADABLE\tr-outer-answers\t-\tgit resolves it to another working tree$' <<<"$out"; } &&
-  ok "a worktree git answers for an outer repository is UNREADABLE" || bad "a worktree answered by an outer repository is UNREADABLE" "rc=$rc: $out"
+if { [ "$rc" -eq 2 ] && grep -q $'^UNREADABLE\tr-outer-answers\t-\tgit resolves it to another working tree$' <<<"$out"; }; then
+  ok "a worktree git answers for an outer repository is UNREADABLE"
+else
+  bad "a worktree answered by an outer repository is UNREADABLE" "rc=$rc: $out"
+fi
 
 # NEGATIVE CONTROLS 4-7: each must be UNREADABLE with exit 2, never a missing row.
 unreadable_case() { # name, expected reason, description
   out=$(bash "$SUT" "$ROOT" 2>&1)
   rc=$?
-  { [ "$rc" -eq 2 ] && grep -q "^UNREADABLE"$'\t'"$1"$'\t'".*$2\$" <<<"$out" && [ -z "$(row "$1")" ]; } &&
-    ok "$3" || bad "$3" "rc=$rc: $(grep -F "$1" <<<"$out")"
+  if { [ "$rc" -eq 2 ] && grep -q "^UNREADABLE"$'\t'"$1"$'\t'".*$2\$" <<<"$out" && [ -z "$(row "$1")" ]; }; then
+    ok "$3"
+  else
+    bad "$3" "rc=$rc: $(grep -F "$1" <<<"$out")"
+  fi
 }
 ROOT="$TMP/unborn"
 mkdir -p "$ROOT"
@@ -297,8 +342,11 @@ if [ "$(id -u)" -ne 0 ]; then
   chmod 000 "$ROOT/ac-modules/.gitmodules"
   out=$(bash "$SUT" "$ROOT" 2>&1)
   rc=$?
-  { [ "$rc" -eq 2 ] && grep -q $'^UNREADABLE\tac-modules\t-\tcannot list its submodules$' <<<"$out"; } &&
-    ok "a .gitmodules that may not be read is UNREADABLE, not empty" || bad "an unreadable .gitmodules is UNREADABLE" "rc=$rc: $out"
+  if { [ "$rc" -eq 2 ] && grep -q $'^UNREADABLE\tac-modules\t-\tcannot list its submodules$' <<<"$out"; }; then
+    ok "a .gitmodules that may not be read is UNREADABLE, not empty"
+  else
+    bad "an unreadable .gitmodules is UNREADABLE" "rc=$rc: $out"
+  fi
   chmod 600 "$ROOT/ac-modules/.gitmodules"
 fi
 # git status hides an edit to a file marked assume-unchanged or skip-worktree.
@@ -330,13 +378,19 @@ make_wt ai-real >/dev/null
 ln -s ai-real "$ROOT/ai-alias"
 out=$(bash "$SUT" "$ROOT" 2>&1)
 rc=$?
-{ [ "$rc" -eq 0 ] && grep -q $'^SKIP\tai-alias\ta symbolic link$' <<<"$out" && grep -q $'\tworktrees=1\tentries=1\t' <<<"$out"; } &&
-  ok "a link to a worktree is skipped, not listed twice" || bad "a link to a worktree is skipped" "rc=$rc: $out"
+if { [ "$rc" -eq 0 ] && grep -q $'^SKIP\tai-alias\ta symbolic link$' <<<"$out" && grep -q $'\tworktrees=1\tentries=1\t' <<<"$out"; }; then
+  ok "a link to a worktree is skipped, not listed twice"
+else
+  bad "a link to a worktree is skipped" "rc=$rc: $out"
+fi
 # An inherited trace setting must not turn every read into a warning.
 out=$(GIT_TRACE=1 bash "$SUT" "$ROOT" 2>&1)
 rc=$?
-{ [ "$rc" -eq 0 ] && grep -q $'\tunreadable=0$' <<<"$out"; } &&
-  ok "an inherited GIT_TRACE does not fail the reads" || bad "an inherited GIT_TRACE does not fail the reads" "rc=$rc"
+if { [ "$rc" -eq 0 ] && grep -q $'\tunreadable=0$' <<<"$out"; }; then
+  ok "an inherited GIT_TRACE does not fail the reads"
+else
+  bad "an inherited GIT_TRACE does not fail the reads" "rc=$rc"
+fi
 # One directory named twice (a gitlink `sub` and a .gitmodules `sub/`) is ONE entry.
 ROOT="$TMP/twice"
 mkdir -p "$ROOT"
@@ -345,8 +399,11 @@ g -C "$ROOT/ad-twice" update-index --add --cacheinfo "160000,$(g -C "$s" rev-par
 gm ad-twice sub/
 out=$(bash "$SUT" "$ROOT" 2>&1)
 rc=$?
-{ [ "$rc" -eq 0 ] && [ "$(grep -c $'^ENTRY\tad-twice\t' <<<"$out")" -eq 1 ]; } &&
-  ok "a submodule named by both sources is listed once" || bad "a submodule named by both sources is listed once" "rc=$rc: $out"
+if { [ "$rc" -eq 0 ] && [ "$(grep -c $'^ENTRY\tad-twice\t' <<<"$out")" -eq 1 ]; }; then
+  ok "a submodule named by both sources is listed once"
+else
+  bad "a submodule named by both sources is listed once" "rc=$rc: $out"
+fi
 ROOT=$ROOT_SAVE
 
 # --tips names the commits an entry holds away from HEAD, by what holds each one.
@@ -376,38 +433,84 @@ s=$(make_wt u-clean)
 out=$(bash "$SUT" "$ROOT" --tips 2>&1)
 rc=$?
 tip() { grep $'^TIP\tt-held\tsub\ttip='"$1"$'\t' <<<"$out" | cut -f5-; }
-[ "$rc" -eq 0 ] && ok "--tips exits 0" || bad "--tips exits 0" "rc=$rc: $out"
-[ "$(tip "$side")" = $'kind=branch\tref=side\tcommits=2' ] &&
-  ok "a local branch is named with the commits it alone reaches" || bad "a local branch tip" "$out"
-[ "$(tip "$tagged")" = $'kind=ref\tref=refs/tags/v1\tcommits=1' ] &&
-  ok "an annotated tag is named by the commit it points at" || bad "an annotated tag tip" "$out"
-[ "$(tip "$lost")" = $'kind=reflog\tref=-\tcommits=1' ] &&
-  ok "a commit only old history keeps is a reflog tip" || bad "a reflog tip" "$out"
+if [ "$rc" -eq 0 ]; then
+  ok "--tips exits 0"
+else
+  bad "--tips exits 0" "rc=$rc: $out"
+fi
+if [ "$(tip "$side")" = $'kind=branch\tref=side\tcommits=2' ]; then
+  ok "a local branch is named with the commits it alone reaches"
+else
+  bad "a local branch tip" "$out"
+fi
+if [ "$(tip "$tagged")" = $'kind=ref\tref=refs/tags/v1\tcommits=1' ]; then
+  ok "an annotated tag is named by the commit it points at"
+else
+  bad "an annotated tag tip" "$out"
+fi
+if [ "$(tip "$lost")" = $'kind=reflog\tref=-\tcommits=1' ]; then
+  ok "a commit only old history keeps is a reflog tip"
+else
+  bad "a reflog tip" "$out"
+fi
 case "$(tip "$stashed")" in $'kind=stash\tref=-\tcommits='[1-9]) ok "a stash is named as a stash" ;; *) bad "a stash tip" "$out" ;; esac
-[ "$(grep -c '^TIP' <<<"$out")" -eq 4 ] &&
-  ok "only tips are listed: no commit below one, none for a clean entry" || bad "only tips are listed" "$out"
-[ "$(grep -n $'^ENTRY\tt-held\t' <<<"$out" | cut -d: -f1)" -lt "$(grep -n '^TIP' <<<"$out" | head -n 1 | cut -d: -f1)" ] &&
-  ok "an entry's TIP rows follow its ENTRY row" || bad "an entry's TIP rows follow its ENTRY row" "$out"
-grep -q $'\tunreadable=0\ttips=4$' <<<"$out" && ok "the closing line counts the tips" || bad "the closing line counts the tips" "$out"
+if [ "$(grep -c '^TIP' <<<"$out")" -eq 4 ]; then
+  ok "only tips are listed: no commit below one, none for a clean entry"
+else
+  bad "only tips are listed" "$out"
+fi
+if [ "$(grep -n $'^ENTRY\tt-held\t' <<<"$out" | cut -d: -f1)" -lt "$(grep -n '^TIP' <<<"$out" | head -n 1 | cut -d: -f1)" ]; then
+  ok "an entry's TIP rows follow its ENTRY row"
+else
+  bad "an entry's TIP rows follow its ENTRY row" "$out"
+fi
+if grep -q $'\tunreadable=0\ttips=4$' <<<"$out"; then
+  ok "the closing line counts the tips"
+else
+  bad "the closing line counts the tips" "$out"
+fi
 out=$(bash "$SUT" "$ROOT" 2>&1)
-{ ! grep -q '^TIP' <<<"$out" && grep -q $'\tunreadable=0$' <<<"$out"; } &&
-  ok "without --tips the output is unchanged" || bad "without --tips the output is unchanged" "$out"
+if { ! grep -q '^TIP' <<<"$out" && grep -q $'\tunreadable=0$' <<<"$out"; }; then
+  ok "without --tips the output is unchanged"
+else
+  bad "without --tips the output is unchanged" "$out"
+fi
 ROOT=$ROOT_SAVE
 
 # A root with no worktree at all is the wrong directory, not an empty inventory.
 mkdir -p "$TMP/empty/plain"
 bash "$SUT" "$TMP/empty" >/dev/null 2>&1
-[ $? -eq 2 ] && ok "a root holding no worktree exits 2" || bad "a root holding no worktree exits 2"
+if [ $? -eq 2 ]; then
+  ok "a root holding no worktree exits 2"
+else
+  bad "a root holding no worktree exits 2"
+fi
 
 # Usage errors are UNKNOWN (2), never an empty clean inventory.
 bash "$SUT" >/dev/null 2>&1
-[ $? -eq 2 ] && ok "no root exits 2" || bad "no root exits 2"
+if [ $? -eq 2 ]; then
+  ok "no root exits 2"
+else
+  bad "no root exits 2"
+fi
 bash "$SUT" "$TMP/absent" >/dev/null 2>&1
-[ $? -eq 2 ] && ok "a missing root exits 2" || bad "a missing root exits 2"
+if [ $? -eq 2 ]; then
+  ok "a missing root exits 2"
+else
+  bad "a missing root exits 2"
+fi
 bash "$SUT" "$ROOT" --min-idle-days x >/dev/null 2>&1
-[ $? -eq 2 ] && ok "a non-numeric idle floor exits 2" || bad "a non-numeric idle floor exits 2"
+if [ $? -eq 2 ]; then
+  ok "a non-numeric idle floor exits 2"
+else
+  bad "a non-numeric idle floor exits 2"
+fi
 bash "$SUT" "$ROOT" --frobnicate >/dev/null 2>&1
-[ $? -eq 2 ] && ok "an unknown option exits 2" || bad "an unknown option exits 2"
+if [ $? -eq 2 ]; then
+  ok "an unknown option exits 2"
+else
+  bad "an unknown option exits 2"
+fi
 
 # A repository's OWN linked worktree under an untracked directory (monorepo#4085). Its commits
 # sit in the entry's git directory, so only its files decide whether it stays `nested`.
@@ -461,38 +564,59 @@ echo new >"$s/.claude/worktrees/x/new.txt"
 
 out=$(bash "$SUT" "$ROOT" --tips 2>&1)
 rc=$?
-[ "$rc" -eq 0 ] && ok "a root of own-worktree cases exits 0" || bad "a root of own-worktree cases exits 0" "rc=$rc: $out"
+if [ "$rc" -eq 0 ]; then
+  ok "a root of own-worktree cases exits 0"
+else
+  bad "a root of own-worktree cases exits 0" "rc=$rc: $out"
+fi
 expect_class oa-held-commit local-only
-{ [ "$(field oa-held-commit nested)" = 0 ] && [ "$(field oa-held-commit local_only)" = 1 ]; } &&
-  ok "an own worktree's commit is counted as held, and it is not nested" ||
+if { [ "$(field oa-held-commit nested)" = 0 ] && [ "$(field oa-held-commit local_only)" = 1 ]; }; then
+  ok "an own worktree's commit is counted as held, and it is not nested"
+else
   bad "an own worktree's commit is counted as held" "$(row oa-held-commit)"
-grep -q $'^TIP\toa-held-commit\tsub\ttip='"$inner_tip"$'\t' <<<"$out" &&
-  ok "an own worktree's commit is named as a tip" || bad "an own worktree's commit is named as a tip" "$(grep TIP <<<"$out")"
+fi
+if grep -q $'^TIP\toa-held-commit\tsub\ttip='"$inner_tip"$'\t' <<<"$out"; then
+  ok "an own worktree's commit is named as a tip"
+else
+  bad "an own worktree's commit is named as a tip" "$(grep TIP <<<"$out")"
+fi
 expect_class ob-nothing clean
 expect_class oc-ignored-file ignored
-[ "$(field oc-ignored-file ignored)" = 1 ] &&
-  ok "an own worktree's ignored file is counted" || bad "an own worktree's ignored file is counted" "$(row oc-ignored-file)"
+if [ "$(field oc-ignored-file ignored)" = 1 ]; then
+  ok "an own worktree's ignored file is counted"
+else
+  bad "an own worktree's ignored file is counted" "$(row oc-ignored-file)"
+fi
 expect_class od-untracked-file nested
 expect_class oe-changed-file nested
 expect_class of-foreign-worktree nested
 expect_class og-repository-in-ignored nested
 expect_class oh-hidden-file nested
 expect_class oi-two-worktrees nested
-[ "$(field oi-two-worktrees nested)" = 1 ] &&
-  ok "only the worktree holding a file stays nested" || bad "only the worktree holding a file stays nested" "$(row oi-two-worktrees)"
+if [ "$(field oi-two-worktrees nested)" = 1 ]; then
+  ok "only the worktree holding a file stays nested"
+else
+  bad "only the worktree holding a file stays nested" "$(row oi-two-worktrees)"
+fi
 
 # The entry is as recent as its most recently written own worktree.
 s="$ROOT/ob-nothing/sub"
 touch -t 202001010000 "$s/.git/HEAD" "$s/.git/index"
 out=$(bash "$SUT" "$ROOT" --min-idle-days 30 2>&1)
 rc=$?
-{ [ "$rc" -eq 0 ] && [ -z "$(row ob-nothing)" ] && grep -q $'^CHECKED\tworktrees=9\tentries=0\t.*\tbelow_min_idle=9\t.*\tunreadable=0$' <<<"$out"; } &&
-  ok "a recently written own worktree keeps its entry recent" || bad "a recently written own worktree keeps its entry recent" "rc=$rc: $out"
+if { [ "$rc" -eq 0 ] && [ -z "$(row ob-nothing)" ] && grep -q $'^CHECKED\tworktrees=9\tentries=0\t.*\tbelow_min_idle=9\t.*\tunreadable=0$' <<<"$out"; }; then
+  ok "a recently written own worktree keeps its entry recent"
+else
+  bad "a recently written own worktree keeps its entry recent" "rc=$rc: $out"
+fi
 touch -t 202001010000 "$s/.git/worktrees/w/HEAD" "$s/.git/worktrees/w/index"
 out=$(bash "$SUT" "$ROOT" --min-idle-days 30 2>&1)
 rc=$?
-{ [ "$rc" -eq 0 ] && [ "$(class_of ob-nothing)" = clean ] && grep -q $'^CHECKED\tworktrees=9\tentries=1\t.*\tbelow_min_idle=8\t' <<<"$out"; } &&
-  ok "an entry and its own worktree both idle are listed as idle" || bad "an entry and its own worktree both idle are listed as idle" "rc=$rc: $out"
+if { [ "$rc" -eq 0 ] && [ "$(class_of ob-nothing)" = clean ] && grep -q $'^CHECKED\tworktrees=9\tentries=1\t.*\tbelow_min_idle=8\t' <<<"$out"; }; then
+  ok "an entry and its own worktree both idle are listed as idle"
+else
+  bad "an entry and its own worktree both idle are listed as idle" "rc=$rc: $out"
+fi
 
 # An own worktree that cannot be read is a failed read, never `nested` and never clean.
 ROOT="$TMP/own-broken"
