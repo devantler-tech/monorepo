@@ -653,6 +653,13 @@ result at the current head — self-promotion is forbidden before that. Request 
   and the marker rules apply unchanged; it uses the maintainer's Codex allowance, as the host lanes'
   own requests do. The duty ends when the kagent lane can post its own requests as the maintainer
   (devantler-tech/platform#7566).
+- **During the monorepo pilot** (devantler-tech/platform#7566), once the pilot is active,
+  a kagent run uses the normal review checks, obtains the head lock and posts its composed request
+  as its GitHub App. Read back the numeric ID of that exact comment. With the same App, dispatch
+  `kagent-review-pilot` to `repos/devantler-tech/monorepo/dispatches` with the PR number and comment
+  ID as JSON numbers in `client_payload.number` and `client_payload.comment_id`. GitHub checks the
+  original comment and may relay its review command. Judge the result by a substantive review at
+  the current head. Keep the host handoff available until the pilot proves delivery.
 - **Never request reviews across a batch of PRs in one pass, on any lane.** Every lane is budgeted:
   CodeRabbit's free OSS plan holds **one included review at a time** and refills it on a stated timer
   (about an hour), Codex is weekly-limited and Bugbot monthly-limited. A batch therefore serves only what
@@ -701,7 +708,12 @@ result at the current head — self-promotion is forbidden before that. Request 
   ancillary issues, **fix or refute every reported issue, then restart at CodeRabbit**. Push first
   when the resolution changes files; every earlier result is stale on that new head.
   **A refutation that changes no file restarts at the same head; never create an empty commit** merely to change its
-  SHA. For a same-head Codex retry, the old findings are superseded only after all of that SHA's
+  SHA. For the kagent relay, put `<!-- review-refutation: <full sha> provider=<cr|codex> -->`
+  immediately below the disclosure line in the resolution comment. Explain the refutation and
+  post the new review request afterwards. The relay binds both comments to the same App or
+  recognizes a disclosed resolution from the maintainer. A completed green review or a new
+  review published since the resolution still governs.
+  For a same-head Codex retry, the old findings are superseded only after all of that SHA's
   connector threads are resolved, a later authenticated re-request is posted, and its later clean
   marker names that SHA; otherwise findings continue to win. Apply the same ordering to Bugbot: all
   same-head finding threads need later authenticated disclosed resolution replies and must be
