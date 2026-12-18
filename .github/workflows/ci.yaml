@@ -691,6 +691,7 @@ jobs:
           # wrong remote silently, and .gitmodules already contains such a case
           # (github/personal/profile is devantler/devantler). An explicit mapping
           # is the only form that is both trusted and exact.
+          repository_origin='https://github.com'
           for entry in platform:devantler-tech/platform \
                        infrastructure/anthropic:devantler-tech/anthropic \
                        infrastructure/healthchecks:devantler-tech/healthchecks \
@@ -703,7 +704,7 @@ jobs:
                        templates/platform-template:devantler-tech/platform-template; do
             path="${entry%%:*}"
             repo="${entry##*:}"
-            git submodule set-url "$path" "https://github.com/${repo}.git"
+            git submodule set-url "$path" "$repository_origin/$repo.git"
             git submodule update --init --depth 1 "$path"
           done
       - name: Check Renovate configs for Dependency Dashboard drift
