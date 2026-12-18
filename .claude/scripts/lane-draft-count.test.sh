@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-inputs: .claude/scripts/test-fixture-cleanup.shlib
 # test-inputs: .claude/guides/** .claude/guides/durable-memory.md .claude/scripts/contract-text.sh
 # test-inputs: .claude/scripts/forge-read.sh .claude/scripts/hypothesis-id-reserve.sh
 # test-inputs: .claude/scripts/hypothesis-id-reserve.test.sh
@@ -17,65 +18,61 @@ set -euo pipefail
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 SCRIPT="$SCRIPT_DIR/lane-draft-count.sh"
-[ -f "$SCRIPT" ] || { echo "FAIL: script not found at $SCRIPT" >&2; exit 1; }
-command -v jq >/dev/null 2>&1 || { echo "FAIL: jq is required" >&2; exit 1; }
-
-FIX=$(mktemp -d)
+# shellcheck source-path=SCRIPTDIR source=test-fixture-cleanup.shlib
+. "$SCRIPT_DIR/test-fixture-cleanup.shlib"
+FIX=$(prepare_json_test_fixture "$SCRIPT")
 test_run_completed=0
-# bash 3.2 can report a set -u abort as exit 0 once an EXIT trap runs, so require completion.
-# shellcheck disable=SC2329 # Invoked indirectly by the EXIT trap.
-on_exit() {
-  local status=$?
-  rm -rf "$FIX"
-  if [ "${test_run_completed}" != 1 ]; then
-    echo "lane-draft-count.test.sh: aborted before finishing; reporting failure rather than a clean pass" >&2
-    [ "${status}" != 0 ] || status=1
-    exit "${status}"
-  fi
-}
-trap on_exit EXIT
-pass=0; fail=0
+trap 'finish_test_fixture "$?" "$FIX" "$test_run_completed" "lane-draft-count.test.sh"' EXIT
+pass=0
+fail=0
 
-cat > "$FIX/registry.json" <<'EOF'
+cat >"$FIX/registry.json" <<'EOF'
 {"version":1,"instances":{"claude-local":{"namespace":"claude","authors":{"rest":"devantler"}},"codex-local":{"namespace":"codex","authors":{"rest":"devantler"}}}}
 EOF
 
 # drafts <file> <headRefName[:x|:a]>... — writes a fixture array; ":x" marks a fork branch and
 # ":a" an author other than the registered identity
 drafts() {
-  local out=$1; shift
+  local out=$1
+  shift
   printf '%s\n' "$@" | jq -R 'split(":") | {headRefName: .[0], isCrossRepository: (.[1] == "x"),
-      author: {login: (if .[1] == "a" then "someone-else" else "devantler" end)}}' \
-    | jq -s 'to_entries | map(.value + {id: ("PR_" + (.key | tostring))})' > "$out"
+      author: {login: (if .[1] == "a" then "someone-else" else "devantler" end)}}' |
+    jq -s 'to_entries | map(.value + {id: ("PR_" + (.key | tostring))})' >"$out"
 }
 
 # run <fixture> [args...] — every seam defaults to a complete, stable read; a case overrides one
 # seam at a time via the environment.
 run() {
-  local fixture=$1; shift
+  local fixture=$1
+  shift
   LANE_DRAFTS_JSON="$fixture" \
-  LANE_DRAFTS_JSON_2="${T_SECOND:-$fixture}" \
-  LANE_REPOS_EXPECTED="${T_EXPECTED:-26}" \
-  LANE_REPOS_VISIBLE="${T_VISIBLE:-26}" \
-  LANE_REPOS_VISIBLE_2="${T_VISIBLE_2:-${T_VISIBLE:-26}}" \
-  LANE_REPOS_VISIBLE_3="${T_VISIBLE_3:-${T_VISIBLE_2:-${T_VISIBLE:-26}}}" \
+    LANE_DRAFTS_JSON_2="${T_SECOND:-$fixture}" \
+    LANE_REPOS_EXPECTED="${T_EXPECTED:-26}" \
+    LANE_REPOS_VISIBLE="${T_VISIBLE:-26}" \
+    LANE_REPOS_VISIBLE_2="${T_VISIBLE_2:-${T_VISIBLE:-26}}" \
+    LANE_REPOS_VISIBLE_3="${T_VISIBLE_3:-${T_VISIBLE_2:-${T_VISIBLE:-26}}}" \
     bash "$SCRIPT" --instances "${T_REGISTRY:-$FIX/registry.json}" "$@" 2>/dev/null
 }
 
 # check <name> <want-rc> <want-stdout-substring> <fixture> [args...]
 check() {
-  local name=$1 want_rc=$2 want=$3 fixture=$4; shift 4
+  local name=$1 want_rc=$2 want=$3 fixture=$4
+  shift 4
   local out rc=0
   out=$(run "$fixture" "$@") || rc=$?
   # Here-strings, not `printf | grep -q`: under pipefail a match that closes the pipe early makes
   # printf's SIGPIPE (141) the pipeline status, which fails a passing check and passes a failing one.
   if [ "$rc" -eq "$want_rc" ] && grep -qF -- "$want" <<<"$out"; then
     if [ "$want_rc" -eq 2 ] && grep -q "drafts=" <<<"$out"; then
-      fail=$((fail + 1)); echo "FAIL: $name (UNKNOWN leaked a count)"; return
+      fail=$((fail + 1))
+      echo "FAIL: $name (UNKNOWN leaked a count)"
+      return
     fi
     pass=$((pass + 1))
   else
-    fail=$((fail + 1)); echo "FAIL: $name (rc=$rc want=$want_rc)"; printf '%s\n' "$out" | sed 's/^/    /'
+    fail=$((fail + 1))
+    echo "FAIL: $name (rc=$rc want=$want_rc)"
+    printf '%s\n' "$out" | sed 's/^/    /'
   fi
 }
 
@@ -84,7 +81,7 @@ check "within cap exits 0 with the lane count" 0 "lane=claude drafts=3 cap=20 ve
 check "every registered lane and the remainder are counted" 0 "open_drafts: claude=3 codex=1 other=1 total=5" "$FIX/three.json" --lane codex
 check "exactly at the cap is still WITHIN" 0 "verdict=WITHIN" "$FIX/three.json" --lane claude --cap 3
 check "one over the cap is OVER and exits 1" 1 "lane=claude drafts=3 cap=2 verdict=OVER" "$FIX/three.json" --lane claude --cap 2
-echo '[]' > "$FIX/none.json"
+echo '[]' >"$FIX/none.json"
 check "no open drafts at all is WITHIN with zero" 0 "lane=claude drafts=0 cap=20 verdict=WITHIN" "$FIX/none.json" --lane claude
 
 # Coverage: a repository the credential cannot list contributes nothing.
@@ -100,7 +97,8 @@ script_cap=$(grep -oE '^CAP=[0-9]+' "$SCRIPT" | grep -oE '[0-9]+' || true)
 if [ -n "$contract_cap" ] && [ "$contract_cap" = "$script_cap" ]; then
   pass=$((pass + 1))
 else
-  fail=$((fail + 1)); echo "FAIL: default cap $script_cap does not match the AGENTS.md row ($contract_cap)"
+  fail=$((fail + 1))
+  echo "FAIL: default cap $script_cap does not match the AGENTS.md row ($contract_cap)"
 fi
 # …and the default must actually be the value the boundary uses, not just a variable that matches.
 out=$(run "$FIX/three.json" --lane claude --cap "$script_cap")
@@ -108,15 +106,16 @@ at_cap=$(printf '%s' "$out" | grep -oE 'cap=[0-9]+')
 if [ "$at_cap" = "cap=$script_cap" ] && grep -qF -- "$at_cap" <<<"$(run "$FIX/three.json" --lane claude)"; then
   pass=$((pass + 1))
 else
-  fail=$((fail + 1)); echo "FAIL: the default cap is not the one the verdict uses ($at_cap)"
+  fail=$((fail + 1))
+  echo "FAIL: the default cap is not the one the verdict uses ($at_cap)"
 fi
 
 # Stability: the two full reads must agree on every draft's attribution.
-jq '.[4].id = "PR_new"' "$FIX/three.json" > "$FIX/churn.json"
+jq '.[4].id = "PR_new"' "$FIX/three.json" >"$FIX/churn.json"
 T_SECOND="$FIX/churn.json" check "one draft closing while another opens is UNKNOWN" 2 "verdict=UNKNOWN" "$FIX/three.json" --lane claude
-jq '.[4].headRefName = "claude/renamed-5"' "$FIX/three.json" > "$FIX/renamed.json"
+jq '.[4].headRefName = "claude/renamed-5"' "$FIX/three.json" >"$FIX/renamed.json"
 T_SECOND="$FIX/renamed.json" check "a branch renamed between reads is UNKNOWN" 2 "verdict=UNKNOWN" "$FIX/three.json" --lane claude
-jq '.[4].id = .[0].id' "$FIX/three.json" > "$FIX/dup.json"
+jq '.[4].id = .[0].id' "$FIX/three.json" >"$FIX/dup.json"
 check "a draft appearing twice in one read is UNKNOWN" 2 "verdict=UNKNOWN" "$FIX/dup.json" --lane claude
 
 # Attribution: same-repository branch in the lane's namespace, by the lane's registered author.
@@ -129,32 +128,35 @@ check "a lane-prefixed branch by another author is not the lane" 0 "open_drafts:
 check "an unregistered lane is UNKNOWN" 2 "verdict=UNKNOWN" "$FIX/three.json" --lane cursor
 check "a missing lane is UNKNOWN" 2 "verdict=UNKNOWN" "$FIX/three.json"
 check "a non-numeric cap is UNKNOWN" 2 "verdict=UNKNOWN" "$FIX/three.json" --lane claude --cap many
-echo '{"version":1,"instances":{}}' > "$FIX/empty.json"
+echo '{"version":1,"instances":{}}' >"$FIX/empty.json"
 T_REGISTRY="$FIX/empty.json" check "an empty registry is UNKNOWN" 2 "verdict=UNKNOWN" "$FIX/three.json" --lane claude
-echo '{"version":1,"instances":{"claude-local":{"namespace":"claude"}}}' > "$FIX/noauthor.json"
+echo '{"version":1,"instances":{"claude-local":{"namespace":"claude"}}}' >"$FIX/noauthor.json"
 # An instance may register further authors: every one of them counts for its own lane, and only there.
 jq 'def author($n): {cli: "app/\($n)", rest: "\($n)[bot]", graphql: $n, search: "app/\($n)"};
-  .instances["codex-local"].furtherAuthors = [author("second"), author("third")]' "$FIX/registry.json" > "$FIX/further.json"
-jq '.[0].author.login = "second[bot]" | .[3].author.login = "third[bot]"' "$FIX/three.json" > "$FIX/further-drafts.json"
+  .instances["codex-local"].furtherAuthors = [author("second"), author("third")]' "$FIX/registry.json" >"$FIX/further.json"
+jq '.[0].author.login = "second[bot]" | .[3].author.login = "third[bot]"' "$FIX/three.json" >"$FIX/further-drafts.json"
 T_REGISTRY="$FIX/further.json" check "a further author counts for its own lane only" 0 "open_drafts: claude=2 codex=1 other=2 total=5" "$FIX/further-drafts.json" --lane codex
 check "an unregistered further author counts for no lane" 0 "open_drafts: claude=2 codex=0 other=3 total=5" "$FIX/further-drafts.json" --lane codex
 for further in '[{"cli":"app/second"}]' '[{"rest":"second[bot]"}]' '[{"cli":"a","rest":"","graphql":"c","search":"d"}]' \
   '[{"cli":"a","rest":7,"graphql":"c","search":"d"}]' '["second[bot]"]' '"second[bot]"' false true 0 '{}' \
   '{"alias":{"cli":"a","rest":"second[bot]","graphql":"c","search":"d"}}'; do
-  jq --argjson f "$further" '.instances["codex-local"].furtherAuthors = $f' "$FIX/registry.json" > "$FIX/further-bad.json"
+  jq --argjson f "$further" '.instances["codex-local"].furtherAuthors = $f' "$FIX/registry.json" >"$FIX/further-bad.json"
   T_REGISTRY="$FIX/further-bad.json" check "malformed further authors $further are UNKNOWN" 2 "verdict=UNKNOWN" "$FIX/three.json" --lane claude
 done
 for further in '[]' null; do
-  jq --argjson f "$further" '.instances["codex-local"].furtherAuthors = $f' "$FIX/registry.json" > "$FIX/further-none.json"
+  jq --argjson f "$further" '.instances["codex-local"].furtherAuthors = $f' "$FIX/registry.json" >"$FIX/further-none.json"
   T_REGISTRY="$FIX/further-none.json" check "further authors $further are none" 0 "lane=claude drafts=3 cap=20 verdict=WITHIN" "$FIX/three.json" --lane claude
 done
 T_REGISTRY="$FIX/noauthor.json" check "a registry lane without an author is UNKNOWN" 2 "verdict=UNKNOWN" "$FIX/three.json" --lane claude
 
 # The live path reads through the conditional reader. A stub stands in for it here, so these cases
 # cover what the script does with the reader's answer: one line of pages per endpoint, in order.
-[ -x "$SCRIPT_DIR/forge-read.sh" ] \
-  || { echo "FAIL: the default conditional reader is missing or not executable" >&2; fail=$((fail + 1)); }
-cat > "$FIX/reader" <<'STUB'
+[ -x "$SCRIPT_DIR/forge-read.sh" ] ||
+  {
+    echo "FAIL: the default conditional reader is missing or not executable" >&2
+    fail=$((fail + 1))
+  }
+cat >"$FIX/reader" <<'STUB'
 #!/usr/bin/env bash
 # reader stub: answers `read <endpoint>...` from STUB_* and counts its calls in STUB_CALLS.
 set -euo pipefail
@@ -195,13 +197,17 @@ live() {
   if [ "$rc" -eq "$want_rc" ] && grep -qF -- "$want" <<<"$out" && ! { [ "$want_rc" -eq 2 ] && grep -q "drafts=" <<<"$out"; }; then
     pass=$((pass + 1))
   else
-    fail=$((fail + 1)); echo "FAIL: $name (rc=$rc want=$want_rc)"; printf '%s\n' "$out" | sed 's/^/    /'
+    fail=$((fail + 1))
+    echo "FAIL: $name (rc=$rc want=$want_rc)"
+    printf '%s\n' "$out" | sed 's/^/    /'
   fi
 }
 
 live "the live path counts drafts on every page, by lane, fork and author" 0 "open_drafts: claude=1 codex=1 other=2 total=4"
 if [ "$(cat "$FIX/calls")" = 5 ]; then pass=$((pass + 1)); else
-  fail=$((fail + 1)); echo "FAIL: a count must take three inventories and two draft reads, took $(cat "$FIX/calls")"; fi
+  fail=$((fail + 1))
+  echo "FAIL: a count must take three inventories and two draft reads, took $(cat "$FIX/calls")"
+fi
 for at in 1 2 3 4 5; do
   STUB_FAIL_AT=$at live "a failed read (call $at) is UNKNOWN" 2 "verdict=UNKNOWN"
 done
@@ -210,7 +216,9 @@ for at in 1 2 3 4 5; do
 done
 STUB_ALL_ARCHIVED=1 live "an organisation with only archived repositories counts none" 0 "open_drafts: claude=0 codex=0 other=0 total=0"
 if [ "$(cat "$FIX/calls")" = 3 ]; then pass=$((pass + 1)); else
-  fail=$((fail + 1)); echo "FAIL: with nothing to read, only the three inventories are read"; fi
+  fail=$((fail + 1))
+  echo "FAIL: with nothing to read, only the three inventories are read"
+fi
 STUB_SHORT=1 live "a read answering for fewer repositories than asked is UNKNOWN" 2 "verdict=UNKNOWN"
 STUB_ONE='[{"message":"Not Found"}]' live "a page that is not a list is UNKNOWN" 2 "verdict=UNKNOWN"
 STUB_ONE='[]' live "an answer without a page is UNKNOWN" 2 "verdict=UNKNOWN"
