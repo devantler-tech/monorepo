@@ -1068,8 +1068,12 @@ t_reaps_reflog_commit_origin_advertises() {
   # sibling worktree's commit is on no remote and must still be kept.
   local name="REAPs a worktree whose reflog-only commit origin advertises; KEEPs its unadvertised twin"
   local root held lost out; root=$(make_repo)
-  held=$(reflog_fixture "$root" held 1) && lost=$(reflog_fixture "$root" lost 1) \
-    || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  if ! held=$(reflog_fixture "$root" held 1) \
+     || ! lost=$(reflog_fixture "$root" lost 1); then
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  fi
   if ! git -C "$root/repo" push -q origin "$held:refs/pull/7/head" \
      || [ -n "$(git -C "$root/repo" for-each-ref --contains "$held" refs/remotes)" ]; then
     bad "$name" "FIXTURE: the commit must be on origin with no remote-tracking ref"; rm -rf "$root"; return
@@ -1140,9 +1144,13 @@ t_asks_origin_once_for_many_reflog_worktrees() {
   # request, not three. Counted with a git that logs each ls-remote and then runs the real one.
   local name="asks origin once per sweep however many worktrees hold reflog-only commits"
   local root shim real n out; root=$(make_repo)
-  reflog_fixture "$root" one 1 >/dev/null && reflog_fixture "$root" two 1 >/dev/null \
-    && reflog_fixture "$root" three 1 >/dev/null \
-    || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  if ! reflog_fixture "$root" one 1 >/dev/null \
+     || ! reflog_fixture "$root" two 1 >/dev/null \
+     || ! reflog_fixture "$root" three 1 >/dev/null; then
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  fi
   real=$(command -v git); shim="$root/shim"; mkdir -p "$shim"
   cat > "$shim/git" <<SHIM
 #!/usr/bin/env bash
@@ -1299,9 +1307,12 @@ t_keeps_reflog_commit_origin_no_longer_advertises() {
   local name="KEEPs a reflog-only commit whose remote ref was deleted"
   local root held out; root=$(make_repo)
   held=$(reflog_fixture "$root" held 1) || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
-  git -C "$root/repo" push -q origin "$held:refs/heads/gone" \
-    && git -C "$root/repo" push -q origin ":refs/heads/gone" \
-    || { bad "$name" "FIXTURE: push then delete"; rm -rf "$root"; return; }
+  if ! git -C "$root/repo" push -q origin "$held:refs/heads/gone" \
+     || ! git -C "$root/repo" push -q origin ":refs/heads/gone"; then
+    bad "$name" "FIXTURE: push then delete"
+    rm -rf "$root"
+    return
+  fi
   out=$(run "$root")
   if grep -q 'KEEP .*held .*reflog or pseudo-ref holds commit' <<<"$out"; then
     ok "$name"
@@ -2396,9 +2407,15 @@ t_salvage_keeps_a_removed_submodules_local_commit() {
   # directory the removal deletes, holding a commit no remote has.
   local name="salvage KEEPs a removed submodule's repository that holds a local-only commit"
   local root; root=$(make_repo)
-  git init -q -b main "$root/subsrc" && echo one > "$root/subsrc/f" \
-    && git -C "$root/subsrc" add f && git -C "$root/subsrc" -c user.email=t@t.t -c user.name=t commit -qm one \
-    && add_wt "$root" subgone pushed || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  if ! git init -q -b main "$root/subsrc" \
+     || ! echo one > "$root/subsrc/f" \
+     || ! git -C "$root/subsrc" add f \
+     || ! git -C "$root/subsrc" -c user.email=t@t.t -c user.name=t commit -qm one \
+     || ! add_wt "$root" subgone pushed; then
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  fi
   local wt="$root/repo/.claude/worktrees/subgone"
   # Added and removed before any parent commit: neither HEAD nor the index has a gitlink.
   git -C "$wt" -c protocol.file.allow=always submodule add -q "$root/subsrc" sub >/dev/null 2>&1 \
@@ -2447,12 +2464,16 @@ t_salvage_reaps_beside_a_pristine_submodule() {
   admin_sub_wt "$root" subok || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
   local wt="$root/repo/.claude/worktrees/subok" g
   g=$(git -C "$wt/sub" rev-parse --absolute-git-dir)
-  git -C "$root/subsrc" checkout -q --detach \
-    && echo two >> "$wt/sub/f" && git -C "$wt/sub" commit -qam "pushed from the submodule" \
-    && git -C "$wt/sub" push -q origin HEAD:main \
-    && git -C "$root/subsrc" -c user.email=t@t.t -c user.name=t tag -a v1 -m "held by the remote" main \
-    && git -C "$wt/sub" fetch -q --tags origin \
-    || { bad "$name" "FIXTURE: pushed commit or tag"; rm -rf "$root"; return; }
+  if ! git -C "$root/subsrc" checkout -q --detach \
+     || ! echo two >> "$wt/sub/f" \
+     || ! git -C "$wt/sub" commit -qam "pushed from the submodule" \
+     || ! git -C "$wt/sub" push -q origin HEAD:main \
+     || ! git -C "$root/subsrc" -c user.email=t@t.t -c user.name=t tag -a v1 -m "held by the remote" main \
+     || ! git -C "$wt/sub" fetch -q --tags origin; then
+    bad "$name" "FIXTURE: pushed commit or tag"
+    rm -rf "$root"
+    return
+  fi
   portfolio_origin "$root" "$wt" || { bad "$name" "FIXTURE: origin"; rm -rf "$root"; return; }
   [ -f "$g/COMMIT_EDITMSG" ] || { bad "$name" "FIXTURE: no COMMIT_EDITMSG"; rm -rf "$root"; return; }
   printf '/%s*\n' .claude-worktree-owner >> "$g/info/exclude"   # what worktree-claim.sh appends
@@ -2696,10 +2717,14 @@ t_salvage_asks_a_submodule_remote_again_before_the_removal() {
   admin_sub_wt "$root" subrewound || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
   local wt="$root/repo/.claude/worktrees/subrewound" shim first
   first=$(git -C "$root/subsrc" rev-parse main)
-  git -C "$root/subsrc" checkout -q --detach \
-    && echo two >> "$wt/sub/f" && git -C "$wt/sub" commit -qam "pushed from the submodule" \
-    && git -C "$wt/sub" push -q origin HEAD:main \
-    || { bad "$name" "FIXTURE: pushed commit"; rm -rf "$root"; return; }
+  if ! git -C "$root/subsrc" checkout -q --detach \
+     || ! echo two >> "$wt/sub/f" \
+     || ! git -C "$wt/sub" commit -qam "pushed from the submodule" \
+     || ! git -C "$wt/sub" push -q origin HEAD:main; then
+    bad "$name" "FIXTURE: pushed commit"
+    rm -rf "$root"
+    return
+  fi
   portfolio_origin "$root" "$wt" || { bad "$name" "FIXTURE: origin"; rm -rf "$root"; return; }
   echo draft > "$wt/untracked.txt"
   age_tree "$wt"
@@ -2820,10 +2845,15 @@ t_salvage_keeps_a_submodule_symlink_retargeted_behind_status() {
   admin_sub_wt "$root" sublink || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
   local wt="$root/repo/.claude/worktrees/sublink" g
   g=$(git -C "$wt/sub" rev-parse --absolute-git-dir)
-  git -C "$root/subsrc" checkout -q --detach \
-    && ln -s aaaa "$wt/sub/link" && git -C "$wt/sub" add link && git -C "$wt/sub" commit -qm "a link" \
-    && git -C "$wt/sub" push -q origin HEAD:main \
-    || { bad "$name" "FIXTURE: link"; rm -rf "$root"; return; }
+  if ! git -C "$root/subsrc" checkout -q --detach \
+     || ! ln -s aaaa "$wt/sub/link" \
+     || ! git -C "$wt/sub" add link \
+     || ! git -C "$wt/sub" commit -qm "a link" \
+     || ! git -C "$wt/sub" push -q origin HEAD:main; then
+    bad "$name" "FIXTURE: link"
+    rm -rf "$root"
+    return
+  fi
   portfolio_origin "$root" "$wt" || { bad "$name" "FIXTURE: origin"; rm -rf "$root"; return; }
   echo draft > "$wt/untracked.txt"
   printf '[core]\n\ttrustctime = false\n\tcheckStat = minimal\n' > "$root/hostconfig"
@@ -2897,9 +2927,14 @@ t_salvage_keeps_a_branch_namespace_that_looks_like_a_repository() {
   admin_sub_wt "$root" subshape || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
   local wt="$root/repo/.claude/worktrees/subshape" g shim
   g=$(git -C "$wt/sub" rev-parse --absolute-git-dir)
-  git -C "$wt/sub" branch x/HEAD origin/main && git -C "$wt/sub" branch x/config origin/main \
-    && git -C "$wt/sub" branch x/objects/y origin/main && mkdir -p "$g/refs/heads/x/refs" \
-    || { bad "$name" "FIXTURE: branches"; rm -rf "$root"; return; }
+  if ! git -C "$wt/sub" branch x/HEAD origin/main \
+     || ! git -C "$wt/sub" branch x/config origin/main \
+     || ! git -C "$wt/sub" branch x/objects/y origin/main \
+     || ! mkdir -p "$g/refs/heads/x/refs"; then
+    bad "$name" "FIXTURE: branches"
+    rm -rf "$root"
+    return
+  fi
   portfolio_origin "$root" "$wt" || { bad "$name" "FIXTURE: origin"; rm -rf "$root"; return; }
   echo draft > "$wt/untracked.txt"
   age_tree "$wt"
@@ -3049,16 +3084,28 @@ t_salvage_keeps_a_submodule_commit_only_a_peeled_packed_line_names() {
   admin_sub_wt "$root" subpeel || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
   local wt="$root/repo/.claude/worktrees/subpeel" g lost
   g=$(git -C "$wt/sub" rev-parse --absolute-git-dir)
-  git -C "$root/subsrc" -c user.email=t@t.t -c user.name=t tag -a v1 -m "held by the remote" main \
-    && git -C "$wt/sub" fetch -q --tags origin && git -C "$wt/sub" pack-refs --all \
-    && echo two >> "$wt/sub/f" && git -C "$wt/sub" commit -qam "never pushed" \
-    && lost=$(git -C "$wt/sub" rev-parse HEAD) && git -C "$wt/sub" reset -q --hard HEAD~1 \
-    && : > "$g/logs/HEAD" && : > "$g/logs/refs/heads/main" && rm -f "$g/ORIG_HEAD" "$g/COMMIT_EDITMSG" \
-    || { bad "$name" "FIXTURE: tag or commit"; rm -rf "$root"; return; }
+  if ! git -C "$root/subsrc" -c user.email=t@t.t -c user.name=t tag -a v1 -m "held by the remote" main \
+     || ! git -C "$wt/sub" fetch -q --tags origin \
+     || ! git -C "$wt/sub" pack-refs --all \
+     || ! echo two >> "$wt/sub/f" \
+     || ! git -C "$wt/sub" commit -qam "never pushed" \
+     || ! lost=$(git -C "$wt/sub" rev-parse HEAD) \
+     || ! git -C "$wt/sub" reset -q --hard HEAD~1 \
+     || ! : > "$g/logs/HEAD" \
+     || ! : > "$g/logs/refs/heads/main" \
+     || ! rm -f "$g/ORIG_HEAD" "$g/COMMIT_EDITMSG"; then
+    bad "$name" "FIXTURE: tag or commit"
+    rm -rf "$root"
+    return
+  fi
   # The peel line under refs/tags/v1 is rewritten to the local commit.
-  awk -v lost="$lost" '/^\^/ { print "^" lost; next } { print }' "$g/packed-refs" > "$g/packed-refs.new" \
-    && mv "$g/packed-refs.new" "$g/packed-refs" && grep -q "^\^$lost\$" "$g/packed-refs" \
-    || { bad "$name" "FIXTURE: no peel line to rewrite"; rm -rf "$root"; return; }
+  if ! awk -v lost="$lost" '/^\^/ { print "^" lost; next } { print }' "$g/packed-refs" > "$g/packed-refs.new" \
+     || ! mv "$g/packed-refs.new" "$g/packed-refs" \
+     || ! grep -q "^\^$lost\$" "$g/packed-refs"; then
+    bad "$name" "FIXTURE: no peel line to rewrite"
+    rm -rf "$root"
+    return
+  fi
   portfolio_origin "$root" "$wt" || { bad "$name" "FIXTURE: origin"; rm -rf "$root"; return; }
   echo draft > "$wt/untracked.txt"
   age_tree "$wt"
@@ -3125,8 +3172,12 @@ t_unknown_when_a_submodule_remotes_tags_cannot_be_read() {
   local root; root=$(make_repo)
   admin_sub_wt "$root" subgone2 || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
   local wt="$root/repo/.claude/worktrees/subgone2"
-  git -C "$root/subsrc" tag v1 && git -C "$wt/sub" fetch -q --tags origin \
-    || { bad "$name" "FIXTURE: tag"; rm -rf "$root"; return; }
+  if ! git -C "$root/subsrc" tag v1 \
+     || ! git -C "$wt/sub" fetch -q --tags origin; then
+    bad "$name" "FIXTURE: tag"
+    rm -rf "$root"
+    return
+  fi
   portfolio_origin "$root" "$wt" || { bad "$name" "FIXTURE: origin"; rm -rf "$root"; return; }
   echo draft > "$wt/untracked.txt"
   age_tree "$wt"
@@ -3149,12 +3200,21 @@ t_asks_a_submodule_remote_for_its_tags_once() {
   git -C "$root/subsrc" tag v1 || { bad "$name" "FIXTURE: tag"; rm -rf "$root"; return; }
   add_wt "$root" subtwo pushed || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
   local one="$root/repo/.claude/worktrees/subone" two="$root/repo/.claude/worktrees/subtwo"
-  git -C "$two" merge -q --ff-only "claude/subone" \
-    && git -C "$two" -c protocol.file.allow=always submodule update -q --init \
-    && git -C "$two" push -q origin claude/subtwo \
-    && git -C "$one/sub" fetch -q --tags origin && git -C "$two/sub" fetch -q --tags origin \
-    || { bad "$name" "FIXTURE: second worktree"; rm -rf "$root"; return; }
-  portfolio_origin "$root" "$one" && portfolio_origin "$root" "$two" || { bad "$name" "FIXTURE: origin"; rm -rf "$root"; return; }
+  if ! git -C "$two" merge -q --ff-only "claude/subone" \
+     || ! git -C "$two" -c protocol.file.allow=always submodule update -q --init \
+     || ! git -C "$two" push -q origin claude/subtwo \
+     || ! git -C "$one/sub" fetch -q --tags origin \
+     || ! git -C "$two/sub" fetch -q --tags origin; then
+    bad "$name" "FIXTURE: second worktree"
+    rm -rf "$root"
+    return
+  fi
+  if ! portfolio_origin "$root" "$one" \
+     || ! portfolio_origin "$root" "$two"; then
+    bad "$name" "FIXTURE: origin"
+    rm -rf "$root"
+    return
+  fi
   echo draft > "$one/untracked.txt"; echo draft > "$two/untracked.txt"
   age_tree "$one" "$two"
   local out; out=$(run_salvage "$root" dry-run 1)
@@ -3172,8 +3232,12 @@ t_salvage_keeps_a_per_worktree_ref() {
   local root; root=$(make_repo)
   add_wt "$root" wtref pushed || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
   local wt="$root/repo/.claude/worktrees/wtref" c
-  c=$(git -C "$wt" commit-tree 'HEAD^{tree}' -p HEAD -m wip) && git -C "$wt" update-ref refs/worktree/wip "$c" \
-    || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  if ! c=$(git -C "$wt" commit-tree 'HEAD^{tree}' -p HEAD -m wip) \
+     || ! git -C "$wt" update-ref refs/worktree/wip "$c"; then
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  fi
   echo draft > "$wt/untracked.txt"
   age_tree "$wt"
   local out; out=$(run_salvage "$root" apply 1)
@@ -3370,8 +3434,13 @@ t_plain_reap_keeps_a_desktop_marker_that_is_not_empty() {
   # same: a marker holding data keeps it, the empty one is recorded, none says nothing.
   local name="apply keeps a pushed worktree whose desktop marker has content and records an empty one"
   local root; root=$(make_repo)
-  add_wt "$root" full pushed && add_wt "$root" mark pushed && add_wt "$root" none pushed \
-    || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  if ! add_wt "$root" full pushed \
+     || ! add_wt "$root" mark pushed \
+     || ! add_wt "$root" none pushed; then
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  fi
   local wts="$root/repo/.claude/worktrees"
   echo data > "$(git -C "$wts/full" rev-parse --absolute-git-dir)/claude-desktop-worktree"
   : > "$(git -C "$wts/mark" rev-parse --absolute-git-dir)/claude-desktop-worktree"
@@ -3436,9 +3505,19 @@ t_unreadable_desktop_marker_state_ends_unknown() {
       local name="dry-run ends UNKNOWN when the marker look ($look) fails on the $path path"
       local root; root=$(make_repo)
       if [ "$path" = salvage ]; then
-        abandoned_wt "$root" dark && add_wt "$root" lit pushed || { bad "$name" "FIXTURE"; rm -rf "$root"; continue; }
+        if ! abandoned_wt "$root" dark \
+           || ! add_wt "$root" lit pushed; then
+          bad "$name" "FIXTURE"
+          rm -rf "$root"
+          continue
+        fi
       else
-        add_wt "$root" dark pushed && add_wt "$root" lit pushed || { bad "$name" "FIXTURE"; rm -rf "$root"; continue; }
+        if ! add_wt "$root" dark pushed \
+           || ! add_wt "$root" lit pushed; then
+          bad "$name" "FIXTURE"
+          rm -rf "$root"
+          continue
+        fi
       fi
       local admin; admin=$(git -C "$root/repo/.claude/worktrees/dark" rev-parse --absolute-git-dir)
       : > "$admin/claude-desktop-worktree"
@@ -3838,8 +3917,13 @@ t_a_fresh_nested_rename_in_an_old_worktree_is_not_salvaged() {
   add_wt "$root" freshmv pushed || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
   local wt="$root/repo/.claude/worktrees/freshmv"
   mkdir -p "$wt/a/old"; echo nested > "$wt/a/old/x.txt"
-  git -C "$wt" add a && git -C "$wt" commit -qm nested && git -C "$wt" push -q origin claude/freshmv \
-    || { bad "$name" "FIXTURE: nested commit"; rm -rf "$root"; return; }
+  if ! git -C "$wt" add a \
+     || ! git -C "$wt" commit -qm nested \
+     || ! git -C "$wt" push -q origin claude/freshmv; then
+    bad "$name" "FIXTURE: nested commit"
+    rm -rf "$root"
+    return
+  fi
   mv "$wt/a/old" "$wt/a/new"
   age_tree "$wt"
   # Control: with the rename reported as old too, the same tree IS salvage-eligible.
@@ -4061,9 +4145,13 @@ t_salvage_keeps_an_ignored_embedded_repository() {
   local root; root=$(make_repo)
   add_wt "$root" ignrepo pushed || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
   local wt="$root/repo/.claude/worktrees/ignrepo"
-  mkdir -p "$wt/vendor/lib" && git init -q "$wt/vendor/lib" \
-    && git -C "$wt/vendor/lib" -c user.email=t@t.t -c user.name=t commit -q --allow-empty -m only-here \
-    || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  if ! mkdir -p "$wt/vendor/lib" \
+     || ! git init -q "$wt/vendor/lib" \
+     || ! git -C "$wt/vendor/lib" -c user.email=t@t.t -c user.name=t commit -q --allow-empty -m only-here; then
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  fi
   printf 'vendor/\n' >> "$(git -C "$wt" rev-parse --git-path info/exclude)"
   if [ -n "$(git -C "$wt" ls-files -o --exclude-standard vendor)" ]; then
     bad "$name" "FIXTURE: vendor/ is not ignored"; rm -rf "$root"; return
@@ -4171,9 +4259,12 @@ t_salvage_keeps_a_non_mutex_ref_in_the_claim_lock_namespace() {
   local root; root=$(make_repo)
   add_wt "$root" lockns pushed || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
   local wt="$root/repo/.claude/worktrees/lockns" c
-  c=$(git -C "$wt" commit-tree 'HEAD^{tree}' -p HEAD -m only-here) \
-    && git -C "$wt" update-ref refs/worktree/claim-locks/manual "$c" \
-    || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  if ! c=$(git -C "$wt" commit-tree 'HEAD^{tree}' -p HEAD -m only-here) \
+     || ! git -C "$wt" update-ref refs/worktree/claim-locks/manual "$c"; then
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  fi
   echo draft > "$wt/untracked.txt"
   age_tree "$wt"
   local out; out=$(run_salvage "$root" apply 1)
@@ -4231,8 +4322,12 @@ t_a_fifo_mutex_ref_keeps_without_blocking() {
   local wt="$root/repo/.claude/worktrees/fifomx" admin h
   admin=$(git -C "$wt" rev-parse --absolute-git-dir)
   h=$(printf '%s' "$wt" | git -C "$wt" hash-object --stdin)
-  mkdir -p "$admin/refs/worktree/claim-locks" && mkfifo "$admin/refs/worktree/claim-locks/$h" \
-    || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  if ! mkdir -p "$admin/refs/worktree/claim-locks" \
+     || ! mkfifo "$admin/refs/worktree/claim-locks/$h"; then
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  fi
   echo draft > "$wt/untracked.txt"
   age_tree "$wt"
   local pid i=0
@@ -4316,7 +4411,12 @@ t_salvage_keeps_a_redirected_gitfile() {
   # The gitfile names another worktree's admin: every check would read the decoy.
   local name="salvage KEEPs a worktree whose gitfile names another worktree's admin"
   local root; root=$(make_repo)
-  add_wt "$root" decoy pushed && add_wt "$root" redir pushed || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  if ! add_wt "$root" decoy pushed \
+     || ! add_wt "$root" redir pushed; then
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  fi
   local wt="$root/repo/.claude/worktrees/redir" other
   other=$(git -C "$root/repo/.claude/worktrees/decoy" rev-parse --absolute-git-dir)
   printf 'gitdir: %s\n' "$other" > "$wt/.git"
@@ -4359,9 +4459,14 @@ t_salvage_finds_an_admin_repository_at_a_newline_path() {
   local wt="$root/repo/.claude/worktrees/nlrepo" admin g t c
   admin=$(git -C "$wt" rev-parse --absolute-git-dir)
   g="$admin/modules/we"$'\n'"ird"
-  git init -q --bare "$g" && t=$(git --git-dir="$g" mktree < /dev/null) \
-    && c=$(git --git-dir="$g" -c user.email=t@t.t -c user.name=t commit-tree "$t" -m local) \
-    && git --git-dir="$g" update-ref refs/heads/main "$c" || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  if ! git init -q --bare "$g" \
+     || ! t=$(git --git-dir="$g" mktree < /dev/null) \
+     || ! c=$(git --git-dir="$g" -c user.email=t@t.t -c user.name=t commit-tree "$t" -m local) \
+     || ! git --git-dir="$g" update-ref refs/heads/main "$c"; then
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  fi
   echo draft > "$wt/untracked.txt"
   age_tree "$wt"
   local out; out=$(run_salvage "$root" dry-run 1)
@@ -4383,8 +4488,14 @@ t_salvage_keeps_an_edit_a_filter_hides_from_status() {
   git -C "$wt" config filter.pub.clean 'sed s/secret/public/'
   git -C "$wt" config filter.pub.smudge cat
   echo '*.txt filter=pub' > "$wt/.gitattributes"
-  echo public > "$wt/notes.txt"; git -C "$wt" add .gitattributes notes.txt && git -C "$wt" commit -qm notes \
-    && git -C "$wt" push -q origin claude/hidfilt || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  echo public > "$wt/notes.txt"
+  if ! git -C "$wt" add .gitattributes notes.txt \
+     || ! git -C "$wt" commit -qm notes \
+     || ! git -C "$wt" push -q origin claude/hidfilt; then
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  fi
   echo secret > "$wt/notes.txt"
   [ -z "$(git -C "$wt" status --porcelain notes.txt)" ] || { bad "$name" "FIXTURE: edit is visible"; rm -rf "$root"; return; }
   echo draft > "$wt/untracked.md"
@@ -4425,8 +4536,12 @@ t_salvage_handles_a_basename_with_a_space() {
   local name="salvage apply succeeds for a worktree whose basename holds a space"
   local root; root=$(make_repo)
   local wt="$root/repo/.claude/worktrees/has space"
-  git -C "$root/repo" worktree add -q -b claude/spc "$wt" main && git -C "$wt" push -q origin claude/spc \
-    || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  if ! git -C "$root/repo" worktree add -q -b claude/spc "$wt" main \
+     || ! git -C "$wt" push -q origin claude/spc; then
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  fi
   echo draft > "$wt/untracked.txt"
   age_tree "$wt"
   local out; out=$(run_salvage "$root" apply 1)
@@ -4566,8 +4681,13 @@ t_salvage_judges_a_conversion_by_its_bytes() {
   add_wt "$root" eolwt pushed || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
   local wt="$root/repo/.claude/worktrees/eolwt"
   echo '*.sh text eol=lf' > "$wt/.gitattributes"; printf 'echo hi\n' > "$wt/a.sh"
-  git -C "$wt" add .gitattributes a.sh && git -C "$wt" commit -qm eol \
-    && git -C "$wt" push -q origin claude/eolwt || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  if ! git -C "$wt" add .gitattributes a.sh \
+     || ! git -C "$wt" commit -qm eol \
+     || ! git -C "$wt" push -q origin claude/eolwt; then
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  fi
   echo draft > "$wt/untracked.txt"
   age_tree "$wt"
   local out; out=$(run_salvage "$root" dry-run 1)
@@ -4602,8 +4722,12 @@ t_salvage_keeps_a_populated_uninitialised_submodule_directory() {
   local root; root=$(make_repo)
   admin_sub_wt "$root" subsrcwt || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
   local wt="$root/repo/.claude/worktrees/uninit"
-  git -C "$root/repo" worktree add -q -b claude/uninit "$wt" claude/subsrcwt \
-    && git -C "$wt" push -q origin claude/uninit || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  if ! git -C "$root/repo" worktree add -q -b claude/uninit "$wt" claude/subsrcwt \
+     || ! git -C "$wt" push -q origin claude/uninit; then
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  fi
   [ -d "$wt/sub" ] && [ ! -e "$wt/sub/.git" ] || { bad "$name" "FIXTURE: submodule initialised"; rm -rf "$root"; return; }
   echo draft > "$wt/untracked.txt"
   age_tree "$wt"
@@ -4631,10 +4755,14 @@ t_salvage_keeps_an_admin_submodule_with_an_external_checkout() {
   admin_sub_wt "$root" subext || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
   local wt="$root/repo/.claude/worktrees/subext" g
   g=$(git -C "$wt/sub" rev-parse --absolute-git-dir)
-  cp -R "$g" "${g%/sub}/other" && mkdir -p "$root/external/co" \
-    && git --git-dir="${g%/sub}/other" config core.worktree "$root/external/co" \
-    && cp "$wt/sub/f" "$root/external/co/f" \
-    || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  if ! cp -R "$g" "${g%/sub}/other" \
+     || ! mkdir -p "$root/external/co" \
+     || ! git --git-dir="${g%/sub}/other" config core.worktree "$root/external/co" \
+     || ! cp "$wt/sub/f" "$root/external/co/f"; then
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  fi
   # Clean, so nothing but its location can block it.
   [ -z "$(git --git-dir="${g%/sub}/other" --work-tree="$root/external/co" status --porcelain 2>&1)" ] \
     || { bad "$name" "FIXTURE: external checkout is not clean"; rm -rf "$root"; return; }
@@ -4657,8 +4785,13 @@ t_salvage_keeps_a_submodule_tag_only_fetch_head_names() {
   admin_sub_wt "$root" subftag || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
   local wt="$root/repo/.claude/worktrees/subftag" g t
   g=$(git -C "$wt/sub" rev-parse --absolute-git-dir)
-  git -C "$wt/sub" tag -a v-fetched -m "only here" && t=$(git -C "$wt/sub" rev-parse v-fetched) \
-    && git -C "$wt/sub" tag -d v-fetched >/dev/null || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  if ! git -C "$wt/sub" tag -a v-fetched -m "only here" \
+     || ! t=$(git -C "$wt/sub" rev-parse v-fetched) \
+     || ! git -C "$wt/sub" tag -d v-fetched >/dev/null; then
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  fi
   printf '%s\t\ttag '"'"'v-fetched'"'"' of origin\n' "$t" > "$g/FETCH_HEAD"
   echo draft > "$wt/untracked.txt"
   age_tree "$wt"
@@ -4679,9 +4812,13 @@ t_salvage_keeps_a_submodule_checkout_it_cannot_enter() {
   admin_sub_wt "$root" subenter || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
   local wt="$root/repo/.claude/worktrees/subenter" g
   g=$(git -C "$wt/sub" rev-parse --absolute-git-dir)
-  cp -R "$g" "${g%/sub}/other" && mkdir -p "$root/locked/co" \
-    && git --git-dir="${g%/sub}/other" config core.worktree "$root/locked/co" \
-    || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  if ! cp -R "$g" "${g%/sub}/other" \
+     || ! mkdir -p "$root/locked/co" \
+     || ! git --git-dir="${g%/sub}/other" config core.worktree "$root/locked/co"; then
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  fi
   chmod 000 "$root/locked"
   if [ -x "$root/locked" ]; then
     chmod 755 "$root/locked"; bad "$name" "FIXTURE: chmod 000 did not revoke search (root?)"; rm -rf "$root"; return
@@ -4711,7 +4848,12 @@ t_salvage_keeps_a_special_file_without_reading_it() {
   local root; root=$(make_repo)
   add_wt "$root" fifowt pushed || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
   local wt="$root/repo/.claude/worktrees/fifowt"
-  rm -f "$wt/file.txt" && mkfifo "$wt/file.txt" || { bad "$name" "FIXTURE: mkfifo"; rm -rf "$root"; return; }
+  if ! rm -f "$wt/file.txt" \
+     || ! mkfifo "$wt/file.txt"; then
+    bad "$name" "FIXTURE: mkfifo"
+    rm -rf "$root"
+    return
+  fi
   echo draft > "$wt/untracked.txt"
   age_tree "$wt"
   local out; out=$(run_salvage "$root" dry-run 1)
@@ -4729,9 +4871,13 @@ t_salvage_keeps_a_tag_only_the_worktree_fetch_head_names() {
   local root; root=$(make_repo)
   add_wt "$root" wtftag pushed || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
   local wt="$root/repo/.claude/worktrees/wtftag" admin t
-  git -C "$wt" -c user.email=t@t.t -c user.name=t tag -a v-fetched -m "only here" \
-    && t=$(git -C "$wt" rev-parse v-fetched) && git -C "$wt" tag -d v-fetched >/dev/null \
-    || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  if ! git -C "$wt" -c user.email=t@t.t -c user.name=t tag -a v-fetched -m "only here" \
+     || ! t=$(git -C "$wt" rev-parse v-fetched) \
+     || ! git -C "$wt" tag -d v-fetched >/dev/null; then
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  fi
   admin=$(git -C "$wt" rev-parse --absolute-git-dir)
   printf '%s\t\ttag '"'"'v-fetched'"'"' of origin\n' "$t" > "$admin/FETCH_HEAD"
   echo draft > "$wt/untracked.txt"
@@ -4797,12 +4943,16 @@ t_salvage_keeps_a_submodule_tag_only_a_reflog_names() {
   local root; root=$(make_repo)
   admin_sub_wt "$root" subrltag || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
   local wt="$root/repo/.claude/worktrees/subrltag" t
-  git -C "$wt/sub" tag -a v-reflog -m "only here" && t=$(git -C "$wt/sub" rev-parse v-reflog) \
-    && git -C "$wt/sub" update-ref --create-reflog refs/tags/held "$t" \
-    && git -C "$wt/sub" update-ref refs/tags/held HEAD \
-    && git -C "$wt/sub" tag -d v-reflog >/dev/null \
-    && grep -q "^[0-9a-f]* $t " "$(git -C "$wt/sub" rev-parse --absolute-git-dir)/logs/refs/tags/held" \
-    || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  if ! git -C "$wt/sub" tag -a v-reflog -m "only here" \
+     || ! t=$(git -C "$wt/sub" rev-parse v-reflog) \
+     || ! git -C "$wt/sub" update-ref --create-reflog refs/tags/held "$t" \
+     || ! git -C "$wt/sub" update-ref refs/tags/held HEAD \
+     || ! git -C "$wt/sub" tag -d v-reflog >/dev/null \
+     || ! grep -q "^[0-9a-f]* $t " "$(git -C "$wt/sub" rev-parse --absolute-git-dir)/logs/refs/tags/held"; then
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  fi
   echo draft > "$wt/untracked.txt"
   age_tree "$wt"
   local out; out=$(run_salvage "$root" dry-run 1)
@@ -4981,8 +5131,13 @@ t_salvage_keeps_a_symlinked_per_worktree_ref() {
   add_wt "$root" symref pushed || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
   local wt="$root/repo/.claude/worktrees/symref" admin
   admin=$(git -C "$wt" rev-parse --absolute-git-dir)
-  mkdir -p "$admin/refs/worktree" && git -C "$wt" rev-parse HEAD > "$root/ref-target" \
-    && ln -s "$root/ref-target" "$admin/refs/worktree/linked" || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  if ! mkdir -p "$admin/refs/worktree" \
+     || ! git -C "$wt" rev-parse HEAD > "$root/ref-target" \
+     || ! ln -s "$root/ref-target" "$admin/refs/worktree/linked"; then
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  fi
   echo draft > "$wt/untracked.txt"
   age_tree "$wt"
   local out; out=$(run_salvage "$root" dry-run 1)
@@ -5019,14 +5174,27 @@ t_salvage_keeps_resolve_undo_entries_in_a_submodule() {
   local sub="$root/repo/.claude/worktrees/subreuc/sub" wt="$root/repo/.claude/worktrees/subreuc"
   # Both branches are pushed, and the conflict is resolved back to HEAD, so the submodule is
   # clean, fully pushed and at its gitlink: only the resolve-undo data is left to lose.
-  git -C "$sub" checkout -q -b side && echo side > "$sub/f" && git -C "$sub" commit -qam side \
-    && git -C "$sub" checkout -q -b ours main && echo ours > "$sub/f" && git -C "$sub" commit -qam ours \
-    && git -C "$sub" push -q origin side ours && git -C "$sub" fetch -q origin \
-    || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  if ! git -C "$sub" checkout -q -b side \
+     || ! echo side > "$sub/f" \
+     || ! git -C "$sub" commit -qam side \
+     || ! git -C "$sub" checkout -q -b ours main \
+     || ! echo ours > "$sub/f" \
+     || ! git -C "$sub" commit -qam ours \
+     || ! git -C "$sub" push -q origin side ours \
+     || ! git -C "$sub" fetch -q origin; then
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  fi
   git -C "$sub" merge -q side >/dev/null 2>&1
   git -C "$sub" checkout -q HEAD -- f 2>/dev/null; git -C "$sub" add f; git -C "$sub" merge --quit
-  git -C "$wt" add sub && git -C "$wt" commit -qm "sub at ours" && git -C "$wt" push -q origin claude/subreuc \
-    || { bad "$name" "FIXTURE: gitlink"; rm -rf "$root"; return; }
+  if ! git -C "$wt" add sub \
+     || ! git -C "$wt" commit -qm "sub at ours" \
+     || ! git -C "$wt" push -q origin claude/subreuc; then
+    bad "$name" "FIXTURE: gitlink"
+    rm -rf "$root"
+    return
+  fi
   [ -n "$(git -C "$sub" ls-files --resolve-undo)" ] && [ -z "$(git -C "$sub" status --porcelain)" ] \
     || { bad "$name" "FIXTURE: no resolve-undo or not clean"; rm -rf "$root"; return; }
   echo draft > "$wt/untracked.txt"
@@ -5167,11 +5335,17 @@ t_salvage_keeps_a_tag_a_symlinked_submodule_reflog_names() {
   admin_sub_wt "$root" subrlsym || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
   local wt="$root/repo/.claude/worktrees/subrlsym" t g
   g=$(git -C "$wt/sub" rev-parse --absolute-git-dir)
-  git -C "$wt/sub" tag -a v-reflog -m "only here" && t=$(git -C "$wt/sub" rev-parse v-reflog) \
-    && git -C "$wt/sub" update-ref --create-reflog refs/tags/held "$t" \
-    && git -C "$wt/sub" update-ref refs/tags/held HEAD && git -C "$wt/sub" tag -d v-reflog >/dev/null \
-    && mv "$g/logs/refs/tags/held" "$root/held.log" && ln -s "$root/held.log" "$g/logs/refs/tags/held" \
-    || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  if ! git -C "$wt/sub" tag -a v-reflog -m "only here" \
+     || ! t=$(git -C "$wt/sub" rev-parse v-reflog) \
+     || ! git -C "$wt/sub" update-ref --create-reflog refs/tags/held "$t" \
+     || ! git -C "$wt/sub" update-ref refs/tags/held HEAD \
+     || ! git -C "$wt/sub" tag -d v-reflog >/dev/null \
+     || ! mv "$g/logs/refs/tags/held" "$root/held.log" \
+     || ! ln -s "$root/held.log" "$g/logs/refs/tags/held"; then
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  fi
   echo draft > "$wt/untracked.txt"
   age_tree "$wt"
   local out; out=$(run_salvage "$root" dry-run 1)
@@ -5188,9 +5362,15 @@ t_salvage_keeps_a_staged_blob_in_a_checkout_less_submodule_repository() {
   # staged blob no commit references.
   local name="salvage KEEPs a removed submodule repository whose index holds a staged change"
   local root; root=$(make_repo)
-  git init -q -b main "$root/subsrc" && echo one > "$root/subsrc/f" \
-    && git -C "$root/subsrc" add f && git -C "$root/subsrc" -c user.email=t@t.t -c user.name=t commit -qm one \
-    && add_wt "$root" subidx pushed || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  if ! git init -q -b main "$root/subsrc" \
+     || ! echo one > "$root/subsrc/f" \
+     || ! git -C "$root/subsrc" add f \
+     || ! git -C "$root/subsrc" -c user.email=t@t.t -c user.name=t commit -qm one \
+     || ! add_wt "$root" subidx pushed; then
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  fi
   local wt="$root/repo/.claude/worktrees/subidx" g
   git -C "$wt" -c protocol.file.allow=always submodule add -q "$root/subsrc" sub >/dev/null 2>&1 \
     || { bad "$name" "FIXTURE: submodule add"; rm -rf "$root"; return; }
@@ -5571,8 +5751,13 @@ t_submodule_on_a_merged_pr_head() {
     if [ "$case_name" = hidden ]; then
       # HEAD is back on the merged head, but a commit reset away is still in the submodule
       # repository's reflog, and the removal would delete it (#3674 review).
-      git -C "$wt/sub" commit -q --allow-empty -m "local only" && git -C "$wt/sub" reset -q --hard "$sha" \
-        && age_tree "$wt" || { failures="$failures $case_name(FIXTURE)"; rm -rf "$root"; continue; }
+      if ! git -C "$wt/sub" commit -q --allow-empty -m "local only" \
+         || ! git -C "$wt/sub" reset -q --hard "$sha" \
+         || ! age_tree "$wt"; then
+        failures="$failures $case_name(FIXTURE)"
+        rm -rf "$root"
+        continue
+      fi
     fi
     case "$case_name" in
       merged|hidden) rows="closed	2026-09-01T00:00:00Z	$sha" ;;
@@ -5638,9 +5823,15 @@ t_submodule_drift_keeps_local_only_refs() {
   pushed_drift_wt "$root" subside || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
   local wt="$root/repo/.claude/worktrees/subside" base
   base=$(git -C "$wt/sub" rev-parse HEAD)
-  git -C "$wt/sub" checkout -q -b side && git -C "$wt/sub" commit -q --allow-empty -m "local only" \
-    && git -C "$wt/sub" checkout -q --detach "$base" && git -C "$wt/sub" reflog expire --expire=now --all \
-    && age_tree "$wt" || { bad "$name" "FIXTURE: side branch"; rm -rf "$root"; return; }
+  if ! git -C "$wt/sub" checkout -q -b side \
+     || ! git -C "$wt/sub" commit -q --allow-empty -m "local only" \
+     || ! git -C "$wt/sub" checkout -q --detach "$base" \
+     || ! git -C "$wt/sub" reflog expire --expire=now --all \
+     || ! age_tree "$wt"; then
+    bad "$name" "FIXTURE: side branch"
+    rm -rf "$root"
+    return
+  fi
   out=$(run "$root")
   grep -q 'KEEP .*subside .*uncommitted' <<<"$out" && [ -d "$wt" ] || failures="$failures side:[$out]"
   rm -rf "$root"
@@ -5775,14 +5966,21 @@ t_undrifted_submodule_evidence() {
   for case_name in merged released retagged untagged failed; do
     root=$(make_repo); wt="$root/repo/.claude/worktrees/e$case_name"
     if [ "$case_name" = merged ]; then
-      undrifted_sub_wt "$root" "e$case_name" branch \
-        && sha=$(git -C "$wt/sub" rev-parse side) \
-        && git -C "$wt/sub" remote set-url origin https://github.com/devantler-tech/subfix.git \
-        && printf 'closed\t2026-09-01T00:00:00Z\t%s\n' "$sha" > "$root/gh-out" \
-        || { failures="$failures $case_name(FIXTURE)"; rm -rf "$root"; continue; }
+      if ! undrifted_sub_wt "$root" "e$case_name" branch \
+         || ! sha=$(git -C "$wt/sub" rev-parse side) \
+         || ! git -C "$wt/sub" remote set-url origin https://github.com/devantler-tech/subfix.git \
+         || ! printf 'closed\t2026-09-01T00:00:00Z\t%s\n' "$sha" > "$root/gh-out"; then
+        failures="$failures $case_name(FIXTURE)"
+        rm -rf "$root"
+        continue
+      fi
     else
-      released_sub_wt "$root" "e$case_name" && sha=$(git -C "$wt/sub" rev-parse v1.0.0) \
-        || { failures="$failures $case_name(FIXTURE)"; rm -rf "$root"; continue; }
+      if ! released_sub_wt "$root" "e$case_name" \
+         || ! sha=$(git -C "$wt/sub" rev-parse v1.0.0); then
+        failures="$failures $case_name(FIXTURE)"
+        rm -rf "$root"
+        continue
+      fi
       if [ "$case_name" = released ]; then
         released_sub_wt "$root" e2released || { failures="$failures $case_name(FIXTURE2)"; rm -rf "$root"; continue; }
       fi
@@ -5953,23 +6151,42 @@ t_salvage_restores_carried_submodule_work_from_the_manifest() {
   # follows the name, so a restore that looked for <main>/<label's last part> would miss.
   local name="the manifest row alone restores a carried submodule whose name differs from its path, byte for byte"
   local root; root=$(make_repo)
-  git init -q -b main "$root/subsrc" && echo one > "$root/subsrc/f" && git -C "$root/subsrc" add f \
-    && git -C "$root/subsrc" -c user.email=t@t.t -c user.name=t commit -qm one \
-    && git -C "$root/repo" -c protocol.file.allow=always submodule add -q --name foo "$root/subsrc" bar >/dev/null 2>&1 \
-    && git -C "$root/repo" commit -qm "add foo at bar" && git -C "$root/repo" push -q origin main \
-    && add_wt "$root" carryall pushed \
-    || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  if ! git init -q -b main "$root/subsrc" \
+     || ! echo one > "$root/subsrc/f" \
+     || ! git -C "$root/subsrc" add f \
+     || ! git -C "$root/subsrc" -c user.email=t@t.t -c user.name=t commit -qm one \
+     || ! git -C "$root/repo" -c protocol.file.allow=always submodule add -q --name foo "$root/subsrc" bar >/dev/null 2>&1 \
+     || ! git -C "$root/repo" commit -qm "add foo at bar" \
+     || ! git -C "$root/repo" push -q origin main \
+     || ! add_wt "$root" carryall pushed; then
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  fi
   local wt="$root/repo/.claude/worktrees/carryall" out row base label D r="$root/restored" record
-  git -C "$wt" -c protocol.file.allow=always submodule update -q --init >/dev/null 2>&1 \
-    && [ -d "$(git -C "$wt" rev-parse --absolute-git-dir)/modules/foo" ] && [ ! -e "$root/repo/.git/modules/bar" ] \
-    && git -C "$wt/bar" config user.email t@t.t && git -C "$wt/bar" config user.name t \
-    && portfolio_origin "$root" "$wt" bar \
-    && git config --file "$root/repo/.git/modules/foo/config" remote.origin.url "$PORTFOLIO_URL" \
-    || { bad "$name" "FIXTURE: submodule"; rm -rf "$root"; return; }
-  echo two >> "$wt/bar/f" && git -C "$wt/bar" commit -qam "local only" \
-    && printf 'staged\r\n' > "$wt/bar/g" && git -C "$wt/bar" add g && printf 'later\n' > "$wt/bar/g" \
-    && echo dirty >> "$wt/bar/f" && echo draft > "$wt/bar/untracked.txt" && echo parent > "$wt/untracked.txt" \
-    || { bad "$name" "FIXTURE: work"; rm -rf "$root"; return; }
+  if ! git -C "$wt" -c protocol.file.allow=always submodule update -q --init >/dev/null 2>&1 \
+     || ! [ -d "$(git -C "$wt" rev-parse --absolute-git-dir)/modules/foo" ] \
+     || ! [ ! -e "$root/repo/.git/modules/bar" ] \
+     || ! git -C "$wt/bar" config user.email t@t.t \
+     || ! git -C "$wt/bar" config user.name t \
+     || ! portfolio_origin "$root" "$wt" bar \
+     || ! git config --file "$root/repo/.git/modules/foo/config" remote.origin.url "$PORTFOLIO_URL"; then
+    bad "$name" "FIXTURE: submodule"
+    rm -rf "$root"
+    return
+  fi
+  if ! echo two >> "$wt/bar/f" \
+     || ! git -C "$wt/bar" commit -qam "local only" \
+     || ! printf 'staged\r\n' > "$wt/bar/g" \
+     || ! git -C "$wt/bar" add g \
+     || ! printf 'later\n' > "$wt/bar/g" \
+     || ! echo dirty >> "$wt/bar/f" \
+     || ! echo draft > "$wt/bar/untracked.txt" \
+     || ! echo parent > "$wt/untracked.txt"; then
+    bad "$name" "FIXTURE: work"
+    rm -rf "$root"
+    return
+  fi
   cp "$wt/bar/f" "$root/want-f"
   age_tree "$wt"
   out=$(run_salvage "$root" apply 1)
@@ -6006,18 +6223,28 @@ t_salvage_restores_carried_submodule_work_from_the_manifest() {
 keeps_unnameable_submodule() {
   local name=$1 wtname=$2 subname=$3 subpath=$4 reason=$5
   local root; root=$(make_repo)
-  git init -q -b main "$root/subsrc" && echo one > "$root/subsrc/f" && git -C "$root/subsrc" add f \
-    && git -C "$root/subsrc" -c user.email=t@t.t -c user.name=t commit -qm one \
-    && git -C "$root/repo" -c protocol.file.allow=always submodule add -q --name "$subname" "$root/subsrc" "$subpath" >/dev/null 2>&1 \
-    && git -C "$root/repo" commit -qm "add submodule" && git -C "$root/repo" push -q origin main \
-    && add_wt "$root" "$wtname" pushed \
-    || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  if ! git init -q -b main "$root/subsrc" \
+     || ! echo one > "$root/subsrc/f" \
+     || ! git -C "$root/subsrc" add f \
+     || ! git -C "$root/subsrc" -c user.email=t@t.t -c user.name=t commit -qm one \
+     || ! git -C "$root/repo" -c protocol.file.allow=always submodule add -q --name "$subname" "$root/subsrc" "$subpath" >/dev/null 2>&1 \
+     || ! git -C "$root/repo" commit -qm "add submodule" \
+     || ! git -C "$root/repo" push -q origin main \
+     || ! add_wt "$root" "$wtname" pushed; then
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  fi
   local wt="$root/repo/.claude/worktrees/$wtname" d="$root/repo/.git/modules/$subname" out
-  git -C "$wt" -c protocol.file.allow=always submodule update -q --init >/dev/null 2>&1 \
-    && [ -d "$d" ] && portfolio_origin "$root" "$wt" "$subpath" \
-    && git config --file "$d/config" remote.origin.url "$PORTFOLIO_URL" \
-    && echo dirty >> "$wt/$subpath/f" \
-    || { bad "$name" "FIXTURE: submodule"; rm -rf "$root"; return; }
+  if ! git -C "$wt" -c protocol.file.allow=always submodule update -q --init >/dev/null 2>&1 \
+     || ! [ -d "$d" ] \
+     || ! portfolio_origin "$root" "$wt" "$subpath" \
+     || ! git config --file "$d/config" remote.origin.url "$PORTFOLIO_URL" \
+     || ! echo dirty >> "$wt/$subpath/f"; then
+    bad "$name" "FIXTURE: submodule"
+    rm -rf "$root"
+    return
+  fi
   age_tree "$wt"
   out=$(run_salvage "$root" apply 1)
   if grep -Fq "$reason" <<<"$(grep "^KEEP .*$wtname " <<<"$out")" && [ -d "$wt" ] && grep -q dirty "$wt/$subpath/f" \
@@ -6053,9 +6280,14 @@ t_keeps_a_gitlink_that_cannot_be_enumerated() {
   subA=$(git -C "$seed" rev-parse HEAD); git -C "$seed" push -q "$sub" main
   add_wt "$root" barelink pushed || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
   wt="$root/repo/.claude/worktrees/barelink"
-  git clone -q "$sub" "$wt/sub" && git -C "$wt" update-index --add --cacheinfo "160000,$subA,sub" \
-    && git -C "$wt" commit -qm "track sub" && git -C "$wt" push -q origin claude/barelink \
-    || { bad "$name" "FIXTURE: gitlink"; rm -rf "$root"; return; }
+  if ! git clone -q "$sub" "$wt/sub" \
+     || ! git -C "$wt" update-index --add --cacheinfo "160000,$subA,sub" \
+     || ! git -C "$wt" commit -qm "track sub" \
+     || ! git -C "$wt" push -q origin claude/barelink; then
+    bad "$name" "FIXTURE: gitlink"
+    rm -rf "$root"
+    return
+  fi
   age_tree "$wt"
   out=$(run "$root" dry-run)
   printf '[submodule "sub"]\n\tpath = sub\n\turl = %s\n' "$sub" > "$wt/.gitmodules"
@@ -6082,9 +6314,15 @@ t_salvage_preserves_a_staged_gitlink_update() {
   carry_wt "$root" stagedlink || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
   local wt="$root/repo/.claude/worktrees/stagedlink" d="$root/repo/.git/modules/sub" A B out base row
   A=$(git -C "$wt/sub" rev-parse HEAD)
-  echo two >> "$wt/sub/f" && git -C "$wt/sub" commit -qam "staged in the parent" \
-    && B=$(git -C "$wt/sub" rev-parse HEAD) && git -C "$wt" add sub \
-    && git -C "$wt/sub" checkout -q --detach "$A" || { bad "$name" "FIXTURE: work"; rm -rf "$root"; return; }
+  if ! echo two >> "$wt/sub/f" \
+     || ! git -C "$wt/sub" commit -qam "staged in the parent" \
+     || ! B=$(git -C "$wt/sub" rev-parse HEAD) \
+     || ! git -C "$wt" add sub \
+     || ! git -C "$wt/sub" checkout -q --detach "$A"; then
+    bad "$name" "FIXTURE: work"
+    rm -rf "$root"
+    return
+  fi
   row=$(GIT_OPTIONAL_LOCKS=0 git -C "$wt" status --porcelain --ignore-submodules=none)
   if [ "$row" != "MM sub" ] || git --git-dir="$d" cat-file -e "$B" 2>/dev/null; then
     bad "$name" "FIXTURE: status=[$row], or the main checkout already holds B"; rm -rf "$root"; return
@@ -6295,15 +6533,25 @@ t_salvage_keeps_submodule_work_the_main_checkout_only_claims_to_hold() {
   local root; root=$(make_repo)
   carry_wt "$root" hollow || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
   local wt="$root/repo/.claude/worktrees/hollow" d="$root/repo/.git/modules/sub" out c blob obj
-  echo only-here > "$wt/sub/g" && git -C "$wt/sub" add g && git -C "$wt/sub" commit -qm local-only \
-    || { bad "$name" "FIXTURE: commit"; rm -rf "$root"; return; }
+  if ! echo only-here > "$wt/sub/g" \
+     || ! git -C "$wt/sub" add g \
+     || ! git -C "$wt/sub" commit -qm local-only; then
+    bad "$name" "FIXTURE: commit"
+    rm -rf "$root"
+    return
+  fi
   c=$(git -C "$wt/sub" rev-parse HEAD); blob=$(git -C "$wt/sub" rev-parse HEAD:g)
   git --git-dir="$d" -c protocol.file.allow=always fetch -q --no-tags "$(git -C "$wt/sub" rev-parse --absolute-git-dir)" \
       "$c:refs/heads/claims" >/dev/null 2>&1 \
     || { bad "$name" "FIXTURE: fetch"; rm -rf "$root"; return; }
   obj="$d/objects/$(printf '%s' "$blob" | cut -c1-2)/$(printf '%s' "$blob" | cut -c3-)"
-  [ -f "$obj" ] && rm -f "$obj" && ! git --git-dir="$d" cat-file -e "$blob" 2>/dev/null \
-    || { bad "$name" "FIXTURE: the file's object is not loose"; rm -rf "$root"; return; }
+  if ! [ -f "$obj" ] \
+     || ! rm -f "$obj" \
+     || git --git-dir="$d" cat-file -e "$blob" 2>/dev/null; then
+    bad "$name" "FIXTURE: the file's object is not loose"
+    rm -rf "$root"
+    return
+  fi
   age_tree "$wt"
   out=$(run_salvage "$root" apply 1)
   if grep -q "^KEEP .*hollow .*not salvaged: the work of modules/sub is not complete in the main checkout's repository for it" <<<"$out" \
@@ -6383,9 +6631,16 @@ t_salvage_dry_run_of_submodule_work_writes_nothing() {
   carry_wt "$root" subdryrun || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
   local wt="$root/repo/.claude/worktrees/subdryrun" d="$root/repo/.git/modules/sub" g out before after
   g=$(git -C "$wt/sub" rev-parse --absolute-git-dir)
-  echo two >> "$wt/sub/f" && git -C "$wt/sub" commit -qam "local only" && echo staged > "$wt/sub/g" \
-    && git -C "$wt/sub" add g && echo dirty >> "$wt/sub/f" && echo draft > "$wt/sub/untracked.txt" \
-    || { bad "$name" "FIXTURE: work"; rm -rf "$root"; return; }
+  if ! echo two >> "$wt/sub/f" \
+     || ! git -C "$wt/sub" commit -qam "local only" \
+     || ! echo staged > "$wt/sub/g" \
+     || ! git -C "$wt/sub" add g \
+     || ! echo dirty >> "$wt/sub/f" \
+     || ! echo draft > "$wt/sub/untracked.txt"; then
+    bad "$name" "FIXTURE: work"
+    rm -rf "$root"
+    return
+  fi
   age_tree "$wt"
   # Every file of all three repositories, with its size and time: nothing may change.
   # GNU form first: GNU stat reads -f as "file system status" and does not fail on it.
@@ -6494,8 +6749,13 @@ t_salvage_cap_counts_the_commits_a_submodule_carries() {
   carry_wt "$root" subhist || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
   local wt="$root/repo/.claude/worktrees/subhist" d="$root/repo/.git/modules/sub" g kept cap dry applied held
   g=$(git -C "$wt/sub" rev-parse --absolute-git-dir)
-  head -c 1048576 /dev/urandom > "$wt/sub/blob.bin" && git -C "$wt/sub" add blob.bin \
-    && git -C "$wt/sub" commit -qm "a large commit" || { bad "$name" "FIXTURE: commit"; rm -rf "$root"; return; }
+  if ! head -c 1048576 /dev/urandom > "$wt/sub/blob.bin" \
+     || ! git -C "$wt/sub" add blob.bin \
+     || ! git -C "$wt/sub" commit -qm "a large commit"; then
+    bad "$name" "FIXTURE: commit"
+    rm -rf "$root"
+    return
+  fi
   age_tree "$wt"
   kept=$(module_files_kept_kb "$wt"); cap=$((kept + 100))
   if [ "$kept" -gt 800 ]; then bad "$name" "FIXTURE: $kept KB of repository files leaves no room under the blob"; rm -rf "$root"; return; fi
@@ -6584,7 +6844,12 @@ t_repository_only_submodule_work_keeps_its_other_gates() {
   # used since the salvage age, and still a KEEP when there is nowhere to carry it.
   local name="a commit only a submodule's repository holds is still kept without salvage, when fresh, and with nowhere to go"
   local root; root=$(make_repo)
-  repo_only_wt "$root" offcase && repo_only_wt "$root" freshcase || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  if ! repo_only_wt "$root" offcase \
+     || ! repo_only_wt "$root" freshcase; then
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  fi
   local off="$root/repo/.claude/worktrees/offcase" fresh="$root/repo/.claude/worktrees/freshcase" d="$root/repo/.git/modules/sub" g out1 out2 out3
   out1=$(PATH="$root/ghshim:$root/gitshim:$PATH" "$SUT" "$root/repo" "$root/manifest.tsv" apply 24 2>&1)
   g=$(git -C "$fresh/sub" rev-parse --absolute-git-dir)
@@ -6729,8 +6994,12 @@ t_salvage_limits_the_refs_carried_from_one_submodule() {
   local wt="$root/repo/.claude/worktrees/submany" i c tree at50 at51
   tree=$(git -C "$wt/sub" rev-parse 'HEAD^{tree}')
   for i in $(seq 1 50); do
-    c=$(git -C "$wt/sub" commit-tree "$tree" -p HEAD -m "local $i") && git -C "$wt/sub" update-ref "refs/heads/b$i" "$c" \
-      || { bad "$name" "FIXTURE: commit $i"; rm -rf "$root"; return; }
+    if ! c=$(git -C "$wt/sub" commit-tree "$tree" -p HEAD -m "local $i") \
+       || ! git -C "$wt/sub" update-ref "refs/heads/b$i" "$c"; then
+      bad "$name" "FIXTURE: commit $i"
+      rm -rf "$root"
+      return
+    fi
   done
   age_tree "$wt"
   at50=$(run_salvage "$root" dry-run 1)
@@ -6777,7 +7046,12 @@ t_salvage_carries_one_submodule_and_clears_another() {
   # pristine. The pristine one is salvaged exactly as before, with nothing carried.
   local name="salvage carries a submodule's work only where there is some"
   local root; root=$(make_repo)
-  carry_wt "$root" withwork && carry_wt "$root" pristine || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  if ! carry_wt "$root" withwork \
+     || ! carry_wt "$root" pristine; then
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  fi
   local a="$root/repo/.claude/worktrees/withwork" b="$root/repo/.claude/worktrees/pristine" d="$root/repo/.git/modules/sub" out
   echo dirty >> "$a/sub/f"; echo draft > "$b/untracked.txt"
   age_tree "$a" "$b"
