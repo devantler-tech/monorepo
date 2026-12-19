@@ -94,7 +94,7 @@ with tenancy something you scaffold, since not every application needs it.
   1. **Scope.** Every application and infrastructure-configuration repository, from a review of the
      live organization rather than the monorepo's folders (#5063 corrects those): the applications
      KSail, KHoist, the business site, World at Ruin, the wedding app, AS Coaching and Bookkeeper,
-     and the infrastructure configuration aws, unifi, Cloudflare and fleet-gitops. Infrastructure
+     and the infrastructure configuration aws, unifi, Cloudflare and fleetdm. Infrastructure
      repositories scaffold with no stack. KSail and World at Ruin start with large ignore lists and
      shed them over time. The libraries sync the same shared baseline with no tenancy
      (maintainer direction, 2026-11-15): agent-plugins, provider-upjet-unifi, kyverno-policies
@@ -142,6 +142,6 @@ with tenancy something you scaffold, since not every application needs it.
      | World at Ruin                                      | Godot and Go            | own server release         | nothing          |
      | KSail                                              | Go CLI                  | no                         | nothing          |
      | aws                                                | none                    | configuration tenant       | nothing          |
-     | unifi, Cloudflare, fleet-gitops                    | none                    | no                         | nothing          |
+     | unifi, Cloudflare, fleetdm                         | none                    | no                         | nothing          |
      | agent-plugins, kyverno-policies, the skill actions | none                    | no                         | nothing          |
      | provider-upjet-unifi                               | Go (generated provider) | no                         | nothing          |

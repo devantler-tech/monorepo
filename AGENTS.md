@@ -42,7 +42,7 @@ Populate a submodule with `.claude/scripts/submodule-init.sh <path>` — never a
 | UniFi network          | `devantler-tech/unifi`                              | `infrastructure/unifi`                 | `AGENTS.md`  |
 | Healthchecks           | `devantler-tech/healthchecks`                       | `infrastructure/healthchecks`          | `AGENTS.md`  |
 | Anthropic              | `devantler-tech/anthropic`                          | `infrastructure/anthropic`             | `AGENTS.md`  |
-| FleetDM devices        | `devantler-tech/fleet-gitops`                       | `infrastructure/fleet-gitops`          | `AGENTS.md`  |
+| FleetDM devices        | `devantler-tech/fleetdm`                            | `infrastructure/fleetdm`               | `AGENTS.md`  |
 | Cloudflare bootstrap   | `devantler-tech/cloudflare`                         | `infrastructure/cloudflare`            | `AGENTS.md`  |
 | Bookkeeper             | `devantler-tech/bookkeeper`                         | `applications/bookkeeper`              | `AGENTS.md`  |
 | devantler.tech site    | `devantler-tech/business-site`                      | `applications/business-site`           | `AGENTS.md`  |
@@ -89,7 +89,7 @@ data products can use new or existing sources.
 | UniFi home network               | This suite’s SSIDs, VLANs, firewall, devices and VPN        | `devantler-tech/unifi`                 |
 | Healthchecks                     | This suite’s dead-man checks and alerts                     | `devantler-tech/healthchecks`          |
 | Anthropic                        | This suite’s Anthropic Console objects                      | `devantler-tech/anthropic`             |
-| Managed devices (FleetDM)        | Policies, queries and enrolment on our FleetDM devices      | `devantler-tech/fleet-gitops`          |
+| Managed devices (FleetDM)        | Policies, queries and enrolment on our FleetDM devices      | `devantler-tech/fleetdm`               |
 | Cloudflare account resources     | Our pre-Platform DNS, certificates and backup buckets       | `devantler-tech/cloudflare`            |
 | UniFi Crossplane provider        | UniFi provider resources, code generation and bugs          | `devantler-tech/provider-upjet-unifi`  |
 | Umami Crossplane provider        | Umami provider resource support, API changes and bugs       | `devantler-tech/provider-umami`        |
