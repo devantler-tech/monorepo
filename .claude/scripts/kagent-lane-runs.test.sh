@@ -885,6 +885,35 @@ scenario live-empty-report
 live
 expect "an empty report is NOT-PRODUCING" 1 "KAGENT-LANE=NOT-PRODUCING reason=empty-report newest=2026-11-09"
 
+# ── long runs (devantler-tech/platform#7977) ──────────────────────────────────
+# timed_report <file> <started> <ended> — a report with the harness's Started and Ended lines.
+timed_report() { printf '# kagent run\n\n- Started: %s\n- Ended: %s\n- Outcome: completed\n' "$2" "$3" >"$1"; }
+scenario live-long-run
+index report.md report-161500.md transcript-161500.jsonl >"$FAKE/runs_2026-11-09_"
+timed_report "$FAKE/runs_2026-11-09_report.md" 2026-11-09T09:00:00Z 2026-11-09T12:01:00Z
+timed_report "$FAKE/runs_2026-11-09_report-161500.md" 2026-11-09T16:15:00Z 2026-11-09T16:45:00Z
+live
+expect "a run of the newest date past half the deadline is named, and the lane still produces" 0 \
+  "KAGENT-LANE=PRODUCING newest=2026-11-09/161500 age_days=1 transcript=present long_run=2026-11-09 long_run_minutes=181"
+timed_report "$FAKE/runs_2026-11-09_report.md" 2026-11-09T09:00:00Z 2026-11-09T11:00:59Z
+live
+expect "a run of exactly two hours is not a long run" 0 "KAGENT-LANE=PRODUCING newest=2026-11-09/161500"
+absent "a run of exactly two hours is not named" "long_run="
+printf '# kagent run\n\n- Started: 2026-11-09T09:00:00Z\n' >"$FAKE/runs_2026-11-09_report.md"
+live
+absent "a report without an Ended line is skipped, not read as a long run" "long_run="
+printf 'error: the server has asked for the client to provide credentials\n' >"$FAKE/runs_2026-11-09_report.md.err"
+live
+expect "an unreadable report of the newest date is reported, and the lane still produces" 0 \
+  "KAGENT-LANE=PRODUCING newest=2026-11-09/161500 age_days=1 transcript=present long_run=unknown"
+rm "$FAKE/runs_2026-11-09_report.md.err"
+cadence_md '18 runs/day' '4 runs/day' >"$FAKE/AGENTS.md"
+role_store "$FAKE/improver"
+timed_report "$FAKE/improver/runs_2026-11-09_report-161500.md" 2026-11-09T16:15:00Z 2026-11-09T19:30:00Z
+live
+expect "an improver run past half the deadline is named with the improver's fields" 0 \
+  "improver=PRODUCING improver_newest=2026-11-09/161500 improver_age_days=1 improver_transcript=present improver_long_run=2026-11-09/161500 improver_long_run_minutes=195"
+
 scenario live-no-transcript
 index report.md >"$FAKE/runs_2026-11-09_"
 live
