@@ -269,7 +269,8 @@ The reviewed [routing policy](.claude/plugin-consumption/inference-routing.polic
 registry bind task classes and runtimes; **automatic routing is disabled**. Use only included
 subscription inference and approved grant-only kagent API lanes. Keep paid fallback and
 overage disabled. **No Fable-family model may run in a
-scheduled run, child, advisor, fallback, retry or experiment.** Details:
+scheduled run, child, advisor, fallback, retry or experiment.** The kagent Claude lanes are the one
+exception (maintainer, 2026-12-19). Details:
 [spend and inference guide](.claude/guides/spend-and-inference.md#inference-routing).
 
 ## Rules that always apply
