@@ -895,10 +895,13 @@ timed_report "$FAKE/runs_2026-11-09_report-161500.md" 2026-11-09T16:15:00Z 2026-
 live
 expect "a run of the newest date past half the deadline is named, and the lane still produces" 0 \
   "KAGENT-LANE=PRODUCING newest=2026-11-09/161500 age_days=1 transcript=present long_run=2026-11-09 long_run_minutes=181"
-timed_report "$FAKE/runs_2026-11-09_report.md" 2026-11-09T09:00:00Z 2026-11-09T11:00:59Z
+timed_report "$FAKE/runs_2026-11-09_report.md" 2026-11-09T09:00:00Z 2026-11-09T11:00:00Z
 live
 expect "a run of exactly two hours is not a long run" 0 "KAGENT-LANE=PRODUCING newest=2026-11-09/161500"
 absent "a run of exactly two hours is not named" "long_run="
+timed_report "$FAKE/runs_2026-11-09_report.md" 2026-11-09T09:00:00Z 2026-11-09T11:00:01Z
+live
+expect "a run one second past two hours is named" 0 "long_run=2026-11-09 long_run_minutes=120"
 printf '# kagent run\n\n- Started: 2026-11-09T09:00:00Z\n' >"$FAKE/runs_2026-11-09_report.md"
 live
 absent "a report without an Ended line is skipped, not read as a long run" "long_run="

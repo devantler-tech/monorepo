@@ -727,7 +727,7 @@ j_text=""
 # Only the newest date is read: a long run that started on an earlier date is not seen.
 long_run_limit_minutes=120
 long_runs() {
-  local date="$1" id suffix started ended start_epoch end_epoch minutes longest=-1 longest_id=""
+  local date="$1" id suffix started ended start_epoch end_epoch elapsed longest=-1 longest_id=""
   long_run=""
   while IFS= read -r id; do
     [ -n "$id" ] || continue
@@ -742,14 +742,15 @@ long_runs() {
     ended=$(awk '$1 == "-" && $2 == "Ended:" { print $3; exit }' "$tmp/timed-report.md")
     start_epoch=$(jq -nr --arg t "$started" '$t | fromdateiso8601' 2>/dev/null) || continue
     end_epoch=$(jq -nr --arg t "$ended" '$t | fromdateiso8601' 2>/dev/null) || continue
-    minutes=$(((end_epoch - start_epoch) / 60))
-    if [ "$minutes" -gt "$longest" ]; then
-      longest=$minutes
+    elapsed=$((end_epoch - start_epoch))
+    if [ "$elapsed" -gt "$longest" ]; then
+      longest=$elapsed
       longest_id=$id
     fi
   done <<<"$run_ids"
-  if [ "$longest" -gt "$long_run_limit_minutes" ]; then
-    long_run=" long_run=$longest_id long_run_minutes=$longest"
+  # Seconds decide, so a run one second past the limit is named; minutes are only printed.
+  if [ "$longest" -gt $((long_run_limit_minutes * 60)) ]; then
+    long_run=" long_run=$longest_id long_run_minutes=$((longest / 60))"
   fi
 }
 
