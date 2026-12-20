@@ -84,7 +84,7 @@ Primary technical references: [Svelte rendering controls](https://svelte.dev/doc
 [server-only modules](https://svelte.dev/docs/kit/server-only-modules),
 [Astro hydration directives](https://docs.astro.build/en/reference/directives-reference/),
 [Astro actions](https://docs.astro.build/en/guides/actions/),
-[SolidStart v2](https://docs.solidjs.com/solid-start/v2),
+[SolidStart v2 release announcement](https://github.com/solidjs/solid-start/discussions/2281),
 [braces advisory](https://github.com/advisories/GHSA-vfj7-8cjw-p6xm),
 [Qwik resumability](https://qwik.dev/docs/concepts/resumable/),
 [Next server/client components](https://nextjs.org/docs/app/getting-started/server-and-client-components)
