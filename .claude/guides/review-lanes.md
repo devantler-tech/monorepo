@@ -882,8 +882,10 @@ result at the current head — self-promotion is forbidden before that. Request 
     itself, by the trailer rule above, and passes it as `local-review-verdict.sh --author-lane
     <lane>`. A clean round prints `GREEN self@<sha>` only when that lane equals the one the round
     states; one judged without it, one that disagrees, and one whose lanes are missing, unknown
-    or equal is not a round. The reviewing lane stays self-declared, which is the limit of a
-    shared account. The bar is the same as for any round:
+    or equal is not a round. The surveyor's stdin call cannot pass a lane, so the digest reads
+    a cross-lane round as `none`; the run that acts on that pull request judges it with
+    `--head <sha> --author-lane <lane>` before it treats the pull request as waiting for a
+    review. The reviewing lane stays self-declared, which is the limit of a shared account. The bar is the same as for any round:
     correctness, security and the repo's `## Review guidelines`. Findings become threads that the
     authoring lane fixes or refutes, the round stales on the next push, and an external
     contributor's pull request never qualifies.

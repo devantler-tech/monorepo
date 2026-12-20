@@ -21,7 +21,9 @@
 #   --author-lane  the lane that wrote the PR, as the CALLER read it from the PR's own commits
 #            (review-lanes guide, *Cross-lane review*), never from the review body. A
 #            cross-lane round is green only when this is given and equals the round's
-#            `- Author lane:` line. A self-review ignores it.
+#            `- Author lane:` line. A self-review ignores it. The stdin-only mode below
+#            cannot carry it, so there a cross-lane round is `NONE unverified-author-lane`
+#            and the run that acts on the PR judges it in this mode.
 #   Without --head, `--input -` is REQUIRED and stdin is the raw pages of
 #            `gh api graphql --paginate -F number=<n> -f query='query($number:Int!,
 #            $endCursor:String){repository(owner:"<o>",name:"<r>"){pullRequest(number:$number){
@@ -63,7 +65,7 @@
 set -euo pipefail
 
 usage() {
-  sed -n '13,62p' "$0" >&2
+  sed -n '13,64p' "$0" >&2
   exit 2
 }
 
