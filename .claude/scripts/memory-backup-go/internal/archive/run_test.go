@@ -45,7 +45,7 @@ func TestArchiveRefusesUnverifiedBackupResults(t *testing.T) {
 				return nil
 			}}
 			_, err := runWith(opt, ops)
-			if err == nil || !(strings.Contains(err.Error(), "backup verification failed") || strings.Contains(err.Error(), "injected backup failure")) {
+			if err == nil || (!strings.Contains(err.Error(), "backup verification failed") && !strings.Contains(err.Error(), "injected backup failure")) {
 				t.Fatalf("unverified backup accepted: %v", err)
 			}
 			assertBytes(t, opt.Source, original)

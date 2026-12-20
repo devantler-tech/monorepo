@@ -215,7 +215,8 @@ Dependabot PR in the portfolio was parked: nine ksail gomod PRs waited on one is
 - **Ownership stays with the agent** (maintainer direction 2026-11-13: *"You own the code, I do
   not."*). A park never hands work to the maintainer, and no bound or timer in these rules makes
   contacting the maintainer the outcome. A `maintainer-ask` is only for a genuine question of
-  direction you cannot settle on your own, never about what agents can do themselves. It is never a
+  direction you cannot settle on your own, never about what agents can do themselves; a post's
+  share ask (maintainer-channels guide) is the one non-blocking exception. It is never a
   handoff and never a substitute for the work: its default is what you will do if no answer comes,
   and the routes continue meanwhile.
 - **An update ecosystem stalls at its open-PR limit.** When parked PRs bring one configuration
