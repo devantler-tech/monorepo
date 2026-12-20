@@ -894,14 +894,24 @@ timed_report "$FAKE/runs_2026-11-09_report.md" 2026-11-09T09:00:00Z 2026-11-09T1
 timed_report "$FAKE/runs_2026-11-09_report-161500.md" 2026-11-09T16:15:00Z 2026-11-09T16:45:00Z
 live
 expect "a run of the newest date past half the deadline is named, and the lane still produces" 0 \
-  "KAGENT-LANE=PRODUCING newest=2026-11-09/161500 age_days=1 transcript=present long_run=2026-11-09 long_run_minutes=181"
+  "KAGENT-LANE=PRODUCING newest=2026-11-09/161500 age_days=1 transcript=present long_run=2026-11-09 long_run_minutes=181 suggested_deadline_seconds=25200"
 timed_report "$FAKE/runs_2026-11-09_report.md" 2026-11-09T09:00:00Z 2026-11-09T11:00:00Z
 live
 expect "a run of exactly two hours is not a long run" 0 "KAGENT-LANE=PRODUCING newest=2026-11-09/161500"
 absent "a run of exactly two hours is not named" "long_run="
 timed_report "$FAKE/runs_2026-11-09_report.md" 2026-11-09T09:00:00Z 2026-11-09T11:00:01Z
 live
-expect "a run one second past two hours is named" 0 "long_run=2026-11-09 long_run_minutes=120"
+expect "a run one second past two hours needs the next whole hour of headroom" 0 \
+  "long_run=2026-11-09 long_run_minutes=120 suggested_deadline_seconds=18000"
+printf '# kagent run\n\n- Started: 2026-11-09T08:00:00Z\n- Ended: 2026-11-09T11:00:01Z\n- Outcome: failed\n' >"$FAKE/runs_2026-11-09_report.md"
+live
+expect "a failed long run still warns" 0 "long_run=2026-11-09 long_run_minutes=180"
+absent "a failed long run gives no deadline suggestion" "suggested_deadline_seconds="
+timed_report "$FAKE/runs_2026-11-09_report.md" 2026-11-09T02:00:00Z 2026-11-09T14:00:01Z
+live
+expect "headroom beyond the approved one-day limit is reported for investigation" 0 \
+  "long_run=2026-11-09 long_run_minutes=720 deadline_recommendation=outside-policy"
+absent "no numeric deadline exceeds the approved bound" "suggested_deadline_seconds="
 printf '# kagent run\n\n- Started: 2026-11-09T09:00:00Z\n' >"$FAKE/runs_2026-11-09_report.md"
 live
 absent "a report without an Ended line is skipped, not read as a long run" "long_run="
@@ -915,7 +925,7 @@ role_store "$FAKE/improver"
 timed_report "$FAKE/improver/runs_2026-11-09_report-161500.md" 2026-11-09T16:15:00Z 2026-11-09T19:30:00Z
 live
 expect "an improver run past half the deadline is named with the improver's fields" 0 \
-  "improver=PRODUCING improver_newest=2026-11-09/161500 improver_age_days=1 improver_transcript=present improver_long_run=2026-11-09/161500 improver_long_run_minutes=195"
+  "improver=PRODUCING improver_newest=2026-11-09/161500 improver_age_days=1 improver_transcript=present improver_long_run=2026-11-09/161500 improver_long_run_minutes=195 improver_suggested_deadline_seconds=25200"
 
 scenario live-no-transcript
 index report.md >"$FAKE/runs_2026-11-09_"

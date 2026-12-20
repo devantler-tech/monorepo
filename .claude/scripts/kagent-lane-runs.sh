@@ -80,7 +80,10 @@
 #               whether that run left its transcript, and ends a PRODUCING verdict with
 #               `long_run=<selector> long_run_minutes=<N>` when a run of the newest date took over two
 #               hours, half that deadline: raise the deadline before runs reach it. It is
-#               `long_run=unknown` when a report of that date could not be read. The line ends with
+#               `long_run=unknown` when a report of that date could not be read. A completed long
+#               run also gives `suggested_deadline_seconds=<N>` or
+#               `deadline_recommendation=outside-policy` when the required headroom exceeds a day.
+#               The line ends with
 #               the agent-improver store's state judged the same way: `improver=<verdict>` and its
 #               fields prefixed `improver_` (`improver_reason=`, `improver_newest=` ...), or
 #               `improver=NOT-SCHEDULED` while the row's improver cell is `—`. The improver's state
@@ -721,13 +724,14 @@ j_text=""
 # long_runs <date> — sets long_run to ` long_run=<selector> long_run_minutes=<N>` when a run of that
 # date took more than long_run_limit_minutes by its report's `- Started:` and `- Ended:` lines, to
 # ` long_run=unknown` when a report of that date could not be read, and otherwise to nothing. The
-# limit is half of kagent's run deadline, EXECUTION_TIMEOUT (four hours) in the platform's
-# job-schedule-agents.yaml. kagent cancels a run at that deadline, so the warning says to raise it
-# while runs still finish (devantler-tech/platform#7977). A report without both lines is skipped.
+# two-hour warning is half the minimum allowed execution deadline. For completed runs, suggest
+# twice the observed duration rounded up to whole hours within the approved one-day limit.
+# A report without both timing lines is skipped.
 # Only the newest date is read: a long run that started on an earlier date is not seen.
 long_run_limit_minutes=120
 long_runs() {
   local date="$1" id suffix started ended start_epoch end_epoch elapsed longest=-1 longest_id=""
+  local longest_completed=$((long_run_limit_minutes * 60)) recommendation
   long_run=""
   while IFS= read -r id; do
     [ -n "$id" ] || continue
@@ -750,10 +754,22 @@ long_runs() {
       longest=$elapsed
       longest_id=$id
     fi
+    if [ "$elapsed" -gt "$longest_completed" ] &&
+      [ "$(awk '$1 == "-" && $2 == "Outcome:" { print $3; exit }' "$tmp/timed-report.md")" = completed ]; then
+      longest_completed=$elapsed
+    fi
   done <<<"$run_ids"
   # Seconds decide, so a run one second past the limit is named; minutes are only printed.
   if [ "$longest" -gt $((long_run_limit_minutes * 60)) ]; then
     long_run=" long_run=$longest_id long_run_minutes=$((longest / 60))"
+  fi
+  if [ "$longest_completed" -gt $((long_run_limit_minutes * 60)) ]; then
+    recommendation=$(((longest_completed * 2 + 3599) / 3600 * 3600))
+    if [ "$recommendation" -le 86400 ]; then
+      long_run+=" suggested_deadline_seconds=$recommendation"
+    else
+      long_run+=" deadline_recommendation=outside-policy"
+    fi
   fi
 }
 
