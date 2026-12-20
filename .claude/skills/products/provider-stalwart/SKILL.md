@@ -12,8 +12,9 @@ description: Maintenance + advance task menu for devantler-tech/provider-stalwar
 
 A native [Crossplane](https://crossplane.io) provider for [Stalwart](https://stalw.art), written in
 Go because no upstream provider exists. A **shared library** in the portfolio: the `platform`
-cluster consumes it (a `Provider` CR + a provider config), and declares the mail server's settings
-with it in place of a startup apply and a scheduled job (monorepo#5328).
+cluster will consume it (a `Provider` CR + a provider config) and move the mail server's settings
+to `Setting` resources as part of monorepo#5328. Until that lands, a startup apply and a
+scheduled job still set them.
 
 The canonical task menu lives **in the repo itself**: read the **`## Maintenance`** section of
 `libraries/provider-stalwart/AGENTS.md` (on the submodule's latest `main`):
