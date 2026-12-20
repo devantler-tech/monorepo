@@ -22,7 +22,7 @@ var (
 	ErrControl  = errors.New("negative control did not prove multiset refusal")
 )
 
-var heading = regexp.MustCompile("^ {0,3}(#{1,6})(?:[ \\t]+|$)")
+var heading = regexp.MustCompile(`^ {0,3}(#{1,6})(?:[ \t]+|$)`)
 var fence = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})(.*)$")
 var rawHTML = regexp.MustCompile(`(?i)<(?:/?[a-z][a-z0-9-]*(?:[\t >]|$)|!|\?)`)
 var setext = regexp.MustCompile(`^ {0,3}(?:=+|-+)[ \t]*$`)
@@ -192,7 +192,7 @@ func Check(source, keep, moved []byte) error {
 	if on != rn+an {
 		return ErrNonblank
 	}
-	combined := append(retained, archived...)
+	combined := slices.Concat(retained, archived)
 	sort.Strings(original)
 	sort.Strings(combined)
 	if !slices.Equal(original, combined) {
