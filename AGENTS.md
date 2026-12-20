@@ -35,6 +35,7 @@ Populate a submodule with `.claude/scripts/submodule-init.sh <path>` — never a
 | Healthchecks provider  | `devantler-tech/provider-healthchecks`              | `libraries/provider-healthchecks`      | `AGENTS.md`  |
 | Anthropic provider     | `devantler-tech/provider-anthropic`                 | `libraries/provider-anthropic`         | `AGENTS.md`  |
 | Cloudflare provider    | `devantler-tech/provider-cloudflare`                | `libraries/provider-cloudflare`        | `AGENTS.md`  |
+| Stalwart provider      | `devantler-tech/provider-stalwart`                  | `libraries/provider-stalwart`          | `AGENTS.md`  |
 | Kyverno policy library | `devantler-tech/kyverno-policies`                   | `libraries/kyverno-policies`           | `AGENTS.md`  |
 | World at Ruin (game)   | `devantler-tech/world-at-ruin`                      | `applications/world-at-ruin`           | `AGENTS.md`  |
 | Wedding app            | `devantler-tech/wedding-app`                        | `applications/wedding-app`             | `AGENTS.md`  |
@@ -42,7 +43,7 @@ Populate a submodule with `.claude/scripts/submodule-init.sh <path>` — never a
 | UniFi network          | `devantler-tech/unifi`                              | `infrastructure/unifi`                 | `AGENTS.md`  |
 | Healthchecks           | `devantler-tech/healthchecks`                       | `infrastructure/healthchecks`          | `AGENTS.md`  |
 | Anthropic              | `devantler-tech/anthropic`                          | `infrastructure/anthropic`             | `AGENTS.md`  |
-| FleetDM devices        | `devantler-tech/fleet-gitops`                       | `infrastructure/fleet-gitops`          | `AGENTS.md`  |
+| FleetDM devices        | `devantler-tech/fleetdm`                            | `infrastructure/fleetdm`               | `AGENTS.md`  |
 | Cloudflare bootstrap   | `devantler-tech/cloudflare`                         | `infrastructure/cloudflare`            | `AGENTS.md`  |
 | Bookkeeper             | `devantler-tech/bookkeeper`                         | `applications/bookkeeper`              | `AGENTS.md`  |
 | devantler.tech site    | `devantler-tech/business-site`                      | `applications/business-site`           | `AGENTS.md`  |
@@ -66,39 +67,38 @@ table: archived repositories are outside every census. Details, including World 
 ## Stack map
 
 The `needs-stack-mapping` and `allowed-stack-guardrail` skills use this map for conversational
-(vibe-coding) sessions. Unmatched needs go to the default intake repo below.
-The Wedding and AS Coaching rows apply to their existing deployed sites. The Amazon Web
-Services row covers resources managed by the suite's AWS tenant via Crossplane. KHoist
-data products can use new or existing sources.
+sessions. Unmatched needs go to the default intake repo.
+KHoist data products take new or existing sources.
 
-| Building block                   | Good for                                                    | Owning repo                            |
-|----------------------------------|-------------------------------------------------------------|----------------------------------------|
-| devantler.tech website           | Public docs, guides and announcements on devantler.tech     | `devantler-tech/business-site`         |
-| World at Ruin                    | Our game’s world, dungeons, cast, combat, loot, progress    | `devantler-tech/world-at-ruin`         |
-| Wedding app                      | This wedding’s guest pages, RSVPs, schedule and photos      | `devantler-tech/wedding-app`           |
-| AS Coaching site                 | AS Coaching og Vaner’s pages, offers, prices and booking    | `devantler-tech/ascoachingogvaner`     |
-| App hosting platform             | Public app hosting, deploys, dashboards, alerts, backups    | `devantler-tech/platform`              |
-| AWS infrastructure               | Our EKS CI and other tenant-managed AWS resources           | `devantler-tech/aws`                   |
-| KSail                            | Kubernetes cluster and workload creation and operation      | `devantler-tech/ksail`                 |
-| KHoist data products             | Create, compose, publish and explore reusable data products | `devantler-tech/khoist`                |
-| Repo automation                  | Repository checks, releases and automatic chores            | `devantler-tech/.github`               |
-| AI assistant skills              | Skills and behaviours in their owning plugins               | `devantler-tech/agent-plugins`         |
-| AI assistant plugin bundles      | Skill bundles for VS Code, Copilot CLI and Claude Code      | `devantler-tech/agent-plugins`         |
-| Application template             | Go, .NET, SvelteKit or other apps with optional tenancy     | `devantler-tech/application-template`  |
-| Platform template                | Starter template for new Platform repositories              | `devantler-tech/platform-template`     |
-| UniFi home network               | This suite’s SSIDs, VLANs, firewall, devices and VPN        | `devantler-tech/unifi`                 |
-| Healthchecks                     | This suite’s dead-man checks and alerts                     | `devantler-tech/healthchecks`          |
-| Anthropic                        | This suite’s Anthropic Console objects                      | `devantler-tech/anthropic`             |
-| Managed devices (FleetDM)        | Policies, queries and enrolment on our FleetDM devices      | `devantler-tech/fleet-gitops`          |
-| Cloudflare account resources     | Our pre-Platform DNS, certificates and backup buckets       | `devantler-tech/cloudflare`            |
-| UniFi Crossplane provider        | UniFi provider resources, code generation and bugs          | `devantler-tech/provider-upjet-unifi`  |
-| Umami Crossplane provider        | Umami provider resource support, API changes and bugs       | `devantler-tech/provider-umami`        |
-| Healthchecks Crossplane provider | Healthchecks provider resources, API changes and bugs       | `devantler-tech/provider-healthchecks` |
-| Anthropic Crossplane provider    | Anthropic provider API changes and bugs                     | `devantler-tech/provider-anthropic`    |
-| Cloudflare Crossplane provider   | Cloudflare provider resources, API changes and bugs         | `devantler-tech/provider-cloudflare`   |
-| Cluster guardrail policies       | Shared admission and mutation on our clusters               | `devantler-tech/kyverno-policies`      |
-| Supplier invoices                | Send this suite’s supplier invoices to Numina               | `devantler-tech/bookkeeper`            |
-| Mac install packages             | macOS Homebrew packages for the suite’s tools               | `devantler-tech/homebrew-tap`          |
+| Building block                   | Good for                                                 | Owning repo                            |
+|----------------------------------|----------------------------------------------------------|----------------------------------------|
+| devantler.tech website           | Public docs, guides and announcements on devantler.tech  | `devantler-tech/business-site`         |
+| World at Ruin                    | Our game’s world, dungeons, cast, combat, loot, progress | `devantler-tech/world-at-ruin`         |
+| Wedding app                      | This wedding’s guest pages, RSVPs, schedule and photos   | `devantler-tech/wedding-app`           |
+| AS Coaching site                 | AS Coaching og Vaner’s pages, offers, prices and booking | `devantler-tech/ascoachingogvaner`     |
+| App hosting platform             | Public app hosting, deploys, dashboards, alerts, backups | `devantler-tech/platform`              |
+| AWS infrastructure               | Our EKS CI and other tenant-managed AWS resources        | `devantler-tech/aws`                   |
+| KSail                            | Kubernetes cluster and workload creation and operation   | `devantler-tech/ksail`                 |
+| KHoist data products             | Create, compose, publish and explore data products       | `devantler-tech/khoist`                |
+| Repo automation                  | Repository checks, releases and automatic chores         | `devantler-tech/.github`               |
+| AI assistant skills              | Skills and behaviours in their owning plugins            | `devantler-tech/agent-plugins`         |
+| AI assistant plugin bundles      | Skill bundles for VS Code, Copilot CLI and Claude Code   | `devantler-tech/agent-plugins`         |
+| Application template             | Go, .NET, SvelteKit or other apps with optional tenancy  | `devantler-tech/application-template`  |
+| Platform template                | Starter template for new Platform repositories           | `devantler-tech/platform-template`     |
+| UniFi home network               | This suite’s SSIDs, VLANs, firewall, devices and VPN     | `devantler-tech/unifi`                 |
+| Healthchecks                     | This suite’s dead-man checks and alerts                  | `devantler-tech/healthchecks`          |
+| Anthropic                        | This suite’s Anthropic Console objects                   | `devantler-tech/anthropic`             |
+| Managed devices (FleetDM)        | Policies, queries and enrolment on our FleetDM devices   | `devantler-tech/fleetdm`               |
+| Cloudflare account resources     | Our pre-Platform DNS, certificates and backup buckets    | `devantler-tech/cloudflare`            |
+| UniFi Crossplane provider        | UniFi provider resources, code generation and bugs       | `devantler-tech/provider-upjet-unifi`  |
+| Umami Crossplane provider        | Umami provider resource support, API changes and bugs    | `devantler-tech/provider-umami`        |
+| Healthchecks Crossplane provider | Healthchecks provider resources, API changes and bugs    | `devantler-tech/provider-healthchecks` |
+| Anthropic Crossplane provider    | Anthropic provider API changes and bugs                  | `devantler-tech/provider-anthropic`    |
+| Cloudflare Crossplane provider   | Cloudflare provider resources, API changes and bugs      | `devantler-tech/provider-cloudflare`   |
+| Stalwart Crossplane provider     | Stalwart provider resources, API changes and bugs        | `devantler-tech/provider-stalwart`     |
+| Cluster guardrail policies       | Shared admission and mutation on our clusters            | `devantler-tech/kyverno-policies`      |
+| Supplier invoices                | Send this suite’s supplier invoices to Numina            | `devantler-tech/bookkeeper`            |
+| Mac install packages             | macOS Homebrew packages for the suite’s tools            | `devantler-tech/homebrew-tap`          |
 
 **Default intake repo:** `devantler-tech/monorepo`
 
@@ -118,9 +118,10 @@ role behaviour changes in its owning upstream first** (resolve a bundled skill's
   15 points) they end after rung 0 ([pacing](.claude/guides/cadence.md#weekly-pacing-claude-lane)). A run unsure of its entry is not paced.
   Codex engineers pace first too (same guide).
 - **Before acting on a plugin-sourced role**, run `.claude/scripts/plugin-definition-currency.sh
-  --runtime <claude|codex|git-ref>`. On `DRIFT` or `UNKNOWN` (exit `2` is never "current"), follow the
-  reviewed definition at the default branch's gitlink and report it — never halt the run. A Claude
-  `DRIFT` also runs `.claude/scripts/plugin-definition-refresh.sh`.
+  --runtime <claude|codex|git-ref>` with your registered adapter: kagent passes `--runtime claude
+  --installed <mounted plugin>` on either harness. On `DRIFT` or `UNKNOWN` (exit `2` is never
+  "current"), follow the reviewed definition at the default branch's gitlink and report it — never
+  halt the run. A Claude `DRIFT` also runs `.claude/scripts/plugin-definition-refresh.sh`.
 - **Codex runs the portfolio survey inline** and never dispatches a surveyor subagent (monorepo#3057).
 - Run `.claude/scripts/platform-live-health.sh`: `nothing_on_fire` holds only when it exits `0`.
   Run `.claude/scripts/review-lane-health.sh` before requesting any review.
@@ -212,7 +213,7 @@ only from the per-lane bound. Review cadences, trials, full rules and kagent exc
 Three channels reach the maintainer: **(1) a draft PR** for his steering; **(2) the native ask tool**
 with one-click options in interactive sessions; **(3) a public-safe `maintainer-ask` issue in this
 repository, delivered by the daily bot digest or urgent workflow** — last resort, only after trying
-to resolve a genuine blocker. Read replies on asks and open or closed digests every run; record the
+to resolve a genuine blocker (post share asks excepted). Read replies on asks and open or closed digests every run; record the
 answer on the original work and act. Never repeat answered asks. Slack is retired; confidential
 asks require the interactive tool or a separately approved private channel. Reports,
 `@devantler` mentions and push notifications are not channels.
@@ -268,7 +269,8 @@ The reviewed [routing policy](.claude/plugin-consumption/inference-routing.polic
 registry bind task classes and runtimes; **automatic routing is disabled**. Use only included
 subscription inference and approved grant-only kagent API lanes. Keep paid fallback and
 overage disabled. **No Fable-family model may run in a
-scheduled run, child, advisor, fallback, retry or experiment.** Details:
+scheduled run, child, advisor, fallback, retry or experiment.** The kagent Claude lanes are the one
+exception (maintainer, 2026-12-19). Details:
 [spend and inference guide](.claude/guides/spend-and-inference.md#inference-routing).
 
 ## Rules that always apply

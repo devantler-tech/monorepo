@@ -1,3 +1,4 @@
+// Package archive separates selected sections and verifies that the split preserves the source.
 package archive
 
 import (
@@ -14,6 +15,7 @@ import (
 	"github.com/yuin/goldmark/text"
 )
 
+// These errors identify the source-preservation check that failed.
 var (
 	ErrBytes    = errors.New("byte conservation")
 	ErrLines    = errors.New("line conservation")
@@ -22,7 +24,7 @@ var (
 	ErrControl  = errors.New("negative control did not prove multiset refusal")
 )
 
-var heading = regexp.MustCompile("^ {0,3}(#{1,6})(?:[ \\t]+|$)")
+var heading = regexp.MustCompile(`^ {0,3}(#{1,6})(?:[ \t]+|$)`)
 var fence = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})(.*)$")
 var rawHTML = regexp.MustCompile(`(?i)<(?:/?[a-z][a-z0-9-]*(?:[\t >]|$)|!|\?)`)
 var setext = regexp.MustCompile(`^ {0,3}(?:=+|-+)[ \t]*$`)
@@ -179,6 +181,7 @@ func records(data []byte) ([]string, int) {
 	return result, nonblank
 }
 
+// Check verifies that the retained and archived records account for the original source.
 func Check(source, keep, moved []byte) error {
 	if len(source) != len(keep)+len(moved) {
 		return ErrBytes
@@ -192,7 +195,7 @@ func Check(source, keep, moved []byte) error {
 	if on != rn+an {
 		return ErrNonblank
 	}
-	combined := append(retained, archived...)
+	combined := slices.Concat(retained, archived)
 	sort.Strings(original)
 	sort.Strings(combined)
 	if !slices.Equal(original, combined) {

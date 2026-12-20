@@ -1,3 +1,4 @@
+// Command plugin-definition-currency compares the loaded plugin with the consumer's reviewed pin.
 package main
 
 import (
@@ -258,11 +259,11 @@ func (c *check) resolveInstalled() error {
 			return die("jq is required to read the runtime plugin registry")
 		}
 		registry := o.pluginsRoot + "/installed_plugins.json"
-		if f, err := os.Open(registry); err != nil {
+		f, err := os.Open(registry)
+		if err != nil {
 			return die("cannot read the runtime plugin registry: %s", registry)
-		} else {
-			_ = f.Close()
 		}
+		_ = f.Close()
 		// A readable path that is not a file fails as an unparseable registry, as it did for jq. Any
 		// other failed read is UNKNOWN: a partial read is never parsed.
 		if info, statErr := os.Stat(registry); statErr == nil && info.IsDir() {

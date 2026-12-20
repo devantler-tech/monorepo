@@ -358,8 +358,8 @@ func main() {
 		os.Exit(2)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
 	output, err := read(ctx, *endpoint, *dir, *single, *trace)
+	cancel()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "conditional-get: UNKNOWN:", err)
 		os.Exit(2)

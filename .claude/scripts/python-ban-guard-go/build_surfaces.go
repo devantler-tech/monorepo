@@ -1,3 +1,4 @@
+// Command python-ban-guard checks commands declared in build inputs.
 package main
 
 import (
@@ -234,11 +235,12 @@ func (s *scanner) makeRecipes(src string) error {
 				variables[parts[1]] = value
 			}
 			if parts[1] == ".RECIPEPREFIX" {
-				if conditionalDepth > 0 || unsupported || strings.ContainsAny(value, "$\\") {
+				switch {
+				case conditionalDepth > 0 || unsupported || strings.ContainsAny(value, "$\\"):
 					return errors.New("dynamic Make recipe prefix is unsupported")
-				} else if value == "" {
+				case value == "":
 					prefix = '\t'
-				} else {
+				default:
 					prefix = value[0]
 				}
 			}

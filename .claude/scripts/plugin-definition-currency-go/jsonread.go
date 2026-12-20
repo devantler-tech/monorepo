@@ -1,3 +1,4 @@
+// Command plugin-definition-currency decodes and validates runtime and forge records.
 package main
 
 // The Bash implementation read every JSON document with one jq filter. These functions are those

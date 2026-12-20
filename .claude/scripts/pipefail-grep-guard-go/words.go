@@ -1,3 +1,4 @@
+// Command pipefail-grep-guard interprets shell words when classifying command arguments.
 package main
 
 import (
@@ -171,11 +172,11 @@ func unescapeANSIC(s string) string {
 	return b.String()
 }
 
-// digits reads up to max digits of the given base from the front of s, returning the value and
+// digits reads up to limit digits of the given base from the front of s, returning the value and
 // how many characters it consumed.
-func digits(s string, base, max int) (int, int) {
+func digits(s string, base, limit int) (int, int) {
 	v, n := 0, 0
-	for n < max && n < len(s) {
+	for n < limit && n < len(s) {
 		d := strings.IndexByte("0123456789abcdef", lower(s[n]))
 		if d < 0 || d >= base {
 			break
@@ -202,7 +203,7 @@ func isAssignmentWord(v string) bool {
 	}
 	for i := 0; i < eq; i++ {
 		c := v[i]
-		if !(c == '_' || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (i > 0 && c >= '0' && c <= '9')) {
+		if c != '_' && (c < 'A' || c > 'Z') && (c < 'a' || c > 'z') && (i == 0 || c < '0' || c > '9') {
 			return false
 		}
 	}

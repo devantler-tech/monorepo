@@ -388,9 +388,13 @@ func TestLauncherSuite(t *testing.T) {
 	s.expectOut("missing registry explicitly states UNKNOWN", `UNKNOWN`, "--input", prov, "--instances", missingInstances)
 	// Each mutation is the jq expression the shell suite applied, made as an
 	// edit of the same document so its key order is kept.
+	instancesStart := strings.Index(suiteInstances, `"instances":`)
+	if instancesStart < 0 {
+		t.Fatal("registry fixture is missing instances")
+	}
 	for _, m := range []struct{ name, from, to string }{
 		{".version = 2", `"version":1`, `"version":2`},
-		{".instances = {}", suiteInstances[strings.Index(suiteInstances, `"instances":`):], `"instances":{}}` + "\n"},
+		{".instances = {}", suiteInstances[instancesStart:], `"instances":{}}` + "\n"},
 		{`.instances["build-worker"].namespace = "codex"`, `"namespace":"worker"`, `"namespace":"codex"`},
 		{`.instances["build-worker"].authors.rest = ""`, `"rest":"build-worker[bot]"`, `"rest":""`},
 		{`.policyPublisher = "missing"`, `"policyPublisher":"codex-local"`, `"policyPublisher":"missing"`},

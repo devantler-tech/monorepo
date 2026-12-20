@@ -32,6 +32,6 @@ jobs:
     needs: verify-main
     permissions:
       contents: read
-    uses: devantler-tech/.github/.github/workflows/validate-megalinter.yaml@abad97b24ae1ff64da73219f9d0bceb0b3237235 # v26.12.13
+    uses: devantler-tech/.github/.github/workflows/validate-megalinter.yaml@2f5c41c0fa58e7dad9dd008ce16b00f446a1d223 # v26.14.0
     with:
       flavor: cupcake

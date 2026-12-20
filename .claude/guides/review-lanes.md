@@ -40,7 +40,8 @@ green reads as "no review". Rows are in lane-priority order:**
   - **Key to match** Match `commit_id` to the head when the body begins `**Actionable comments posted:`
     — **after stripping any leading HTML comments and the whitespace around them**, since CodeRabbit
     prefixes real bodies, or, when every finding sits outside the diff, the body instead begins with the
-    outside-diff `> [!CAUTION]` block
+    outside-diff `> [!CAUTION]` block, or, in CodeRabbit's findings layout since 2026-12, those leading
+    comments include `<!-- actionable-findings-layout:v1 -->` (monorepo#5360)
 - **Codex** (`chatgpt-codex-connector[bot]`)
   - **Clean/green artifact** Issue comment with `Codex Review: Didn't find any major issues` and
     `**Reviewed commit:** <sha>`
@@ -86,7 +87,9 @@ is precisely why the marker-based sweep missed it. **`Didn't find any major issu
 the green can be newer than the finding, so recency decides nothing here.
 
 **CodeRabbit success is about its review result, not GitHub's approval event:** **a finding-free current-head CodeRabbit review completion is `cr@<sha>` even without `APPROVED`**. Accept either its current-head review object submitted after the latest authenticated request for that head **and positively identified as a review** — its body begins
-`**Actionable comments posted:` **after stripping any leading HTML comments and the whitespace around them**, because **an empty object is a reply container, never a review**, whatever its `commit_id` (a body opening instead with the outside-diff `> [!CAUTION]` block is a review too — see below) — or its substantive auto-generated summary comment
+`**Actionable comments posted:` **after stripping any leading HTML comments and the whitespace around them**, because **an empty object is a reply container, never a review**,
+whatever its `commit_id` (a body opening instead with the outside-diff `> [!CAUTION]` block is a review too, and so is one whose leading comments include `<!-- actionable-findings-layout:v1 -->` — see below)
+— or its substantive auto-generated summary comment
 (`<!-- This is an auto-generated comment: summarize by coderabbit.ai -->`) updated after that request **and carrying a verdict for the head** (see the summary rule below), or its **command-invocation reply comment carrying a verdict** — a body stating `Reviewed pull request #<n> at <sha>` whose `<sha>` is a **prefix of `headRefOid`**, together with
 `I found no actionable issues`, updated after that request. **`@coderabbitai full review` announces its own completion differently, and that form counts too** — a body stating `Full review is complete for <sha>` together with `I found no blocking issues`, whose `<sha>` **must still match `headRefOid`**. It is the same satisfier in CodeRabbit's other
 wording, so it carries the same conjuncts: the completion line alone would accept a completion naming an older head, exactly as a verdict with no `at <sha>` clause would. **Those two wordings are examples, not the definition:** CodeRabbit words the same verdict many other ways, so a reply comment is judged by its structure with the helper below, never by
@@ -114,9 +117,11 @@ abbreviated head (exit 2). The author and freshness binds above stay the caller'
 Judge a CodeRabbit **review object** the same way, by its shape rather than by eye: pipe
 `{head, author, commit_id, body}` into
 [`coderabbit-review-verdict.sh --input -`](../scripts/coderabbit-review-verdict.sh). It applies
-the author and head binds, the empty-container, leading-comment-strip and outside-diff rules below,
-and counts finding sections except `🔇 Additional comments`, printing `GREEN`, `FINDINGS <n>` or
-`NONE <reason>`. The freshness bind and the other pentad surfaces stay the caller's (monorepo#2768).
+the author and head binds, the empty-container, leading-comment-strip, outside-diff and findings-layout
+rules below, and counts finding sections except `🔇 Additional comments`, printing `GREEN`,
+`FINDINGS <n>` or `NONE <reason>`. An identified review it cannot read prints `UNKNOWN <reason>`
+(exit 2), which is never a green: read that object yourself before requesting another review. The
+freshness bind and the other pentad surfaces stay the caller's (monorepo#2768).
 
 Judge a CodeRabbit **reply comment** by structure too: pipe `{head, author, body}` into
 [`coderabbit-comment-verdict.sh --input -`](../scripts/coderabbit-comment-verdict.sh). CodeRabbit
@@ -184,6 +189,25 @@ lane and can qualify the *Local review round* while the Major finding stands —
 the same strip, that exact two-line opening identifies a review too; any other `CAUTION` text does
 not. The shape always carries a finding, so on its own it can only turn `none` into
 `cr-findings@<sha>`, never into a green.
+
+🔴 **Since about 2026-12-06 CodeRabbit posts findings in a layout with no count marker at all.** Its
+leading comments include `<!-- actionable-findings-layout:v1 -->`, and the opening has changed three
+times: `## Actionable comments` with collapsed severity groups, then
+`**N actionable comments inline**` with `### Outside the diff (N)`, then `## Review comments` with
+`#### Inline Comments` and `#### Architecture Findings`. Every finding still carries its own marker:
+`<!-- actionable-inline:<hash> -->`, `<!-- actionable-architecture-row:start -->`, or
+`<!-- cr-comment:v1:<id> -->` outside `Additional comments` (the same marker inside it is
+informational). An architecture finding has no inline thread, so a thread sweep misses it. Matching
+only the count marker read every one of 26 such reviews across seven repositories as
+`NONE not-a-review` (monorepo#5360, measured 2026-12-16), so runs waited for or re-requested a review
+that had already arrived instead of fixing its findings. So the layout comment identifies a review
+and `coderabbit-review-verdict.sh` counts those markers. A finding-free run posts no review object in
+this layout, and its green is the summary comment, so a layout object with no countable finding, or
+any other layout version or spelling, is `UNKNOWN`, never a green, and is read by hand. That holds
+even when the object says the review did not run, because a finding whose marker went uncounted
+would otherwise be discarded. The summary of a findings run carries no
+`recent_review` block, so the summary helper prints `NONE no-recent-review` for it. That does not
+mean no review ran: judge the review object.
 
 🔴 **The empty-container half is not pedantry — it is the dominant shape, and it has reached `main`.**
 Measured over the 60 most recently merged monorepo PRs (2026-08-07): of the CodeRabbit review objects
@@ -437,7 +461,8 @@ result at the current head — self-promotion is forbidden before that. Request 
   posts no Codex request. For it, Codex counts as not delivering for the *Local review round*: give
   the requesting identity as its evidence, so it needs no request and no `codex:no-gate` record. Its
   own local round does not satisfy the gate either (`local-review-verdict.sh` accepts a `devantler`
-  round only), so its PR waits for a host lane. An App's Codex request marker or `codex:no-gate`
+  round only), so its PR waits for a host lane or a *cross-lane review* (*Local review round*). An
+  App's Codex request marker or `codex:no-gate`
   record is never a live request or a completed Codex step at that head: a host lane requests Codex
   there as the walk prescribes, and that request is how an App's PR reaches Codex.
 
@@ -624,7 +649,8 @@ result at the current head — self-promotion is forbidden before that. Request 
 - **Host lanes request the in-cluster lane's oldest waiting draft first** (maintainer answer on
   monorepo#5389, 2026-12-13). The kagent lane opens its PRs as a GitHub App, and no provider answers a
   review request an App posts (monorepo#5384, monorepo#5359, *Use CodeRabbit only where it is free*),
-  so its drafts reach a reviewer only through a host lane. Before a host Engineer run requests a
+  so its drafts reach a provider only through a host lane; a cross-lane review (*Local review
+  round*) is the fallback when no provider delivers. Before a host Engineer run requests a
   review of its own PRs, it requests Codex for the oldest open `kagent/*` draft, by creation, that
   waits only for a review: green CI at its current head, no merge conflict, no open finding, and no
   current-head green or live request. It is one request, never a batch (below), and the walk, the lock
@@ -840,6 +866,31 @@ result at the current head — self-promotion is forbidden before that. Request 
     real current-head green from CodeRabbit, Codex or Cursor Bugbot. While every lane is down it is
     **parked on a named blocker** — that is a terminal state under *You own EVERY pull request in the
     portfolio*, and the correct one here.
+  - **Cross-lane review: one kagent model lane may review a draft a different kagent model lane
+    wrote** (maintainer decision 2026-12-20, monorepo#5418). An in-cluster kagent run may post the
+    local round on an open `kagent/*` pull request when all three provider lanes are unavailable
+    for it at its current head, the same precondition as any local round. It may do so only when
+    no non-merge commit on the pull request was written by its own model provider: a commit with
+    a `Co-Authored-By: Claude …` trailer is the Claude lane's, and a kagent commit without one is
+    the OpenAI lane's. A run that cannot tell does not review, and a lane never reviews its own
+    work. Build the payload with
+    `local-review-payload.sh … --cross-lane <author> <reviewer>` (each lane is `claude` or
+    `openai`), which writes a `## Cross-lane review (fallback` heading and both lanes. Post it as
+    `devantler` through the cluster's identity route, with
+    `POST /repos/devantler-tech/<repo>/pulls/<n>/reviews` on the github-upstream origin; the
+    route refuses any other review shape, including `APPROVE`. Every kagent lane posts as the
+    same account, so the lane lines are the reviewing run's word and not evidence on their own:
+    the run that judges the round reads the authoring lane from the pull request's commits
+    itself, by the trailer rule above, and passes it as `local-review-verdict.sh --author-lane
+    <lane>`. A clean round prints `GREEN self@<sha>` only when that lane equals the one the round
+    states; one judged without it, one that disagrees, and one whose lanes are missing, unknown
+    or equal is not a round. The surveyor's stdin call cannot pass a lane, so the digest reads
+    a cross-lane round as `none`; the run that acts on that pull request judges it with
+    `--head <sha> --author-lane <lane>` before it treats the pull request as waiting for a
+    review. The reviewing lane stays self-declared, which is the limit of a shared account. The bar is the same as for any round:
+    correctness, security and the repo's `## Review guidelines`. Findings become threads that the
+    authoring lane fixes or refutes, the round stales on the next push, and an external
+    contributor's pull request never qualifies.
   - **Never** self-review to bypass a lane that is merely slow, never let a self-review substitute for
     the other hygiene surfaces (CI, threads, non-thread findings, and conflicts), and never go easy on
     a diff because clearing it would finish the PR.
