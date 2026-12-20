@@ -51,19 +51,19 @@ MIN_ALLOWED_DAYS=7
 log() { printf 'codex-transcript-retention: %s\n' "$*"; }
 
 case "$MODE" in
-  dry-run | apply) ;;
-  *)
-    log "mode must be dry-run or apply, got ${MODE}" >&2
-    exit 2
-    ;;
+dry-run | apply) ;;
+*)
+  log "mode must be dry-run or apply, got ${MODE}" >&2
+  exit 2
+  ;;
 esac
 # Bound the digits before arithmetic: a leading zero would be read as octal and a long value
 # would wrap. `10#` forces base ten.
 case "$MIN_AGE_DAYS" in
-  '' | *[!0-9]*)
-    log 'min_age_days must be a whole number of days' >&2
-    exit 2
-    ;;
+'' | *[!0-9]*)
+  log 'min_age_days must be a whole number of days' >&2
+  exit 2
+  ;;
 esac
 if [ "${#MIN_AGE_DAYS}" -gt 5 ]; then
   log "min_age_days is out of range: ${MIN_AGE_DAYS}" >&2
@@ -76,7 +76,10 @@ if [ "$MIN_AGE_DAYS" -lt "$MIN_ALLOWED_DAYS" ]; then
 fi
 MIN_AGE_MINUTES=$((MIN_AGE_DAYS * 1440))
 
-work=$(mktemp -d) || { log 'UNKNOWN: cannot create a work directory' >&2; exit 2; }
+work=$(mktemp -d) || {
+  log 'UNKNOWN: cannot create a work directory' >&2
+  exit 2
+}
 retention_finished=0
 # bash 3.2 can report a set -u abort as exit 0 once an EXIT trap runs, so require completion.
 # Every deliberate early exit is a 2 that logged its own reason; any other unfinished exit is
@@ -103,7 +106,10 @@ else
   log 'UNKNOWN: no Codex home is set (CODEX_TRANSCRIPT_RETENTION_HOME, CODEX_HOME or HOME)'
   exit 2
 fi
-ME=$(id -u) || { log 'UNKNOWN: cannot read the current user id' >&2; exit 2; }
+ME=$(id -u) || {
+  log 'UNKNOWN: cannot read the current user id' >&2
+  exit 2
+}
 
 # "Absent" is believed only when the parent directory can be searched: below one that cannot,
 # -e and -L read false for a home that exists, and nothing would have been examined.
@@ -129,19 +135,32 @@ CODEX_HOME_DIR=$(cd -P -- "$CODEX_HOME_DIR" && pwd -P) || {
 }
 
 BATCH=${CODEX_TRANSCRIPT_RETENTION_BATCH:-200}
-case "$BATCH" in '' | *[!0-9]* | 0*) log 'UNKNOWN: CODEX_TRANSCRIPT_RETENTION_BATCH must be a positive whole number'; exit 2 ;; esac
+case "$BATCH" in '' | *[!0-9]* | 0*)
+  log 'UNKNOWN: CODEX_TRANSCRIPT_RETENTION_BATCH must be a positive whole number'
+  exit 2
+  ;;
+esac
 
 # resolve_lsof prints a usable lsof: the override, then PATH, then the places it lives on
 # macOS and Linux, so a scheduled run with a short PATH does not turn this into a no-op.
 resolve_lsof() {
   local candidate
   if [ -n "${CODEX_TRANSCRIPT_RETENTION_LSOF:-}" ]; then
-    [ -x "$CODEX_TRANSCRIPT_RETENTION_LSOF" ] && { printf '%s' "$CODEX_TRANSCRIPT_RETENTION_LSOF"; return 0; }
+    [ -x "$CODEX_TRANSCRIPT_RETENTION_LSOF" ] && {
+      printf '%s' "$CODEX_TRANSCRIPT_RETENTION_LSOF"
+      return 0
+    }
     return 1
   fi
-  candidate=$(command -v lsof 2>/dev/null) && [ -x "$candidate" ] && { printf '%s' "$candidate"; return 0; }
+  candidate=$(command -v lsof 2>/dev/null) && [ -x "$candidate" ] && {
+    printf '%s' "$candidate"
+    return 0
+  }
   for candidate in /usr/sbin/lsof /usr/bin/lsof /bin/lsof; do
-    [ -x "$candidate" ] && { printf '%s' "$candidate"; return 0; }
+    [ -x "$candidate" ] && {
+      printf '%s' "$candidate"
+      return 0
+    }
   done
   return 1
 }
@@ -153,10 +172,10 @@ resolve_lsof() {
 open_snapshot() {
   local rc
   [ -n "$LSOF" ] || return 1
-  "$LSOF" -n -F n > "$1.raw" 2>/dev/null
+  "$LSOF" -n -F n >"$1.raw" 2>/dev/null
   rc=$?
   [ "$rc" -eq 0 ] && [ -s "$1.raw" ] || return 1
-  sed -n 's/^n//p' "$1.raw" | LC_ALL=C sort -u > "$1" || return 1
+  sed -n 's/^n//p' "$1.raw" | LC_ALL=C sort -u >"$1" || return 1
   [ -s "$1" ]
 }
 
@@ -165,23 +184,23 @@ open_snapshot() {
 # checked: a list cut short (a full disk is exactly when this runs) must never be acted on.
 list_old() {
   find "$1" -type f -user "$ME" \( -name 'rollout-*.jsonl' -o -name 'rollout-*.jsonl.zst' \) \
-    -mmin +"$MIN_AGE_MINUTES" -print0 > "$2.nul" 2>/dev/null || return 1
-  tr '\0\n' '\n\001' < "$2.nul" > "$2.raw" || return 1
-  awk 'index($0, "\001") > 0 { n++ } END { print n + 0 }' "$2.raw" > "$2.odd" || return 1
-  awk 'index($0, "\001") == 0' "$2.raw" | LC_ALL=C sort -u > "$2" || return 1
+    -mmin +"$MIN_AGE_MINUTES" -print0 >"$2.nul" 2>/dev/null || return 1
+  tr '\0\n' '\n\001' <"$2.nul" >"$2.raw" || return 1
+  awk 'index($0, "\001") > 0 { n++ } END { print n + 0 }' "$2.raw" >"$2.odd" || return 1
+  awk 'index($0, "\001") == 0' "$2.raw" | LC_ALL=C sort -u >"$2" || return 1
   return 0
 }
 
 # still_old <list> <out> writes the files of <list> that are still past the age line now and
 # still owned by the current user: a file handed to another user since the first read is kept.
 still_old() {
-  : > "$2" || return 1
+  : >"$2" || return 1
   [ -s "$1" ] || return 0
   # shellcheck disable=SC2016 # The program is for the inner sh, which expands it.
-  tr '\n' '\0' < "$1" |
+  tr '\n' '\0' <"$1" |
     xargs -0 sh -c 'm=$0; u=$1; shift; find "$@" -prune -type f -user "$u" -mmin +"$m" -print' \
       "$MIN_AGE_MINUTES" "$ME" 2>/dev/null |
-    LC_ALL=C sort -u > "$2"
+    LC_ALL=C sort -u >"$2"
 }
 
 # drop_open <list> <open> <out> writes the paths of <list> that <open> does not name. Both
@@ -192,14 +211,16 @@ still_old() {
 drop_open() {
   LC_ALL=C awk -v open="$2" '
     FILENAME == open { held[tolower($0)] = 1; next }
-    !(tolower($0) in held)' "$2" "$1" > "$3"
+    !(tolower($0) in held)' "$2" "$1" >"$3"
 }
 
 # dir_id <path> prints the device and inode a path resolves to, or fails.
 dir_id() {
   local id
-  if [ "$(uname -s)" = Darwin ]; then id=$(stat -f '%d:%i' -- "$1" 2>/dev/null) || return 1
-  else id=$(stat -c '%d:%i' -- "$1" 2>/dev/null) || return 1
+  if [ "$(uname -s)" = Darwin ]; then
+    id=$(stat -f '%d:%i' -- "$1" 2>/dev/null) || return 1
+  else
+    id=$(stat -c '%d:%i' -- "$1" 2>/dev/null) || return 1
   fi
   case "$id" in '' | *[!0-9:]* | :* | *:) return 1 ;; esac
   printf '%s' "$id"
@@ -208,8 +229,10 @@ dir_id() {
 # file_size <path> prints one file's size in bytes, or fails when it cannot be read.
 file_size() {
   local s
-  if [ "$(uname -s)" = Darwin ]; then s=$(stat -f %z -- "$1" 2>/dev/null) || return 1
-  else s=$(stat -c %s -- "$1" 2>/dev/null) || return 1
+  if [ "$(uname -s)" = Darwin ]; then
+    s=$(stat -f %z -- "$1" 2>/dev/null) || return 1
+  else
+    s=$(stat -c %s -- "$1" 2>/dev/null) || return 1
   fi
   case "$s" in '' | *[!0-9]*) return 1 ;; esac
   printf '%s' "$s"
@@ -220,12 +243,15 @@ file_size() {
 # failed read would otherwise report a reclaimed size nobody measured.
 total_bytes() {
   local n sizes
-  if [ ! -s "$1" ]; then printf '0'; return 0; fi
+  if [ ! -s "$1" ]; then
+    printf '0'
+    return 0
+  fi
   n=$(count "$1") || return 1
   if [ "$(uname -s)" = Darwin ]; then
-    sizes=$(tr '\n' '\0' < "$1" | xargs -0 stat -f %z -- 2>/dev/null) || return 1
+    sizes=$(tr '\n' '\0' <"$1" | xargs -0 stat -f %z -- 2>/dev/null) || return 1
   else
-    sizes=$(tr '\n' '\0' < "$1" | xargs -0 stat -c %s -- 2>/dev/null) || return 1
+    sizes=$(tr '\n' '\0' <"$1" | xargs -0 stat -c %s -- 2>/dev/null) || return 1
   fi
   printf '%s\n' "$sizes" | awk -v want="$n" '
     $0 !~ /^[0-9]+$/ { bad = 1 }
@@ -242,7 +268,7 @@ count() {
     printf '0'
     return 0
   fi
-  lines=$(wc -l < "$1") || return 1
+  lines=$(wc -l <"$1") || return 1
   lines=$(printf '%s' "$lines" | tr -d ' ') || return 1
   case "$lines" in '' | *[!0-9]*) return 1 ;; esac
   printf '%s' "$lines"
@@ -391,7 +417,7 @@ for name in sessions archived_sessions; do
       else
         failed=$((failed + 1))
       fi
-    done < "$batch.doomed"
+    done <"$batch.doomed"
     if [ "$seen" -ne "$d" ]; then
       log "UNKNOWN: the removal list under ${root} was read for ${seen} of ${d} path(s); the rest of it is kept"
       unknown=$((unknown + 1))
