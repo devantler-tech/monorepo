@@ -1,3 +1,4 @@
+// Command unsigned-commit-report encodes commit evidence as tab-separated fields.
 package main
 
 import (

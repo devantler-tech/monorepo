@@ -1,3 +1,4 @@
+// Command portal-view applies the capture tab's read-only request policy.
 package main
 
 import (

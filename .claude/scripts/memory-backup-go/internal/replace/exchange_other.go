@@ -1,5 +1,6 @@
 //go:build !linux && !darwin
 
+// Package replace rejects atomic exchanges on platforms without a supported implementation.
 package replace
 
 import "errors"
