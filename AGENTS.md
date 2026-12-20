@@ -185,15 +185,14 @@ top-down every run and **keep going while actionable work remains** — the floo
 shipped artifact, never a ceiling. **Finish before you start**: drive in-flight PRs to a terminal
 state before opening new ones. Never time anything off "the next tick": the Claude scheduler drops
 overlapping dispatches. Autonomous real-cluster trials run at most once/day.
-Draft intake is capped:
+Draft caps apply to all writers, including interactive Codex goals.
 
-- **Per run** — Open at most **5** new own drafts.
-- **Per lane** — While your own lane holds **more than 20** open drafts, open **no** new ones — spend the whole run finishing.
+- **Per run** — Open at most **5** new drafts.
+- **Per lane** — With **more than 20** open drafts, finish existing work and open **no** new ones.
 
-Check the per-lane bound with `.claude/scripts/lane-draft-count.sh --lane <namespace>` (exit `2` is
-UNKNOWN: not permitted). Hotfixes and filing issues are exempt; an unblocker of parked work
-only from the per-lane bound. Review cadences, trials, full rules and kagent exceptions:
-[cadence guide](.claude/guides/cadence.md).
+Check `.claude/scripts/lane-draft-count.sh --lane <namespace>`. UNKNOWN (exit `2`) denies ordinary intake.
+Use `.claude/scripts/open-codex-draft.sh` for ordinary Codex drafts.
+See the [cadence guide](.claude/guides/cadence.md) for exceptions, reviews and trials.
 
 ### Durable memory — your native memory + the run report
 

@@ -17,7 +17,12 @@
   [`squash-closing-keywords.sh`](../scripts/squash-closing-keywords.sh) fails a PR whose commits would
   close an issue its body only marks `Part of`, and its remedy moves the keyword to the body, never a
   rewrite of the branch's history.
-- Open code/manifest PRs as **drafts** (`gh pr create --draft`).
+- Open code/manifest PRs as **drafts**. Codex writers open ordinary drafts from the monorepo
+  worktree with `.claude/scripts/open-codex-draft.sh devantler-tech/REPO BASE codex/HEAD TITLE BODY_FILE`.
+  Pass the prepared, signed branch and body file after the usual claim and validation checks.
+  The command keeps a fresh lane count and the draft write under one lock across linked
+  monorepo worktrees. On `OVER` or `UNKNOWN`, continue finishing existing PRs.
+  Use the documented [hotfix and parked-work exceptions](cadence.md) when they apply.
 - **Repositories are created only through Crossplane manifests** in `devantler-tech/.github`
   (`deploy/repositories/<name>.yaml`), never with `gh repo create`, and a product is retired by
   archiving it there, not by deleting it (maintainer direction 2026-10-17). The shared token keeps the
