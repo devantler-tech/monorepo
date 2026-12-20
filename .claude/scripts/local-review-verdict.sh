@@ -11,13 +11,17 @@
 #   review at the head" is not evidence either. This helper applies the whole shape test.
 #
 # USAGE
-#   local-review-verdict.sh --head <40-hex-sha> [--input <file>|-]
+#   local-review-verdict.sh --head <40-hex-sha> [--input <file>|-] [--author-lane <claude|openai>]
 #
 #   --head   the FULL 40-character headRefOid (abbreviations are refused).
 #   --input  the PR's review objects as returned by `gh api repos/<o>/<r>/pulls/<n>/reviews
 #            --paginate` (default: stdin). Several concatenated pages are accepted. The caller
 #            still owns the PR-class bind: a local round never qualifies on an EXTERNAL
 #            contributor's PR, and this helper does not see who authored the PR.
+#   --author-lane  the lane that wrote the PR, as the CALLER read it from the PR's own commits
+#            (review-lanes guide, *Cross-lane review*), never from the review body. A
+#            cross-lane round is green only when this is given and equals the round's
+#            `- Author lane:` line. A self-review ignores it.
 #   Without --head, `--input -` is REQUIRED and stdin is the raw pages of
 #            `gh api graphql --paginate -F number=<n> -f query='query($number:Int!,
 #            $endCursor:String){repository(owner:"<o>",name:"<r>"){pullRequest(number:$number){
@@ -35,7 +39,8 @@
 #                       findings with no P0/P1 breakdown); nits alone are GREEN
 #   NONE <reason>       no qualifying round at this head; <reason> is one of
 #                       no-self-review, no-disclosure, reviewed-commit-mismatch,
-#                       missing-lane:<lane>, same-lane, no-verdict
+#                       missing-lane:<lane>, same-lane, unverified-author-lane,
+#                       author-lane-mismatch, no-verdict
 #
 #   A self-review is a review object authored by `devantler` whose commit_id equals --head and
 #   whose body carries a `## Self-review (fallback` heading. It qualifies only when its body
@@ -46,7 +51,10 @@
 #   `## Cross-lane review (fallback` heading instead and is judged on the same terms, plus: it
 #   has exactly one `- Author lane:` line and one `- Reviewer lane:` line, each naming `claude`
 #   or `openai` (else `missing-lane:Author-lane` or `missing-lane:Reviewer-lane`), and the two
-#   differ (else `same-lane`). A green one prints the same `GREEN self@<head>`.
+#   differ (else `same-lane`). The lane lines are the reviewing run's own statement, and every
+#   kagent lane posts as the same account, so they are not evidence on their own: the caller
+#   must pass --author-lane (else `unverified-author-lane`) and it must equal the round's
+#   author lane (else `author-lane-mismatch`). A green one prints the same `GREEN self@<head>`.
 #
 # EXIT CODES
 #   0  GREEN
@@ -55,12 +63,13 @@
 set -euo pipefail
 
 usage() {
-  sed -n '13,54p' "$0" >&2
+  sed -n '13,62p' "$0" >&2
   exit 2
 }
 
 head=""
 input="-"
+caller_author_lane=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
   --head)
@@ -71,6 +80,11 @@ while [ "$#" -gt 0 ]; do
   --input)
     [ "$#" -ge 2 ] || usage
     input="$2"
+    shift 2
+    ;;
+  --author-lane)
+    [ "$#" -ge 2 ] || usage
+    case "$2" in claude | openai) caller_author_lane="$2" ;; *) usage ;; esac
     shift 2
     ;;
   -h | --help) usage ;;
@@ -187,6 +201,11 @@ if grep -Eq '^##[[:space:]]+Cross-lane review \(fallback' <<<"$body"; then
     case "$role" in Author) author_lane="$value" ;; *) reviewer_lane="$value" ;; esac
   done
   [ "$author_lane" != "$reviewer_lane" ] || verdict "NONE same-lane"
+  # Both lines are the reviewing run's word, posted from an account every lane shares. The caller
+  # reads the authoring lane from the PR's commits and passes it; a round that disagrees with
+  # that, or a caller that did not look, is not a verified cross-lane round.
+  [ -n "$caller_author_lane" ] || verdict "NONE unverified-author-lane"
+  [ "$author_lane" = "$caller_author_lane" ] || verdict "NONE author-lane-mismatch"
 fi
 
 # Only P0/P1 findings block (nits do not), so `Verdict: N findings (P0: a, P1: b)` is judged on

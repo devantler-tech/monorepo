@@ -46,11 +46,13 @@ trap on_exit EXIT
 failures=0
 checks=0
 
+# The lane the caller read from the PR's commits; set, expect passes it as --author-lane.
+author_lane=""
 expect() { # expect <name> <want-rc> <want-line> <head> <input-file>
   local name="$1" want_rc="$2" want="$3" head="$4" input="$5" got rc
   checks=$((checks + 1))
   set +e
-  got="$(bash "${tool}" --head "${head}" --input "${input}" 2>"${tmp}/stderr")"
+  got="$(bash "${tool}" --head "${head}" --input "${input}" ${author_lane:+--author-lane "${author_lane}"} 2>"${tmp}/stderr")"
   rc=$?
   set -e
   if [ "${rc}" != "${want_rc}" ] || [ "${got}" != "${want}" ]; then
@@ -192,6 +194,12 @@ expect "clean round minus the fallback heading" 1 "NONE no-self-review" "${green
 cross='sub("(?m)^## Self-review \\(fallback"; "## Cross-lane review (fallback")
   | sub("(?m)^(?<c>- \\*\\*CodeRabbit\\*\\*)"; "- Author lane: openai\n- Reviewer lane: claude\n\(.c)")'
 edit_green "${cross}" "${tmp}/cross.json"
+# The lane lines are the reviewing run's word, so a round is green only when the caller's own
+# reading of the PR's commits agrees with the author lane it states.
+expect "cross-lane round, caller did not verify the author lane" 1 "NONE unverified-author-lane" "${green_head}" "${tmp}/cross.json"
+author_lane=claude
+expect "cross-lane round, caller read a different author lane" 1 "NONE author-lane-mismatch" "${green_head}" "${tmp}/cross.json"
+author_lane=openai
 expect "cross-lane round at its head" 0 "GREEN self@${green_head}" "${green_head}" "${tmp}/cross.json"
 expect "cross-lane round, stale head" 1 "NONE no-self-review" "${other_head}" "${tmp}/cross.json"
 checks=$((checks + 1))
@@ -203,7 +211,10 @@ else
   failures=$((failures + 1))
 fi
 edit_green "${cross} | sub(\"- Author lane: openai\n- Reviewer lane: claude\"; \"- Author lane: claude\n- Reviewer lane: openai\")" "${tmp}/cross-reverse.json"
+expect "cross-lane round, the reverse pairing against the wrong caller lane" 1 "NONE author-lane-mismatch" "${green_head}" "${tmp}/cross-reverse.json"
+author_lane=claude
 expect "cross-lane round, the reverse pairing" 0 "GREEN self@${green_head}" "${green_head}" "${tmp}/cross-reverse.json"
+author_lane=openai
 
 edit_green "${cross} | sub(\"- Author lane: openai\n\"; \"\")" "${tmp}/cross-no-author.json"
 expect "cross-lane heading without an author lane" 1 "NONE missing-lane:Author-lane" "${green_head}" "${tmp}/cross-no-author.json"
@@ -268,6 +279,7 @@ jq --arg h "${green_head}" '
             | sub("(?m)^Verdict: no P0/P1 findings$"; "Verdict: 1 finding (P0: 1, P1: 0)"))) ]
 ' "${fixture}" >"${tmp}/newer-cross-findings.json"
 expect "newer cross-lane round with findings at the head" 1 "FINDINGS 1" "${green_head}" "${tmp}/newer-cross-findings.json"
+author_lane=""
 
 # Only `devantler` may author a local round; the same body from anyone else is not one.
 jq --arg h "${green_head}" 'map(if .commit_id == $h then .user.login = "coderabbitai[bot]" else . end)' \

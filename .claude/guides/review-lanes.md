@@ -876,9 +876,14 @@ result at the current head — self-promotion is forbidden before that. Request 
     `openai`), which writes a `## Cross-lane review (fallback` heading and both lanes. Post it as
     `devantler` through the cluster's identity route, with
     `POST /repos/devantler-tech/<repo>/pulls/<n>/reviews` on the github-upstream origin; the
-    route refuses any other review shape, including `APPROVE`. Judge it with
-    `local-review-verdict.sh` like any round: a clean one prints `GREEN self@<sha>`, and one whose
-    lanes are missing, unknown or equal is not a round. The bar is the same as for any round:
+    route refuses any other review shape, including `APPROVE`. Every kagent lane posts as the
+    same account, so the lane lines are the reviewing run's word and not evidence on their own:
+    the run that judges the round reads the authoring lane from the pull request's commits
+    itself, by the trailer rule above, and passes it as `local-review-verdict.sh --author-lane
+    <lane>`. A clean round prints `GREEN self@<sha>` only when that lane equals the one the round
+    states; one judged without it, one that disagrees, and one whose lanes are missing, unknown
+    or equal is not a round. The reviewing lane stays self-declared, which is the limit of a
+    shared account. The bar is the same as for any round:
     correctness, security and the repo's `## Review guidelines`. Findings become threads that the
     authoring lane fixes or refutes, the round stales on the next push, and an external
     contributor's pull request never qualifies.
