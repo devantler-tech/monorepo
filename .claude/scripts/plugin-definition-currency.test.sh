@@ -1332,14 +1332,16 @@ kagent_adapter="$(jq -r '.instances["kagent-cluster"].definitionAdapter // empty
 [ "${kagent_adapter}" = "claude" ] ||
   fail "the instance registry no longer names claude as the kagent adapter; update the contract's kagent rule with it"
 case "${section}" in
-  *"A kagent run passes \`--runtime ${kagent_adapter} --installed <mounted plugin>\` on either harness"*)
-    ok "the contract names the kagent lane's registered adapter for both harnesses" ;;
-  *) fail "the plugin contract section does not name the kagent lane's registered adapter for both harnesses" ;;
+*"A kagent run passes \`--runtime ${kagent_adapter} --installed <mounted plugin>\` on either harness"*)
+  ok "the contract names the kagent lane's registered adapter for both harnesses"
+  ;;
+*) fail "the plugin contract section does not name the kagent lane's registered adapter for both harnesses" ;;
 esac
 case "${section}" in
-  *"a kagent Codex run never passes it"*)
-    ok "the contract keeps kagent Codex runs off the adapter that refuses --installed" ;;
-  *) fail "the plugin contract section does not keep kagent Codex runs off --runtime codex" ;;
+*"a kagent Codex run never passes it"*)
+  ok "the contract keeps kagent Codex runs off the adapter that refuses --installed"
+  ;;
+*) fail "the plugin contract section does not keep kagent Codex runs off --runtime codex" ;;
 esac
 
 # ── 10. The fallback must be EXECUTABLE, not just named ───────────────────────
