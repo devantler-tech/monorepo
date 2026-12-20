@@ -274,10 +274,13 @@ filter_answered_asks() {
     *) unknown "could not match delivered asks to current asks" ;;
     esac
     human_comments "$digest" "$tmp/digest-comments-$digest.json"
-    # Ignore quoted and fenced examples, including fences longer than three characters.
+    # A dotted reply must name a single choice per index. Preserve numbered colon replies.
     jq -r --slurpfile mapping "$tmp/answer-map.json" "$reply_lines_def"'
-      .[].body | reply_lines | try capture("^(?<index>[1-9][0-9]*):[ \\t]*(?<answer>\\S.*)$") catch empty
-      | .index as $index | $mapping[0][] | select(.index == $index) | .number' \
+      .[].body
+      | [reply_lines | try capture("^(?<index>[1-9][0-9]*)(?::[ \\t]*\\S.*|\\.(?<choice>[A-Z])(?:[ \\t]*:[ \\t]*\\S.*)?[ \\t]*)$") catch empty]
+      | group_by(.index)[]
+      | select(any(.[]; .choice == null) or (map(.choice) | unique | length) == 1)
+      | .[0].index as $index | $mapping[0][] | select(.index == $index) | .number' \
       "$tmp/digest-comments-$digest.json.human" >"$tmp/digest-answers.txt" || unknown "could not read numbered maintainer replies"
     cat "$tmp/digest-answers.txt" >>"$tmp/answered.txt"
   done <"$tmp/delivery-numbers.txt"
