@@ -47,8 +47,8 @@ jobs:
           done
           matrix=$(jq -Rsc '
             split("\n") | map(select(length > 0) | tonumber) as $shards |
-            if ($shards | length) == 0 then [{os:"ubuntu-latest",shard:0}]
-            else ["ubuntu-latest","macos-latest"] |
+            if ($shards | length) == 0 then [{os:"ubuntu-24.04-arm",shard:0}]
+            else ["ubuntu-24.04-arm","macos-latest"] |
               [ .[] as $os | $shards[] as $shard | {os:$os,shard:$shard} ]
             end
           ' <<<"$selected_shards")
