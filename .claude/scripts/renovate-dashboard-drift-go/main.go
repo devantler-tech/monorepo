@@ -80,6 +80,7 @@ var declaredConfigRoots = []string{
 	"libraries/provider-anthropic",
 	"libraries/provider-healthchecks",
 	"libraries/provider-cloudflare",
+	"libraries/provider-stalwart",
 	"templates/platform-template",
 }
 
