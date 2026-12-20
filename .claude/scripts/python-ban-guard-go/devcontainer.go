@@ -1,3 +1,4 @@
+// Command python-ban-guard checks command fields in dev container definitions.
 package main
 
 import (

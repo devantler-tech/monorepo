@@ -1,3 +1,4 @@
+// Command python-ban-guard checks commands declared in build inputs.
 package main
 
 import (
