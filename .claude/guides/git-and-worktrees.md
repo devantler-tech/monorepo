@@ -372,6 +372,21 @@ The same helper removes a Codex automation's per-run evidence folder once it is 
 old, no process uses it and no open issue or pull request links to it, through
 [`codex-evidence-retention.sh`](../scripts/codex-evidence-retention.sh) (maintainer decision on
 [#5193](https://github.com/devantler-tech/monorepo/issues/5193)).
+**Codex turns clean the Codex app's worktree dir themselves.** Codex goal threads, which run no
+pre-flight, create most Codex task folders, mostly worktrees of submodules that `--lane codex` never
+judges there. So the repository's Codex Stop hook (`.codex/hooks.json`)
+runs [`codex-lane-cleanup-hook.sh`](../scripts/codex-lane-cleanup-hook.sh) at the end of every Codex
+turn. At most once an hour it starts the same retention in the background with a 24-hour window and
+logs to `<codex home>/lane-cleanup/worktree-retention.log`. The window also covers a linked
+worktree's index, HEAD and HEAD reflog, which live outside the folder. A folder that still holds
+unpushed or uncommitted work, or that git cannot read, is archived to the folder named in
+`<codex home>/lane-cleanup/archive-dir` (on another volume), verified and removed once 3 days idle;
+every keep rule still applies, and without that file such a folder is kept (maintainer's choice,
+2026-12-16). A linked worktree's local commits and changes stay in its repository under
+`refs/codex-archive/<date>/<task>/<name>`; each archive day's `RESTORE.md` says how to restore.
+Measured 2026-12-15: 150 to 230 new folders, about 25 GiB, a day, which filled the disk
+within a day of each manual rescue ([#2831](https://github.com/devantler-tech/monorepo/issues/2831)).
+A new or changed hook runs only after the maintainer trusts it in Codex (Settings > Hooks).
 In both lanes, before each worktree root it sweeps, it also sweeps the worktrees **nested in the
 populated submodules of that root's session worktrees** (`<session>/<sub>/.claude/worktrees/*`), with
 salvage off because their repository dies with the parent, and never inside a session worktree a live

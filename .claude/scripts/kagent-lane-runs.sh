@@ -75,12 +75,16 @@
 #               and no store is read: the lane is neither producing nor down. Otherwise the newest
 #               run in the agentic-engineer store decides. It is PRODUCING when it is at most
 #               --max-age-days old (default 2) and has a non-empty report. The default is 2, not 1,
-#               because a run has no time limit and may end after midnight UTC, so a healthy lane's
-#               newest finished run can be two UTC dates old. The line also says whether that run
-#               left its transcript, and ends with the agent-improver store's state judged the same
-#               way: `improver=<verdict>` and its fields prefixed `improver_` (`improver_reason=`,
-#               `improver_newest=` ...), or `improver=NOT-SCHEDULED` while the row's improver cell
-#               is `—`. The improver's state is reported, and never changes the verdict or its exit.
+#               because a run may take up to kagent's four-hour deadline and end after midnight UTC,
+#               so a healthy lane's newest finished run can be two UTC dates old. The line also says
+#               whether that run left its transcript, and ends a PRODUCING verdict with
+#               `long_run=<selector> long_run_minutes=<N>` when a run of the newest date took over two
+#               hours, half that deadline: raise the deadline before runs reach it. It is
+#               `long_run=unknown` when a report of that date could not be read. The line ends with
+#               the agent-improver store's state judged the same way: `improver=<verdict>` and its
+#               fields prefixed `improver_` (`improver_reason=`, `improver_newest=` ...), or
+#               `improver=NOT-SCHEDULED` while the row's improver cell is `—`. The improver's state
+#               is reported, and never changes the verdict or its exit.
 #   cadence     The lane's cadence row in a compact form (`engineer=<N>/day state=<scheduled|suspended>
 #               improver=<none|M/day|M/day+W/week>`), read the same way the liveness verdict reads it. agent-telemetry.sh's
 #               drift section prints it. Each cell sums the lane's kagent schedules for that role across
@@ -714,6 +718,45 @@ verdict() { # <exit status> <line>
 # 2 UNKNOWN) and j_text, the verdict word and its fields. It always returns 0: the result is in j_rc.
 j_rc=2
 j_text=""
+# long_runs <date> — sets long_run to ` long_run=<selector> long_run_minutes=<N>` when a run of that
+# date took more than long_run_limit_minutes by its report's `- Started:` and `- Ended:` lines, to
+# ` long_run=unknown` when a report of that date could not be read, and otherwise to nothing. The
+# limit is half of kagent's run deadline, EXECUTION_TIMEOUT (four hours) in the platform's
+# job-schedule-agents.yaml. kagent cancels a run at that deadline, so the warning says to raise it
+# while runs still finish (devantler-tech/platform#7977). A report without both lines is skipped.
+# Only the newest date is read: a long run that started on an earlier date is not seen.
+long_run_limit_minutes=120
+long_runs() {
+  local date="$1" id suffix started ended start_epoch end_epoch elapsed longest=-1 longest_id=""
+  long_run=""
+  while IFS= read -r id; do
+    [ -n "$id" ] || continue
+    suffix=""
+    [ "$id" = "$date" ] || suffix="-${id#*/}"
+    grep -qxF -- "report$suffix.md" <<<"$run_files" || continue
+    if ! store_get "runs/$date/report$suffix.md" "$tmp/timed-report.md" 30s; then
+      long_run=" long_run=unknown"
+      return 0
+    fi
+    started=$(awk '$1 == "-" && $2 == "Started:" { print $3; exit }' "$tmp/timed-report.md")
+    ended=$(awk '$1 == "-" && $2 == "Ended:" { print $3; exit }' "$tmp/timed-report.md")
+    start_epoch=$(jq -nr --arg t "$started" '$t | fromdateiso8601' 2>/dev/null) || continue
+    end_epoch=$(jq -nr --arg t "$ended" '$t | fromdateiso8601' 2>/dev/null) || continue
+    # Report text is data: only whole seconds reach the arithmetic below.
+    case "$start_epoch" in ''|*[!0-9]*) continue ;; esac
+    case "$end_epoch" in ''|*[!0-9]*) continue ;; esac
+    elapsed=$((end_epoch - start_epoch))
+    if [ "$elapsed" -gt "$longest" ]; then
+      longest=$elapsed
+      longest_id=$id
+    fi
+  done <<<"$run_ids"
+  # Seconds decide, so a run one second past the limit is named; minutes are only printed.
+  if [ "$longest" -gt $((long_run_limit_minutes * 60)) ]; then
+    long_run=" long_run=$longest_id long_run_minutes=$((longest / 60))"
+  fi
+}
+
 judge() {
   local newest newest_date newest_epoch age_days suffix report transcript
   use_store "$1"
@@ -778,8 +821,9 @@ judge() {
     j_text="NOT-PRODUCING reason=empty-report newest=$newest age_days=$age_days transcript=$transcript"
     return 0
   fi
+  long_runs "$newest_date"
   j_rc=0
-  j_text="PRODUCING newest=$newest age_days=$age_days transcript=$transcript"
+  j_text="PRODUCING newest=$newest age_days=$age_days transcript=$transcript$long_run"
 }
 
 # improver_fields — j_text as the improver's part of the verdict line: `improver=<verdict>`, then
