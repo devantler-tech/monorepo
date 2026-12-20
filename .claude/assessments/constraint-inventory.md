@@ -516,7 +516,7 @@ jq -c 'select((.conflicts // []) | index("x-cadence-1")) | {id, file, lines, rul
 | `.claude/skills/products/aws/SKILL.md`                                                                       |    11 |
 | `.claude/skills/products/business-site/SKILL.md`                                                             |    54 |
 | `.claude/skills/products/cloudflare/SKILL.md`                                                                |    19 |
-| `.claude/skills/products/fleet-gitops/SKILL.md`                                                              |    10 |
+| `.claude/skills/products/fleetdm/SKILL.md`                                                                   |    10 |
 | `.claude/skills/products/github-actions/SKILL.md`                                                            |     5 |
 | `.claude/skills/products/homebrew-tap/SKILL.md`                                                              |     6 |
 | `.claude/skills/products/khoist/SKILL.md`                                                                    |     4 |

@@ -902,10 +902,10 @@ func (s *scanner) envArgs(args []string, known []bool, line, depth int, optional
 			if err != nil {
 				return false, err
 			}
-			values := append(words, args[i:]...)
-			flags := append(literal, known[i:]...)
+			words = append(words, args[i:]...)
+			literal = append(literal, known[i:]...)
 			canDisappear = append(canDisappear, make([]bool, len(args)-i)...)
-			return s.envArgs(values, flags, line, depth+1, canDisappear)
+			return s.envArgs(words, literal, line, depth+1, canDisappear)
 		}
 	}
 	for i < len(args) {
@@ -1041,11 +1041,12 @@ func shebang(src string) string {
 	if isEnv {
 		rest := strings.TrimSpace(strings.TrimPrefix(command, fields[0]))
 		short := regexp.MustCompile("^-[iv]*S").FindString(rest)
-		if short != "" {
+		switch {
+		case short != "":
 			command, split = strings.TrimPrefix(rest, short), true
-		} else if strings.HasPrefix(rest, "--split-string=") {
+		case strings.HasPrefix(rest, "--split-string="):
 			command, split = strings.TrimPrefix(rest, "--split-string="), true
-		} else {
+		default:
 			command = rest
 		}
 	}
