@@ -104,9 +104,10 @@ func devcontainerJSON(src string) (string, error) {
 	quoted := false
 	for i := 0; i < len(data); i++ {
 		if quoted {
-			if data[i] == '\\' {
+			switch data[i] {
+			case '\\':
 				i++
-			} else if data[i] == '"' {
+			case '"':
 				quoted = false
 			}
 			continue
@@ -127,7 +128,7 @@ func devcontainerJSON(src string) (string, error) {
 		case '*':
 			data[i], data[i+1] = ' ', ' '
 			i += 2
-			for i+1 < len(data) && !(data[i] == '*' && data[i+1] == '/') {
+			for i+1 < len(data) && (data[i] != '*' || data[i+1] != '/') {
 				if data[i] != '\n' && data[i] != '\r' {
 					data[i] = ' '
 				}
@@ -143,9 +144,10 @@ func devcontainerJSON(src string) (string, error) {
 	quoted = false
 	for i := 0; i < len(data); i++ {
 		if quoted {
-			if data[i] == '\\' {
+			switch data[i] {
+			case '\\':
 				i++
-			} else if data[i] == '"' {
+			case '"':
 				quoted = false
 			}
 			continue
