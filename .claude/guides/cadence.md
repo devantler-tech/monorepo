@@ -255,9 +255,9 @@ parse exits `2`, never an empty list. The other checks treat the lane like this:
 - **Per-schedule coverage:** Run [.claude/scripts/kagent-schedule-audit.sh](../scripts/kagent-schedule-audit.sh)
   alongside role liveness when verifying a kagent recovery or a missing firing (devantler-tech/platform#7977).
   It reads the successfully reconciled schedule Job through the scoped host context. Inside
-  kagent, the existing reader uses Flux's successful reconciliation and the exact verified OCI
-  artifact to recover the same schedule values. A scoped host can exercise that path with
-  `--flux`. Both paths check the latest and latest elapsed slots for each active schedule.
+  kagent, the existing cluster reader verifies the successful Flux reconciliation and the
+  settings from the completed scheduler Pod. A scoped host can exercise that path with
+  `--pod`. Both paths check the latest and latest elapsed slots for each active schedule.
   A matching terminal report names the Agent and starts within ten minutes of the expected slot,
   before the next firing.
   Slots before the current reconciliation, unreadable reports, and in-progress report windows

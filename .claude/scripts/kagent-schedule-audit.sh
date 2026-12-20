@@ -4,20 +4,6 @@
 set -euo pipefail
 
 HERE="$(cd -- "$(dirname -- "$0")" && pwd -P)"
-work=
-finished=0
-
-# shellcheck disable=SC2329 # Invoked by the EXIT trap.
-cleanup() {
-  local rc=$?
-  if [ -n "$work" ]; then rm -rf -- "$work" || rc=2; fi
-  if [ "$finished" -ne 1 ] && [ "$rc" -eq 0 ]; then
-    echo 'kagent-schedule-audit: aborted before grouping evidence; coverage is UNKNOWN' >&2
-    rc=2
-  fi
-  exit "$rc"
-}
-trap cleanup EXIT
 
 unknown() {
   printf 'kagent-schedule-audit: %s; coverage is UNKNOWN\n' "$1" >&2
@@ -25,13 +11,12 @@ unknown() {
 }
 
 if [[ $# -eq 1 && ( $1 == --help || $1 == -h ) ]]; then
-  printf '%s\n' 'Usage: kagent-schedule-audit.sh [--flux] [UTC report observation time in RFC3339]'
-  finished=1
+  printf '%s\n' 'Usage: kagent-schedule-audit.sh [--pod] [UTC report observation time in RFC3339]'
   exit 0
 fi
-force_flux=false
-if [[ ${1:-} == --flux ]]; then
-  force_flux=true
+force_pod=false
+if [[ ${1:-} == --pod ]]; then
+  force_pod=true
   shift
 fi
 [[ $# -le 1 ]] || unknown 'expected at most one observation time'
@@ -52,18 +37,19 @@ case "$user" in
   oidc*|OIDC*) source=job ;;
   cluster-reader)
     [[ $context == cluster-reader@prod ]] || unknown 'unexpected kagent reader context'
-    source=flux ;;
+    source=pod ;;
   *) unknown 'production context is not scoped' ;;
 esac
-if "$force_flux"; then source=flux; fi
+if "$force_pod"; then source=pod; fi
 
 # Use the same binary and context for the configuration and run reports.
 export KUBECTL=kubectl
-oci=oci://ghcr.io/devantler-tech/platform/manifests
-services_path=providers/hetzner/infrastructure/services
-job_identity='select(.kind == "Job" and .apiVersion == "batch/v1" and .metadata.namespace == "agentic-engineer" and .metadata.name == "agent-schedules")'
+read_live() {
+  kubectl --context "$context" --request-timeout=12s "$@" -o json 2>/dev/null
+}
+
 schedule_config='
-  [.spec.template.spec.containers[] | select(.name == "schedule")] |
+  [.containers[] | select(.name == "schedule")] |
   select(length == 1) | .[0].env |
   map(select(.name == "TIME_ZONE" or .name == "EXECUTION_TIMEOUT" or .name == "SCHEDULE_ENTRIES")) |
   select(length == 3 and all(.[]; (.value | type) == "string")) |
@@ -72,79 +58,82 @@ schedule_config='
 '
 
 read_job() {
-  kubectl --context "$context" --request-timeout=12s -n agentic-engineer get job agent-schedules -o json 2>/dev/null |
-    jq -ce "$job_identity"' |
-      select((.metadata.uid | type == "string" and length > 0) and
+  read_live -n agentic-engineer get job agent-schedules |
+    jq -ce '
+      select(.kind == "Job" and .apiVersion == "batch/v1" and .metadata.namespace == "agentic-engineer" and
+        .metadata.name == "agent-schedules" and .metadata.deletionTimestamp == null and
+        (.metadata.uid | type == "string" and length > 0) and
         .status.succeeded == 1 and (.status.completionTime | type) == "string") |
       .metadata.uid as $uid | .status.completionTime as $confirmed |
-      '"$schedule_config"' |
+      .spec.template.spec | '"$schedule_config"' |
       {uid:$uid, config:(. + {CONFIRMED_FROM:$confirmed})}
     '
 }
 
-read_flux_state() {
-  local kustomization repository
-  kustomization=$(kubectl --context "$context" --request-timeout=12s -n flux-system get kustomization infrastructure-services -o json 2>/dev/null) || return 1
-  repository=$(kubectl --context "$context" --request-timeout=12s -n flux-system get ocirepository flux-system -o json 2>/dev/null) || return 1
-  printf '%s\n%s\n' "$kustomization" "$repository" | jq -cse --arg url "$oci" --arg path "$services_path" '
-    def ready($type): .metadata.generation as $gen |
-      any(.status.conditions[]?; .type == $type and .status == "True" and .observedGeneration == $gen);
-    select(length == 2) | .[0] as $k | .[1] as $o |
-    ($k | select(.metadata.namespace == "flux-system" and .metadata.name == "infrastructure-services" and
-      .metadata.deletionTimestamp == null and (.metadata.uid|type == "string" and length > 0) and
-      .status.observedGeneration == .metadata.generation and .spec.wait == true and .spec.suspend != true and
-      .spec.path == $path and .spec.kubeConfig == null and (.spec.targetNamespace // "") == "" and
-      (.spec.namePrefix // "") == "" and (.spec.nameSuffix // "") == "" and
-      ((.spec.components // [])|length) == 0 and ((.spec.patches // [])|length) == 0 and
-      ((.spec.images // [])|length) == 0 and
-      .spec.sourceRef.kind == "OCIRepository" and .spec.sourceRef.name == "flux-system" and
-      (.spec.sourceRef.namespace // "flux-system") == "flux-system" and
-      any(.status.inventory.entries[]?; .id == "agentic-engineer_agent-schedules_batch_Job" and .v == "v1"))
-      | select(ready("Ready"))) as $k |
-    ($o | select(.metadata.namespace == "flux-system" and .metadata.name == "flux-system" and
-      .metadata.deletionTimestamp == null and (.metadata.uid|type == "string" and length > 0) and
-      .spec.suspend != true and .spec.url == $url and .spec.verify.provider == "cosign" and
-      .spec.secretRef == null and .spec.layerSelector == null)
-      | select(ready("Ready") and ready("SourceVerified"))) as $o |
-    $o.status.artifact.revision as $revision |
-    select(($revision|type == "string" and test("^latest@sha256:[a-f0-9]{64}$")) and
-      $k.status.lastAppliedRevision == $revision and $k.status.lastAttemptedRevision == $revision) |
-    $k.status.history[0] as $head |
-    select($head.metadata.revision == $revision and $head.lastReconciledStatus == "ReconciliationSucceeded" and
-      ($head.firstReconciled|type == "string" and length > 0) and ($head.digest|type == "string" and length > 0)) |
-    {kustomization:$k.metadata.uid, repository:$o.metadata.uid, revision:$revision,
-      digest:$head.digest, confirmedFrom:$head.firstReconciled}
-  '
-}
-
-read_artifact_config() {
-  local reference=$1 confirmed=$2
-  mkdir -m 0700 "$work/artifact" "$work/no-registry-credentials" || return 1
-  # The source controller verified the exact digest. Fetch only that public
-  # artifact, without any workstation registry credential.
-  DOCKER_CONFIG="$work/no-registry-credentials" flux pull artifact "$reference" \
-    --output "$work/artifact" --timeout 45s >/dev/null 2>&1 || return 1
-  kubectl kustomize "$work/artifact/$services_path" 2>/dev/null |
-    yq -N -o=json -I=0 '.' |
-    jq -cse --arg confirmed "$confirmed" '
-      map('"$job_identity"') | select(length == 1) | .[0] |
-      '"$schedule_config"' |
-      # Post-build substitution cannot change these literal scheduler values.
-      select(all(.[]; contains("$")|not)) | . + {CONFIRMED_FROM:$confirmed}
+read_reconciliation() {
+  read_live -n flux-system get kustomization infrastructure-services |
+    jq -ce '
+      .metadata.generation as $gen |
+      .status.lastAppliedRevision as $revision |
+      .status.history[0] as $last |
+      select(.metadata.namespace == "flux-system" and .metadata.name == "infrastructure-services" and
+        .metadata.deletionTimestamp == null and (.metadata.uid|type == "string" and length > 0) and
+        .status.observedGeneration == $gen and .spec.wait == true and .spec.suspend != true and
+        .spec.kubeConfig == null and .spec.path == "providers/hetzner/infrastructure/services" and
+        .spec.sourceRef.kind == "OCIRepository" and .spec.sourceRef.name == "flux-system" and
+        (.spec.sourceRef.namespace // "flux-system") == "flux-system" and
+        any(.status.inventory.entries[]?; .id == "agentic-engineer_agent-schedules_batch_Job" and .v == "v1") and
+        any(.status.conditions[]?; .type == "Ready" and .status == "True" and .observedGeneration == $gen) and
+        all(.status.conditions[]?; .type != "Reconciling" or .status != "True") and
+        ($revision|type == "string" and test("^latest@sha256:[a-f0-9]{64}$")) and
+        .status.lastAttemptedRevision == $revision and $last.metadata.revision == $revision and
+        $last.lastReconciledStatus == "ReconciliationSucceeded" and
+        ($last.firstReconciled|type == "string" and length > 0) and ($last.digest|type == "string" and length > 0)) |
+      {uid:.metadata.uid, generation:$gen, revision:$revision, digest:$last.digest, confirmedFrom:$last.firstReconciled}
     '
 }
 
-if [[ $source == job ]]; then
-  before=$(read_job) || unknown 'could not read the reconciled schedule Job'
-  config=$(jq -ce '.config' <<<"$before") || unknown 'invalid schedule Job'
-else
-  before=$(read_flux_state) || unknown 'could not verify the applied Flux schedule source'
-  reference=$(jq -er --arg url "$oci" '$url + "@" + (.revision | split("@")[1])' <<<"$before") ||
-    unknown 'invalid Flux artifact reference'
-  confirmed=$(jq -er '.confirmedFrom' <<<"$before") || unknown 'missing Flux confirmation time'
-  work=$(mktemp -d "${TMPDIR:-/tmp}/kagent-schedule-audit.XXXXXXXX") || unknown 'could not allocate a private artifact directory'
-  config=$(read_artifact_config "$reference" "$confirmed") || unknown 'could not read literal schedule values from the verified artifact'
-fi
+read_schedule_pod() {
+  read_live -n agentic-engineer get pods -l batch.kubernetes.io/job-name=agent-schedules |
+    jq -ce '
+      select((.items|type == "array" and length == 1)) | .items[0] |
+      select(.kind == "Pod" and .apiVersion == "v1" and .metadata.namespace == "agentic-engineer" and
+        .metadata.deletionTimestamp == null and .status.phase == "Succeeded" and
+        (.metadata.uid|type == "string" and length > 0) and
+        .metadata.labels["batch.kubernetes.io/job-name"] == "agent-schedules") |
+      .metadata.uid as $uid |
+      [.metadata.ownerReferences[]? | select(.controller == true)] as $owners |
+      select(($owners|length) == 1 and $owners[0].kind == "Job" and $owners[0].apiVersion == "batch/v1" and
+        $owners[0].name == "agent-schedules" and ($owners[0].uid|type == "string" and length > 0) and
+        .metadata.labels["batch.kubernetes.io/controller-uid"] == $owners[0].uid) |
+      [.status.containerStatuses[]? | select(.name == "schedule")] as $runs |
+      select(($runs|length) == 1 and $runs[0].state.terminated.exitCode == 0 and
+        ($runs[0].state.terminated.finishedAt|type == "string" and length > 0)) |
+      $runs[0].state.terminated.finishedAt as $finished |
+      .spec | '"$schedule_config"' |
+      {uid:$uid, jobUID:$owners[0].uid, finishedAt:$finished, config:.}
+    '
+}
+
+read_snapshot() {
+  if [[ $source == job ]]; then
+    read_job
+    return
+  fi
+  local reconciliation pod
+  reconciliation=$(read_reconciliation) || return 1
+  pod=$(read_schedule_pod) || return 1
+  # The Pod carries the settings that actually reached the scheduler. Limit
+  # coverage to the later of its exit and Flux's confirmed reconciliation.
+  jq -cne --argjson reconciliation "$reconciliation" --argjson pod "$pod" '
+    $pod + {reconciliation:$reconciliation,
+      config:($pod.config + {CONFIRMED_FROM:([$reconciliation.confirmedFrom, $pod.finishedAt] |
+        map(fromdateiso8601) | max | todateiso8601)})}
+  '
+}
+
+before=$(read_snapshot) || unknown "could not read the reconciled schedule $source"
+config=$(jq -ce '.config' <<<"$before") || unknown 'invalid schedule configuration'
 
 # shellcheck source=go-helper-build.sh
 . "$HERE/go-helper-build.sh" || unknown 'could not load the Go helper launcher'
@@ -152,12 +141,7 @@ rc=0
 result=$(go_helper_run "$HERE/kagent-schedule-audit-go" . \
   -reader "$HERE/kagent-lane-runs.sh" -context "$context" -as-of "$as_of" -source "$source" <<<"$config") || rc=$?
 [[ $rc -le 2 && -n $result ]] || unknown 'could not produce schedule coverage'
-if [[ $source == job ]]; then
-  after=$(read_job) || unknown 'could not recheck the reconciled schedule Job'
-else
-  after=$(read_flux_state) || unknown 'could not recheck the applied Flux schedule source'
-fi
+after=$(read_snapshot) || unknown "could not recheck the reconciled schedule $source"
 [[ $before == "$after" ]] || unknown 'schedule source changed while reading reports'
 printf '%s\n' "$result"
-finished=1
 exit "$rc"

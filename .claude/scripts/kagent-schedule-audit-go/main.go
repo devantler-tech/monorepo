@@ -349,7 +349,7 @@ func main() {
 	reader := flag.String("reader", "", "reviewed kagent-lane-runs.sh path")
 	contextName := flag.String("context", "", "scoped kubeconfig context used by the schedule snapshot")
 	asOf := flag.String("as-of", time.Now().UTC().Format(time.RFC3339), "UTC observation bound")
-	source := flag.String("source", "", "schedule input evidence (job or flux)")
+	source := flag.String("source", "", "schedule input evidence (job or pod)")
 	flag.Parse()
 	const maxConfigurationBytes = 64 * 1024
 	data, readErr := io.ReadAll(io.LimitReader(os.Stdin, maxConfigurationBytes+1))
@@ -360,7 +360,7 @@ func main() {
 	trailingErr := decoder.Decode(new(any))
 	now, timeErr := time.Parse(time.RFC3339, *asOf)
 	if readErr != nil || len(data) > maxConfigurationBytes || jsonErr != nil || trailingErr != io.EOF || timeErr != nil || now.After(time.Now()) ||
-		*reader == "" || *contextName == "" || (*source != "job" && *source != "flux") || flag.NArg() != 0 {
+		*reader == "" || *contextName == "" || (*source != "job" && *source != "pod") || flag.NArg() != 0 {
 		fmt.Fprintln(os.Stderr, "schedule evidence inputs could not be verified")
 		os.Exit(2)
 	}

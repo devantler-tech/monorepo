@@ -18,7 +18,6 @@ func TestLauncherScopesReadsAndRefusesAnUnstableSchedule(t *testing.T) {
 	}
 	write("kubectl", fakeKubectl)
 	write("go", fakeGo)
-	write("flux", fakeFlux)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("AUDIT_FIXTURE", bin)
 
@@ -29,13 +28,13 @@ func TestLauncherScopesReadsAndRefusesAnUnstableSchedule(t *testing.T) {
 	}{
 		{"stable scope", "stable", "\"context\":\"scoped-prod\"", 1, true},
 		{"missing scoped context", "admin", "production context is not scoped", 2, false},
-		{"incomplete Job", "incomplete", "could not read the reconciled schedule Job", 2, false},
+		{"incomplete Job", "incomplete", "could not read the reconciled schedule job", 2, false},
 		{"schedule replaced", "replaced", "schedule source changed while reading reports", 2, true},
-		{"scheduled reader", "flux", "\"context\":\"cluster-reader@prod\"", 1, true},
-		{"unsigned artifact", "flux-unverified", "could not verify the applied Flux schedule source", 2, false},
-		{"unapplied artifact", "flux-unapplied", "could not verify the applied Flux schedule source", 2, false},
-		{"needs Flux substitution", "flux-templated", "could not read literal schedule values", 2, false},
-		{"source changed", "flux-changed", "schedule source changed while reading reports", 2, true},
+		{"scheduled reader", "pod", "\"context\":\"cluster-reader@prod\"", 1, true},
+		{"pending reconciliation", "pod-reconciling", "could not read the reconciled schedule pod", 2, false},
+		{"wrong Pod owner", "pod-wrong-owner", "could not read the reconciled schedule pod", 2, false},
+		{"missing Pod", "pod-absent", "could not read the reconciled schedule pod", 2, false},
+		{"Pod replaced", "pod-changed", "schedule source changed while reading reports", 2, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Setenv("AUDIT_BEHAVIOR", test.behavior)
@@ -64,7 +63,7 @@ if [[ $* == 'config view -o json' ]]; then
   user=oidc-user
   context=scoped-prod
   if [[ $AUDIT_BEHAVIOR == admin ]]; then user=admin; fi
-  if [[ $AUDIT_BEHAVIOR == flux* ]]; then
+  if [[ $AUDIT_BEHAVIOR == pod* ]]; then
     user=cluster-reader
     context=cluster-reader@prod
   fi
@@ -74,38 +73,42 @@ fi
 complete=1
 uid=first
 confirmed=2026-12-19T15:34:56Z
-zone=Europe/Copenhagen
-if [[ $AUDIT_BEHAVIOR == flux* ]]; then
+schedule='{"containers":[{"name":"schedule","env":[
+  {"name":"EXECUTION_TIMEOUT","value":"14400s"},
+  {"name":"SCHEDULE_ENTRIES","value":"agentic-engineer-openai-api|agentic-engineer-openai-api|20 * * * *|false"},
+  {"name":"TIME_ZONE","value":"Europe/Copenhagen"},
+  {"name":"UNRELATED","value":"fixture-must-not-leave-the-source"}
+]}]}'
+if [[ $AUDIT_BEHAVIOR == pod* ]]; then
   revision=latest@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
   case "$*" in
     '--context cluster-reader@prod --request-timeout=12s -n flux-system get kustomization infrastructure-services -o json')
-      if [[ $AUDIT_BEHAVIOR == flux-changed && -e $AUDIT_FIXTURE/called ]]; then uid=second; fi
+      reconciling=False
+      if [[ $AUDIT_BEHAVIOR == pod-reconciling ]]; then reconciling=True; fi
       cat <<EOF
 {"metadata":{"namespace":"flux-system","name":"infrastructure-services","generation":1,"uid":"$uid"},
 "spec":{"wait":true,"path":"providers/hetzner/infrastructure/services","sourceRef":{"kind":"OCIRepository","name":"flux-system"}},
-"status":{"observedGeneration":1,"conditions":[{"type":"Ready","status":"True","observedGeneration":1}],
+"status":{"observedGeneration":1,"conditions":[{"type":"Ready","status":"True","observedGeneration":1},
+{"type":"Reconciling","status":"$reconciling","observedGeneration":1}],
 "inventory":{"entries":[{"id":"agentic-engineer_agent-schedules_batch_Job","v":"v1"}]},
 "lastAppliedRevision":"$revision","lastAttemptedRevision":"$revision","history":[
 {"digest":"fixture","firstReconciled":"2026-12-19T15:34:58Z","lastReconciledStatus":"ReconciliationSucceeded","metadata":{"revision":"$revision"}}]}}
 EOF
       exit 0
       ;;
-    '--context cluster-reader@prod --request-timeout=12s -n flux-system get ocirepository flux-system -o json')
-      verified=True
-      if [[ $AUDIT_BEHAVIOR == flux-unverified ]]; then verified=False; fi
-      if [[ $AUDIT_BEHAVIOR == flux-unapplied ]]; then revision=latest@sha256:1123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef; fi
+    '--context cluster-reader@prod --request-timeout=12s -n agentic-engineer get pods -l batch.kubernetes.io/job-name=agent-schedules -o json')
+      if [[ $AUDIT_BEHAVIOR == pod-absent ]]; then printf '%s\n' '{"items":[]}'; exit 0; fi
+      if [[ $AUDIT_BEHAVIOR == pod-changed && -e $AUDIT_FIXTURE/called ]]; then uid=second; fi
+      owner=job
+      if [[ $AUDIT_BEHAVIOR == pod-wrong-owner ]]; then owner=unrelated; fi
       cat <<EOF
-{"metadata":{"namespace":"flux-system","name":"flux-system","generation":1,"uid":"source"},
-"spec":{"url":"oci://ghcr.io/devantler-tech/platform/manifests","verify":{"provider":"cosign"}},
-"status":{"conditions":[{"type":"Ready","status":"True","observedGeneration":1},
-{"type":"SourceVerified","status":"$verified","observedGeneration":1}],"artifact":{"revision":"$revision"}}}
+{"items":[{"kind":"Pod","apiVersion":"v1","metadata":{"namespace":"agentic-engineer","uid":"$uid",
+"ownerReferences":[{"kind":"Job","apiVersion":"batch/v1","name":"agent-schedules","controller":true,"uid":"$owner"}],
+"labels":{"batch.kubernetes.io/job-name":"agent-schedules","batch.kubernetes.io/controller-uid":"job"}},
+"spec":$schedule,"status":{"phase":"Succeeded","containerStatuses":[{"name":"schedule",
+"state":{"terminated":{"exitCode":0,"finishedAt":"2026-12-19T15:34:54Z"}}}]}}]}
 EOF
       exit 0
-      ;;
-    kustomize\ */artifact/providers/hetzner/infrastructure/services)
-      [[ -f $2/pull-receipt ]]
-      confirmed=2026-12-19T15:34:58Z
-      if [[ $AUDIT_BEHAVIOR == flux-templated ]]; then zone='${SUBSTITUTE}'; fi
       ;;
     *) exit 99 ;;
   esac
@@ -117,12 +120,7 @@ if [[ $AUDIT_BEHAVIOR == replaced && -e $AUDIT_FIXTURE/called ]]; then uid=secon
 cat <<EOF
 {"apiVersion":"batch/v1","kind":"Job","metadata":{"namespace":"agentic-engineer","name":"agent-schedules","uid":"$uid"},
 "status":{"succeeded":$complete,"completionTime":"$confirmed"},
-"spec":{"template":{"spec":{"containers":[{"name":"schedule","env":[
-  {"name":"EXECUTION_TIMEOUT","value":"14400s"},
-  {"name":"SCHEDULE_ENTRIES","value":"agentic-engineer-openai-api|agentic-engineer-openai-api|20 * * * *|false"},
-  {"name":"TIME_ZONE","value":"$zone"},
-  {"name":"UNRELATED","value":"fixture-must-not-leave-the-Job"}
-]}]}}}}
+"spec":{"template":{"spec":$schedule}}}
 EOF
 `
 
@@ -135,9 +133,9 @@ set -euo pipefail
 context=scoped-prod
 source=job
 confirmed=2026-12-19T15:34:56Z
-if [[ $AUDIT_BEHAVIOR == flux* ]]; then
+if [[ $AUDIT_BEHAVIOR == pod* ]]; then
   context=cluster-reader@prod
-  source=flux
+  source=pod
   confirmed=2026-12-19T15:34:58Z
 fi
 [[ $1 == -reader && $2 == */kagent-lane-runs.sh && $3 == -context && $4 == "$context" &&
@@ -150,14 +148,4 @@ printf '{"context":"%s"}\n' "$context"
 exit 1
 BIN
 chmod +x "$5"
-`
-
-const fakeFlux = `#!/usr/bin/env bash
-set -euo pipefail
-[[ $1 == pull && $2 == artifact &&
-   $3 == oci://ghcr.io/devantler-tech/platform/manifests@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef &&
-   $4 == --output && $6 == --timeout && $7 == 45s ]]
-[[ -d $DOCKER_CONFIG && $DOCKER_CONFIG == */no-registry-credentials && ! -e $DOCKER_CONFIG/config.json ]]
-mkdir -p "$5/providers/hetzner/infrastructure/services"
-touch "$5/providers/hetzner/infrastructure/services/pull-receipt"
 `

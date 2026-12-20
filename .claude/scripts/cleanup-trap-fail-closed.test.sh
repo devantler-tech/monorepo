@@ -327,7 +327,6 @@ delivered-open-candidates.test.sh|
 lane-draft-count.test.sh|
 kagent-lane-runs.sh|
 kagent-lane-runs.test.sh|
-kagent-schedule-audit.sh|--help
 portfolio-surveyor.test.sh|
 review-request-comment.test.sh|
 sibling-lane-watch.test.sh|
