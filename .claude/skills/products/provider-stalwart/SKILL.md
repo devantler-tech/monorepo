@@ -1,11 +1,11 @@
 ---
 name: maintain-provider-stalwart
-description: Maintenance + advance task menu for devantler-tech/provider-stalwart — a native Go Crossplane provider for the Stalwart mail server that manages its singleton settings as `Setting` resources over Stalwart's own management API. A shared library consumed by the platform cluster so the mail server's configuration is declared in Git. Use when the daily maintainer selects provider-stalwart.
+description: Maintenance + advance task menu for devantler-tech/provider-stalwart — a native Go Crossplane provider for the Stalwart mail server that manages its singleton settings as `Setting` resources over Stalwart's own management API. A shared library the platform cluster will consume so the mail server's configuration is declared in Git. Use when the daily maintainer selects provider-stalwart.
 ---
 
 # Maintain: Stalwart Crossplane provider (shared infra library)
 
-- **Serves:** people who already run Crossplane and want their Stalwart mail server's settings configured from Git; in this portfolio, the platform cluster, which runs Stalwart itself ([README](https://github.com/devantler-tech/provider-stalwart#readme)) · **Outcome:** Stalwart settings managed as Kubernetes resources, adopted instead of recreated
+- **Serves:** people who already run Crossplane and want their Stalwart mail server's settings configured from Git; in this portfolio, the platform cluster, which runs Stalwart itself and will install the provider ([README](https://github.com/devantler-tech/provider-stalwart#readme)) · **Outcome:** Stalwart settings managed as Kubernetes resources, adopted instead of recreated
 - **Constraints:** a native provider that calls Stalwart's management API directly, so each Stalwart release is checked against the API behaviour its `AGENTS.md` lists as assumed; a `Setting` manages only the properties its spec names and never deletes anything on the server; a stored change becomes active only after a settings reload, which the provider tracks in `status.atProvider.reloadPending`; one provider instance writes at a time; generated files change only through `make generate`
 - **Non-goals:** mail accounts, domains and other objects that can be deleted
 - **Evidence:** UNKNOWN
