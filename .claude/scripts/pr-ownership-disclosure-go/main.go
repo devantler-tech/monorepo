@@ -166,10 +166,7 @@ func stripContainers(line string) (string, bool) {
 		// otherwise leave the tab in the content, so `lineCarries` would see a
 		// leading tab and report `none` on a real disclosure.
 		rest = expandLeadingTabs(rest[1:])
-		if strings.HasPrefix(rest, " ") {
-			rest = rest[1:]
-		}
-		line = rest
+		line = strings.TrimPrefix(rest, " ")
 	}
 }
 
