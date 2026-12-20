@@ -998,6 +998,18 @@ give_inner_its_own_pushed_commit() {
     git -C "$inner" push -q origin claude/inner && touch -t 202001010000 "$inner" "$1"
 }
 
+make_root_with_pushed_inner() {
+  local root
+  root=$(make_root) || return
+  if add_session_with_nested "$root" pushed &&
+    give_inner_its_own_pushed_commit "$root/repo/.claude/worktrees/sess"; then
+    printf '%s\n' "$root"
+  else
+    rm -rf "$root"
+    return 1
+  fi
+}
+
 t_nested_pass_hands_off_recovery_refs() {
   # The per-repo sweep writes refs/reaped/<sha> before each removal. A nested pass writes it
   # into the session's own submodule repository, which the root sweep then deletes with the
@@ -1064,18 +1076,11 @@ t_nested_pass_retains_parent_until_handoff() {
   # a later run completes the handoff and only then reaps the parent.
   local name="the parent is retained while its nested recovery refs cannot be handed off, then reaped"
   local root
-  root=$(make_root)
-  add_session_with_nested "$root" pushed || {
+  root=$(make_root_with_pushed_inner) || {
     bad "$name" "FIXTURE"
-    rm -rf "$root"
     return
   }
   local sess="$root/repo/.claude/worktrees/sess" sha out rc out2 rc2 kept
-  give_inner_its_own_pushed_commit "$sess" || {
-    bad "$name" "FIXTURE"
-    rm -rf "$root"
-    return
-  }
   sha=$(git -C "$sess/nested/.claude/worktrees/inner" rev-parse HEAD)
   mv "$root/repo/nested" "$root/nested.aside"
   out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 2>&1)
@@ -1375,18 +1380,11 @@ t_nested_failure_before_handoff_retains_parent() {
   # must still be kept: that sweep would otherwise delete the only copy of the refs.
   local name="a nested failure before the handoff still retains the parent holding recovery refs"
   local root
-  root=$(make_root)
-  add_session_with_nested "$root" pushed || {
+  root=$(make_root_with_pushed_inner) || {
     bad "$name" "FIXTURE"
-    rm -rf "$root"
     return
   }
   local sess="$root/repo/.claude/worktrees/sess" sha out rc out2 rc2 shim="$root/shim"
-  give_inner_its_own_pushed_commit "$sess" || {
-    bad "$name" "FIXTURE"
-    rm -rf "$root"
-    return
-  }
   sha=$(git -C "$sess/nested/.claude/worktrees/inner" rev-parse HEAD)
   mv "$root/repo/nested" "$root/nested.aside"
   out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 2>&1)

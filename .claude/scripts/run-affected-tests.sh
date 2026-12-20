@@ -214,18 +214,27 @@ hit_any() { # hit_any <globs> — 0 when any changed file matches any glob
   return 1
 }
 
+if [ "${convention}" -eq 0 ]; then
+  # The paths-filter input is a YAML document embedded in the workflow.
+  filters_json="$(yq '.jobs.changes.steps[] | select(.uses != null and (.uses | test("paths-filter"))) | .with.filters' "${ci_file}" |
+    yq -o=json '.')" || die "cannot parse the paths-filter filters in ${ci_file}"
+  [ "$(jq 'if type == "object" then length else 0 end' <<<"${filters_json}")" -gt 0 ] ||
+    die "no paths-filter filters found in ${ci_file}"
+fi
+
+if [ "${select_all}" -eq 1 ]; then
+  changed_count="all"
+else
+  mb="$(git merge-base "${base}" HEAD 2>/dev/null)" || die "no merge base between ${base} and HEAD (fetch ${base} first)"
+  changed="$({
+    git -c core.quotePath=false diff --name-only --no-renames "${mb}" || exit 2
+    git -c core.quotePath=false ls-files --others --exclude-standard || exit 2
+  } | sort -u)" ||
+    die "cannot list changed files"
+  changed_count="$(printf '%s\n' "${changed}" | grep -c . || true)"
+fi
+
 if [ "${convention}" -eq 1 ]; then
-  if [ "${select_all}" -eq 1 ]; then
-    changed_count="all"
-  else
-    mb="$(git merge-base "${base}" HEAD 2>/dev/null)" || die "no merge base between ${base} and HEAD (fetch ${base} first)"
-    changed="$({
-      git -c core.quotePath=false diff --name-only --no-renames "${mb}" || exit 2
-      git -c core.quotePath=false ls-files --others --exclude-standard || exit 2
-    } | sort -u)" ||
-      die "cannot list changed files"
-    changed_count="$(printf '%s\n' "${changed}" | grep -c . || true)"
-  fi
   # Include new files so local previews can verify declarations before staging.
   tests="$(git -c core.quotePath=false ls-files --cached --others --exclude-standard -- '.claude/scripts/*.test.sh' | sort -u)" ||
     die "cannot list the test scripts"
@@ -246,27 +255,11 @@ if [ "${convention}" -eq 1 ]; then
   done <<<"${modules}"
   selected="$(printf '%s' "${selected}" | awk '!seen[$0]++')"
 else
-  # --- the filters CI evaluates ------------------------------------------------------------
-  # The paths-filter `filters:` input is a YAML document inside a string, so parse it twice.
-  filters_json="$(yq '.jobs.changes.steps[] | select(.uses != null and (.uses | test("paths-filter"))) | .with.filters' "${ci_file}" |
-    yq -o=json '.')" || die "cannot parse the paths-filter filters in ${ci_file}"
-  [ "$(jq 'if type == "object" then length else 0 end' <<<"${filters_json}")" -gt 0 ] ||
-    die "no paths-filter filters found in ${ci_file}"
-
   # --- which filters the change hits ---------------------------------------------------------
   hit_filters=""
   if [ "${select_all}" -eq 1 ]; then
     hit_filters="$(jq -r 'keys[]' <<<"${filters_json}")"
-    changed_count="all"
   else
-    mb="$(git merge-base "${base}" HEAD 2>/dev/null)" || die "no merge base between ${base} and HEAD (fetch ${base} first)"
-    changed="$({
-      git -c core.quotePath=false diff --name-only --no-renames "${mb}" || exit 2
-      git -c core.quotePath=false ls-files --others --exclude-standard || exit 2
-    } | sort -u)" ||
-      die "cannot list changed files"
-    changed_count="$(printf '%s\n' "${changed}" | grep -c . || true)"
-
     filter_keys="$(jq -e -r 'keys[]' <<<"${filters_json}")" || die "cannot list filter names in ${ci_file}"
     while IFS= read -r name; do
       [ -n "${name}" ] || continue
