@@ -38,18 +38,18 @@ check() {
 }
 
 if command -v shfmt >/dev/null 2>&1; then
-  observed=$(cat <<'SHELL'
-set -euo pipefail
-repo=devantler-tech/platform
-headbranch=codex/fixture
-cat > note.md <<'BODY'
-Fixture details
-BODY
-if gh pr create --draft --repo "$repo" --base main --head "$headbranch" --title 'Fixture' --body-file note.md; then
-  true
-fi
-SHELL
-)
+  # Build shell input as data so the repository's syntax guard sees the test's
+  # syntax rather than nested here-documents inside command substitutions.
+  printf -v observed '%s\n' \
+    'set -euo pipefail' \
+    'repo=devantler-tech/platform' \
+    'headbranch=codex/fixture' \
+    "cat > note.md <<'BODY'" \
+    'Fixture details' \
+    'BODY' \
+    'if gh pr create --draft --repo "$repo" --base main --head "$headbranch" --title "Fixture" --body-file note.md; then' \
+    '  true' \
+    'fi'
   check 2 "$deny" "$observed"
   check 2 "$deny" 'rtk proxy gh pr create --draft --repo=github.com/Devantler-Tech/platform --head=codex/example'
   check 2 "$deny" 'rtk gh pr create -d -R devantler-tech/platform -H codex/example'
@@ -63,23 +63,20 @@ SHELL
   check 0 '' 'CODEX_DRAFT_ADMISSION_EXCEPTION=hotfix gh pr create --draft --repo devantler-tech/platform --head codex/fixture'
   check 0 '' 'CODEX_DRAFT_ADMISSION_EXCEPTION=parked-unblocker gh pr create --draft --repo devantler-tech/platform --head codex/fixture'
   check 2 "$deny" 'CODEX_DRAFT_ADMISSION_EXCEPTION=unrecognized gh pr create --draft --repo devantler-tech/platform --head codex/fixture'
-  check 2 "$deny" "$(cat <<'SHELL'
-CODEX_DRAFT_ADMISSION_EXCEPTION=hotfix
-gh pr create --draft --repo devantler-tech/platform --head codex/fixture
-SHELL
-)"
-  check 0 '' "$(cat <<'SHELL'
-cat <<'BODY'
-gh pr create --draft --repo devantler-tech/platform --head codex/fixture
-BODY
-SHELL
-)"
-  check 0 '' "$(cat <<'SHELL'
-repo=devantler-tech/platform
-repo=example-owner/platform
-gh pr create --draft --repo "$repo" --head codex/fixture
-SHELL
-)"
+  printf -v standalone_exception '%s\n' \
+    'CODEX_DRAFT_ADMISSION_EXCEPTION=hotfix' \
+    'gh pr create --draft --repo devantler-tech/platform --head codex/fixture'
+  check 2 "$deny" "$standalone_exception"
+  printf -v quoted_command '%s\n' \
+    "cat <<'BODY'" \
+    'gh pr create --draft --repo devantler-tech/platform --head codex/fixture' \
+    'BODY'
+  check 0 '' "$quoted_command"
+  printf -v reassigned_repository '%s\n' \
+    'repo=devantler-tech/platform' \
+    'repo=example-owner/platform' \
+    'gh pr create --draft --repo "$repo" --head codex/fixture'
+  check 0 '' "$reassigned_repository"
 else
   printf '%s\n' 'shfmt unavailable. Verified admission with the parsed Bash fixture.'
 fi
