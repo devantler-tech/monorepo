@@ -596,6 +596,21 @@ instance registry; never assume a provider requires a handoff or supplies mutati
 .claude/scripts/agent-issue-board-sweep.sh --author <registered-search-identity>
 ```
 
+**Maintainer-author coverage ([#5481](https://github.com/devantler-tech/monorepo/issues/5481)).**
+While the host engineers have no scheduled dispatch, the hourly `agentic-engineer-openai-api`
+schedule owns one additional sweep before work selection. Use the actual registered schedule name
+and its regular GitHub identity with verified Project 5 write access. Both host engineers share the
+`devantler` search identity, so one sweep covers their issues and those the maintainer opens directly.
+
+```sh
+.claude/scripts/agent-issue-board-sweep.sh --author devantler --deadline-seconds 360
+```
+
+Keep the normal mutation batch and pacing. Record `failed` and `deferred` in the scheduled run
+report and recheck unfinished items on the next dispatch. This assignment ends when a restored host
+schedule verifies that it can maintain coverage for `devantler`. Update this deployment assignment
+when the owning schedule changes so two schedules never take the same handoff.
+
 The helper requires an explicit author, excludes archived repositories, discovers oldest-first with
 a bounded limit, and uses `board-add.sh` for idempotent status-preserving mutations. Do not hand-roll
 the item-add/item-edit pair or read a half-completed add as a finished one.
