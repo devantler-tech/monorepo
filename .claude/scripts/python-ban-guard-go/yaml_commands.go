@@ -1,3 +1,4 @@
+// Command python-ban-guard checks YAML fields that contain executable commands.
 package main
 
 import (
