@@ -1,3 +1,4 @@
+// Command pipefail-grep-guard finds tracked shell programs to scan.
 package main
 
 import (

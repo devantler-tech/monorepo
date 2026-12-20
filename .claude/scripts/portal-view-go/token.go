@@ -1,3 +1,4 @@
+// Command portal-view obtains and refreshes the short-lived viewer token.
 package main
 
 import (
