@@ -461,7 +461,8 @@ result at the current head — self-promotion is forbidden before that. Request 
   posts no Codex request. For it, Codex counts as not delivering for the *Local review round*: give
   the requesting identity as its evidence, so it needs no request and no `codex:no-gate` record. Its
   own local round does not satisfy the gate either (`local-review-verdict.sh` accepts a `devantler`
-  round only), so its PR waits for a host lane. An App's Codex request marker or `codex:no-gate`
+  round only), so its PR waits for a host lane or a *cross-lane review* (*Local review round*). An
+  App's Codex request marker or `codex:no-gate`
   record is never a live request or a completed Codex step at that head: a host lane requests Codex
   there as the walk prescribes, and that request is how an App's PR reaches Codex.
 
@@ -648,7 +649,8 @@ result at the current head — self-promotion is forbidden before that. Request 
 - **Host lanes request the in-cluster lane's oldest waiting draft first** (maintainer answer on
   monorepo#5389, 2026-12-13). The kagent lane opens its PRs as a GitHub App, and no provider answers a
   review request an App posts (monorepo#5384, monorepo#5359, *Use CodeRabbit only where it is free*),
-  so its drafts reach a reviewer only through a host lane. Before a host Engineer run requests a
+  so its drafts reach a provider only through a host lane; a cross-lane review (*Local review
+  round*) is the fallback when no provider delivers. Before a host Engineer run requests a
   review of its own PRs, it requests Codex for the oldest open `kagent/*` draft, by creation, that
   waits only for a review: green CI at its current head, no merge conflict, no open finding, and no
   current-head green or live request. It is one request, never a batch (below), and the walk, the lock
@@ -864,6 +866,31 @@ result at the current head — self-promotion is forbidden before that. Request 
     real current-head green from CodeRabbit, Codex or Cursor Bugbot. While every lane is down it is
     **parked on a named blocker** — that is a terminal state under *You own EVERY pull request in the
     portfolio*, and the correct one here.
+  - **Cross-lane review: one kagent model lane may review a draft a different kagent model lane
+    wrote** (maintainer decision 2026-12-20, monorepo#5418). An in-cluster kagent run may post the
+    local round on an open `kagent/*` pull request when all three provider lanes are unavailable
+    for it at its current head, the same precondition as any local round. It may do so only when
+    no non-merge commit on the pull request was written by its own model provider: a commit with
+    a `Co-Authored-By: Claude …` trailer is the Claude lane's, and a kagent commit without one is
+    the OpenAI lane's. A run that cannot tell does not review, and a lane never reviews its own
+    work. Build the payload with
+    `local-review-payload.sh … --cross-lane <author> <reviewer>` (each lane is `claude` or
+    `openai`), which writes a `## Cross-lane review (fallback` heading and both lanes. Post it as
+    `devantler` through the cluster's identity route, with
+    `POST /repos/devantler-tech/<repo>/pulls/<n>/reviews` on the github-upstream origin; the
+    route refuses any other review shape, including `APPROVE`. Every kagent lane posts as the
+    same account, so the lane lines are the reviewing run's word and not evidence on their own:
+    the run that judges the round reads the authoring lane from the pull request's commits
+    itself, by the trailer rule above, and passes it as `local-review-verdict.sh --author-lane
+    <lane>`. A clean round prints `GREEN self@<sha>` only when that lane equals the one the round
+    states; one judged without it, one that disagrees, and one whose lanes are missing, unknown
+    or equal is not a round. The surveyor's stdin call cannot pass a lane, so the digest reads
+    a cross-lane round as `none`; the run that acts on that pull request judges it with
+    `--head <sha> --author-lane <lane>` before it treats the pull request as waiting for a
+    review. The reviewing lane stays self-declared, which is the limit of a shared account. The bar is the same as for any round:
+    correctness, security and the repo's `## Review guidelines`. Findings become threads that the
+    authoring lane fixes or refutes, the round stales on the next push, and an external
+    contributor's pull request never qualifies.
   - **Never** self-review to bypass a lane that is merely slow, never let a self-review substitute for
     the other hygiene surfaces (CI, threads, non-thread findings, and conflicts), and never go easy on
     a diff because clearing it would finish the PR.
