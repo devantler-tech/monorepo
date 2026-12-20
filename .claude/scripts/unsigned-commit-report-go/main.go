@@ -68,7 +68,7 @@ type env struct {
 
 func main() {
 	e := env{
-		gh: func(stdin io.Reader, args ...string) (string, error) {
+		gh: func(_ io.Reader, args ...string) (string, error) {
 			var out bytes.Buffer
 			cmd := exec.Command("gh", args...)
 			cmd.Stdout = &out

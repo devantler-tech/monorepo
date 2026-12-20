@@ -49,6 +49,7 @@
     "kustomization",
     "kustomizations",
     "lockdir",
+    "mergeconfirmation",
     "metacharacters",
     "mmin",
     "modcache",

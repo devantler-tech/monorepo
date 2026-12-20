@@ -1,3 +1,4 @@
+// Command python-ban-guard follows recognized wrappers to the command they invoke.
 package main
 
 import "strings"
