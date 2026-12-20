@@ -9,6 +9,7 @@ cleanup() {
   local status=$?
   rm -rf -- "$scratch"
   if [[ "$finished" == 0 && "$status" == 0 ]]; then
+    printf '%s\n' 'Link checker fixture aborted before finishing.' >&2
     status=1
   fi
   exit "$status"
