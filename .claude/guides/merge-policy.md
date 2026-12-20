@@ -611,10 +611,12 @@ protection instead of the rollup:
 - **Exit `2` (`UNKNOWN`)** never reads as stale either. That includes an active `code_quality` rule, which
   is always `UNVERIFIED` because GitHub enforces the rule's severity threshold at merge. When the survey finds
   a GitHub-managed analysis for the exact PR and head, it prints its run and outcome as
-  `CODE_QUALITY_ANALYSIS`. If Code Quality is the only unverifiable gate and the current head is
-  `CLEAN`, follow the ordinary readiness and protected merge gates. Diagnose a refusal or a no-op
-  from the gate lines, starting with the named setup state. A completed analysis cannot clear a
-  `BLOCKED` or `UNSTABLE` head or any other unknown gate (monorepo#3404, monorepo#4133).
+  `CODE_QUALITY_ANALYSIS`. Resolve a visible pending or unsuccessful analysis before promotion.
+  When Code Quality is the sole unverifiable gate, recheck the live PR and use the protected merge
+  path if GitHub reports `CLEAN` and every other readiness criterion holds. This applies when the
+  analysis is unobservable or when it succeeded and the severity decision remains unreadable.
+  Diagnose a refusal or no-op from the gate lines, starting with the named setup state
+  (monorepo#3404, monorepo#4133).
 
 **A required workflow MISSING because the head predates it is fixed by updating the branch**, which
 runs every workflow again at a new head:

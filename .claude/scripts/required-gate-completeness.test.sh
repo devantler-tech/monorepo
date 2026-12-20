@@ -550,32 +550,54 @@ fixture managed-quality-pending "${quality_rules}" "${branch_off}" \
   "$(jq -c --argjson run "${quality_run}" '.total_count += 1
     | .workflow_runs += [($run | .id = 508 | .status = "in_progress" | .conclusion = null)]' <<<"${quality_page}")" \
   '{"state":"configured"}'
-for quality_case in 'managed-quality 501 completed success' 'managed-quality-pending 508 in_progress -'; do
-  read -r quality_fixture run_id run_status run_conclusion <<<"${quality_case}"
+fixture managed-quality-failed "${quality_rules}" "${branch_off}" \
+  "{\"total_count\":1,\"check_runs\":[${build_ok}]}" '[]' \
+  "$(jq -c --argjson run "${quality_run}" '.total_count += 1
+    | .workflow_runs += [($run | .id = 509 | .conclusion = "failure")]' <<<"${quality_page}")" \
+  '{"state":"configured"}'
+fixture managed-quality-other-unknown \
+  "$(jq -c '.[1].parameters.required_status_checks[0].integration_id = 15368' <<<"${quality_rules}")" "${branch_off}" \
+  '{"total_count":0,"check_runs":[]}' '[{"id":5,"context":"Build","state":"success"}]' \
+  "${quality_page}" '{"state":"configured"}'
+quality_guidance='NOTE code_quality is the only unverifiable gate. Recheck the live PR head. Use the protected merge path when GitHub reports CLEAN and all other readiness criteria hold.'
+for quality_case in 'managed-quality 501 completed success yes' \
+  'managed-quality-pending 508 in_progress - no' 'managed-quality-failed 509 completed failure no'; do
+  read -r quality_fixture run_id run_status run_conclusion want_guidance <<<"${quality_case}"
   expect_survey "survey: ${quality_fixture} leaves the rule unverified" "${tool}" \
     "${quality_fixture}" "${pr_json}" 2 "required=unverified:code_quality"
   got="$(run_survey "${tool}" "${quality_fixture}" "${pr_json}")" || true
   checks=$((checks + 1))
+  actual_guidance=no
+  if grep -Fxq "${quality_guidance}" <<<"${got}"; then actual_guidance=yes; fi
   if [ "$(sed -n '/^CODE_QUALITY_ANALYSIS /p' <<<"${got}")" = \
     "CODE_QUALITY_ANALYSIS run=https://github.com/devantler-tech/monorepo/actions/runs/${run_id} status=${run_status} conclusion=${run_conclusion}" ] &&
-    grep -Fxq 'NOTE code_quality is the only unverifiable gate. Use the current GitHub merge state and protected merge path.' <<<"${got}"; then
+    [ "${actual_guidance}" = "${want_guidance}" ]; then
     echo "ok   survey: ${quality_fixture} reports the latest analysis at this PR head"
   else
     echo "FAIL survey: ${quality_fixture} did not report the expected analysis and guidance: ${got}" >&2
     failures=$((failures + 1))
   fi
 done
-for quality_case in 'app-bound-status-only 7' 'managed-quality 9'; do
+for quality_case in 'code-quality 7' 'managed-quality 9'; do
   read -r quality_fixture pr_number <<<"${quality_case}"
   got="$(run_survey "${tool}" "${quality_fixture}" "${pr_json/\/pull\/7/\/pull\/${pr_number}}")" || true
   checks=$((checks + 1))
-  if grep -Eq '^(NOTE code_quality|CODE_QUALITY_ANALYSIS )' <<<"${got}"; then
-    echo "FAIL survey: ${quality_fixture} for PR ${pr_number} received unrelated Code Quality guidance: ${got}" >&2
+  if grep -Eq '^CODE_QUALITY_ANALYSIS ' <<<"${got}" || ! grep -Fxq "${quality_guidance}" <<<"${got}"; then
+    echo "FAIL survey: ${quality_fixture} for PR ${pr_number} did not distinguish missing evidence from the protected path: ${got}" >&2
     failures=$((failures + 1))
   else
-    echo "ok   survey: ${quality_fixture} for PR ${pr_number} receives no unrelated Code Quality guidance"
+    echo "ok   survey: ${quality_fixture} for PR ${pr_number} reports the protected path without claiming analysis evidence"
   fi
 done
+got="$(run_survey "${tool}" managed-quality-other-unknown "${pr_json}")" || true
+checks=$((checks + 1))
+if grep -Fq 'GATE check Build UNVERIFIED' <<<"${got}" &&
+  grep -Fq 'UNKNOWN unverified=2' <<<"${got}" && ! grep -Eq '^NOTE code_quality' <<<"${got}"; then
+  echo "ok   survey: a different unknown gate keeps the normal hold"
+else
+  echo "FAIL survey: an additional unknown gate was not kept separate: ${got}" >&2
+  failures=$((failures + 1))
+fi
 expect_survey "survey: a failed read is unknown, never complete" "${tool}" read-failed "${pr_json}" 2 \
   "required=unknown:read-failed-check-runs"
 expect_survey "survey: a truncated list is unknown, never missing" "${tool}" truncated "${pr_json}" 2 \

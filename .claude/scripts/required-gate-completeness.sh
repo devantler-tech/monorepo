@@ -337,8 +337,12 @@ if [ $((missing + failed + pending)) -gt 0 ]; then
   exit 1
 fi
 if [ "${unverified}" -ne 0 ]; then
-  if [ "${unverified}" -eq 1 ] && [ -n "${quality_analysis}" ]; then
-    echo "NOTE code_quality is the only unverifiable gate. Use the current GitHub merge state and protected merge path."
+  # The survey can point to the existing protected decision even when its reader cannot see the
+  # analysis. A known unfinished or unsuccessful analysis needs diagnosis before readiness.
+  if [ "${survey}" -eq 1 ] && [ "${unverified}" -eq 1 ] &&
+    jq -e 'any(.[]; .kind == "code_quality")' <<<"${required}" >/dev/null &&
+    { [ -z "${quality_analysis}" ] || [[ "${quality_analysis}" == *" status=completed conclusion=success" ]]; }; then
+    echo "NOTE code_quality is the only unverifiable gate. Recheck the live PR head. Use the protected merge path when GitHub reports CLEAN and all other readiness criteria hold."
   fi
   echo "UNKNOWN unverified=${unverified}"
   # A code_quality gate is named by its kind, because its GATE line carries a setup state where

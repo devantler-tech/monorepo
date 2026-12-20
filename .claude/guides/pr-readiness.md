@@ -36,9 +36,10 @@ draft yourself only when you genuinely know it is ready**, which means ALL THREE
    both-states tests for flagged features) and the full hygiene pentad is clear: green required
    checks (every required check present at the head, since one that never ran is not green — see
    the completeness check under *Merge policy*), zero unresolved threads, zero non-thread review findings, no conflict with base, and a
-   current-head successful review. If the checker reports only `unverified:code_quality` and GitHub
-   reports `CLEAN` for that same head, continue through the remaining readiness checks and protected
-   merge. The [merge policy](merge-policy.md) describes the analysis evidence and the protected rule.
+   current-head successful review. If the checker reports only `unverified:code_quality`, GitHub
+   reports `CLEAN` for that same head, and no observed analysis is pending or unsuccessful, continue
+   through the remaining readiness checks and protected merge. The [merge policy](merge-policy.md)
+   describes the analysis evidence and the protected rule.
    CodeRabbit's ancillary pre-merge output is not a separate
    readiness condition; only an explicit problem it reports during its selected review is a finding.
 2. **Reviewed** — ≥1 green CodeRabbit, Codex or Cursor Bugbot review at the current head — or,
