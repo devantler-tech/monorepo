@@ -25,7 +25,11 @@
   Use the guarded command when the GitHub connector offers to create the pull request.
   The project hook denies direct connector creation for portfolio branches in the Codex namespace
   on tool paths that run the hook.
-  Use the documented [hotfix and parked-work exceptions](cadence.md) when they apply.
+  When `shfmt` is available, the project shell hook also routes direct `gh pr create --draft`
+  calls with a statically identifiable portfolio repository and Codex head through that command.
+  For a draft that qualifies under the [hotfix or parked-work exceptions](cadence.md), set
+  `CODEX_DRAFT_ADMISSION_EXCEPTION=hotfix` or `CODEX_DRAFT_ADMISSION_EXCEPTION=parked-unblocker`
+  on the direct CLI invocation after completing the applicable checks.
 - **Repositories are created only through Crossplane manifests** in `devantler-tech/.github`
   (`deploy/repositories/<name>.yaml`), never with `gh repo create`, and a product is retired by
   archiving it there, not by deleting it (maintainer direction 2026-10-17). The shared token keeps the
