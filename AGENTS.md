@@ -42,7 +42,7 @@ Populate a submodule with `.claude/scripts/submodule-init.sh <path>` — never a
 | UniFi network          | `devantler-tech/unifi`                              | `infrastructure/unifi`                 | `AGENTS.md`  |
 | Healthchecks           | `devantler-tech/healthchecks`                       | `infrastructure/healthchecks`          | `AGENTS.md`  |
 | Anthropic              | `devantler-tech/anthropic`                          | `infrastructure/anthropic`             | `AGENTS.md`  |
-| FleetDM devices        | `devantler-tech/fleet-gitops`                       | `infrastructure/fleet-gitops`          | `AGENTS.md`  |
+| FleetDM devices        | `devantler-tech/fleetdm`                            | `infrastructure/fleetdm`               | `AGENTS.md`  |
 | Cloudflare bootstrap   | `devantler-tech/cloudflare`                         | `infrastructure/cloudflare`            | `AGENTS.md`  |
 | Bookkeeper             | `devantler-tech/bookkeeper`                         | `applications/bookkeeper`              | `AGENTS.md`  |
 | devantler.tech site    | `devantler-tech/business-site`                      | `applications/business-site`           | `AGENTS.md`  |
@@ -89,7 +89,7 @@ data products can use new or existing sources.
 | UniFi home network               | This suite’s SSIDs, VLANs, firewall, devices and VPN        | `devantler-tech/unifi`                 |
 | Healthchecks                     | This suite’s dead-man checks and alerts                     | `devantler-tech/healthchecks`          |
 | Anthropic                        | This suite’s Anthropic Console objects                      | `devantler-tech/anthropic`             |
-| Managed devices (FleetDM)        | Policies, queries and enrolment on our FleetDM devices      | `devantler-tech/fleet-gitops`          |
+| Managed devices (FleetDM)        | Policies, queries and enrolment on our FleetDM devices      | `devantler-tech/fleetdm`               |
 | Cloudflare account resources     | Our pre-Platform DNS, certificates and backup buckets       | `devantler-tech/cloudflare`            |
 | UniFi Crossplane provider        | UniFi provider resources, code generation and bugs          | `devantler-tech/provider-upjet-unifi`  |
 | Umami Crossplane provider        | Umami provider resource support, API changes and bugs       | `devantler-tech/provider-umami`        |
@@ -213,7 +213,7 @@ only from the per-lane bound. Review cadences, trials, full rules and kagent exc
 Three channels reach the maintainer: **(1) a draft PR** for his steering; **(2) the native ask tool**
 with one-click options in interactive sessions; **(3) a public-safe `maintainer-ask` issue in this
 repository, delivered by the daily bot digest or urgent workflow** — last resort, only after trying
-to resolve a genuine blocker. Read replies on asks and open or closed digests every run; record the
+to resolve a genuine blocker (post share asks excepted). Read replies on asks and open or closed digests every run; record the
 answer on the original work and act. Never repeat answered asks. Slack is retired; confidential
 asks require the interactive tool or a separately approved private channel. Reports,
 `@devantler` mentions and push notifications are not channels.
@@ -269,7 +269,8 @@ The reviewed [routing policy](.claude/plugin-consumption/inference-routing.polic
 registry bind task classes and runtimes; **automatic routing is disabled**. Use only included
 subscription inference and approved grant-only kagent API lanes. Keep paid fallback and
 overage disabled. **No Fable-family model may run in a
-scheduled run, child, advisor, fallback, retry or experiment.** Details:
+scheduled run, child, advisor, fallback, retry or experiment.** The kagent Claude lanes are the one
+exception (maintainer, 2026-12-19). Details:
 [spend and inference guide](.claude/guides/spend-and-inference.md#inference-routing).
 
 ## Rules that always apply
