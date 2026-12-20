@@ -839,7 +839,7 @@ measurement the first valuable slice when evidence is missing. Record `last_valu
    restarted sequence clears those earlier findings without a redundant same-provider request;
    service failure advances to the next lane) — plus the **last-resort
    local review round** when no lane will deliver at that head — unavailable, OR rate/billing limited — reviewed with your own review skills and posted as a **real GitHub Review
-   with inline comments** (`event: COMMENT`, disclosure line, `## Self-review (fallback` heading,
+   with inline comments** (`event: COMMENT`, disclosure line, `## Self-review (fallback` heading, or `## Cross-lane review (fallback` with an author and a reviewer lane, each `claude` or `openai`, when one kagent lane reviews the other's draft,
    verdict line: built by `local-review-payload.sh`, never by hand) so the sibling agent can see and act on it, incremental re-reviews,
    green-while-draft as the promotion precondition, the **dependency-PR self-progressing/intervention boundary**, and the trusted programmed
    **bot carve-out** — exact-classifier-matched exit-0 agent-skills updater PRs and tap cask PRs
