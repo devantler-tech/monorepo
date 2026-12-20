@@ -1,5 +1,17 @@
 {
   "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^mcp__codex_apps__github[._]create_pull_request$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/bash \"$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir)\")/.claude/scripts/codex-pr-connector-hook.sh\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
     "Stop": [
       {
         "hooks": [

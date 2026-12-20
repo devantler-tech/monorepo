@@ -169,7 +169,8 @@ else
     fail "9: the Stop hook does not resolve the main checkout: $cmd"
   t=$(jq '[.hooks.Stop[]?.hooks[]? | select(.command | test("codex-lane-cleanup-hook")) | .timeout] | .[0]' "$hooks_json")
   case "$t" in '' | null | *[!0-9]*) fail "9: the Stop hook has no timeout: $t" ;; *) [ "$t" -le 60 ] || fail "9: the Stop hook timeout ${t}s is long" ;; esac
-  [ "$(jq '[.hooks | keys[]] | length' "$hooks_json")" -eq 1 ] || fail '9: the hook file declares events other than Stop'
+  jq -e '.hooks.Stop | length == 1 and (.[0] | (has("matcher") | not) and (.hooks | length == 1))' \
+    "$hooks_json" >/dev/null || fail '9: Stop must have one hook group and no matcher'
   # Expand the command as Codex's shell would, from inside this checkout, with the interpreter
   # swapped for printf: it must name the hook in the repository's main checkout. (From a linked
   # worktree that copy may predate this change, so it is named here, not run.)

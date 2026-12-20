@@ -22,6 +22,9 @@
   Pass the prepared, signed branch and body file after the usual claim and validation checks.
   The command keeps a fresh lane count and the draft write under one lock across linked
   monorepo worktrees. On `OVER` or `UNKNOWN`, continue finishing existing PRs.
+  Use the guarded command when the GitHub connector offers to create the pull request.
+  The project hook denies direct connector creation for portfolio branches in the Codex namespace
+  on tool paths that run the hook.
   Use the documented [hotfix and parked-work exceptions](cadence.md) when they apply.
 - **Repositories are created only through Crossplane manifests** in `devantler-tech/.github`
   (`deploy/repositories/<name>.yaml`), never with `gh repo create`, and a product is retired by
