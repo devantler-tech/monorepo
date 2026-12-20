@@ -197,6 +197,26 @@ check "failed delete is not reported as RACED" 0 "$(grep -c '^RACED 8' <<<"$out"
 run --apply
 check "vouched local target removes the closed tip" "" "$(remote_tip 8)"
 
+# --- gh missing from PATH, as under a LaunchAgent (monorepo#2831) ------------
+# launchd's PATH holds no Homebrew, so every issue read failed and the reaper
+# exited 2 on every run. A PATH holding only what the dry run needs, without gh:
+# the sweep finds gh in the fallback folders, and says so when it is not there.
+mkdir -p "$tmp/nogh" "$tmp/ghdir" "$tmp/empty"
+for t in bash git dirname cat; do ln -s "$(command -v "$t")" "$tmp/nogh/$t"; done
+cp "$tmp/bin/gh" "$tmp/ghdir/gh"
+t9="$(new_tip 9)"
+echo closed >"$tmp/state/9"
+rc=0
+out="$(PATH="$tmp/nogh" AGENT_CLAIM_SWEEP_GH_DIRS="$tmp/ghdir" "$tool" --repo devantler-tech/example --repo-dir "$work" 2>&1)" || rc=$?
+check "gh found in a fallback folder exits 0" 0 "$rc"
+check "gh found in a fallback folder reads the issue" 1 "$(grep -c "^WOULD-REMOVE 9 closed $t9$" <<<"$out")"
+rc=0
+out="$(PATH="$tmp/nogh" AGENT_CLAIM_SWEEP_GH_DIRS="$tmp/empty" "$tool" --repo devantler-tech/example --repo-dir "$work" 2>&1)" || rc=$?
+check "gh found nowhere exits 2" 2 "$rc"
+check "gh found nowhere says so" 1 "$(grep -c 'gh was not found' <<<"$out")"
+check "gh found nowhere reads no issue" 0 "$(grep -c '^UNKNOWN 9 issue read failed$' <<<"$out" || true)"
+git -C "$work" push --quiet origin ":refs/heads/agent-claim/9"
+
 # --- usage --------------------------------------------------------------------
 rc=0
 "$tool" --repo not-a-slug --repo-dir "$work" >/dev/null 2>&1 || rc=$?
