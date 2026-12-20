@@ -252,6 +252,21 @@ parse exits `2`, never an empty list. The other checks treat the lane like this:
   or the exit. While this table row says `suspended`, the verdict is `NOT-SCHEDULED` with exit `2`, and
   no store is read: the lane is neither producing nor down. `sibling-lane-watch.sh` watches only the
   host lanes.
+- **Per-schedule coverage:** Run [.claude/scripts/kagent-schedule-audit.sh](../scripts/kagent-schedule-audit.sh)
+  alongside role liveness when verifying a kagent recovery or a missing firing (devantler-tech/platform#7977).
+  It reads the successfully reconciled schedule Job through the scoped host context. Inside
+  kagent, the existing reader uses Flux's successful reconciliation and the exact verified OCI
+  artifact to recover the same schedule values. A scoped host can exercise that path with
+  `--flux`. Both paths check the latest and latest elapsed slots for each active schedule.
+  A matching terminal report names the Agent and starts within ten minutes of the expected slot,
+  before the next firing.
+  Slots before the current reconciliation, unreadable reports, and in-progress report windows
+  have explicit states.
+  A completed run establishes report production. A provider refusal, including a credit or spend
+  limit, appears separately from a missing report. A missing report alone cannot establish that the
+  scheduler missed the firing. Exit 0 means every elapsed slot has a completed report, 1 means an
+  elapsed slot has a failure or no matching report from a readable window, and 2 means coverage
+  remains unverified without a confirmed finding.
 - **Drift:** `agent-telemetry.sh --section drift` reads this row as the lane's schedules summed: the
   engineer's runs a day and the improver's, with any runs a week (`none` while that cell is `—`). It prints
   them as `UNOBSERVED` because the schedules are not on this host, and keeps them out of the local start
