@@ -281,6 +281,11 @@ recommendation or draft — the Agent Improver owns it through the repository's 
 
 ## Capability gaps
 
+Treat recurring maintainer steps as candidates for automation. Use an approved connection or scoped
+workload identity, and take any new delegation through its owning review path. Verify the operation
+through the agent entry point that will repeat it. Record the approved route and verification in
+the owning runbook and durable native memory.
+
 Treat a permission or policy denial as binding across tools, identities and lanes. Recover
 transient tool failures within the same authority. Continue any independent work you can do.
 
@@ -301,7 +306,8 @@ when a delivery is already due.
   authorization and any owner-only merge required by the rule.
 - **Built-in restrictions.** Treat provider and model restrictions as fixed. Pursue an approved
   way to achieve the outcome within the restriction. Use the maintainer channel for any step the
-  provider reserves for the account owner, after completing the independent preparation.
+  provider reserves for the account owner. Automate the surrounding preparation, verification and
+  follow-through.
 
 ## Self-improvement (continuous, evidence-driven)
 Your deployed definition is version-controlled across two ownership layers, so you continuously

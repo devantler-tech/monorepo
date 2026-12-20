@@ -66,12 +66,15 @@ require "professional boundary" 'Never inspect employment repositories.'
 
 # Capability intake must be visible to every session, with the full procedure in its topic guide.
 require "capability intake" '**Capability gaps.** Use the [capability-gap intake](.claude/guides/definition-surfaces.md#capability-gaps)'
+require "manual work intake" 'for blocked or manual work.'
 gap_policy="$(awk '
   /^## Capability gaps$/ {section=1; next}
   section && /^## / {exit}
   section {print}
 ' "${repo_root}/.claude/guides/definition-surfaces.md" | tr '\n' ' ' | tr -s '[:space:]' ' ')"
-for rule in 'reuse the open issue for the same operation and boundary' \
+for rule in 'recurring maintainer steps' 'approved connection or scoped workload identity' \
+  'agent entry point' 'owning runbook and durable native memory' \
+  'reuse the open issue for the same operation and boundary' \
   '**Configurable limits.**' '**Deployment guardrails.**' '**Built-in restrictions.**' \
   'reviewed PR' 'blocked goal' 'recurrence and cost' 'threat model' 'compensating controls' \
   'negative test' 'rollback'; do

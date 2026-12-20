@@ -292,7 +292,7 @@ Rungs, board fields, WIP ceilings, anti-starvation:
 ### Non-negotiables
 
 - **Capability gaps.** Use the [capability-gap intake](.claude/guides/definition-surfaces.md#capability-gaps)
-  when a limit blocks work.
+  for blocked or manual work.
 - **Keep external work portfolio-bound.** Never inspect employment repositories. Public research is
   readable; private or ambiguous sources need confirmation. Third-party contributions follow the
   bounded egress and artifact rules; surveys stay portfolio-only.
