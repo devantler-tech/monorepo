@@ -1,3 +1,4 @@
+// Command portal-view validates capture inputs and the private output directory.
 package main
 
 import (
@@ -143,16 +144,16 @@ func prepareOutDir(dir string) (*os.Root, string, error) {
 	}
 	// Resolve links before opening, so a linked parent that points into a
 	// checkout is refused too.
-	real, err := filepath.EvalSymlinks(abs)
-	if err != nil || insideGitWorkTree(real) {
+	resolvedDir, err := filepath.EvalSymlinks(abs)
+	if err != nil || insideGitWorkTree(resolvedDir) {
 		return refuse("the output folder resolves inside a Git working tree")
 	}
 	// The checks above read paths. They hold for the folder that is opened
 	// only if no other user can change those paths in between.
-	if err := safeAncestry(real); err != nil {
+	if err := safeAncestry(resolvedDir); err != nil {
 		return refuse(err.Error())
 	}
-	root, err := os.OpenRoot(real)
+	root, err := os.OpenRoot(resolvedDir)
 	if err != nil {
 		return refuse("cannot open the output folder")
 	}
@@ -164,7 +165,7 @@ func prepareOutDir(dir string) (*os.Root, string, error) {
 		_ = root.Close()
 		return refuse(err.Error())
 	}
-	return root, real, nil
+	return root, resolvedDir, nil
 }
 
 // safeAncestry refuses a folder whose path another user could change. Every

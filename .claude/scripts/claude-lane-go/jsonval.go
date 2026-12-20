@@ -1,3 +1,4 @@
+// Command claude-lane decodes scheduling records and checks their fields.
 package main
 
 // The scripts read every JSON value through jq. These helpers reproduce the few jq semantics the

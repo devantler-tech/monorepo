@@ -1,3 +1,4 @@
+// Command pipefail-grep-guard identifies grep invocations that can return before draining a pipeline.
 package main
 
 import (

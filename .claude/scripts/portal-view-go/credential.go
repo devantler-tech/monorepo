@@ -1,3 +1,4 @@
+// Command portal-view reads the viewer credential from a private file.
 package main
 
 import (
@@ -20,13 +21,13 @@ func readCredential(path string) ([]byte, error) {
 	if path == "" {
 		return nil, errors.New("no credential file; set PORTAL_VIEW_CREDENTIAL_FILE or pass --credential-file")
 	}
-	real, err := filepath.EvalSymlinks(path)
+	resolvedPath, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return nil, errors.New("cannot open the credential file")
 	}
 	// Open without blocking, so a FIFO with no writer is refused below instead
 	// of hanging the run.
-	f, err := os.OpenFile(real, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	f, err := os.OpenFile(resolvedPath, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, errors.New("cannot open the credential file")
 	}
