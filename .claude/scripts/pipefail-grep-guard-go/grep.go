@@ -190,7 +190,7 @@ func longOption(w word, pending *string, wantCount, skipNext *bool) (string, boo
 			return w.show, true
 		}
 	}
-	if strings.HasPrefix("--max-count", name) {
+	if _, abbreviated := strings.CutPrefix("--max-count", name); abbreviated {
 		if hasValue {
 			*pending = finiteOr(value, w.show)
 		} else {
