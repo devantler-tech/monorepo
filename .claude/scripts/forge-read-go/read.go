@@ -141,7 +141,7 @@ func readRun(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if len(args) == 0 {
-		return refuse(errors.New("usage: read <endpoint>..."))
+		return refuse(errors.New("usage: read <endpoint> [more endpoints]"))
 	}
 	var out bytes.Buffer
 	for _, endpoint := range args {

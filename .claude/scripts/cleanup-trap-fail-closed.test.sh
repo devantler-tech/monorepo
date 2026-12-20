@@ -278,6 +278,7 @@ board-archive.sh|
 forge-read.sh|
 unsigned-commit-report.sh|
 board-add.sh|
+portal-view.sh|
 pr-body-contract.sh|check --repo devantler-tech/monorepo --body-file $tmp/converted/memory.md
 plugin-definition-refresh.sh|--cli /usr/bin/true --repo-root $tmp/converted --gitlink 0000000000000000000000000000000000000000 --plugins-root $tmp/converted/plugins
 safe-clone.sh|devantler-tech/monorepo $tmp/converted/clone-destination
@@ -286,6 +287,7 @@ worktree-claim.sh|check $tmp/converted/absent-worktree cleanup-trap-test
 branch-op-lock.sh|run $tmp/converted/lockrepo -- true
 agent-issue-board-sweep.sh|--author cleanup-trap-test
 board-add.test.sh|
+portal-view.test.sh|
 board-archive.test.sh|
 board-flow-fields.test.sh|
 branch-cleanup.test.sh|
@@ -387,6 +389,7 @@ agent-role-delivery-contract.test.sh|
 maintainer-digest.sh|
 maintainer-digest.test.sh|
 fix-hint-contract.test.sh|
+lint-go-modules.test.sh|
 "
 
 # This trap is installed only inside a real submodule synchronization transaction.

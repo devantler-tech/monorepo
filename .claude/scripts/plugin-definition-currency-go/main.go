@@ -57,11 +57,11 @@ func (e *exitStatus) Error() string { return fmt.Sprintf("exit %d", e.code) }
 var fullObjectID = regexp.MustCompile(`^([0-9A-Fa-f]{40}|[0-9A-Fa-f]{64})$`)
 
 type options struct {
-	repoRoot, pluginsRoot, codexHome           string
-	gitlink, adoptedRef, remote, installed     string
-	submodulePath, pluginID, pluginName        string
-	runtime, loadedRef                         string
-	adoptedRefSet, loadedRefSet, quiet, wanted bool
+	repoRoot, pluginsRoot, codexHome       string
+	gitlink, adoptedRef, remote, installed string
+	submodulePath, pluginID, pluginName    string
+	runtime, loadedRef                     string
+	adoptedRefSet, loadedRefSet, quiet     bool
 }
 
 // envDefault is ${name:-fallback}: an empty value counts as unset.

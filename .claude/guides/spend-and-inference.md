@@ -107,8 +107,12 @@ ADR 0014 (`docs/adr/0014-kagent-claude-api-credit-lane.md`)). The `kagent-cluste
 scheduled Agentic Engineer and Agent Improver run on the maintainer's **monthly Claude API credit
 grant**, under these controls:
 
-- **One model:** `claude-opus-5-5`, fixed in the lane's kagent `ModelConfig`. No fallback model,
-  child, advisor, model switch or automatic routing, and No-Fable binds it like every other run.
+- **One model and one fallback:** `claude-fable-5-2` at medium effort, fixed in the lane's kagent
+  `ModelConfig` and harness, with `claude-opus-5-5` at the same effort as the model Anthropic serves
+  a call with when Fable declines it (maintainer decision 2026-12-19, which replaced
+  `claude-opus-5-5` alone; see *No-Fable* below). No other fallback model, child, advisor, model
+  switch or automatic routing. Fable costs about twice as much a token as Opus 5.5, so the same
+  credit pays for fewer runs; the workspace spend limit is unchanged.
   A child here is a routed run with its own model or credential. The subagents the run loop
   dispatches, such as the portfolio surveyor (definition and plugin guide), run inside the parent
   run on its model and credential, as on the host Claude lane. They are part of the run and its
@@ -132,7 +136,7 @@ grant**, under these controls:
   ([durable memory guide](durable-memory.md)). Nothing buys, tops up or reloads credit, raises the
   limit, or adds or switches a credential.
 - **In the run, a backstop:** the run stops on what it observes: a model ID other than
-  `claude-opus-5-5`, or a billing route other than the credit.
+  `claude-fable-5-2` or its fallback `claude-opus-5-5`, or a billing route other than the credit.
 
 The lane used up its credit on 2026-12-04: from then on every run stopped at the provider with a
 credit or spend limit error, so the provider's stop has been seen to hold. No pace may
@@ -168,6 +172,18 @@ included. No automatic alias or default may resolve to it. The policy rejects vi
 containing `fable`, case-insensitively; native controls must prove opaque resolution and fallback
 before a route is enabled. Prompt wording and a successful evaluator result are not proof of that
 boundary. A forbidden request must be intercepted before inference, never executed as a probe.
+
+**The kagent Claude lanes are the one exception** (maintainer decision 2026-12-19, in an interactive
+session). The `kagent-cluster` instance's Claude API and Claude subscription Agents, the Engineer
+and the Improver, run `claude-fable-5-2` at medium effort, with `claude-opus-5-5` at the same effort
+as their one fallback. On the subscription, a turn runs on the fallback while the plan's allowance
+for Fable is used up, or while Fable is overloaded or unavailable; on the API, Anthropic serves a
+call with it when Fable declines the call. Both are fixed in the Platform's manifests
+(`k8s/providers/hetzner/infrastructure/agents/claude-api/` and `claude-subscription/`), never chosen
+by a run. A kagent Claude run that observes either model ID is on its permitted route and does not
+stop for it. The exception names these two model IDs on these lanes only: every host lane, every
+other kagent lane, every routed child and advisor, and the routing policy's `deniedModelTerms` stay
+under No-Fable.
 
 | Task class     | Scope and escalation                                                                                                                                      |
 |----------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------|
