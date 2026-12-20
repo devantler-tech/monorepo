@@ -12,8 +12,8 @@ one reader who has not followed the work since the previous digest.
 - Name the file `docs/digests/YYYY-MM-DD.md` after its UTC delivery date, for example
   `2026-10-24.md`. It covers work not already included in a delivered digest. Keep old week-named files as history.
 - Merge it through an ordinary reviewed pull request before 06:17 UTC on its delivery date. If no
-  pending reviewed summary passes its checks and fits in the email, the workflow sends only the
-  open asks and says that the summary is missing.
+  pending reviewed summary passes its checks and fits in the email, the workflow sends the open
+  asks with a note about the missing summary.
 - Copy everything below the line at the end of this guide into the file, then fill it in.
 - **Quiet days send nothing.** Keep their dated summaries. The next email with an unanswered ask
   combines pending changelogs and records their exact hashes in its generated receipt. Large
@@ -22,6 +22,8 @@ one reader who has not followed the work since the previous digest.
 - **Never repeat answered asks.** A maintainer reply on the ask itself counts as a response.
   A numbered reply such as `1: B` on a delivered digest maps back to that digest's ask, even when
   the thread is closed. Agent output, other authors and quoted examples do not count as answers.
+- The first digest due each UTC week can include a **Held back by** section with links to open
+  `capability-gap` issues. The workflow adds it when it can read the list and the links fit.
 
 ## Writing rules
 
