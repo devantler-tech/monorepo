@@ -216,7 +216,7 @@ func isEnvAssignment(tok string) bool {
 		return false
 	}
 	c := tok[0]
-	if !(c == '_' || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) {
+	if c != '_' && (c < 'A' || c > 'Z') && (c < 'a' || c > 'z') {
 		return false
 	}
 	return strings.Contains(tok[1:], "=")
