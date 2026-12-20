@@ -241,7 +241,7 @@ jobs:
               # Without these the check would only run when the monorepo itself
               # changed, and a drift introduced upstream would land unexamined.
               #
-              # Only these ten are listed, and that bounds what this job can
+              # Only these eleven are listed, and that bounds what this job can
               # catch: a repository that has NO config today and gains one
               # arrives as a gitlink outside this list, so the job is skipped.
               # Listing every submodule would not fix it on its own — the
@@ -258,6 +258,7 @@ jobs:
               - 'libraries/provider-anthropic'
               - 'libraries/provider-healthchecks'
               - 'libraries/provider-cloudflare'
+              - 'libraries/provider-stalwart'
               - 'templates/platform-template'
               # Self-gate on the workflow too, so a change that breaks this
               # job's own wiring still runs the check it gates.
@@ -672,7 +673,7 @@ jobs:
       - name: Self-test the drift checker
         run: go -C .claude/scripts/renovate-dashboard-drift-go test ./...
       # The guard is network-free: it reads the checked-out working trees, so the
-      # repositories that carry a Renovate config have to be present. All ten are
+      # repositories that carry a Renovate config have to be present. All eleven are
       # public, and the .gitmodules URLs are SSH (git@github.com:) which the runner
       # has no key for, so point them at public HTTPS to clone anonymously.
       # A submodule missing here makes the guard exit 2 rather than pass, so this
@@ -700,6 +701,7 @@ jobs:
                        libraries/provider-anthropic:devantler-tech/provider-anthropic \
                        libraries/provider-healthchecks:devantler-tech/provider-healthchecks \
                        libraries/provider-cloudflare:devantler-tech/provider-cloudflare \
+                       libraries/provider-stalwart:devantler-tech/provider-stalwart \
                        templates/platform-template:devantler-tech/platform-template; do
             path="${entry%%:*}"
             repo="${entry##*:}"
@@ -1247,7 +1249,7 @@ jobs:
       actions: read
     steps:
       - name: Inspect workflow startup metadata
-        uses: devantler-tech/.github/actions/aggregate-job-checks@b155208c9ede77fc0da9d390c30cdf8a18c9f5f6 # v26.12.20
+        uses: devantler-tech/.github/actions/aggregate-job-checks@2f5c41c0fa58e7dad9dd008ce16b00f446a1d223 # v26.14.0
         with:
           check-name: Workflow startup snapshot
           check-workflow-startup: "true"
@@ -1338,7 +1340,7 @@ jobs:
     permissions: {}
     steps:
       - name: Check job results
-        uses: devantler-tech/.github/actions/aggregate-job-checks@b155208c9ede77fc0da9d390c30cdf8a18c9f5f6 # v26.12.20
+        uses: devantler-tech/.github/actions/aggregate-job-checks@2f5c41c0fa58e7dad9dd008ce16b00f446a1d223 # v26.14.0
         with:
           job-results: >-
             ${{ needs.affected-plan.result }}

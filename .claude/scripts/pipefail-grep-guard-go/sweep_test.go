@@ -59,7 +59,7 @@ func TestBehaviour(t *testing.T) {
 	}
 	// An inherited ignored SIGPIPE makes Bash report EPIPE as status 1 instead of signal status
 	// 141. Only accept that alternative together with the closed-pipe error.
-	if !(status == "141:141:0" || (status == "1:1:0" && broken == "yes")) {
+	if status != "141:141:0" && (status != "1:1:0" || broken != "yes") {
 		t.Errorf("behaviour: piping a writer into 'grep -q' reports FAILURE on a successful match: %s", status)
 	}
 	if hereRC != "0" {

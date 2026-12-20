@@ -1,6 +1,6 @@
 ---
-name: maintain-fleet-gitops
-description: Product card for devantler-tech/fleet-gitops, the FleetDM GitOps configuration for devantler-tech device management. Use when the Agentic Engineer selects fleet-gitops.
+name: maintain-fleetdm
+description: Product card for devantler-tech/fleetdm, the FleetDM GitOps configuration for devantler-tech device management. Use when the Agentic Engineer selects fleetdm.
 ---
 
 # Maintain: FleetDM device config
@@ -10,13 +10,13 @@ description: Product card for devantler-tech/fleet-gitops, the FleetDM GitOps co
 - **Non-goals:** device management in general (Stack map)
 - **Evidence:** UNKNOWN
 
-`infrastructure/fleet-gitops` is the tracked submodule of `devantler-tech/fleet-gitops`, which holds
+`infrastructure/fleetdm` is the tracked submodule of `devantler-tech/fleetdm`, which holds
 the FleetDM configuration for the suite's managed devices as GitOps-managed files.
 
 **Read the repository's visibility live before every run touches it** —
-`gh api repos/devantler-tech/fleet-gitops --jq .private` — never from this card or from memory. The
+`gh api repos/devantler-tech/fleetdm --jq .private` — never from this card or from memory. The
 portfolio map deliberately records no visibility. Then initialise the submodule with the monorepo's
-submodule helper and read `infrastructure/fleet-gitops/AGENTS.md`; that repository contract owns its
+submodule helper and read `infrastructure/fleetdm/AGENTS.md`; that repository contract owns its
 validation, apply flow, and protected-file guidance.
 
 While the live read says private, nothing from the repository reaches a public surface. Its issues
@@ -31,6 +31,6 @@ the Active Projects submodule marker), not as a public project.
 
 ## Roadmap & enhancement
 
-The roadmap lives in **GitHub Issues** on `devantler-tech/fleet-gitops`. Advance it with
+The roadmap lives in **GitHub Issues** on `devantler-tech/fleetdm`. Advance it with
 [`product-engineering`](../../product-engineering/SKILL.md), keeping findings private and sized to
 the repository's low change rate.
