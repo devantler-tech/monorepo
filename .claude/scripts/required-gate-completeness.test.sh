@@ -110,7 +110,7 @@ fixture wrong-app '[{"type":"required_status_checks","parameters":{"required_sta
 fixture classic-protection '[]' \
   '{"name":"main","protection":{"enabled":true,"required_status_checks":{"enforcement_level":"everyone","contexts":["Lint"],"checks":[{"context":"Lint","app_id":null}]}}}' \
   "{\"total_count\":1,\"check_runs\":[${build_ok}]}" '[]' '{"total_count":0,"workflow_runs":[]}'
-# monorepo#3404: an active code_quality rule is never proven by any readable surface.
+# monorepo#3404: the rule's severity verdict remains a protected decision.
 fixture code-quality "[{\"type\":\"code_quality\",\"parameters\":{\"severity\":\"all\"}}]" "${branch_off}" \
   '{"total_count":0,"check_runs":[]}' '[]' '{"total_count":0,"workflow_runs":[]}' '{"state":"not-configured"}'
 fixture code-quality-unreadable "[{\"type\":\"code_quality\",\"parameters\":{\"severity\":\"all\"}}]" "${branch_off}" \
@@ -529,6 +529,53 @@ expect_survey "survey: the same check reads missing once every run has finished"
   absent-after-runs-finished "${pr_json}" 1 "required=missing:Build"
 expect_survey "survey: an unverifiable gate is named, never complete" "${tool}" code-quality "${pr_json}" 2 \
   "required=unverified:code_quality"
+# monorepo#4133: the native analysis is reported only for this PR and commit.
+quality_run="$(jq -cn --arg head "${head_sha}" '{
+  id: 501, event: "dynamic", path: "dynamic/github-code-quality/codeql",
+  repository: {full_name: "devantler-tech/monorepo"},
+  head_repository: {full_name: "devantler-tech/monorepo"}, head_sha: $head,
+  head_branch: "refs/pull/7/head", status: "completed", conclusion: "success"
+}')"
+quality_rules='[{"type":"code_quality"},{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"Build","integration_id":null}]}}]'
+quality_page="$(jq -c '[., (.id = 502 | .head_branch = "refs/pull/8/head"),
+  (.id = 503 | .head_sha = "another-head"), (.id = 504 | .event = "pull_request"),
+  (.id = 505 | .path = "dynamic/other/codeql"),
+  (.id = 506 | .head_repository.full_name = "elsewhere/monorepo"),
+  (.id = 507 | .repository.full_name = "elsewhere/monorepo")]
+  | {total_count: length, workflow_runs: .}' <<<"${quality_run}")"
+fixture managed-quality "${quality_rules}" "${branch_off}" \
+  "{\"total_count\":1,\"check_runs\":[${build_ok}]}" '[]' "${quality_page}" '{"state":"configured"}'
+fixture managed-quality-pending "${quality_rules}" "${branch_off}" \
+  "{\"total_count\":1,\"check_runs\":[${build_ok}]}" '[]' \
+  "$(jq -c --argjson run "${quality_run}" '.total_count += 1
+    | .workflow_runs += [($run | .id = 508 | .status = "in_progress" | .conclusion = null)]' <<<"${quality_page}")" \
+  '{"state":"configured"}'
+for quality_case in 'managed-quality 501 completed success' 'managed-quality-pending 508 in_progress -'; do
+  read -r quality_fixture run_id run_status run_conclusion <<<"${quality_case}"
+  expect_survey "survey: ${quality_fixture} leaves the rule unverified" "${tool}" \
+    "${quality_fixture}" "${pr_json}" 2 "required=unverified:code_quality"
+  got="$(run_survey "${tool}" "${quality_fixture}" "${pr_json}")" || true
+  checks=$((checks + 1))
+  if [ "$(sed -n '/^CODE_QUALITY_ANALYSIS /p' <<<"${got}")" = \
+    "CODE_QUALITY_ANALYSIS run=https://github.com/devantler-tech/monorepo/actions/runs/${run_id} status=${run_status} conclusion=${run_conclusion}" ] &&
+    grep -Fxq 'NOTE code_quality is the only unverifiable gate. Use the current GitHub merge state and protected merge path.' <<<"${got}"; then
+    echo "ok   survey: ${quality_fixture} reports the latest analysis at this PR head"
+  else
+    echo "FAIL survey: ${quality_fixture} did not report the expected analysis and guidance: ${got}" >&2
+    failures=$((failures + 1))
+  fi
+done
+for quality_case in 'app-bound-status-only 7' 'managed-quality 9'; do
+  read -r quality_fixture pr_number <<<"${quality_case}"
+  got="$(run_survey "${tool}" "${quality_fixture}" "${pr_json/\/pull\/7/\/pull\/${pr_number}}")" || true
+  checks=$((checks + 1))
+  if grep -Eq '^(NOTE code_quality|CODE_QUALITY_ANALYSIS )' <<<"${got}"; then
+    echo "FAIL survey: ${quality_fixture} for PR ${pr_number} received unrelated Code Quality guidance: ${got}" >&2
+    failures=$((failures + 1))
+  else
+    echo "ok   survey: ${quality_fixture} for PR ${pr_number} receives no unrelated Code Quality guidance"
+  fi
+done
 expect_survey "survey: a failed read is unknown, never complete" "${tool}" read-failed "${pr_json}" 2 \
   "required=unknown:read-failed-check-runs"
 expect_survey "survey: a truncated list is unknown, never missing" "${tool}" truncated "${pr_json}" 2 \

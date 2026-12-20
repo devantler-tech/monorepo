@@ -32,9 +32,9 @@
 #   requires both a check-run and a commit status that share a required name, so the gate is PASS
 #   only when both passed, FAILED when either failed, and PENDING when either is unfinished and
 #   neither failed. A name only one source reports keeps that source's verdict (monorepo#3971).
-#   An active `code_quality` rule is always UNVERIFIED: no readable surface reports its analysis
-#   for a head. Its line is `GATE code_quality setup=<state|unreadable> UNVERIFIED`, and the setup
-#   state is the lead when a merge is refused.
+#   An active `code_quality` rule is always UNVERIFIED because its severity verdict is enforced by
+#   GitHub at merge. Its line is `GATE code_quality setup=<state|unreadable> UNVERIFIED`. The survey
+#   also reports the latest native analysis run for this exact PR and head when available.
 #   The list of workflow runs at the head can leave out runs that exist (monorepo#4434). Every run
 #   an Actions job's check-run at the head names is therefore read by its id when the list lacks
 #   it, and kept when it ran at this head. A line on stderr says how many were read that way. A
@@ -63,7 +63,7 @@ usage() {
   exit 2
 }
 
-repo="" base="" head="" input=""
+repo="" base="" head="" input="" pr_number=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
   --repo)
@@ -136,6 +136,7 @@ if [ -n "${input}" ]; then
   repo_name="${BASH_REMATCH[1]}"
   case "${repo_name}" in . | ..) unknown "malformed-input" ;; esac
   repo="devantler-tech/${repo_name}"
+  pr_number="${pr_url##*/}"
   [[ "${head}" =~ ^[0-9a-f]{40}$ ]] || unknown "malformed-input"
   # A legal branch name may hold characters this allowlist leaves out (`@`, `+`); it is refused by
   # name rather than placed unescaped into a request path.
@@ -222,13 +223,29 @@ required="$(jq -n -c \
       ($rules[] | select(.type == "code_quality") | {kind: "code_quality", name: "code_quality", app: null})
     ] | unique' 2>/dev/null)" || unknown "malformed rules"
 
-cq_state=""
+cq_state="" quality_analysis=""
 if jq -e 'any(.[]; .kind == "code_quality")' <<<"${required}" >/dev/null; then
   # Only the setup state is wanted. A failed read, or one that is not a JSON object, leaves it
   # empty, which prints as `unreadable`; it must never abort the verdict.
   if cq="$(gh api "repos/${repo}/code-quality/setup" 2>/dev/null)"; then
     cq_state="$(jq -r 'if type == "object" and (.state | type) == "string" then .state else "" end' \
       <<<"${cq}" 2>/dev/null)" || cq_state=""
+  fi
+  # GitHub's managed run is distinct from a repository workflow with a similar name. Only the
+  # survey has a PR number to bind it to. A successful analysis leaves the severity verdict open.
+  if [ -n "${pr_number}" ]; then
+    quality_analysis="$(jq -s -r --arg repo "${repo}" --arg head "${head}" \
+      --arg ref "refs/pull/${pr_number}/head" --argjson extra "${extra_runs}" '
+      def run_label: strings | select(test("\\A[a-z_]+\\z"));
+      ([.[].workflow_runs[]] + $extra)
+      | map(select(.event == "dynamic" and .path == "dynamic/github-code-quality/codeql"
+          and .repository.full_name == $repo and .head_repository.full_name == $repo
+          and .head_sha == $head and .head_branch == $ref
+          and (.id | type) == "number" and .id > 0 and (.id | floor) == .id))
+      | max_by([.created_at, .id])
+      | select(. != null)
+      | "CODE_QUALITY_ANALYSIS run=https://github.com/\($repo)/actions/runs/\(.id) status=\(.status | run_label) conclusion=\((.conclusion | run_label) // "-")"
+    ' <<<"${run_pages}" 2>/dev/null)" || quality_analysis=""
   fi
 fi
 
@@ -296,6 +313,7 @@ gates="$(jq -n -r \
 ' 2>/dev/null)" || unknown "malformed check or run data"
 
 [ -z "${gates}" ] || printf '%s\n' "${gates}"
+[ -z "${quality_analysis}" ] || printf '%s\n' "${quality_analysis}"
 count() { grep -c " $1\$" <<<"${gates}" || true; }
 missing="$(count MISSING)" failed="$(count FAILED)" pending="$(count PENDING)"
 unverified="$(count UNVERIFIED)"
@@ -319,6 +337,9 @@ if [ $((missing + failed + pending)) -gt 0 ]; then
   exit 1
 fi
 if [ "${unverified}" -ne 0 ]; then
+  if [ "${unverified}" -eq 1 ] && [ -n "${quality_analysis}" ]; then
+    echo "NOTE code_quality is the only unverifiable gate. Use the current GitHub merge state and protected merge path."
+  fi
   echo "UNKNOWN unverified=${unverified}"
   # A code_quality gate is named by its kind, because its GATE line carries a setup state where
   # the others carry a name.

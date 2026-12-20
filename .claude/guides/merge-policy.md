@@ -608,10 +608,13 @@ protection instead of the rollup:
 - **Exit `0` (`COMPLETE`)** is the only reading under which (a) applies.
 - **Exit `1`** names each `MISSING`, `FAILED` or `PENDING` gate. That gate is the blocker, and it is
   never stale. A head missing a required check does not satisfy the promotion gate's check condition.
-- **Exit `2` (`UNKNOWN`)** never reads as stale either. That includes an active `code_quality` rule,
-  which is always `UNVERIFIED` because no readable surface reports its analysis for a head. The merge
-  API may still decide, but diagnose a refusal or a no-op from the gate lines, starting with the
-  `code_quality` setup state they name (monorepo#3404).
+- **Exit `2` (`UNKNOWN`)** never reads as stale either. That includes an active `code_quality` rule, which
+  is always `UNVERIFIED` because GitHub enforces the rule's severity threshold at merge. When the survey finds
+  a GitHub-managed analysis for the exact PR and head, it prints its run and outcome as
+  `CODE_QUALITY_ANALYSIS`. If Code Quality is the only unverifiable gate and the current head is
+  `CLEAN`, follow the ordinary readiness and protected merge gates. Diagnose a refusal or a no-op
+  from the gate lines, starting with the named setup state. A completed analysis cannot clear a
+  `BLOCKED` or `UNSTABLE` head or any other unknown gate (monorepo#3404, monorepo#4133).
 
 **A required workflow MISSING because the head predates it is fixed by updating the branch**, which
 runs every workflow again at a new head:
