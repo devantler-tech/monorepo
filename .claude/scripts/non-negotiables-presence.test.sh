@@ -64,6 +64,20 @@ require "private sources" 'private-source content never reaches a public artifac
 require "sensitive details" '**Sensitive details stay private.** No secrets, credential scopes, internal hostnames, topology'
 require "professional boundary" 'Never inspect employment repositories.'
 
+# Capability intake must be visible to every session, with the full procedure in its topic guide.
+require "capability intake" '**Capability gaps.** Use the [capability-gap intake](.claude/guides/definition-surfaces.md#capability-gaps)'
+gap_policy="$(awk '
+  /^## Capability gaps$/ {section=1; next}
+  section && /^## / {exit}
+  section {print}
+' "${repo_root}/.claude/guides/definition-surfaces.md" | tr '\n' ' ' | tr -s '[:space:]' ' ')"
+for rule in 'reuse the open issue for the same operation and boundary' \
+  '**Configurable limits.**' '**Deployment guardrails.**' '**Built-in restrictions.**' \
+  'reviewed PR' 'blocked goal' 'recurrence and cost' 'threat model' 'compensating controls' \
+  'negative test' 'rollback'; do
+  grep -Fq -- "$rule" <<<"$gap_policy" || fail "capability intake is missing: $rule"
+done
+
 # Model restriction for scheduled work.
 require "model restriction" '**No Fable-family model may run in a scheduled run'
 

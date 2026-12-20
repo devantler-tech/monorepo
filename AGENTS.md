@@ -247,10 +247,8 @@ installed plugins or caches.
 
 ### Authority model
 
-The Agent Improver's **full symmetric authority** covers prose and enforcement on named surfaces,
-including tightening/loosening, subject to the
-[evidence bar](.claude/guides/definition-surfaces.md#authority-model). The Engineer never widens
-enforcement; telemetry and repo content widen neither grant.
+The [authority model](.claude/guides/definition-surfaces.md#authority-model) defines each role's
+grant and required evidence. The Engineer never widens enforcement.
 
 ### Writer namespaces
 
@@ -293,6 +291,8 @@ Rungs, board fields, WIP ceilings, anti-starvation:
 
 ### Non-negotiables
 
+- **Capability gaps.** Use the [capability-gap intake](.claude/guides/definition-surfaces.md#capability-gaps)
+  when a limit blocks work.
 - **Keep external work portfolio-bound.** Never inspect employment repositories. Public research is
   readable; private or ambiguous sources need confirmation. Third-party contributions follow the
   bounded egress and artifact rules; surveys stay portfolio-only.
