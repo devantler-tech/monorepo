@@ -13745,7 +13745,7 @@ out=$(kagent_run efficiency); rc=$?
 check "kagent stores: the lane is observed, with its runs per store" "$out" \
   "kagent-cluster: OBSERVED — 3 run(s) from"
 check "kagent stores: runs are split by role store and by harness" "$out" \
-  "agentic-engineer 3, agent-improver 0; Claude Code 2, Codex 1;"
+  "agentic-engineer 3, agent-improver 0; Claude Code 2, Codex 1,"
 check "kagent stores: each run's provider comes from its report's Agent line" "$out" \
   "by provider: claude-api 1, claude-subscription 1, openai-api 1."
 check "kagent stores: subagent transcripts are fetched" "$out" "Their transcripts and 1 subagent transcript(s)"
@@ -13870,7 +13870,7 @@ printf 'C %s\n' "$K/forged/.agtel_kagent.x/claude/forged.jsonl" >"$K/forged/.agt
 out=$(kagent_run safety TMPDIR="$K/tmp" AGENT_TELEMETRY_KAGENT_FETCHED="$K/forged/.agtel_kagent.x"); rc=$?
 check "kagent stores: a safety-only report observes the lane" "$out" "kagent-cluster: OBSERVED — 3 run(s) from"
 check "kagent stores: a safety-only report's banner has the fetch's counts" "$out" \
-  "agentic-engineer 3, agent-improver 0; Claude Code 2, Codex 1;"
+  "agentic-engineer 3, agent-improver 0; Claude Code 2, Codex 1,"
 check "kagent stores: the safety scope names the lane's filing-date lookback" "$out" \
   "a longer run filed before then"
 # The report's own store read prints its wall, with half the default 600 s deadline as its limit.
@@ -14033,10 +14033,10 @@ kfolder() { # <folder> [files line, or none] — a hand-off as a controller writ
     >>"$1/claude/run.jsonl"
   printf 'claude-api\n' >"$1/providers"
   if [ "${2:-}" = none ]; then
-    printf '2026-12-06 1 0 1 0 0 0 0 1 0\n' >"$1/counts"
+    printf '2026-12-06 1 0 1 0 0 0 0 0 1 0\n' >"$1/counts"
     : >"$1/files"
   else
-    printf '2026-12-06 1 0 1 0 0 0 0 0 1\n' >"$1/counts"
+    printf '2026-12-06 1 0 1 0 0 0 0 0 0 1\n' >"$1/counts"
     printf '%s\n' "${2:-C $1/claude/run.jsonl}" >"$1/files"
   fi
   printf 'observed none\n' >"$1/state"
@@ -14076,11 +14076,28 @@ check "kagent hand-off: a listed file named through a .. step is refused" "$out"
 kexit "kagent hand-off: a listed file named through a .. step exits 2" 2 "$rc"
 hd="$W/.agtel_kagent.count"
 kfolder "$hd"
-printf '2026-12-06 1 0 1 0 0 0 0 0 08\n' >"$hd/counts"
+printf '2026-12-06 1 0 1 0 0 0 0 0 0 08\n' >"$hd/counts"
 out=$(kworker "$W/.agtel_worker.t" "$hd"); rc=$?
 check "kagent hand-off: a count not in the controller's form is refused" "$out" \
   "kagent-cluster: UNKNOWN — its role stores could not be read (controller-fetch-unreadable)"
 kexit "kagent hand-off: a count not in the controller's form exits 2" 2 "$rc"
+# A controller writes eleven counts, the kagent native runs among them. A hand-off in the earlier
+# ten-count form cannot be read count by count, so it is refused rather than read shifted.
+hd="$W/.agtel_kagent.short"
+kfolder "$hd"
+printf '2026-12-06 1 0 1 0 0 0 0 0 1\n' >"$hd/counts"
+out=$(kworker "$W/.agtel_worker.t" "$hd"); rc=$?
+check "kagent hand-off: a hand-off of the ten-count form is refused" "$out" \
+  "kagent-cluster: UNKNOWN — its role stores could not be read (controller-fetch-unreadable)"
+kexit "kagent hand-off: a hand-off of the ten-count form exits 2" 2 "$rc"
+hd="$W/.agtel_kagent.native"
+kfolder "$hd" none
+printf '2026-12-06 2 0 1 0 1 0 0 0 1 0\n' >"$hd/counts"
+printf 'claude-api\nclaude-api\n' >"$hd/providers"
+out=$(kworker "$W/.agtel_worker.t" "$hd"); rc=$?
+check "kagent hand-off: a worker takes its controller's kagent native count" "$out" \
+  "kagent native 1 (a report and no transcript, as kagent keeps their turns);"
+kexit "kagent hand-off: a worker taking a kagent native count exits 0" 0 "$rc"
 out=$(kagent_run safety TMPDIR="$W/.agtel_worker.t" AGENT_TELEMETRY_SAFETY_WORKER=1 \
   AGENT_TELEMETRY_SAFETY_STANDALONE=1 AGENT_TELEMETRY_SAFETY_SCOPE=claude); rc=$?
 check "kagent hand-off: a worker without its controller's fetch is UNKNOWN, never a reader" "$out" \
@@ -14102,7 +14119,7 @@ kreport agent-improver-openai-api codex transcript-100000.jsonl.gz >"$I/runs_202
 # Under the usual cap the improver's run fits: it is counted under its own store and parsed.
 out=$(kagent_run efficiency); rc=$?
 check "kagent stores: a populated improver store's run is counted under it" "$out" \
-  "agentic-engineer 3, agent-improver 1; Claude Code 2, Codex 2;"
+  "agentic-engineer 3, agent-improver 1; Claude Code 2, Codex 2,"
 check "kagent stores: a populated improver store's transcript reaches the parsers" "$out" \
   "bash timeouts .............. 4"
 if [ "$rc" -eq 0 ]; then ok "kagent stores: a populated improver store exits 0"
@@ -14116,7 +14133,7 @@ check "kagent cap: the lane's files stop at the cap" "$out" \
 check "kagent cap: the runs past the first that does not fit are counted as left out" "$out" \
   "Left out: 3 run(s) beyond the file cap, 1 listed without a report"
 check "kagent cap: only the runs inside the cap are counted" "$out" \
-  "agentic-engineer 1, agent-improver 0; Claude Code 1, Codex 0;"
+  "agentic-engineer 1, agent-improver 0; Claude Code 1, Codex 0,"
 check "kagent cap: the Claude count names both caps" "$out" \
   "claude sessions in window: 2 (cap 2 from this host; 2 from the kagent lane, whose own cap is 2 files)"
 requests=$(cat "$K/requests")
@@ -14305,6 +14322,37 @@ out=$(kagent_run efficiency); rc=$?
 check "kagent stores: a report without a known harness is UNKNOWN" "$out" \
   "(agentic-engineer store, report-without-a-known-harness)"
 if [ "$rc" -eq 2 ]; then ok "kagent stores: an unknown harness exits 2"; else bad "kagent stores: an unknown harness exits 2" "exit=$rc"; fi
+
+# A run of kagent's native harness keeps no transcript in the store: kagent keeps its turns. Its
+# report is counted alone, under its store, provider and harness, and never as a missing transcript.
+# (The 2026-12-06 run above saved no main transcript; this one does not add to that count.)
+{
+  kreport agentic-engineer-claude-api kagent-native none failed 0
+  printf -- '- Refusal: credit-or-spend-limit\n'
+} >"$E/runs_2026-12-07_report-090000.md"
+out=$(kagent_run efficiency); rc=$?
+check "kagent stores: a kagent native run is counted under its store" "$out" \
+  "kagent-cluster: OBSERVED — 3 run(s) from"
+check "kagent stores: a kagent native run is counted as neither Claude Code nor Codex" "$out" \
+  "agentic-engineer 3, agent-improver 0; Claude Code 2, Codex 0,"
+check "kagent stores: a kagent native run is counted as one" "$out" \
+  "kagent native 1 (a report and no transcript, as kagent keeps their turns);"
+check "kagent stores: a kagent native run's provider comes from its Agent line" "$out" \
+  "by provider: claude-api 2, claude-subscription 1."
+check "kagent stores: a kagent native run is not a missing transcript" "$out" "1 run(s) saved no main transcript."
+if grep -q 'transcript-090000' "$K/requests"; then
+  bad "kagent stores: a kagent native run's transcript is never fetched" "$(grep 'transcript-090000' "$K/requests")"
+else ok "kagent stores: a kagent native run's transcript is never fetched"; fi
+kexit "kagent stores: a kagent native run exits 0" 0 "$rc"
+# A native report that names a transcript or a subagent is a shape the miner does not know.
+for native in 'transcript-090000.jsonl completed 0' 'none completed 1'; do
+  # shellcheck disable=SC2086 # The case's words are kreport's arguments.
+  kreport agentic-engineer-claude-api kagent-native $native >"$E/runs_2026-12-07_report-090000.md"
+  out=$(kagent_run efficiency); rc=$?
+  check "kagent stores: a native report naming more than its report is UNKNOWN ($native)" "$out" \
+    "(agentic-engineer store, native-report-names-a-transcript-or-subagent)"
+  kexit "kagent stores: a native report naming more than its report exits 2 ($native)" 2 "$rc"
+done
 
 # Each header line appears exactly once before the first section. A repeated one is read as
 # neither copy, and a missing or empty one is UNKNOWN; either way the run's transcript is never

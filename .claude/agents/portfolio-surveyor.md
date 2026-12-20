@@ -841,7 +841,9 @@ public and private — no per-repo loop needed to enumerate):
      never merely a non-empty body. The one other opening is the outside-diff block — `> [!CAUTION]` then
      `> Some comments are outside the diff` — which a review carries **instead of** the marker when every
      finding sits outside the diff (monorepo#2748); it always carries a finding, so on its own it identifies a
-     review with findings, never a green. CodeRabbit prefixes every real body with an agent-hint block
+     review with findings, never a green. A review may instead carry
+     `<!-- actionable-findings-layout:v1 -->` among those leading comments and no marker at all
+     (monorepo#5360): findings, never a green. CodeRabbit prefixes every real body with an agent-hint block
      (`<!-- coderabbit-cli-agent-hint:v3 … -->`), so an unstripped BEGINS-WITH test matches **no**
      genuine current review and reports `green_review=none` over a real green (monorepo#2819;
      measured 2026-08-13 on four substantive bodies across monorepo#2810 and #2723). Strip only the
@@ -851,7 +853,8 @@ public and private — no per-repo loop needed to enumerate):
      `gh api repos/devantler-tech/<repo>/pulls/<n>/reviews/<review-id> --jq '{head:"<headRefOid>",author:.user.login,commit_id:.commit_id,body:(.body // "")}' | <repo-root>/.claude/scripts/coderabbit-review-verdict.sh --input -`
      (the guard admits a declared helper only as this absolute, forge-first `--input -` call;
      monorepo#3572). `GREEN` is the review-object satisfier, `FINDINGS <n>` counts toward the
-     row's body findings, and `NONE`, `UNKNOWN` (exit 2) or a failed call means that object is no review. Treat that review object, CodeRabbit's substantive
+     row's body findings, an `UNKNOWN` line (exit 2) is an unreadable review, one finding, and
+     `NONE` or a failed call means that object is no review. Treat that review object, CodeRabbit's substantive
      auto-generated summary comment (`<!-- This is an auto-generated comment: summarize by coderabbit.ai -->`) updated
      after the authenticated request **for which
      `gh api repos/devantler-tech/<repo>/issues/comments/<comment-id> --jq '{head:"<headRefOid>",body:.body}' | <repo-root>/.claude/scripts/coderabbit-summary-verdict.sh --input -`
@@ -905,7 +908,7 @@ public and private — no per-repo loop needed to enumerate):
      `bodylen=0` container at 16:22:58Z **and** a genuine `bodylen=5573` review at 16:33:34Z under one
      `Review completed` status — had the container carried text, a status conjunct would have blessed
      it. So match the artifact itself: every real CodeRabbit review body observed across monorepo and
-     platform, except that outside-diff shape, begins `**Actionable comments posted: N**` **once its leading HTML comments and
+     platform, except that outside-diff shape and the findings layout, begins `**Actionable comments posted: N**` **once its leading HTML comments and
      surrounding whitespace are stripped** — the agent-hint block now sits in front of that marker
      (monorepo#2819) and is followed by a blank line, so stripping the comment alone still leaves the
      body starting with a newline and an anchored match still fails. Both are part of the match rather
@@ -1577,7 +1580,7 @@ set, and a product row the map itself marks **archived** is an
 intentional tombstone, never drift.) The list:
 `ksail`, `khoist`, `platform`, `monorepo`, `.github`,
 `application-template`, `platform-template`, `homebrew-tap`,
-`agent-plugins`, `provider-upjet-unifi`, `provider-umami`, `provider-healthchecks`, `provider-anthropic`, `provider-cloudflare`, `kyverno-policies`, `fleet-gitops`, `aws`,
+`agent-plugins`, `provider-upjet-unifi`, `provider-umami`, `provider-healthchecks`, `provider-anthropic`, `provider-cloudflare`, `provider-stalwart`, `kyverno-policies`, `fleetdm`, `aws`,
 `cloudflare`, `world-at-ruin`, `wedding-app`, `ascoachingogvaner`, `unifi`, `healthchecks`, `anthropic`, `business-site`,
 `setup-agent-skills-action`, `update-agent-skills-action`, `guard-installed-skill-edits-action`,
 `bookkeeper`.
