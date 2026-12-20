@@ -2,8 +2,8 @@
 # Resolve documentation links when the scan checkout omits Agent Plugins (monorepo#5517).
 set -euo pipefail
 
-entry=$(git ls-tree --format='%(objectmode) %(objectname)' HEAD -- libraries/agent-plugins)
-read -r mode revision <<<"$entry"
+entry=$(git ls-tree HEAD -- libraries/agent-plugins)
+read -r mode _ revision _ <<<"$entry"
 if [[ "$mode" != 160000 || ! "$revision" =~ ^[0-9a-f]{40}$ ]]; then
   printf '%s\n' 'Cannot check Agent Plugins links without a pinned submodule commit.' >&2
   exit 2
