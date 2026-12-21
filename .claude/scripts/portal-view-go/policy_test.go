@@ -275,7 +275,7 @@ type fakeIssuer struct {
 func newFakeIssuer(t *testing.T) *fakeIssuer {
 	f := &fakeIssuer{lifetime: 300, token: func(n int64) string { return "fictional.token." + string(rune('a'+n)) }}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
 		iss := f.issuer
 		if iss == "" {
 			iss = f.URL

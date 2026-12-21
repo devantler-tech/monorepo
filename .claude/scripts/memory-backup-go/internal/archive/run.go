@@ -1,3 +1,4 @@
+// Package archive stages and commits selected sections of a memory file.
 package archive
 
 import (
@@ -10,8 +11,12 @@ import (
 	"path/filepath"
 )
 
+// Options identifies the input file, section selector, archive destination, and helper directory.
 type Options struct{ Source, Selector, Destination, HelperDir string }
+
+// Result records the preserved backup from the archive operation.
 type Result struct{ Backup string }
+
 type operations struct {
 	command func(string, ...string) error
 	link    func(string, string) error
@@ -33,6 +38,7 @@ func runHelper(helper string, args ...string) error {
 	return nil
 }
 
+// Run archives the selected sections and returns the backup receipt for the rewritten source.
 func Run(options Options) (Result, error) {
 	return runWith(options, operations{command: runHelper, link: os.Link})
 }
