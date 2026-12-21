@@ -1327,7 +1327,7 @@ git_shim() {
   {
     printf '#!/usr/bin/env bash\nreal=%q\nroot=%q\n' "$real" "$root"
     printf '%s\n' "$body"
-    printf 'exec "$real" "$@"\n'
+    printf "exec \"\$real\" \"\$@\"\\n"
   } >"$root/shim/git"
   chmod +x "$root/shim/git"
   printf '%s\n' "$root/shim"
@@ -1366,7 +1366,7 @@ t_origin_read_keeps_the_configured_ssh_command() {
     rm -rf "$root"
     return
   }
-  shim=$(git_shim "$root" 'case " $* " in *" ls-remote "*) printf "%s\n" "${GIT_SSH_COMMAND-unset}" >> "$root/ssh.seen" ;; esac')
+  shim=$(git_shim "$root" "case \" \$* \" in *\" ls-remote \"*) printf \"%s\\n\" \"\${GIT_SSH_COMMAND-unset}\" >> \"\$root/ssh.seen\" ;; esac")
   out=$(env -u GIT_SSH_COMMAND PATH="$shim:$PATH" "$SUT" "$root/repo" "$root/manifest.tsv" dry-run 24 2>&1)
   if [ "$(cat "$root/ssh.seen" 2>/dev/null)" = unset ]; then ok "$name"; else bad "$name" "seen=$(cat "$root/ssh.seen" 2>/dev/null) $out"; fi
   rm -rf "$root"
@@ -1383,7 +1383,7 @@ t_origin_read_deadline_stops_the_transport_helper() {
     rm -rf "$root"
     return
   }
-  shim=$(git_shim "$root" 'case " $* " in *" ls-remote "*) sleep 300 & echo $! > "$root/helper.pid"; wait ;; esac')
+  shim=$(git_shim "$root" "case \" \$* \" in *\" ls-remote \"*) sleep 300 & echo \$! > \"\$root/helper.pid\"; wait ;; esac")
   out=$(WORKTREE_CLEANUP_GH_DEADLINE=1 PATH="$shim:$PATH" run "$root")
   rc=$?
   helper=$(cat "$root/helper.pid" 2>/dev/null)
@@ -1408,7 +1408,7 @@ t_origin_read_deadline_holds_when_term_is_ignored() {
     rm -rf "$root"
     return
   }
-  shim=$(git_shim "$root" 'case " $* " in *" ls-remote "*) trap "" TERM; sleep 60 & echo $! > "$root/helper.pid"; wait; exit 1 ;; esac')
+  shim=$(git_shim "$root" "case \" \$* \" in *\" ls-remote \"*) trap \"\" TERM; sleep 60 & echo \$! > \"\$root/helper.pid\"; wait; exit 1 ;; esac")
   start=$(date +%s)
   out=$(WORKTREE_CLEANUP_GH_DEADLINE=1 PATH="$shim:$PATH" run "$root")
   rc=$?
@@ -3127,38 +3127,38 @@ keeps_unpristine() {
 t_salvage_keeps_a_submodule_with_a_drafted_commit_message() {
   keeps_unpristine "salvage KEEPs a submodule whose COMMIT_EDITMSG is a draft never committed" subdraft \
     'its COMMIT_EDITMSG is not the message of a commit it made' \
-    'printf "a message a hook rejected\n" > "$g/COMMIT_EDITMSG"'
+    "printf \"a message a hook rejected\\n\" > \"\$g/COMMIT_EDITMSG\""
 }
 
 t_salvage_keeps_a_submodule_with_an_unlisted_setting() {
   keeps_unpristine "salvage KEEPs a submodule whose configuration sets something a clone does not" subcfg \
     'its configuration sets core\.hookspath' \
-    'git -C "$wt/sub" config core.hooksPath /nonexistent'
+    "git -C \"\$wt/sub\" config core.hooksPath /nonexistent"
 }
 
 t_salvage_keeps_a_submodule_with_an_exclude_rule() {
   keeps_unpristine "salvage KEEPs a submodule whose info/exclude hides files from status" subexcl \
     'its info/exclude holds a rule of its own' \
-    'echo "secret.txt" >> "$g/info/exclude" && echo hidden > "$wt/sub/secret.txt"'
+    "echo \"secret.txt\" >> \"\$g/info/exclude\" && echo hidden > \"\$wt/sub/secret.txt\""
 }
 
 t_salvage_keeps_a_submodule_with_a_stash() {
   keeps_unpristine "salvage KEEPs a submodule holding a stash" substash \
     'it holds the ref refs/stash' \
-    'echo wip >> "$wt/sub/f" && git -C "$wt/sub" stash -q'
+    "echo wip >> \"\$wt/sub/f\" && git -C \"\$wt/sub\" stash -q"
 }
 
 t_salvage_keeps_a_submodule_with_an_unlisted_entry() {
   keeps_unpristine "salvage KEEPs a submodule repository holding an entry git does not write into a clone" subentry \
     'it holds notes\.txt' \
-    'echo "kept here" > "$g/notes.txt"'
+    "echo \"kept here\" > \"\$g/notes.txt\""
 }
 
 t_salvage_keeps_a_submodule_with_a_local_only_tag() {
   # A lightweight tag on a pushed commit: no commit is local-only, the name is.
   keeps_unpristine "salvage KEEPs a submodule holding a tag its remote lacks" sublwtag \
     'it holds a tag its remote lacks' \
-    'git -C "$wt/sub" tag only-here'
+    "git -C \"\$wt/sub\" tag only-here"
 }
 
 t_salvage_keeps_a_submodule_commit_only_a_remote_tracking_ref_holds() {
@@ -3166,7 +3166,7 @@ t_salvage_keeps_a_submodule_commit_only_a_remote_tracking_ref_holds() {
   # branch was deleted upstream, proves nothing about what the remote holds now.
   keeps_unpristine "salvage KEEPs a submodule whose commit only a local remote-tracking ref holds" subghost \
     'it holds commit\(s\) its remote does not advertise' \
-    'echo two >> "$wt/sub/f" && git -C "$wt/sub" commit -qam "never pushed" && git -C "$wt/sub" update-ref refs/remotes/origin/ghost HEAD && git -C "$wt/sub" reset -q --hard HEAD~1'
+    "echo two >> \"\$wt/sub/f\" && git -C \"\$wt/sub\" commit -qam \"never pushed\" && git -C \"\$wt/sub\" update-ref refs/remotes/origin/ghost HEAD && git -C \"\$wt/sub\" reset -q --hard HEAD~1"
 }
 
 t_salvage_asks_github_about_a_submodule_branch_that_moved_on() {
@@ -3398,7 +3398,7 @@ t_salvage_keeps_a_submodule_whose_origin_is_inside_the_worktree() {
   # the removal deletes it. A local path is never evidence of a second copy.
   keeps_unpristine "salvage KEEPs a submodule whose origin is a local repository" subself \
     'its origin is not a portfolio repository on GitHub' \
-    'echo two >> "$wt/sub/f" && git -C "$wt/sub" commit -qam "never pushed" && git -C "$wt/sub" remote set-url origin "$g" && git -C "$wt/sub" update-ref refs/remotes/origin/main HEAD'
+    "echo two >> \"\$wt/sub/f\" && git -C \"\$wt/sub\" commit -qam \"never pushed\" && git -C \"\$wt/sub\" remote set-url origin \"\$g\" && git -C \"\$wt/sub\" update-ref refs/remotes/origin/main HEAD"
 }
 
 t_salvage_keeps_a_submodule_whose_origin_is_another_host() {
@@ -3406,20 +3406,20 @@ t_salvage_keeps_a_submodule_whose_origin_is_another_host() {
   # connect: the remote must never be contacted.
   keeps_unpristine "salvage KEEPs a submodule whose origin is another host, without contacting it" subrel \
     'its origin is not a portfolio repository on GitHub' \
-    'git -C "$wt/sub" remote set-url origin https://example.invalid/devantler-tech/subfix.git' no-contact
+    "git -C \"\$wt/sub\" remote set-url origin https://example.invalid/devantler-tech/subfix.git" no-contact
 }
 
 t_salvage_keeps_a_submodule_whose_origin_is_a_relative_path() {
   keeps_unpristine "salvage KEEPs a submodule whose origin is a relative path, without reading it" subrelp \
     'its origin is not a portfolio repository on GitHub' \
-    'git -C "$wt/sub" remote set-url origin ../../subsrc' no-contact
+    "git -C \"\$wt/sub\" remote set-url origin ../../subsrc" no-contact
 }
 
 t_salvage_keeps_a_submodule_with_a_stray_file_under_refs() {
   # A leftover lock file can hold the only pointer to a commit, and git lists it as no ref.
   keeps_unpristine "salvage KEEPs a submodule whose refs/ holds a file git does not list as a ref" sublock \
     'its refs holds a file that is no ref \(refs/heads/draft\.lock\)' \
-    'git -C "$wt/sub" rev-parse HEAD > "$g/refs/heads/draft.lock"'
+    "git -C \"\$wt/sub\" rev-parse HEAD > \"\$g/refs/heads/draft.lock\""
 }
 
 t_salvage_keeps_a_submodule_ref_that_names_a_tag_object() {
@@ -3427,7 +3427,7 @@ t_salvage_keeps_a_submodule_ref_that_names_a_tag_object() {
   # remote, so a walk that peels the tag sees nothing local, and the tag object is lost.
   keeps_unpristine "salvage KEEPs a submodule whose non-tag ref names a tag object" subtagref \
     'its ref refs/remotes/origin/pinned names an object that is not a commit' \
-    'git -C "$wt/sub" tag -a note -m "only here" && git -C "$wt/sub" update-ref refs/remotes/origin/pinned "$(git -C "$wt/sub" rev-parse refs/tags/note)" && git -C "$wt/sub" tag -d note'
+    "git -C \"\$wt/sub\" tag -a note -m \"only here\" && git -C \"\$wt/sub\" update-ref refs/remotes/origin/pinned \"\$(git -C \"\$wt/sub\" rev-parse refs/tags/note)\" && git -C \"\$wt/sub\" tag -d note"
 }
 
 t_salvage_keeps_a_submodule_file_made_executable_after_the_snapshot() {
@@ -3569,7 +3569,7 @@ t_salvage_keeps_files_in_an_uninitialised_nested_submodule_directory() {
   # calls the submodule clean whatever is dropped into it.
   keeps_unpristine "salvage KEEPs a submodule whose uninitialised nested submodule directory holds a file" subnested \
     'its uninitialised nested submodule directory inner is not empty' \
-    'printf "[submodule \"inner\"]\n\tpath = inner\n\turl = https://github.com/devantler-tech/inner.git\n" > "$wt/sub/.gitmodules" && git -C "$wt/sub" add .gitmodules && git -C "$wt/sub" update-index --add --cacheinfo "160000,$(git -C "$wt/sub" rev-parse HEAD),inner" && git -C "$wt/sub" commit -qm "a nested submodule" && git -C "$root/subsrc" checkout -q --detach && git -C "$wt/sub" push -q "$root/subsrc" HEAD:main && git -C "$wt/sub" update-ref refs/remotes/origin/main HEAD && mkdir "$wt/sub/inner" && echo authored > "$wt/sub/inner/notes.txt"'
+    "printf \"[submodule \\\"inner\\\"]\\n\\tpath = inner\\n\\turl = https://github.com/devantler-tech/inner.git\\n\" > \"\$wt/sub/.gitmodules\" && git -C \"\$wt/sub\" add .gitmodules && git -C \"\$wt/sub\" update-index --add --cacheinfo \"160000,\$(git -C \"\$wt/sub\" rev-parse HEAD),inner\" && git -C \"\$wt/sub\" commit -qm \"a nested submodule\" && git -C \"\$root/subsrc\" checkout -q --detach && git -C \"\$wt/sub\" push -q \"\$root/subsrc\" HEAD:main && git -C \"\$wt/sub\" update-ref refs/remotes/origin/main HEAD && mkdir \"\$wt/sub/inner\" && echo authored > \"\$wt/sub/inner/notes.txt\""
 }
 
 t_unknown_when_a_submodule_checkout_cannot_be_read() {
@@ -3620,7 +3620,7 @@ t_salvage_keeps_a_submodule_commit_only_a_malformed_reflog_line_names() {
   # all. The ids are still read here, and the commit they name is not on the remote.
   keeps_unpristine "salvage KEEPs a submodule whose only pointer to a commit is a malformed reflog line" subbadlog \
     'it holds commit\(s\) its remote does not advertise' \
-    'echo two >> "$wt/sub/f" && git -C "$wt/sub" commit -qam "never pushed" && lost=$(git -C "$wt/sub" rev-parse HEAD) && git -C "$wt/sub" reset -q --hard HEAD~1 && printf "%s %s malformed\n" "$(git -C "$wt/sub" rev-parse HEAD)" "$lost" > "$g/logs/HEAD" && : > "$g/logs/refs/heads/main" && rm -f "$g/ORIG_HEAD"'
+    "echo two >> \"\$wt/sub/f\" && git -C \"\$wt/sub\" commit -qam \"never pushed\" && lost=\$(git -C \"\$wt/sub\" rev-parse HEAD) && git -C \"\$wt/sub\" reset -q --hard HEAD~1 && printf \"%s %s malformed\\n\" \"\$(git -C \"\$wt/sub\" rev-parse HEAD)\" \"\$lost\" > \"\$g/logs/HEAD\" && : > \"\$g/logs/refs/heads/main\" && rm -f \"\$g/ORIG_HEAD\""
 }
 
 t_salvage_keeps_a_branch_namespace_that_looks_like_a_repository() {
@@ -3816,7 +3816,7 @@ t_salvage_keeps_a_submodule_with_a_newline_named_file_under_refs() {
   # real branches. Git itself lists it as no ref.
   keeps_unpristine "salvage KEEPs a submodule whose refs/ holds a file with a newline in its name" subnlref \
     'its refs holds a file whose name holds a newline' \
-    'git -C "$wt/sub" branch a origin/main && git -C "$wt/sub" branch b origin/main && git -C "$wt/sub" pack-refs --all && nl=$(printf "\nx") && nl=${nl%x} && mkdir -p "$g/refs/heads/a${nl}refs/heads" && git -C "$wt/sub" rev-parse HEAD > "$g/refs/heads/a${nl}refs/heads/b"'
+    "git -C \"\$wt/sub\" branch a origin/main && git -C \"\$wt/sub\" branch b origin/main && git -C \"\$wt/sub\" pack-refs --all && nl=\$(printf \"\\nx\") && nl=\${nl%x} && mkdir -p \"\$g/refs/heads/a\${nl}refs/heads\" && git -C \"\$wt/sub\" rev-parse HEAD > \"\$g/refs/heads/a\${nl}refs/heads/b\""
 }
 
 t_salvage_keeps_a_submodule_with_a_broken_packed_ref() {
@@ -3824,14 +3824,14 @@ t_salvage_keeps_a_submodule_with_a_broken_packed_ref() {
   # Here that record is the only thing that names a commit made in the submodule.
   keeps_unpristine "salvage KEEPs a submodule whose packed-refs holds a record git does not list" subpacked \
     'its packed-refs holds a malformed record' \
-    'git -C "$wt/sub" pack-refs --all && echo two >> "$wt/sub/f" && git -C "$wt/sub" commit -qam "never pushed" && lost=$(git -C "$wt/sub" rev-parse HEAD) && git -C "$wt/sub" reset -q --hard HEAD~1 && : > "$g/logs/HEAD" && : > "$g/logs/refs/heads/main" && rm -f "$g/ORIG_HEAD" && printf "%s refs/heads/bad name\n" "$lost" >> "$g/packed-refs"'
+    "git -C \"\$wt/sub\" pack-refs --all && echo two >> \"\$wt/sub/f\" && git -C \"\$wt/sub\" commit -qam \"never pushed\" && lost=\$(git -C \"\$wt/sub\" rev-parse HEAD) && git -C \"\$wt/sub\" reset -q --hard HEAD~1 && : > \"\$g/logs/HEAD\" && : > \"\$g/logs/refs/heads/main\" && rm -f \"\$g/ORIG_HEAD\" && printf \"%s refs/heads/bad name\\n\" \"\$lost\" >> \"\$g/packed-refs\""
 }
 
 t_salvage_keeps_files_in_a_nested_submodule_directory_with_a_tab_in_its_name() {
   # The index separates a record's path from the rest with a tab, and a path can hold one.
   keeps_unpristine "salvage KEEPs a submodule whose uninitialised nested submodule directory has a tab in its name" subtab \
     'its uninitialised nested submodule directory in' \
-    'tab=$(printf "\tx") && tab=${tab%x} && d="in${tab}ner" && printf "[submodule \"inner\"]\n\tpath = \"in\\\\tner\"\n\turl = https://github.com/devantler-tech/inner.git\n" > "$wt/sub/.gitmodules" && git -C "$wt/sub" add .gitmodules && git -C "$wt/sub" update-index --add --cacheinfo "160000,$(git -C "$wt/sub" rev-parse HEAD),$d" && git -C "$wt/sub" commit -qm "a nested submodule" && git -C "$root/subsrc" checkout -q --detach && git -C "$wt/sub" push -q "$root/subsrc" HEAD:main && git -C "$wt/sub" update-ref refs/remotes/origin/main HEAD && mkdir "$wt/sub/$d" && echo authored > "$wt/sub/$d/notes.txt"'
+    "tab=\$(printf \"\\tx\") && tab=\${tab%x} && d=\"in\${tab}ner\" && printf \"[submodule \\\"inner\\\"]\\n\\tpath = \\\"in\\\\\\\\tner\\\"\\n\\turl = https://github.com/devantler-tech/inner.git\\n\" > \"\$wt/sub/.gitmodules\" && git -C \"\$wt/sub\" add .gitmodules && git -C \"\$wt/sub\" update-index --add --cacheinfo \"160000,\$(git -C \"\$wt/sub\" rev-parse HEAD),\$d\" && git -C \"\$wt/sub\" commit -qm \"a nested submodule\" && git -C \"\$root/subsrc\" checkout -q --detach && git -C \"\$wt/sub\" push -q \"\$root/subsrc\" HEAD:main && git -C \"\$wt/sub\" update-ref refs/remotes/origin/main HEAD && mkdir \"\$wt/sub/\$d\" && echo authored > \"\$wt/sub/\$d/notes.txt\""
 }
 
 t_salvage_keeps_a_submodule_commit_only_a_peeled_packed_line_names() {
@@ -7877,21 +7877,21 @@ carries_submodule_work() {
 
 t_salvage_carries_a_dirty_tracked_file_in_a_submodule() {
   carries_submodule_work "salvage carries an uncommitted edit in a submodule to the main checkout's repository" carrydirty \
-    'echo dirty >> "$wt/sub/f"' \
-    '[ "$(git --git-dir="$d" show "$base/worktree:f" | tail -1)" = dirty ] && [ "$(git --git-dir="$d" show "$base/index:f")" = one ]'
+    "echo dirty >> \"\$wt/sub/f\"" \
+    "[ \"\$(git --git-dir=\"\$d\" show \"\$base/worktree:f\" | tail -1)\" = dirty ] && [ \"\$(git --git-dir=\"\$d\" show \"\$base/index:f\")\" = one ]"
 }
 
 t_salvage_carries_an_untracked_file_in_a_submodule() {
   carries_submodule_work "salvage carries an untracked file in a submodule" carryuntracked \
-    'mkdir -p "$wt/sub/notes" && echo draft > "$wt/sub/notes/todo.txt"' \
-    '[ "$(git --git-dir="$d" show "$base/worktree:notes/todo.txt")" = draft ] && ! git --git-dir="$d" cat-file -e "$base/index:notes/todo.txt" 2>/dev/null'
+    "mkdir -p \"\$wt/sub/notes\" && echo draft > \"\$wt/sub/notes/todo.txt\"" \
+    "[ \"\$(git --git-dir=\"\$d\" show \"\$base/worktree:notes/todo.txt\")\" = draft ] && ! git --git-dir=\"\$d\" cat-file -e \"\$base/index:notes/todo.txt\" 2>/dev/null"
 }
 
 t_salvage_carries_a_staged_change_in_a_submodule() {
   # Staged, then overwritten in the working tree: the index and the working tree differ.
   carries_submodule_work "salvage carries a staged change in a submodule, apart from the working tree" carrystaged \
-    'echo staged > "$wt/sub/g" && git -C "$wt/sub" add g && echo later > "$wt/sub/g"' \
-    '[ "$(git --git-dir="$d" show "$base/index:g")" = staged ] && [ "$(git --git-dir="$d" show "$base/worktree:g")" = later ]'
+    "echo staged > \"\$wt/sub/g\" && git -C \"\$wt/sub\" add g && echo later > \"\$wt/sub/g\"" \
+    "[ \"\$(git --git-dir=\"\$d\" show \"\$base/index:g\")\" = staged ] && [ \"\$(git --git-dir=\"\$d\" show \"\$base/worktree:g\")\" = later ]"
 }
 
 t_salvage_carries_an_unpushed_commit_in_a_clean_submodule() {
@@ -8191,25 +8191,25 @@ t_salvage_keeps_submodule_work_with_no_main_checkout_repository() {
 t_salvage_keeps_submodule_work_when_the_main_checkout_names_another_origin() {
   keeps_uncarried "salvage KEEPs submodule work when the main checkout's repository names another origin" otherorigin \
     'modules/sub: its checkout holds changes; its work cannot be carried either: the main checkout.s modules/sub does not name the same origin' \
-    'git config --file "$d/config" remote.origin.url https://github.com/devantler-tech/another.git'
+    "git config --file \"\$d/config\" remote.origin.url https://github.com/devantler-tech/another.git"
 }
 
 t_salvage_keeps_submodule_work_when_the_main_checkout_origin_is_local() {
   keeps_uncarried "salvage KEEPs submodule work when the main checkout's repository names a local origin" localorigin \
     'its work cannot be carried either: the main checkout.s modules/sub does not name the same origin' \
-    'git config --file "$d/config" remote.origin.url "$root/subsrc"'
+    "git config --file \"\$d/config\" remote.origin.url \"\$root/subsrc\""
 }
 
 t_salvage_keeps_submodule_work_when_the_main_checkout_repository_is_a_symlink() {
   keeps_uncarried "salvage KEEPs submodule work when the main checkout's repository is a symbolic link" linkdurable \
     'its work cannot be carried either: the main checkout.s modules/sub is not a plain directory' \
-    'mv "$d" "$root/elsewhere" && ln -s "$root/elsewhere" "$d"'
+    "mv \"\$d\" \"\$root/elsewhere\" && ln -s \"\$root/elsewhere\" \"\$d\""
 }
 
 t_salvage_keeps_submodule_work_when_the_main_checkout_repository_borrows_objects() {
   keeps_uncarried "salvage KEEPs submodule work when the main checkout's repository borrows its objects" altdurable \
     'its work cannot be carried either: the main checkout.s modules/sub borrows its objects from another repository' \
-    'mkdir -p "$d/objects/info" && echo "$root/subsrc/.git/objects" > "$d/objects/info/alternates"'
+    "mkdir -p \"\$d/objects/info\" && echo \"\$root/subsrc/.git/objects\" > \"\$d/objects/info/alternates\""
 }
 
 t_salvage_carries_submodule_work_that_borrows_from_the_main_checkout() {
@@ -8218,7 +8218,7 @@ t_salvage_carries_submodule_work_that_borrows_from_the_main_checkout() {
   carries_submodule_work "salvage carries submodule work whose object store borrows only from the main checkout's repository" carryalt \
     'echo dirty >> "$wt/sub/f" && a=$(git -C "$wt/sub" rev-parse --absolute-git-dir) \
        && mkdir -p "$a/objects/info" && (cd "$d/objects" && /bin/pwd -P) > "$a/objects/info/alternates"' \
-    '[ "$(git --git-dir="$d" show "$base/worktree:f" | tail -1)" = dirty ]'
+    "[ \"\$(git --git-dir=\"\$d\" show \"\$base/worktree:f\" | tail -1)\" = dirty ]"
 }
 
 t_salvage_keeps_submodule_work_that_borrows_from_elsewhere() {
@@ -8234,7 +8234,7 @@ t_salvage_carries_submodule_work_with_a_derived_info_refs() {
   carries_submodule_work "salvage carries submodule work whose repository holds only a derived info/refs" carryinforefs \
     'echo dirty >> "$wt/sub/f" && git -C "$wt/sub" update-server-info \
        && [ -s "$(git -C "$wt/sub" rev-parse --absolute-git-dir)/info/refs" ]' \
-    '[ "$(git --git-dir="$d" show "$base/worktree:f" | tail -1)" = dirty ]'
+    "[ \"\$(git --git-dir=\"\$d\" show \"\$base/worktree:f\" | tail -1)\" = dirty ]"
 }
 
 t_salvage_keeps_submodule_work_whose_info_refs_names_a_local_only_commit() {
@@ -8272,7 +8272,7 @@ t_salvage_keeps_submodule_work_when_the_main_checkout_repository_is_read_only() 
   fi
   keeps_uncarried "$name" rodurable \
     'its work cannot be carried either: the main checkout.s modules/sub cannot be written to' \
-    'chmod a-w "$d/objects"'
+    "chmod a-w \"\$d/objects\""
 }
 
 t_salvage_keeps_submodule_work_when_the_copy_fails() {
@@ -8388,7 +8388,7 @@ t_salvage_keeps_a_submodule_owned_worktree_even_with_a_main_checkout_repository(
   # it whatever could be carried, and the carry check refuses the repository too.
   keeps_uncarried "salvage KEEPs a worktree whose submodule owns a nested worktree, carried or not" subowned \
     'contains a submodule-owned worktree \(sub/\.claude/worktrees/inner\)' \
-    'git -C "$wt/sub" worktree add -q "$wt/sub/.claude/worktrees/inner" && age_tree "$wt"'
+    "git -C \"\$wt/sub\" worktree add -q \"\$wt/sub/.claude/worktrees/inner\" && age_tree \"\$wt\""
 }
 
 t_salvage_keeps_a_pruned_submodule_worktree_registration() {
@@ -8396,32 +8396,32 @@ t_salvage_keeps_a_pruned_submodule_worktree_registration() {
   # registration (and with it a HEAD, an index and a reflog nothing here reads).
   keeps_uncarried "salvage KEEPs a submodule repository that still registers a worktree" subreg \
     '(contains a submodule-owned worktree|modules/sub: it holds worktrees)' \
-    'git -C "$wt/sub" worktree add -q "$wt/sub/.claude/worktrees/inner" && rm -rf "$wt/sub/.claude" && age_tree "$wt"'
+    "git -C \"\$wt/sub\" worktree add -q \"\$wt/sub/.claude/worktrees/inner\" && rm -rf \"\$wt/sub/.claude\" && age_tree \"\$wt\""
 }
 
 t_salvage_keeps_an_embedded_repository_in_a_submodule() {
   keeps_uncarried "salvage KEEPs a submodule holding an untracked embedded repository" subembedded \
     'modules/sub: in its checkout, untracked embedded repository \(emb/\) cannot be salvaged' \
-    'git init -q "$wt/sub/emb" && echo x > "$wt/sub/emb/x" && git -C "$wt/sub/emb" add x && git -C "$wt/sub/emb" -c user.email=t@t.t -c user.name=t commit -qm x && age_tree "$wt"'
+    "git init -q \"\$wt/sub/emb\" && echo x > \"\$wt/sub/emb/x\" && git -C \"\$wt/sub/emb\" add x && git -C \"\$wt/sub/emb\" -c user.email=t@t.t -c user.name=t commit -qm x && age_tree \"\$wt\""
 }
 
 t_salvage_keeps_ignored_files_under_a_submodules_worktree_root() {
   # The submodule ignores .claude/worktrees/, so the snapshot would leave these behind.
   keeps_uncarried "salvage KEEPs a submodule holding ignored files under its agent worktree root" subignored \
     'modules/sub: its checkout holds ignored files under an agent worktree root' \
-    'echo ".claude/worktrees/" > "$wt/sub/.gitignore" && mkdir -p "$wt/sub/.claude/worktrees/old" && echo left > "$wt/sub/.claude/worktrees/old/notes" && age_tree "$wt"'
+    "echo \".claude/worktrees/\" > \"\$wt/sub/.gitignore\" && mkdir -p \"\$wt/sub/.claude/worktrees/old\" && echo left > \"\$wt/sub/.claude/worktrees/old/notes\" && age_tree \"\$wt\""
 }
 
 t_salvage_keeps_a_stash_in_a_submodule_even_with_a_main_checkout_repository() {
   keeps_uncarried "salvage KEEPs a submodule holding a stash, which is not carried" substashed \
     'modules/sub: it holds the ref refs/stash' \
-    'echo more >> "$wt/sub/f" && git -C "$wt/sub" stash -q && echo dirty >> "$wt/sub/f" && age_tree "$wt"'
+    "echo more >> \"\$wt/sub/f\" && git -C \"\$wt/sub\" stash -q && echo dirty >> \"\$wt/sub/f\" && age_tree \"\$wt\""
 }
 
 t_salvage_keeps_a_hidden_edit_in_a_submodule_with_a_main_checkout_repository() {
   keeps_uncarried "salvage KEEPs a submodule whose index hides an edit from status, carried or not" subflag \
     'modules/sub: its index hides files from status' \
-    'git -C "$wt/sub" update-index --assume-unchanged f && echo seen > "$wt/sub/other.txt" && age_tree "$wt"'
+    "git -C \"\$wt/sub\" update-index --assume-unchanged f && echo seen > \"\$wt/sub/other.txt\" && age_tree \"\$wt\""
 }
 
 t_salvage_keeps_submodule_work_newer_than_the_salvage_age() {
@@ -8784,32 +8784,32 @@ keeps_after_tampering() {
 t_salvage_keeps_when_a_carried_ref_is_deleted_before_removal() {
   keeps_after_tampering "salvage KEEPs a worktree whose carried submodule ref was deleted before the removal" carrydeleted \
     "a submodule.s carried work no longer verifies before removal \(refs/salvaged/.*/worktree does not verify in the main checkout.s modules/sub\)" \
-    'for r in $(git --git-dir="$d" for-each-ref --format="%(refname)" "refs/salvaged/*/worktree"); do git --git-dir="$d" update-ref -d "$r"; done'
+    "for r in \$(git --git-dir=\"\$d\" for-each-ref --format=\"%(refname)\" \"refs/salvaged/*/worktree\"); do git --git-dir=\"\$d\" update-ref -d \"\$r\"; done"
 }
 
 t_salvage_keeps_when_a_carried_ref_is_moved_before_removal() {
   keeps_after_tampering "salvage KEEPs a worktree whose carried submodule ref was moved before the removal" carrymoved \
     "a submodule.s carried work no longer verifies before removal \(refs/salvaged/.*/index does not verify in the main checkout.s modules/sub\)" \
-    'for r in $(git --git-dir="$d" for-each-ref --format="%(refname)" "refs/salvaged/*/index"); do git --git-dir="$d" update-ref "$r" "$(git --git-dir="$d" rev-parse "${r%/index}/head")"; done'
+    "for r in \$(git --git-dir=\"\$d\" for-each-ref --format=\"%(refname)\" \"refs/salvaged/*/index\"); do git --git-dir=\"\$d\" update-ref \"\$r\" \"\$(git --git-dir=\"\$d\" rev-parse \"\${r%/index}/head\")\"; done"
 }
 
 t_salvage_keeps_when_the_carry_record_is_deleted_before_removal() {
   keeps_after_tampering "salvage KEEPs a worktree whose record of carried submodule work was deleted before the removal" carryrecord \
     "the record of the carried submodule work changed before removal \(refs/salvaged/.*/submodules\)" \
-    'for r in $(git -C "$repo" for-each-ref --format="%(refname)" "refs/salvaged/*/submodules"); do git -C "$repo" update-ref -d "$r"; done'
+    "for r in \$(git -C \"\$repo\" for-each-ref --format=\"%(refname)\" \"refs/salvaged/*/submodules\"); do git -C \"\$repo\" update-ref -d \"\$r\"; done"
 }
 
 t_salvage_keeps_when_the_carry_record_is_rewritten_before_removal() {
   keeps_after_tampering "salvage KEEPs a worktree whose record of carried submodule work was rewritten before the removal" carryrewritten \
     "the record of the carried submodule work changed before removal \(refs/salvaged/.*/submodules\)" \
-    'for r in $(git -C "$repo" for-each-ref --format="%(refname)" "refs/salvaged/*/submodules"); do git -C "$repo" update-ref "$r" "$(echo other | git -C "$repo" hash-object -w --stdin)"; done'
+    "for r in \$(git -C \"\$repo\" for-each-ref --format=\"%(refname)\" \"refs/salvaged/*/submodules\"); do git -C \"\$repo\" update-ref \"\$r\" \"\$(echo other | git -C \"\$repo\" hash-object -w --stdin)\"; done"
 }
 
 t_salvage_keeps_when_the_carry_record_object_is_gone_before_removal() {
   # The ref still names the record, but the object behind it was removed from the store.
   keeps_after_tampering "salvage KEEPs a worktree whose record of carried submodule work lost its object before the removal" carrygone \
     "the record of the carried submodule work changed before removal \(refs/salvaged/.*/submodules\)" \
-    'for r in $(git -C "$repo" for-each-ref --format="%(objectname)" "refs/salvaged/*/submodules"); do rm -f "$repo/.git/objects/${r:0:2}/${r:2}"; done'
+    "for r in \$(git -C \"\$repo\" for-each-ref --format=\"%(objectname)\" \"refs/salvaged/*/submodules\"); do rm -f \"\$repo/.git/objects/\${r:0:2}/\${r:2}\"; done"
 }
 
 t_aborts_when_the_shared_git_directory_cannot_be_resolved() {
@@ -8926,7 +8926,7 @@ t_salvage_limits_the_refs_carried_from_one_submodule() {
 t_salvage_keeps_submodule_work_when_the_main_checkout_repository_is_a_partial_clone() {
   keeps_uncarried "salvage KEEPs submodule work when the main checkout's repository is a partial clone" partialdurable \
     'its work cannot be carried either: the main checkout.s modules/sub is a partial clone' \
-    'git config --file "$d/config" remote.origin.promisor true'
+    "git config --file \"\$d/config\" remote.origin.promisor true"
 }
 
 t_salvage_keeps_submodule_work_when_the_main_checkout_repository_rewrites_urls() {
@@ -8934,19 +8934,19 @@ t_salvage_keeps_submodule_work_when_the_main_checkout_repository_rewrites_urls()
   # send it somewhere else, the network included.
   keeps_uncarried "salvage KEEPs submodule work when the main checkout's repository rewrites URLs" rewritedurable \
     'its work cannot be carried either: the main checkout.s modules/sub rewrites URLs or includes other configuration' \
-    'git config --file "$d/config" url.https://example.invalid/.insteadOf "$root/"'
+    "git config --file \"\$d/config\" url.https://example.invalid/.insteadOf \"\$root/\""
 }
 
 t_salvage_keeps_submodule_work_when_the_main_checkout_repository_includes_configuration() {
   keeps_uncarried "salvage KEEPs submodule work when the main checkout's repository includes other configuration" includedurable \
     'its work cannot be carried either: the main checkout.s modules/sub rewrites URLs or includes other configuration' \
-    'git config --file "$d/config" include.path "$root/elsewhere.config"'
+    "git config --file \"\$d/config\" include.path \"\$root/elsewhere.config\""
 }
 
 t_salvage_keeps_submodule_work_when_the_main_checkout_worktree_configuration_rewrites_urls() {
   keeps_uncarried "salvage KEEPs submodule work when the main checkout's worktree configuration rewrites URLs" rewritewtdurable \
     'its work cannot be carried either: the main checkout.s modules/sub rewrites URLs or includes other configuration' \
-    'git config --file "$d/config.worktree" url.https://example.invalid/.insteadOf "$root/"'
+    "git config --file \"\$d/config.worktree\" url.https://example.invalid/.insteadOf \"\$root/\""
 }
 
 t_salvage_carries_one_submodule_and_clears_another() {
