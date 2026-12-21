@@ -158,17 +158,17 @@ MIN_AGE_DAYS=${2:-3}
 CACHE_BUDGET_GB=${3:-10}
 
 case "$MODE" in
-  dry-run | apply) ;;
-  *)
-    printf 'build-cache-reclaim: mode must be dry-run or apply, got %s\n' "$MODE" >&2
-    exit 2
-    ;;
+dry-run | apply) ;;
+*)
+  printf 'build-cache-reclaim: mode must be dry-run or apply, got %s\n' "$MODE" >&2
+  exit 2
+  ;;
 esac
 case "$MIN_AGE_DAYS" in
-  '' | *[!0-9]*)
-    printf 'build-cache-reclaim: min_age_days must be a non-negative integer\n' >&2
-    exit 2
-    ;;
+'' | *[!0-9]*)
+  printf 'build-cache-reclaim: min_age_days must be a non-negative integer\n' >&2
+  exit 2
+  ;;
 esac
 # uint_setting validates one numeric setting and prints it as a decimal integer, or
 # prints why not and returns 1. Every budget and threshold that reaches arithmetic goes
@@ -187,10 +187,10 @@ esac
 uint_setting() {
   local label=$1 value=$2
   case "$value" in
-    '' | *[!0-9]*)
-      printf 'build-cache-reclaim: %s must be a non-negative integer\n' "$label" >&2
-      return 1
-      ;;
+  '' | *[!0-9]*)
+    printf 'build-cache-reclaim: %s must be a non-negative integer\n' "$label" >&2
+    return 1
+    ;;
   esac
   if [ "${#value}" -gt 7 ]; then
     printf 'build-cache-reclaim: %s is too large (max 7 digits)\n' "$label" >&2
@@ -241,12 +241,12 @@ LOOSE_FILE_MIN_MB=$(uint_setting BUILD_CACHE_RECLAIM_LOOSE_FILE_MIN_MB \
 # cannot age a change time and checks this rule on its own case.
 LOOSE_AGE_ARGS=(-mmin "+$((RUN_TREE_MIN_AGE_HOURS * 60))")
 case "${BUILD_CACHE_RECLAIM_LOOSE_FILE_CTIME:-on}" in
-  on) LOOSE_AGE_ARGS+=(-cmin "+$((RUN_TREE_MIN_AGE_HOURS * 60))") ;;
-  off) ;;
-  *)
-    printf 'build-cache-reclaim: BUILD_CACHE_RECLAIM_LOOSE_FILE_CTIME must be on or off\n' >&2
-    exit 2
-    ;;
+on) LOOSE_AGE_ARGS+=(-cmin "+$((RUN_TREE_MIN_AGE_HOURS * 60))") ;;
+off) ;;
+*)
+  printf 'build-cache-reclaim: BUILD_CACHE_RECLAIM_LOOSE_FILE_CTIME must be on or off\n' >&2
+  exit 2
+  ;;
 esac
 # A browser test profile is live only while its browser runs, so it is aged in hours like a
 # Go work dir. The per-run limit bounds the time one sweep spends on a large backlog.
@@ -309,7 +309,7 @@ size_mb() {
   local path=$1 out
   out=$(du -x -s -m "$path" 2>/dev/null | awk 'NR==1{print $1}') || return 1
   case "$out" in
-    '' | *[!0-9]*) return 1 ;;
+  '' | *[!0-9]*) return 1 ;;
   esac
   printf '%s' "$out"
 }
@@ -324,7 +324,7 @@ free_kb() {
   out=$(LC_ALL=C df -Pk -- "${HOME:-/}" 2>/dev/null |
     awk 'NR == 2 { for (i = NF; i > 3; i--) if ($i ~ /^[0-9]+%$/) { print $(i - 1); exit } }') || return 1
   case "$out" in
-    '' | *[!0-9]*) return 1 ;;
+  '' | *[!0-9]*) return 1 ;;
   esac
   [ "${#out}" -le 15 ] || return 1
   printf '%s' "$((10#$out))"
@@ -476,12 +476,12 @@ still_idle() {
   # killed part-way (a signal, a timeout) or one that could not start -- ended before it could
   # say, and its empty row set says nothing about the tree (monorepo#3819).
   case "$rc" in
-    0 | 1) ;;
-    *)
-      unknown=$((unknown + 1))
-      log "KEEP  (scan incomplete) $canon: lsof exited ${rc}"
-      return 1
-      ;;
+  0 | 1) ;;
+  *)
+    unknown=$((unknown + 1))
+    log "KEEP  (scan incomplete) $canon: lsof exited ${rc}"
+    return 1
+    ;;
   esac
   # An EMPTY row set is a claim about the SCAN, not about the tree, and on its own it is
   # not evidence of anything. Measured here: lsof exits 1 for an idle tree, for a tree
@@ -553,7 +553,7 @@ PS_OK=0
 PS_TABLE=''
 PS_EPOCH=$(date +%s 2>/dev/null) || PS_EPOCH=''
 case "$PS_EPOCH" in
-  '' | *[!0-9]*) PS_EPOCH='' ;;
+'' | *[!0-9]*) PS_EPOCH='' ;;
 esac
 if [ -n "$PS_EPOCH" ] && PS_TABLE=$(read_process_table) && [ -n "$PS_TABLE" ]; then
   PS_OK=1
@@ -796,7 +796,7 @@ own_session_tree() {
     resolved=$(cd -- "$dir" 2>/dev/null && pwd -P) || continue
     [ -n "$resolved" ] || continue
     case "$resolved/" in
-      "$canon"/*) return 0 ;;
+    "$canon"/*) return 0 ;;
     esac
   done
   return 1
@@ -820,9 +820,9 @@ pid_state() {
   local msg
   msg=$(LC_ALL=C kill -0 "$1" 2>&1) && return 0
   case "$msg" in
-    *'No such process'*) return 1 ;;
-    *'Operation not permitted'*) return 0 ;;
-    *) return 2 ;;
+  *'No such process'*) return 1 ;;
+  *'Operation not permitted'*) return 0 ;;
+  *) return 2 ;;
   esac
 }
 
@@ -833,23 +833,23 @@ claude_session_live() {
   for entry in "$CLAUDE_SESSIONS_DIR"/*.json; do
     [ -e "$entry" ] || [ -L "$entry" ] || continue
     [ -f "$entry" ] && [ -r "$entry" ] || return 2
-    grep -qE "\"sessionId\"[[:space:]]*:[[:space:]]*\"${id}\"" "$entry" 2> /dev/null
+    grep -qE "\"sessionId\"[[:space:]]*:[[:space:]]*\"${id}\"" "$entry" 2>/dev/null
     rc=$?
     case "$rc" in
-      0) ;;
-      1) continue ;;
-      *) return 2 ;;
+    0) ;;
+    1) continue ;;
+    *) return 2 ;;
     esac
     pid=${entry##*/}
     pid=${pid%.json}
     case "$pid" in
-      '' | *[!0-9]*) return 2 ;;
+    '' | *[!0-9]*) return 2 ;;
     esac
     pid_state "$pid"
     case "$?" in
-      0) return 0 ;;
-      1) ;;
-      *) return 2 ;;
+    0) return 0 ;;
+    1) ;;
+    *) return 2 ;;
     esac
   done
   return 1
@@ -863,9 +863,9 @@ claude_session_live() {
 # An unknown scope reports "in use", so a caller's typo keeps the tree.
 tree_in_use() {
   case "$2" in
-    temp-root) holds_open "$1" ;;
-    host) dir_in_use "$1" ;;
-    *) return 0 ;;
+  temp-root) holds_open "$1" ;;
+  host) dir_in_use "$1" ;;
+  *) return 0 ;;
   esac
 }
 
@@ -924,17 +924,17 @@ sweep_candidate() {
       fi
       tree_guard "$tree" "$late_points" "$late_minutes"
       case "$?" in
-        0) ;;
-        1)
-          kept=$((kept + 1))
-          log "KEEP  (${TREE_GUARD_WHY}, late) $tree"
-          return 0
-          ;;
-        *)
-          unknown=$((unknown + 1))
-          log "UNKNOWN (${TREE_GUARD_WHY}, late) $tree"
-          return 0
-          ;;
+      0) ;;
+      1)
+        kept=$((kept + 1))
+        log "KEEP  (${TREE_GUARD_WHY}, late) $tree"
+        return 0
+        ;;
+      *)
+        unknown=$((unknown + 1))
+        log "UNKNOWN (${TREE_GUARD_WHY}, late) $tree"
+        return 0
+        ;;
       esac
     fi
     # A marked cache can be written to without any file staying open across both lsof probes,
@@ -942,34 +942,34 @@ sweep_candidate() {
     if [ "${3:-}" = run-cache ]; then
       late_hold=$(run_cache_hold "$tree" late)
       case "$late_hold" in
-        '') ;;
-        unknown)
-          unknown=$((unknown + 1))
-          log "UNKNOWN (scan failed, cache not examined) $tree"
-          return 0
-          ;;
-        *)
-          kept=$((kept + 1))
-          log "KEEP  (busy, late)    $tree"
-          return 0
-          ;;
+      '') ;;
+      unknown)
+        unknown=$((unknown + 1))
+        log "UNKNOWN (scan failed, cache not examined) $tree"
+        return 0
+        ;;
+      *)
+        kept=$((kept + 1))
+        log "KEEP  (busy, late)    $tree"
+        return 0
+        ;;
       esac
     fi
     # A fallback module cache (2c) is asked about the toolchain again, from a fresh table: a build
     # that started while the caches were measured is only in that one.
     if [ "${3:-}" = modcache ]; then
       case "$(fallback_modcache_hold late)" in
-        '') ;;
-        running)
-          kept=$((kept + 1))
-          log "KEEP  (go running, late) $tree"
-          return 0
-          ;;
-        *)
-          unknown=$((unknown + 1))
-          log "UNKNOWN (process table unreadable, late) $tree"
-          return 0
-          ;;
+      '') ;;
+      running)
+        kept=$((kept + 1))
+        log "KEEP  (go running, late) $tree"
+        return 0
+        ;;
+      *)
+        unknown=$((unknown + 1))
+        log "UNKNOWN (process table unreadable, late) $tree"
+        return 0
+        ;;
       esac
     fi
     if [ "${3:-}" = budget-cache ]; then
@@ -1055,9 +1055,9 @@ run_cache_kind() {
   prefix=$(head -c 512 -- "$readme" 2>/dev/null) || return 2
   first=${prefix%%$'\n'*}
   case "$first" in
-    "$GO_CACHE_MARKER") printf go ;;
-    "$LINT_CACHE_MARKER") printf lint ;;
-    *) printf none ;;
+  "$GO_CACHE_MARKER") printf go ;;
+  "$LINT_CACHE_MARKER") printf lint ;;
+  *) printf none ;;
   esac
 }
 
@@ -1090,18 +1090,18 @@ run_tree_kept_name() {
   # Go's own work dirs are left to (4), whose toolchain check knows a live build from an
   # orphan. Only the exact shape the go command creates, as there.
   case "$name" in
-    go-build*) suffix=${name#go-build} ;;
-    go-link-*) suffix=${name#go-link-} ;;
-    *) suffix=x ;;
+  go-build*) suffix=${name#go-build} ;;
+  go-link-*) suffix=${name#go-link-} ;;
+  *) suffix=x ;;
   esac
   case "$suffix" in
-    '' | *[!0-9]*) ;;
-    *) return 0 ;;
+  '' | *[!0-9]*) ;;
+  *) return 0 ;;
   esac
   for pattern in "${RUN_TREE_KEEP_NAMES[@]}"; do
     # shellcheck disable=SC2254 # the keep-list holds patterns; matching them as patterns is the point
     case "$name" in
-      $pattern) return 0 ;;
+    $pattern) return 0 ;;
     esac
   done
   return 1
@@ -1121,7 +1121,7 @@ SAFE_NAME_CHARS='abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.
 # safe_path <resolved-path>: 0 when every character is a safe name character or a slash.
 safe_path() {
   case "$1" in
-    '' | *[!/${SAFE_NAME_CHARS}]*) return 1 ;;
+  '' | *[!/${SAFE_NAME_CHARS}]*) return 1 ;;
   esac
   return 0
 }
@@ -1214,15 +1214,15 @@ tree_guard() {
   mount_at_or_below "$tree" "$points"
   rc=$?
   case "$rc" in
-    0)
-      TREE_GUARD_WHY='mount point'
-      return 1
-      ;;
-    1) ;;
-    *)
-      TREE_GUARD_WHY='mount check failed'
-      return 2
-      ;;
+  0)
+    TREE_GUARD_WHY='mount point'
+    return 1
+    ;;
+  1) ;;
+  *)
+    TREE_GUARD_WHY='mount check failed'
+    return 2
+    ;;
   esac
   if [ -n "$minutes" ]; then
     hit=$(find "$tree" \( -type s -o -type p -o -type b -o -type c \
@@ -1318,8 +1318,8 @@ fi
 protect_dir() {
   local resolved kind=${2:-}
   case "$1" in
-    /*) ;;
-    *) return 0 ;;
+  /*) ;;
+  *) return 0 ;;
   esac
   # A path that does not exist cannot be inside a candidate.
   resolved=$(cd -- "$1" 2>/dev/null && pwd -P) || return 0
@@ -1449,7 +1449,7 @@ if [ "$CACHE_ONLY" -eq 0 ] && [ -d "$TMPDIR_ROOT" ]; then
       # with the direct-child shape, so nothing but such a path is ever a candidate.
       run_tree_name=${tree##*/}
       case "$run_tree_name" in
-        '' | *[!${SAFE_NAME_CHARS}]*) continue ;;
+      '' | *[!${SAFE_NAME_CHARS}]*) continue ;;
       esac
       [ "$tree" = "${TMPDIR_ROOT%/}/${run_tree_name}" ] || continue
       if run_tree_kept_name "${tree##*/}"; then continue; fi
@@ -1462,42 +1462,42 @@ if [ "$CACHE_ONLY" -eq 0 ] && [ -d "$TMPDIR_ROOT" ]; then
       fi
       path_at_or_below "$tree" "$PROTECTED_DIRS"
       case "$?" in
-        0) continue ;;
-        1) ;;
-        *)
-          unknown=$((unknown + 1))
-          log "UNKNOWN (unresolvable, tree not examined) $tree"
-          continue
-          ;;
+      0) continue ;;
+      1) ;;
+      *)
+        unknown=$((unknown + 1))
+        log "UNKNOWN (unresolvable, tree not examined) $tree"
+        continue
+        ;;
       esac
       below_protected_cache "$tree"
       case "$?" in
-        0) continue ;;
-        1) ;;
-        *)
-          unknown=$((unknown + 1))
-          log "UNKNOWN (unresolvable, tree not examined) $tree"
-          continue
-          ;;
+      0) continue ;;
+      1) ;;
+      *)
+        unknown=$((unknown + 1))
+        log "UNKNOWN (unresolvable, tree not examined) $tree"
+        continue
+        ;;
       esac
       tree_guard "$tree" "$MOUNT_POINTS" "$((RUN_TREE_MIN_AGE_HOURS * 60))"
       case "$?" in
-        0) ;;
-        1)
-          kept=$((kept + 1))
-          if [ "$TREE_GUARD_WHY" = 'written recently' ]; then
-            # Counted, not listed: most of the temp root is in this state on every sweep.
-            run_trees_recent=$((run_trees_recent + 1))
-          else
-            log "KEEP  (${TREE_GUARD_WHY}) $tree"
-          fi
-          continue
-          ;;
-        *)
-          unknown=$((unknown + 1))
-          log "UNKNOWN (${TREE_GUARD_WHY}, tree not examined) $tree"
-          continue
-          ;;
+      0) ;;
+      1)
+        kept=$((kept + 1))
+        if [ "$TREE_GUARD_WHY" = 'written recently' ]; then
+          # Counted, not listed: most of the temp root is in this state on every sweep.
+          run_trees_recent=$((run_trees_recent + 1))
+        else
+          log "KEEP  (${TREE_GUARD_WHY}) $tree"
+        fi
+        continue
+        ;;
+      *)
+        unknown=$((unknown + 1))
+        log "UNKNOWN (${TREE_GUARD_WHY}, tree not examined) $tree"
+        continue
+        ;;
       esac
       sweep_candidate "$tree" temp-root run-tree
     done <<EOF
@@ -1571,68 +1571,68 @@ EOF
         # A project name holding a newline splits one find result into two lines; the second
         # does not start with the root, so it is never a candidate.
         case "$tree" in
-          "${session_root}"/*) ;;
-          *) continue ;;
+        "${session_root}"/*) ;;
+        *) continue ;;
         esac
         # Exactly <root>/<project>/<session>, every part a safe name and neither a symlink.
         case "${tree#"${session_root}"/}" in
-          */*/* | *[!/${SAFE_NAME_CHARS}]*) continue ;;
-          ?*/?*) ;;
-          *) continue ;;
+        */*/* | *[!/${SAFE_NAME_CHARS}]*) continue ;;
+        ?*/?*) ;;
+        *) continue ;;
         esac
         [ -L "${tree%/*}" ] && continue
         [ -L "$tree" ] && continue
         path_at_or_below "$tree" "$PROTECTED_DIRS"
         case "$?" in
-          0) continue ;;
-          1) ;;
-          *)
-            unknown=$((unknown + 1))
-            log "UNKNOWN (unresolvable, tree not examined) $tree"
-            continue
-            ;;
+        0) continue ;;
+        1) ;;
+        *)
+          unknown=$((unknown + 1))
+          log "UNKNOWN (unresolvable, tree not examined) $tree"
+          continue
+          ;;
         esac
         below_protected_cache "$tree"
         case "$?" in
-          0) continue ;;
-          1) ;;
-          *)
-            unknown=$((unknown + 1))
-            log "UNKNOWN (unresolvable, tree not examined) $tree"
-            continue
-            ;;
+        0) continue ;;
+        1) ;;
+        *)
+          unknown=$((unknown + 1))
+          log "UNKNOWN (unresolvable, tree not examined) $tree"
+          continue
+          ;;
         esac
         tree_guard "$tree" "$MOUNT_POINTS" "$((RUN_TREE_MIN_AGE_HOURS * 60))"
         case "$?" in
-          0) ;;
-          1)
-            kept=$((kept + 1))
-            if [ "$TREE_GUARD_WHY" = 'written recently' ]; then
-              session_trees_recent=$((session_trees_recent + 1))
-            else
-              log "KEEP  (${TREE_GUARD_WHY}) $tree"
-            fi
-            continue
-            ;;
-          *)
-            unknown=$((unknown + 1))
-            log "UNKNOWN (${TREE_GUARD_WHY}, tree not examined) $tree"
-            continue
-            ;;
+        0) ;;
+        1)
+          kept=$((kept + 1))
+          if [ "$TREE_GUARD_WHY" = 'written recently' ]; then
+            session_trees_recent=$((session_trees_recent + 1))
+          else
+            log "KEEP  (${TREE_GUARD_WHY}) $tree"
+          fi
+          continue
+          ;;
+        *)
+          unknown=$((unknown + 1))
+          log "UNKNOWN (${TREE_GUARD_WHY}, tree not examined) $tree"
+          continue
+          ;;
         esac
         claude_session_live "${tree##*/}"
         case "$?" in
-          0)
-            kept=$((kept + 1))
-            log "KEEP  (session still running) $tree"
-            continue
-            ;;
-          1) ;;
-          *)
-            unknown=$((unknown + 1))
-            log "UNKNOWN (session liveness unknown, registry ${CLAUDE_SESSIONS_DIR}, tree not examined) $tree"
-            continue
-            ;;
+        0)
+          kept=$((kept + 1))
+          log "KEEP  (session still running) $tree"
+          continue
+          ;;
+        1) ;;
+        *)
+          unknown=$((unknown + 1))
+          log "UNKNOWN (session liveness unknown, registry ${CLAUDE_SESSIONS_DIR}, tree not examined) $tree"
+          continue
+          ;;
         esac
         sweep_candidate "$tree" temp-root run-tree
       done <<EOF
@@ -1666,7 +1666,7 @@ EOF
         [ -n "$loose_file" ] || continue
         loose_name=${loose_file##*/}
         case "$loose_name" in
-          '' | *[!${SAFE_NAME_CHARS}]*) continue ;;
+        '' | *[!${SAFE_NAME_CHARS}]*) continue ;;
         esac
         [ "$loose_file" = "${TMPDIR_ROOT%/}/${loose_name}" ] || continue
         if run_tree_kept_name "$loose_name"; then continue; fi
@@ -1674,11 +1674,11 @@ EOF
         # A file backing an attached disk image or loop device is held in the kernel, where
         # lsof cannot see it, so it reads as idle. Image formats are never removed here.
         case "$loose_name" in
-          *.dmg | *.img | *.iso | *.raw | *.sparseimage | *.vmdk | *.qcow2 | *.vhd | *.vhdx)
-            kept=$((kept + 1))
-            log "KEEP  (disk image)     $loose_file"
-            continue
-            ;;
+        *.dmg | *.img | *.iso | *.raw | *.sparseimage | *.vmdk | *.qcow2 | *.vhd | *.vhdx)
+          kept=$((kept + 1))
+          log "KEEP  (disk image)     $loose_file"
+          continue
+          ;;
         esac
         sweep_loose_file "$loose_file"
       done <<EOF
@@ -1735,9 +1735,15 @@ run_cache_hold() {
   local tree=$1 when=${2:-early} rc oldest table kind
   if run_cache_idle "$tree"; then rc=0; else rc=$?; fi
   case "$rc" in
-    0) ;;
-    1) printf recent; return 0 ;;
-    *) printf unknown; return 0 ;;
+  0) ;;
+  1)
+    printf recent
+    return 0
+    ;;
+  *)
+    printf unknown
+    return 0
+    ;;
   esac
   # The kind is read again through the same bounded, typed reader: a README that can no longer be
   # read, or no longer carries a marker, is a changed tree and is kept.
@@ -1773,18 +1779,18 @@ lint_cache_dir() {
   local base
   if [ -n "${GOLANGCI_LINT_CACHE:-}" ]; then
     case "$GOLANGCI_LINT_CACHE" in
-      /*) printf '%s' "$GOLANGCI_LINT_CACHE" ;;
-      *) return 1 ;;
+    /*) printf '%s' "$GOLANGCI_LINT_CACHE" ;;
+    *) return 1 ;;
     esac
     return 0
   fi
   case "$(uname -s 2>/dev/null)" in
-    Darwin) base=${HOME:+${HOME}/Library/Caches} ;;
-    *) base=${XDG_CACHE_HOME:-${HOME:+${HOME}/.cache}} ;;
+  Darwin) base=${HOME:+${HOME}/Library/Caches} ;;
+  *) base=${XDG_CACHE_HOME:-${HOME:+${HOME}/.cache}} ;;
   esac
   case "$base" in
-    /*) printf '%s/golangci-lint' "$base" ;;
-    *) return 1 ;;
+  /*) printf '%s/golangci-lint' "$base" ;;
+  *) return 1 ;;
   esac
 }
 
@@ -1798,11 +1804,11 @@ lint_cache_dir() {
 go_default_cache_dir() {
   local base
   case "$(uname -s 2>/dev/null)" in
-    Darwin) base=${HOME:+${HOME}/Library/Caches} ;;
-    *) base=${XDG_CACHE_HOME:-${HOME:+${HOME}/.cache}} ;;
+  Darwin) base=${HOME:+${HOME}/Library/Caches} ;;
+  *) base=${XDG_CACHE_HOME:-${HOME:+${HOME}/.cache}} ;;
   esac
   case "$base" in
-    /*) printf '%s/go-build' "$base" ;;
+  /*) printf '%s/go-build' "$base" ;;
   esac
 }
 
@@ -1824,8 +1830,8 @@ if [ -z "${go_bin:-}" ]; then
     goenv_file=${GOENV:-}
     if [ -z "$goenv_file" ]; then
       case "$(uname -s 2>/dev/null)" in
-        Darwin) goenv_file=${HOME:+${HOME}/Library/Application Support/go/env} ;;
-        *) goenv_file=${XDG_CONFIG_HOME:-${HOME:+${HOME}/.config}}/go/env ;;
+      Darwin) goenv_file=${HOME:+${HOME}/Library/Application Support/go/env} ;;
+      *) goenv_file=${XDG_CONFIG_HOME:-${HOME:+${HOME}/.config}}/go/env ;;
       esac
     fi
     if [ -n "$goenv_file" ] && [ "$goenv_file" != off ] && [ "${goenv_file#/}" = "$goenv_file" ]; then
@@ -1860,17 +1866,17 @@ elif ! configured_gocache=$("$go_bin" env GOCACHE 2>/dev/null); then
   log "UNKNOWN (go env GOCACHE failed) $TMPDIR_ROOT: per-run caches not examined"
 else
   case "$configured_gocache" in
-    off | /?*) run_caches_readable=1 ;;
-    *)
-      unknown=$((unknown + 1))
-      log "UNKNOWN (go env GOCACHE gave '$configured_gocache') $TMPDIR_ROOT: per-run caches not examined"
-      ;;
+  off | /?*) run_caches_readable=1 ;;
+  *)
+    unknown=$((unknown + 1))
+    log "UNKNOWN (go env GOCACHE gave '$configured_gocache') $TMPDIR_ROOT: per-run caches not examined"
+    ;;
   esac
 fi
 while IFS= read -r configured; do
   case "$configured" in
-    /*) ;;
-    *) continue ;;
+  /*) ;;
+  *) continue ;;
   esac
   configured=$(cd -- "$configured" 2>/dev/null && pwd -P) || continue
   [ -n "$configured" ] && configured_caches="${configured_caches}${configured}"$'\n'
@@ -1918,7 +1924,7 @@ if [ "$run_caches_readable" -eq 1 ] && [ -d "$TMPDIR_ROOT" ]; then
       [ -n "$tree" ] || continue
       run_cache_name=${tree##*/}
       case "$run_cache_name" in
-        '' | *[!${SAFE_NAME_CHARS}]*) continue ;;
+      '' | *[!${SAFE_NAME_CHARS}]*) continue ;;
       esac
       [ "$tree" = "${TMPDIR_ROOT%/}/${run_cache_name}" ] || continue
       run_cache_trees="${run_cache_trees}${tree}"$'\n'
@@ -1945,8 +1951,8 @@ if [ -n "$run_cache_trees" ]; then
   scratch_counted=1
   while IFS= read -r session_root; do
     case "${session_root##*/}" in
-      claude-*) ;;
-      *) continue ;;
+    claude-*) ;;
+    *) continue ;;
     esac
     [ -L "$session_root" ] && continue
     if ! nested=$(find "$session_root" -mindepth 4 -maxdepth 4 -type d \
@@ -1958,13 +1964,13 @@ if [ -n "$run_cache_trees" ]; then
     while IFS= read -r scratch_tree; do
       [ -n "$scratch_tree" ] || continue
       case "$scratch_tree" in
-        "${session_root}"/*) scratch_rel=${scratch_tree#"${session_root}"/} ;;
-        *) continue ;;
+      "${session_root}"/*) scratch_rel=${scratch_tree#"${session_root}"/} ;;
+      *) continue ;;
       esac
       case "$scratch_rel" in
-        */*/*/*/* | *[!/${SAFE_NAME_CHARS}]*) continue ;;
-        ?*/?*/scratchpad/?*) ;;
-        *) continue ;;
+      */*/*/*/* | *[!/${SAFE_NAME_CHARS}]*) continue ;;
+      ?*/?*/scratchpad/?*) ;;
+      *) continue ;;
       esac
       scratch_cache_trees="${scratch_cache_trees}${scratch_tree}"$'\n'
       scratch_kept=$((scratch_kept + 1))
@@ -2012,16 +2018,16 @@ codex_worktree_report() {
   [ -f "${wt}/.git" ] || return 0
   { IFS= read -r link || [ -n "$link" ]; } 2>/dev/null <"${wt}/.git"
   case "$link" in
-    'gitdir: '?*) gitdir=${link#gitdir: } ;;
-    *)
-      unknown=$((unknown + 1))
-      log "UNKNOWN (worktree link unreadable, never removed) $wt"
-      return 0
-      ;;
+  'gitdir: '?*) gitdir=${link#gitdir: } ;;
+  *)
+    unknown=$((unknown + 1))
+    log "UNKNOWN (worktree link unreadable, never removed) $wt"
+    return 0
+    ;;
   esac
   case "$gitdir" in
-    /*) ;;
-    *) gitdir="${wt}/${gitdir}" ;;
+  /*) ;;
+  *) gitdir="${wt}/${gitdir}" ;;
   esac
   [ -e "$gitdir" ] && return 0
   wt_mb=$(size_mb "$wt") || wt_mb='?'
@@ -2031,12 +2037,12 @@ codex_worktree_report() {
 
 codex_cache_trees=''
 case "$codex_worktree_root" in
-  off | /*) ;;
-  *)
-    unknown=$((unknown + 1))
-    log "UNKNOWN (Codex worktree root '$codex_worktree_root' is not absolute): Codex worktree caches not examined"
-    codex_worktree_root=off
-    ;;
+off | /*) ;;
+*)
+  unknown=$((unknown + 1))
+  log "UNKNOWN (Codex worktree root '$codex_worktree_root' is not absolute): Codex worktree caches not examined"
+  codex_worktree_root=off
+  ;;
 esac
 if [ "$run_caches_readable" -eq 1 ] && [ "$codex_worktree_root" != off ] && [ -d "$codex_worktree_root" ]; then
   # Read on its own, like the temp-root listing: a failed or partial scan must be seen, so a task dir
@@ -2053,14 +2059,14 @@ if [ "$run_caches_readable" -eq 1 ] && [ "$codex_worktree_root" != off ] && [ -d
     while IFS= read -r child; do
       [ -n "$child" ] || continue
       case "$child" in
-        "${codex_worktree_root%/}"/*) codex_rel=${child#"${codex_worktree_root%/}"/} ;;
-        *) continue ;;
+      "${codex_worktree_root%/}"/*) codex_rel=${child#"${codex_worktree_root%/}"/} ;;
+      *) continue ;;
       esac
       codex_rel=${codex_rel#/}
       case "$codex_rel" in
-        */*/* | /* | */ | *[!/${SAFE_NAME_CHARS}]*) continue ;;
-        ?*/?*) ;;
-        *) continue ;;
+      */*/* | /* | */ | *[!/${SAFE_NAME_CHARS}]*) continue ;;
+      ?*/?*) ;;
+      *) continue ;;
       esac
       [ -L "$child" ] && continue
       # A `.git` symlink to nothing still marks a checkout: `-e` follows the link, so ask `-L` too.
@@ -2100,46 +2106,46 @@ if [ -n "$run_cache_trees" ]; then
     fi
     canon=$(cd -- "$tree" 2>/dev/null && pwd -P) || canon=''
     case $'\n'"$configured_caches" in
-      *$'\n'"$canon"$'\n'*)
-        [ -n "$canon" ] && continue
-        ;;
+    *$'\n'"$canon"$'\n'*)
+      [ -n "$canon" ] && continue
+      ;;
     esac
     # The narrowed snapshot sees only the temp root, so a Codex-root cache is asked about host-wide.
     # Decided by exact membership in that listing, never by a path prefix a spelling could miss.
     cache_scope=temp-root
     case $'\n'"$codex_cache_trees" in
-      *$'\n'"$tree"$'\n'*) cache_scope=host ;;
+    *$'\n'"$tree"$'\n'*) cache_scope=host ;;
     esac
     hold=$(run_cache_hold "$tree")
     case "$hold" in
-      '') sweep_candidate "$tree" "$cache_scope" run-cache ;;
-      recent)
-        # A cache in use between runs: budgeted when it is a Go build cache (monorepo#3831).
-        # The kind comes from the same bounded reader; anything but a readable Go marker keeps
-        # the old answer, so a lint cache is kept for being recent exactly as before.
-        kind=$(run_cache_kind "$tree") || kind=''
-        if [ "$kind" != go ]; then
-          kept=$((kept + 1))
-          log "KEEP  (written within ${RUN_CACHE_IDLE_HOURS}h) $tree"
-        elif ! cache_mb=$(size_mb "$tree"); then
-          unknown=$((unknown + 1))
-          log "UNKNOWN (unmeasurable) $tree"
-        elif [ "$cache_mb" -le "$((CACHE_BUDGET_GB * 1024))" ]; then
-          kept=$((kept + 1))
-          log "KEEP  (written within ${RUN_CACHE_IDLE_HOURS}h) ${cache_mb} MB, budget $((CACHE_BUDGET_GB * 1024)) MB  $tree"
-        else
-          log "per-run GOCACHE ${tree} = ${cache_mb} MB (budget $((CACHE_BUDGET_GB * 1024)) MB), over budget while written within ${RUN_CACHE_IDLE_HOURS}h"
-          sweep_candidate "$tree" "$cache_scope" budget-cache "$cache_mb"
-        fi
-        ;;
-      linting)
+    '') sweep_candidate "$tree" "$cache_scope" run-cache ;;
+    recent)
+      # A cache in use between runs: budgeted when it is a Go build cache (monorepo#3831).
+      # The kind comes from the same bounded reader; anything but a readable Go marker keeps
+      # the old answer, so a lint cache is kept for being recent exactly as before.
+      kind=$(run_cache_kind "$tree") || kind=''
+      if [ "$kind" != go ]; then
         kept=$((kept + 1))
-        log "KEEP  (golangci-lint running or unknown) $tree"
-        ;;
-      *)
+        log "KEEP  (written within ${RUN_CACHE_IDLE_HOURS}h) $tree"
+      elif ! cache_mb=$(size_mb "$tree"); then
         unknown=$((unknown + 1))
-        log "UNKNOWN (scan failed, cache not examined) $tree"
-        ;;
+        log "UNKNOWN (unmeasurable) $tree"
+      elif [ "$cache_mb" -le "$((CACHE_BUDGET_GB * 1024))" ]; then
+        kept=$((kept + 1))
+        log "KEEP  (written within ${RUN_CACHE_IDLE_HOURS}h) ${cache_mb} MB, budget $((CACHE_BUDGET_GB * 1024)) MB  $tree"
+      else
+        log "per-run GOCACHE ${tree} = ${cache_mb} MB (budget $((CACHE_BUDGET_GB * 1024)) MB), over budget while written within ${RUN_CACHE_IDLE_HOURS}h"
+        sweep_candidate "$tree" "$cache_scope" budget-cache "$cache_mb"
+      fi
+      ;;
+    linting)
+      kept=$((kept + 1))
+      log "KEEP  (golangci-lint running or unknown) $tree"
+      ;;
+    *)
+      unknown=$((unknown + 1))
+      log "UNKNOWN (scan failed, cache not examined) $tree"
+      ;;
     esac
   done <<EOF
 $run_cache_trees
@@ -2207,7 +2213,7 @@ reclaim_fallback_modcache() {
   fi
   # (1) has already decided the GOMODCACHE this run's go reports.
   case $'\n'"$BUDGETED_CACHES" in
-    *$'\n'"$canon"$'\n'*) return 0 ;;
+  *$'\n'"$canon"$'\n'*) return 0 ;;
   esac
   if ! cache_mb=$(size_mb "$tree"); then
     unknown=$((unknown + 1))
@@ -2226,17 +2232,17 @@ reclaim_fallback_modcache() {
   # reclaim_lint_cache applies to a running linter. Asked before the mode branch, so the dry-run
   # projection matches apply; sweep_candidate asks again, fresh, just before removal.
   case "$(fallback_modcache_hold)" in
-    '') ;;
-    running)
-      kept=$((kept + 1))
-      log "KEEP  (go running)    $tree"
-      return 0
-      ;;
-    *)
-      unknown=$((unknown + 1))
-      log "UNKNOWN (process table unreadable, module cache not examined) $tree"
-      return 0
-      ;;
+  '') ;;
+  running)
+    kept=$((kept + 1))
+    log "KEEP  (go running)    $tree"
+    return 0
+    ;;
+  *)
+    unknown=$((unknown + 1))
+    log "UNKNOWN (process table unreadable, module cache not examined) $tree"
+    return 0
+    ;;
   esac
   sweep_candidate "$tree" temp-root modcache
 }
@@ -2256,9 +2262,9 @@ fallback_modcache_hold() {
     return 0
   fi
   case "$oldest" in
-    -1) ;;
-    '' | *[!0-9]*) printf unknown ;;
-    *) printf running ;;
+  -1) ;;
+  '' | *[!0-9]*) printf unknown ;;
+  *) printf running ;;
   esac
 }
 
@@ -2460,8 +2466,14 @@ reclaim_npm_cache() {
   fi
   npm_cache_shape "$root"
   rc=$?
-  if [ "$rc" = 0 ]; then tree_guard "$dir" "$points" ''; rc=$?; fi
-  if [ "$rc" = 0 ]; then npm_process_idle; rc=$?; fi
+  if [ "$rc" = 0 ]; then
+    tree_guard "$dir" "$points" ''
+    rc=$?
+  fi
+  if [ "$rc" = 0 ]; then
+    npm_process_idle
+    rc=$?
+  fi
   if [ "$rc" != 0 ] || ! still_idle "$dir"; then
     log 'NPM_CONTENT_CACHE changed, active or unknown at clean time — keeping'
     [ "$rc" != 2 ] || unknown=$((unknown + 1))
@@ -2506,9 +2518,9 @@ reclaim_npm_cache
 GO_TOOLCHAIN_OLDEST=unknown
 if oldest=$(oldest_process_secs "${GO_TOOLCHAIN_NAMES[@]}"); then
   case "$oldest" in
-    -1) GO_TOOLCHAIN_OLDEST=-1 ;;
-    '' | *[!0-9]*) ;;
-    *) GO_TOOLCHAIN_OLDEST=$oldest ;;
+  -1) GO_TOOLCHAIN_OLDEST=-1 ;;
+  '' | *[!0-9]*) ;;
+  *) GO_TOOLCHAIN_OLDEST=$oldest ;;
   esac
 fi
 
@@ -2534,7 +2546,7 @@ go_toolchain_could_own() {
   [ "$oldest" -ge 0 ] || return 1
   now=$(date +%s 2>/dev/null) || return 0
   case "$now" in
-    '' | *[!0-9]*) return 0 ;;
+  '' | *[!0-9]*) return 0 ;;
   esac
   age_s=$((oldest + now - epoch))
   hit=$(find "$tree" -maxdepth 0 -mmin "-$((age_s / 60 + 2))" 2>/dev/null) || return 0
@@ -2699,12 +2711,12 @@ for go_work_root in "${go_work_roots[@]}"; do
     # the go command creates is ever considered; `go-buildcache` or `go-build-x` are not it.
     name=${tree##*/}
     case "$name" in
-      go-build*) suffix=${name#go-build} ;;
-      go-link-*) suffix=${name#go-link-} ;;
-      *) continue ;;
+    go-build*) suffix=${name#go-build} ;;
+    go-link-*) suffix=${name#go-link-} ;;
+    *) continue ;;
     esac
     case "$suffix" in
-      '' | *[!0-9]*) continue ;;
+    '' | *[!0-9]*) continue ;;
     esac
     if go_toolchain_could_own "$tree"; then
       kept=$((kept + 1))
@@ -2730,17 +2742,17 @@ for go_work_root in "${go_work_roots[@]}"; do
     fi
     tree_guard "$tree" "$MOUNT_POINTS" ''
     case "$?" in
-      0) ;;
-      1)
-        kept=$((kept + 1))
-        log "KEEP  (${TREE_GUARD_WHY}) $tree"
-        continue
-        ;;
-      *)
-        unknown=$((unknown + 1))
-        log "UNKNOWN (${TREE_GUARD_WHY}, tree not examined) $tree"
-        continue
-        ;;
+    0) ;;
+    1)
+      kept=$((kept + 1))
+      log "KEEP  (${TREE_GUARD_WHY}) $tree"
+      continue
+      ;;
+    *)
+      unknown=$((unknown + 1))
+      log "UNKNOWN (${TREE_GUARD_WHY}, tree not examined) $tree"
+      continue
+      ;;
     esac
     sweep_candidate "$tree" host go-work
   done <<EOF
@@ -2801,7 +2813,7 @@ browser_profile_named() {
   case "
 ${BROWSER_NAMED}
 " in
-    *"
+  *"
 ${1##*/}
 "*) return 0 ;;
   esac
@@ -2825,7 +2837,7 @@ if [ "$CACHE_ONLY" -eq 0 ] && [ -d "$BROWSER_PROFILE_ROOT" ]; then
     # `find -name` cannot say "exactly sixteen hex digits", so the shape is checked here.
     name=${tree##*/}
     case "$name" in
-      *[!0-9a-f]*) continue ;;
+    *[!0-9a-f]*) continue ;;
     esac
     [ "${#name}" -eq 16 ] || continue
     # A newline in a name would split it into two lines, and a second line of sixteen hex digits
@@ -2923,8 +2935,8 @@ container_list() {
 container_image_in_use() {
   local name=$1 digest=$2 variants=$3 json
   case "$digest" in
-    sha256:?*) ;;
-    *) return 2 ;;
+  sha256:?*) ;;
+  *) return 2 ;;
   esac
   json=$(container_list) || return 2
   jq -e --arg name "$name" --arg digest "$digest" --arg variants "$variants" '
@@ -2933,9 +2945,9 @@ container_image_in_use() {
         | ($i.reference == $name) or ($i.descriptor.digest == $digest)
           or ($v | index($i.descriptor.digest) != null))' >/dev/null 2>&1 <<<"$json"
   case $? in
-    0) return 0 ;;
-    1) return 1 ;;
-    *) return 2 ;;
+  0) return 0 ;;
+  1) return 1 ;;
+  *) return 2 ;;
   esac
 }
 
@@ -2946,7 +2958,7 @@ container_image_in_use() {
 container_image_old() {
   local variants=$1 hex dir found=0 old
   case "$variants" in
-    '' | *[!0-9a-f,]*) return 3 ;;
+  '' | *[!0-9a-f,]*) return 3 ;;
   esac
   local IFS=,
   for hex in $variants; do
@@ -2975,7 +2987,7 @@ container_image_estimate() {
   CONTAINER_ESTIMATE_MB=0
   for hex in $variants; do
     case "$CONTAINER_COUNTED" in
-      *",${hex},"*) continue ;;
+    *",${hex},"*) continue ;;
     esac
     CONTAINER_COUNTED="${CONTAINER_COUNTED}${hex},"
     dir="${CONTAINER_STORE}/snapshots/${hex}"
@@ -3014,14 +3026,14 @@ report_long_running_containers() {
   while IFS=$'\t' read -r id started; do
     [ -n "$id" ] || continue
     case "$id" in
-      *[!A-Za-z0-9_.-]*) id='<unprintable id>' ;;
+    *[!A-Za-z0-9_.-]*) id='<unprintable id>' ;;
     esac
     case "$started" in
-      unreadable)
-        log "NOTE  container ${id} running, start time unreadable — left running; the lane that started it decides"
-        continue
-        ;;
-      *[!0-9TZ:.+-]*) started='<unprintable time>' ;;
+    unreadable)
+      log "NOTE  container ${id} running, start time unreadable — left running; the lane that started it decides"
+      continue
+      ;;
+    *[!0-9TZ:.+-]*) started='<unprintable time>' ;;
     esac
     log "NOTE  container ${id} running since ${started} (over ${CONTAINER_LONG_RUN_HOURS}h) — left running; the lane that started it decides"
   done <<<"$rows"
@@ -3051,10 +3063,10 @@ reclaim_container_images() {
   size_b=${usage%% *}
   unused_b=${usage##* }
   case "${size_b}${unused_b}" in
-    '' | *[!0-9]*)
-      container_unknown "store usage is not numeric"
-      return 0
-      ;;
+  '' | *[!0-9]*)
+    container_unknown "store usage is not numeric"
+    return 0
+    ;;
   esac
   if [ "${#size_b}" -gt 15 ] || [ "${#unused_b}" -gt 15 ]; then
     container_unknown "store usage is implausibly large"
@@ -3095,32 +3107,32 @@ reclaim_container_images() {
     [ -n "$name" ] || continue
     # The name becomes an argument to the runtime, so it must be a plain image reference.
     case "$name" in
-      - | -* | *[!A-Za-z0-9_./:@-]*)
-        kept=$((kept + 1))
-        unclassified=$((unclassified + 1))
-        log "KEEP  (unreadable name) container image"
-        continue
-        ;;
+    - | -* | *[!A-Za-z0-9_./:@-]*)
+      kept=$((kept + 1))
+      unclassified=$((unclassified + 1))
+      log "KEEP  (unreadable name) container image"
+      continue
+      ;;
     esac
     container_image_old "$variants"
     case $? in
-      0) ;;
-      1)
-        kept=$((kept + 1))
-        log "KEEP  (unpacked within ${CONTAINER_IMAGE_MIN_AGE_HOURS}h) container image ${name}"
-        continue
-        ;;
-      2)
-        kept=$((kept + 1))
-        log "KEEP  (not unpacked)  container image ${name}"
-        continue
-        ;;
-      *)
-        kept=$((kept + 1))
-        unclassified=$((unclassified + 1))
-        log "KEEP  (age unknown)   container image ${name}"
-        continue
-        ;;
+    0) ;;
+    1)
+      kept=$((kept + 1))
+      log "KEEP  (unpacked within ${CONTAINER_IMAGE_MIN_AGE_HOURS}h) container image ${name}"
+      continue
+      ;;
+    2)
+      kept=$((kept + 1))
+      log "KEEP  (not unpacked)  container image ${name}"
+      continue
+      ;;
+    *)
+      kept=$((kept + 1))
+      unclassified=$((unclassified + 1))
+      log "KEEP  (age unknown)   container image ${name}"
+      continue
+      ;;
     esac
     container_image_in_use "$name" "$digest" "$variants"
     verdict=$?
@@ -3174,7 +3186,7 @@ reclaim_container_images() {
   if after=$(container_image_usage); then
     after_b=${after%% *}
     case "$after_b" in
-      '' | *[!0-9]*) after_b='' ;;
+    '' | *[!0-9]*) after_b='' ;;
     esac
   else
     after_b=''
@@ -3327,14 +3339,14 @@ report_consumers() {
     }
     # Two spellings of one directory would list its entries twice.
     case ":${seen}:" in
-      *":${canon}:"*) continue ;;
+    *":${canon}:"*) continue ;;
     esac
     seen="${seen}:${canon}"
     outfile=$(mktemp 2>/dev/null) || {
       log "CONSUMERS not measured: $canon (no temp file)"
       continue
     }
-    du -x -k -d 1 "$canon" > "$outfile" 2>/dev/null &
+    du -x -k -d 1 "$canon" >"$outfile" 2>/dev/null &
     pid=$!
     ticks=0
     limit=$((CONSUMER_SCAN_SECONDS * 5))
@@ -3351,7 +3363,7 @@ report_consumers() {
     # A stopped pass can end mid-row. A last row with no newline is a cut-off path, and a
     # cut-off path names a directory that does not exist, so it is dropped.
     if [ -n "$(tail -c 1 "$outfile" 2>/dev/null)" ]; then
-      sed '$d' "$outfile" > "${outfile}.whole" 2>/dev/null && cat -- "${outfile}.whole" > "$outfile"
+      sed '$d' "$outfile" >"${outfile}.whole" 2>/dev/null && cat -- "${outfile}.whole" >"$outfile"
       rm -f -- "${outfile}.whole"
     fi
     # The root's own total is the last row of a finished pass; only its entries are ranked.

@@ -54,17 +54,17 @@ BATCH=5
 log() { printf 'codex-evidence-retention: %s\n' "$*"; }
 
 case "$MODE" in
-  dry-run | apply) ;;
-  *)
-    log "mode must be dry-run or apply, got ${MODE}" >&2
-    exit 2
-    ;;
+dry-run | apply) ;;
+*)
+  log "mode must be dry-run or apply, got ${MODE}" >&2
+  exit 2
+  ;;
 esac
 case "$MIN_AGE_DAYS" in
-  '' | *[!0-9]*)
-    log 'min_age_days must be a whole number of days' >&2
-    exit 2
-    ;;
+'' | *[!0-9]*)
+  log 'min_age_days must be a whole number of days' >&2
+  exit 2
+  ;;
 esac
 if [ "${#MIN_AGE_DAYS}" -gt 5 ]; then
   log "min_age_days is out of range: ${MIN_AGE_DAYS}" >&2
@@ -80,11 +80,26 @@ MIN_AGE_MINUTES=$((MIN_AGE_DAYS * 1440))
 LOOKUPS=${CODEX_EVIDENCE_RETENTION_LOOKUPS:-40}
 PAUSE=${CODEX_EVIDENCE_RETENTION_PAUSE:-2}
 OWNER=${CODEX_EVIDENCE_RETENTION_OWNER:-devantler-tech}
-case "$LOOKUPS" in '' | *[!0-9]*) log 'CODEX_EVIDENCE_RETENTION_LOOKUPS must be a whole number' >&2; exit 2 ;; esac
-case "$PAUSE" in '' | *[!0-9]*) log 'CODEX_EVIDENCE_RETENTION_PAUSE must be a whole number of seconds' >&2; exit 2 ;; esac
-case "$OWNER" in '' | *[!A-Za-z0-9-]*) log 'CODEX_EVIDENCE_RETENTION_OWNER must be a GitHub organisation name' >&2; exit 2 ;; esac
+case "$LOOKUPS" in '' | *[!0-9]*)
+  log 'CODEX_EVIDENCE_RETENTION_LOOKUPS must be a whole number' >&2
+  exit 2
+  ;;
+esac
+case "$PAUSE" in '' | *[!0-9]*)
+  log 'CODEX_EVIDENCE_RETENTION_PAUSE must be a whole number of seconds' >&2
+  exit 2
+  ;;
+esac
+case "$OWNER" in '' | *[!A-Za-z0-9-]*)
+  log 'CODEX_EVIDENCE_RETENTION_OWNER must be a GitHub organisation name' >&2
+  exit 2
+  ;;
+esac
 
-work=$(mktemp -d) || { log 'UNKNOWN: cannot create a work directory' >&2; exit 2; }
+work=$(mktemp -d) || {
+  log 'UNKNOWN: cannot create a work directory' >&2
+  exit 2
+}
 retention_finished=0
 # bash 3.2 can report a set -u abort as exit 0 once an EXIT trap runs, so require completion.
 # shellcheck disable=SC2329 # Invoked indirectly by the EXIT trap.
@@ -108,7 +123,10 @@ else
   log 'UNKNOWN: no Codex home is set (CODEX_EVIDENCE_RETENTION_HOME, CODEX_HOME or HOME)'
   exit 2
 fi
-ME=$(id -u) || { log 'UNKNOWN: cannot read the current user id' >&2; exit 2; }
+ME=$(id -u) || {
+  log 'UNKNOWN: cannot read the current user id' >&2
+  exit 2
+}
 ROOT=$CODEX_HOME_DIR/automations
 
 # "Absent" is believed only when the parent directory can be searched.
@@ -128,17 +146,29 @@ if [ -L "$ROOT" ] || [ ! -d "$ROOT" ]; then
   exit 2
 fi
 # lsof names paths physically (on macOS /tmp is /private/tmp), so compare physical paths.
-ROOT=$(cd -P -- "$ROOT" && pwd -P) || { log 'UNKNOWN: cannot resolve the automations root'; exit 2; }
+ROOT=$(cd -P -- "$ROOT" && pwd -P) || {
+  log 'UNKNOWN: cannot resolve the automations root'
+  exit 2
+}
 
 resolve_lsof() {
   local candidate
   if [ -n "${CODEX_EVIDENCE_RETENTION_LSOF:-}" ]; then
-    [ -x "$CODEX_EVIDENCE_RETENTION_LSOF" ] && { printf '%s' "$CODEX_EVIDENCE_RETENTION_LSOF"; return 0; }
+    [ -x "$CODEX_EVIDENCE_RETENTION_LSOF" ] && {
+      printf '%s' "$CODEX_EVIDENCE_RETENTION_LSOF"
+      return 0
+    }
     return 1
   fi
-  candidate=$(command -v lsof 2>/dev/null) && [ -x "$candidate" ] && { printf '%s' "$candidate"; return 0; }
+  candidate=$(command -v lsof 2>/dev/null) && [ -x "$candidate" ] && {
+    printf '%s' "$candidate"
+    return 0
+  }
   for candidate in /usr/sbin/lsof /usr/bin/lsof /bin/lsof; do
-    [ -x "$candidate" ] && { printf '%s' "$candidate"; return 0; }
+    [ -x "$candidate" ] && {
+      printf '%s' "$candidate"
+      return 0
+    }
   done
   return 1
 }
@@ -148,9 +178,9 @@ resolve_lsof() {
 # a non-empty list counts: a partial enumeration can print paths and still fail.
 open_snapshot() {
   [ -n "$LSOF" ] || return 1
-  "$LSOF" -n -F n > "$1.raw" 2>/dev/null || return 1
+  "$LSOF" -n -F n >"$1.raw" 2>/dev/null || return 1
   [ -s "$1.raw" ] || return 1
-  sed -n 's/^n//p' "$1.raw" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C sort -u > "$1" || return 1
+  sed -n 's/^n//p' "$1.raw" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C sort -u >"$1" || return 1
   [ -s "$1" ]
 }
 
@@ -164,14 +194,14 @@ held() {
 # fresh <dir> succeeds when anything at or below <dir> was written within the age line, and
 # fails with status 2 when the tree could not be read completely (kept, never judged old).
 fresh() {
-  find "$1" -mmin -"$MIN_AGE_MINUTES" -print > "$work/fresh" 2>/dev/null || return 2
+  find "$1" -mmin -"$MIN_AGE_MINUTES" -print >"$work/fresh" 2>/dev/null || return 2
   [ -s "$work/fresh" ]
 }
 
 # foreign <dir> succeeds when anything at or below <dir> is owned by another user, or fails with
 # status 2 when that cannot be read.
 foreign() {
-  find "$1" ! -user "$ME" -print > "$work/foreign" 2>/dev/null || return 2
+  find "$1" ! -user "$ME" -print >"$work/foreign" 2>/dev/null || return 2
   [ -s "$work/foreign" ]
 }
 
@@ -191,7 +221,7 @@ linked() {
   done
   [ -n "$GH" ] || return 1
   out=$("$GH" api -X GET search/issues -f "q=org:${OWNER} is:open ${q}" -f per_page=1 \
-    --jq '[.total_count, .incomplete_results] | @tsv' < /dev/null 2>/dev/null) || return 1
+    --jq '[.total_count, .incomplete_results] | @tsv' </dev/null 2>/dev/null) || return 1
   total=${out%%$'\t'*}
   incomplete=${out#*$'\t'}
   case "$total" in '' | *[!0-9]*) return 1 ;; esac
@@ -203,12 +233,21 @@ LSOF=$(resolve_lsof) || LSOF=''
 resolve_gh() {
   local candidate
   if [ -n "${CODEX_EVIDENCE_RETENTION_GH:-}" ]; then
-    [ -x "$CODEX_EVIDENCE_RETENTION_GH" ] && { printf '%s' "$CODEX_EVIDENCE_RETENTION_GH"; return 0; }
+    [ -x "$CODEX_EVIDENCE_RETENTION_GH" ] && {
+      printf '%s' "$CODEX_EVIDENCE_RETENTION_GH"
+      return 0
+    }
     return 1
   fi
-  candidate=$(command -v gh 2>/dev/null) && [ -x "$candidate" ] && { printf '%s' "$candidate"; return 0; }
+  candidate=$(command -v gh 2>/dev/null) && [ -x "$candidate" ] && {
+    printf '%s' "$candidate"
+    return 0
+  }
   for candidate in /opt/homebrew/bin/gh /usr/local/bin/gh; do
-    [ -x "$candidate" ] && { printf '%s' "$candidate"; return 0; }
+    [ -x "$candidate" ] && {
+      printf '%s' "$candidate"
+      return 0
+    }
   done
   return 1
 }
@@ -231,16 +270,19 @@ deferred=0
 failed=0
 lookups=0
 kb_total=0
-: > "$work/candidates"
+: >"$work/candidates"
 
 # 1. Judge each evidence folder locally; the survivors are candidates for the link lookup.
-if ! find "$ROOT" -mindepth 1 -maxdepth 1 -print0 > "$work/automations.nul" 2>/dev/null; then
+if ! find "$ROOT" -mindepth 1 -maxdepth 1 -print0 >"$work/automations.nul" 2>/dev/null; then
   log "UNKNOWN: ${ROOT} could not be listed; nothing removed"
   retention_finished=1
   exit 2
 fi
 while IFS= read -r -d '' a; do
-  [ -L "$a" ] && { log "kept ${a}: the automation folder is a symbolic link"; continue; }
+  [ -L "$a" ] && {
+    log "kept ${a}: the automation folder is a symbolic link"
+    continue
+  }
   [ -d "$a" ] || continue
   ev=$a/evidence
   if [ ! -e "$ev" ] && [ ! -L "$ev" ]; then continue; fi
@@ -248,7 +290,7 @@ while IFS= read -r -d '' a; do
     log "kept ${ev}: not a plain directory"
     continue
   fi
-  if ! find "$ev" -mindepth 1 -maxdepth 1 -type d -print0 > "$work/runs.nul" 2>/dev/null; then
+  if ! find "$ev" -mindepth 1 -maxdepth 1 -type d -print0 >"$work/runs.nul" 2>/dev/null; then
     log "UNKNOWN: ${ev} could not be listed; kept"
     unknown=$((unknown + 1))
     continue
@@ -257,15 +299,18 @@ while IFS= read -r -d '' a; do
     examined=$((examined + 1))
     name=${d##*/}
     case "$name" in
-      '' | *[!A-Za-z0-9._-]* | .*)
-        log 'kept an evidence folder whose name cannot be searched safely'
-        kept_work=$((kept_work + 1))
-        continue
-        ;;
+    '' | *[!A-Za-z0-9._-]* | .*)
+      log 'kept an evidence folder whose name cannot be searched safely'
+      kept_work=$((kept_work + 1))
+      continue
+      ;;
     esac
     rc=0
     fresh "$d" || rc=$?
-    if [ "$rc" -eq 0 ]; then kept_young=$((kept_young + 1)); continue; fi
+    if [ "$rc" -eq 0 ]; then
+      kept_young=$((kept_young + 1))
+      continue
+    fi
     if [ "$rc" -eq 2 ]; then
       log "UNKNOWN: ${d} could not be read completely; kept"
       unknown=$((unknown + 1))
@@ -288,9 +333,9 @@ while IFS= read -r -d '' a; do
       kept_open=$((kept_open + 1))
       continue
     fi
-    printf '%s\n' "$d" >> "$work/candidates"
-  done < "$work/runs.nul"
-done < "$work/automations.nul"
+    printf '%s\n' "$d" >>"$work/candidates"
+  done <"$work/runs.nul"
+done <"$work/automations.nul"
 
 # remove_one <dir> applies (or, in dry-run, reports) the removal of one judged folder.
 remove_one() {
@@ -334,7 +379,7 @@ remove_one() {
 
 # 2. Look each batch of candidates up on GitHub, within the run's lookup budget.
 #    Oldest names first, so a deferred backlog drains from its oldest end.
-awk -F/ '{ print $NF "\t" $0 }' "$work/candidates" | LC_ALL=C sort | cut -f 2- > "$work/ordered"
+awk -F/ '{ print $NF "\t" $0 }' "$work/candidates" | LC_ALL=C sort | cut -f 2- >"$work/ordered"
 # read_batch reads up to BATCH candidate paths from stdin (bash 3.2 has no mapfile).
 read_batch() {
   local line
@@ -346,7 +391,7 @@ read_batch() {
   done
 }
 stop_lookups=0
-exec 3< "$work/ordered"
+exec 3<"$work/ordered"
 while :; do
   read_batch <&3
   [ "${#batch_dirs[@]}" -gt 0 ] || break
