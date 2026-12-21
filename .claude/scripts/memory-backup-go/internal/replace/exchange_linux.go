@@ -1,3 +1,4 @@
+// Package replace uses the Linux atomic file exchange operation.
 package replace
 
 import "golang.org/x/sys/unix"

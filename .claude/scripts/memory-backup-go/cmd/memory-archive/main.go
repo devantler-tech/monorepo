@@ -1,3 +1,4 @@
+// Command memory-archive moves selected sections into an archive and preserves a backup.
 package main
 
 import (
