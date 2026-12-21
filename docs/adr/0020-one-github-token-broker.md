@@ -127,9 +127,8 @@ each token still carries only what its reviewed policy grants.
      target. A grant for one repository lives in that repository. An organization-wide grant lives
      in the customer's `.github` repository and can reach every repository the App is installed
      on. Either way, the customer reviews every grant in their own repository.
-7. **The brokers run on the platform.** They run in prod only, because they are third-party apps
-   ([ADR 0016](0016-dev-and-prod-deployments.md)), behind the public Gateway and Cloudflare. The
-   App credentials live only in OpenBao and reach each broker through External Secrets.
+7. **The brokers run on the production platform.** They sit behind the public Gateway and
+   Cloudflare. The App credentials live only in OpenBao and reach each broker through External Secrets.
 8. **The platform's own recovery never depends on a broker.**
    - Flux pulls every source anonymously from public registries.
    - The platform deploys with each workflow's own built-in token.
