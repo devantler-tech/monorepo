@@ -96,11 +96,11 @@ MIN_ALLOWED_MINUTES=1440
 log() { printf 'codex-worktree-retention: %s\n' "$*"; }
 
 case "$MODE" in
-  dry-run | apply) ;;
-  *)
-    log "mode must be dry-run or apply, got ${MODE}" >&2
-    exit 2
-    ;;
+dry-run | apply) ;;
+*)
+  log "mode must be dry-run or apply, got ${MODE}" >&2
+  exit 2
+  ;;
 esac
 # A bare number is days, as it always was; a trailing h makes it hours.
 age_unit=1440
@@ -111,10 +111,10 @@ case "$MIN_AGE" in *h)
   ;;
 esac
 case "$age_number" in
-  '' | *[!0-9]*)
-    log 'min_age must be whole days (7) or whole hours (24h)' >&2
-    exit 2
-    ;;
+'' | *[!0-9]*)
+  log 'min_age must be whole days (7) or whole hours (24h)' >&2
+  exit 2
+  ;;
 esac
 if [ "${#age_number}" -gt 5 ]; then
   log "min_age is out of range: ${MIN_AGE}" >&2
@@ -134,7 +134,10 @@ if [ "$MIN_AGE_MINUTES" -gt "$ARCHIVE_MINUTES" ]; then
   ARCHIVE_LABEL=$AGE_LABEL
 fi
 
-work=$(mktemp -d) || { log 'UNKNOWN: cannot create a work directory' >&2; exit 2; }
+work=$(mktemp -d) || {
+  log 'UNKNOWN: cannot create a work directory' >&2
+  exit 2
+}
 retention_finished=0
 # bash 3.2 can report a set -u abort as exit 0 once an EXIT trap runs, so require completion.
 # shellcheck disable=SC2329 # Invoked indirectly by the EXIT trap.
@@ -158,7 +161,10 @@ else
   log 'UNKNOWN: no Codex home is set (CODEX_WORKTREE_RETENTION_HOME, CODEX_HOME or HOME)'
   exit 2
 fi
-ME=$(id -u) || { log 'UNKNOWN: cannot read the current user id' >&2; exit 2; }
+ME=$(id -u) || {
+  log 'UNKNOWN: cannot read the current user id' >&2
+  exit 2
+}
 ROOT=$CODEX_HOME_DIR/worktrees
 
 # "Absent" is believed only when the parent directory can be searched.
@@ -180,17 +186,29 @@ if [ -L "$ROOT" ] || [ ! -d "$ROOT" ]; then
   exit 2
 fi
 # lsof names paths physically (on macOS /tmp is /private/tmp), so compare physical paths.
-ROOT=$(cd -P -- "$ROOT" && pwd -P) || { log 'UNKNOWN: cannot resolve the worktrees root'; exit 2; }
+ROOT=$(cd -P -- "$ROOT" && pwd -P) || {
+  log 'UNKNOWN: cannot resolve the worktrees root'
+  exit 2
+}
 
 resolve_lsof() {
   local candidate
   if [ -n "${CODEX_WORKTREE_RETENTION_LSOF:-}" ]; then
-    [ -x "$CODEX_WORKTREE_RETENTION_LSOF" ] && { printf '%s' "$CODEX_WORKTREE_RETENTION_LSOF"; return 0; }
+    [ -x "$CODEX_WORKTREE_RETENTION_LSOF" ] && {
+      printf '%s' "$CODEX_WORKTREE_RETENTION_LSOF"
+      return 0
+    }
     return 1
   fi
-  candidate=$(command -v lsof 2>/dev/null) && [ -x "$candidate" ] && { printf '%s' "$candidate"; return 0; }
+  candidate=$(command -v lsof 2>/dev/null) && [ -x "$candidate" ] && {
+    printf '%s' "$candidate"
+    return 0
+  }
   for candidate in /usr/sbin/lsof /usr/bin/lsof /bin/lsof; do
-    [ -x "$candidate" ] && { printf '%s' "$candidate"; return 0; }
+    [ -x "$candidate" ] && {
+      printf '%s' "$candidate"
+      return 0
+    }
   done
   return 1
 }
@@ -200,9 +218,9 @@ resolve_lsof() {
 # a non-empty list counts: a partial enumeration can print paths and still fail.
 open_snapshot() {
   [ -n "$LSOF" ] || return 1
-  "$LSOF" -n -F n > "$1.raw" 2>/dev/null || return 1
+  "$LSOF" -n -F n >"$1.raw" 2>/dev/null || return 1
   [ -s "$1.raw" ] || return 1
-  sed -n 's/^n//p' "$1.raw" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C sort -u > "$1" || return 1
+  sed -n 's/^n//p' "$1.raw" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C sort -u >"$1" || return 1
   [ -s "$1" ]
 }
 
@@ -218,14 +236,14 @@ held() {
 # completely (kept, never judged old).
 fresh() {
   # A failed find (an unreadable subfolder) is not proof that nothing is recent.
-  find "$1" -mmin -"${2:-$MIN_AGE_MINUTES}" -print > "$work/fresh" 2>/dev/null || return 2
+  find "$1" -mmin -"${2:-$MIN_AGE_MINUTES}" -print >"$work/fresh" 2>/dev/null || return 2
   [ -s "$work/fresh" ]
 }
 
 # foreign <dir> succeeds when anything at or below <dir> is owned by another user, or fails with
 # status 2 when that cannot be read.
 foreign() {
-  find "$1" ! -user "$ME" -print > "$work/foreign" 2>/dev/null || return 2
+  find "$1" ! -user "$ME" -print >"$work/foreign" 2>/dev/null || return 2
   [ -s "$work/foreign" ]
 }
 
@@ -235,10 +253,10 @@ repo_slug() {
   url=$(git -C "$1" remote get-url origin 2>/dev/null) || return 1
   url=${url%.git}
   case "$url" in
-    https://github.com/*/*) url=${url#https://github.com/} ;;
-    git@github.com:*/*) url=${url#git@github.com:} ;;
-    ssh://git@github.com/*/*) url=${url#ssh://git@github.com/} ;;
-    *) return 1 ;;
+  https://github.com/*/*) url=${url#https://github.com/} ;;
+  git@github.com:*/*) url=${url#git@github.com:} ;;
+  ssh://git@github.com/*/*) url=${url#ssh://git@github.com/} ;;
+  *) return 1 ;;
   esac
   case "$url" in */*/* | *[!A-Za-z0-9._/-]*) return 1 ;; esac
   printf '%s' "$url"
@@ -251,7 +269,7 @@ outside() {
   local p=$1
   case "$p" in /*) ;; *) p=$2/$p ;; esac
   if [ -e "$p" ]; then
-    p=$(cd -P -- "$p" 2> /dev/null && pwd -P) || return 0
+    p=$(cd -P -- "$p" 2>/dev/null && pwd -P) || return 0
     case "$p/" in "$3"/*) return 1 ;; esac
     return 0
   fi
@@ -268,7 +286,7 @@ outside() {
 registration_repos() {
   local reg=$1 task=$2 f r g line cw n rc soft=''
   [ -d "$reg/modules" ] || return 0
-  find "$reg/modules" -name HEAD -type f -print0 > "$work/nested.nul" 2> /dev/null || return 1
+  find "$reg/modules" -name HEAD -type f -print0 >"$work/nested.nul" 2>/dev/null || return 1
   while IFS= read -r -d '' f; do
     r=${f%/HEAD}
     # A repository's own folder holds objects and refs; any other HEAD (in its logs, its refs or
@@ -277,20 +295,29 @@ registration_repos() {
     # Its checkouts: the main one, which core.worktree names relative to the repository, and its
     # linked ones. One outside the folder would lose its repository.
     rc=0
-    cw=$(git --git-dir="$r" config --get core.worktree 2> /dev/null) || rc=$?
+    cw=$(git --git-dir="$r" config --get core.worktree 2>/dev/null) || rc=$?
     [ "$rc" -le 1 ] || return 1
-    if [ -n "$cw" ] && outside "$cw" "$r" "$task"; then printf 'hard repository of a worktree outside the folder'; return 0; fi
+    if [ -n "$cw" ] && outside "$cw" "$r" "$task"; then
+      printf 'hard repository of a worktree outside the folder'
+      return 0
+    fi
     for g in "$r"/worktrees/*/gitdir; do
       [ -f "$g" ] || continue
-      line=$(sed -n '1p' "$g" 2> /dev/null) || return 1
-      if outside "${line%/.git}" "${g%/gitdir}" "$task"; then printf 'hard repository of a worktree outside the folder'; return 0; fi
+      line=$(sed -n '1p' "$g" 2>/dev/null) || return 1
+      if outside "${line%/.git}" "${g%/gitdir}" "$task"; then
+        printf 'hard repository of a worktree outside the folder'
+        return 0
+      fi
     done
     [ -z "$soft" ] || continue
-    if git --git-dir="$r" rev-parse -q --verify refs/stash > /dev/null 2>&1; then soft='a stash'; continue; fi
-    n=$(git --git-dir="$r" rev-list --count HEAD --branches --tags --not --remotes 2> /dev/null) || return 1
+    if git --git-dir="$r" rev-parse -q --verify refs/stash >/dev/null 2>&1; then
+      soft='a stash'
+      continue
+    fi
+    n=$(git --git-dir="$r" rev-list --count HEAD --branches --tags --not --remotes 2>/dev/null) || return 1
     case "$n" in '' | *[!0-9]*) return 1 ;; esac
     [ "$n" -eq 0 ] || soft="unpushed commits in the repository of submodule ${r#"$reg"/modules/}"
-  done < "$work/nested.nul"
+  done <"$work/nested.nul"
   [ -z "$soft" ] || printf 'soft %s' "$soft"
   return 0
 }
@@ -305,14 +332,20 @@ judge_checkout() {
   gitdir=$(git -C "$c" rev-parse --absolute-git-dir 2>/dev/null) || return 1
   common=$(git -C "$c" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
   # A linked worktree someone protected with `git worktree lock`.
-  if [ -e "$gitdir/locked" ]; then printf 'hard locked worktree'; return 0; fi
+  if [ -e "$gitdir/locked" ]; then
+    printf 'hard locked worktree'
+    return 0
+  fi
   # A commit, checkout or reset writes the index, HEAD or the HEAD reflog. A linked worktree
   # keeps them in its repository, outside the task folder, where the folder's own age test cannot
   # see them; a recent one means someone is still working here.
   for f in "$gitdir/index" "$gitdir/HEAD" "$gitdir/logs/HEAD"; do
     [ -e "$f" ] || continue
     recent=$(find "$f" -prune -mmin -"$MIN_AGE_MINUTES" -print 2>/dev/null) || return 1
-    if [ -n "$recent" ]; then printf 'hard recent git activity'; return 0; fi
+    if [ -n "$recent" ]; then
+      printf 'hard recent git activity'
+      return 0
+    fi
   done
   # --no-optional-locks: a plain status may rewrite the index, which would itself read as a recent
   # write and keep the worktree another min_age_days. --untracked-files=all overrides a
@@ -321,48 +354,69 @@ judge_checkout() {
     --ignore-submodules=all 2>/dev/null) || return 1
   st=$(printf '%s\n' "$st" | { grep -v -E '^\?\? \.(codex|agents)/' || true; } | sed '/^$/d')
   [ -z "$st" ] || soft='uncommitted changes'
-  if [ -n "$soft" ] && [ "$ARCHIVE" != 1 ]; then printf 'soft %s' "$soft"; return 0; fi
+  if [ -n "$soft" ] && [ "$ARCHIVE" != 1 ]; then
+    printf 'soft %s' "$soft"
+    return 0
+  fi
   # Status cannot see an edit to a path marked assume-unchanged (lower-case tag) or
   # skip-worktree (S), so any such path keeps the checkout.
   flags=$(git -C "$c" ls-files -v 2>/dev/null) || return 1
   if [ -z "$soft" ] && grep -q -E '^([a-z]|S) ' <<<"$flags"; then soft='paths hidden from status'; fi
-  if [ -n "$soft" ] && [ "$ARCHIVE" != 1 ]; then printf 'soft %s' "$soft"; return 0; fi
+  if [ -n "$soft" ] && [ "$ARCHIVE" != 1 ]; then
+    printf 'soft %s' "$soft"
+    return 0
+  fi
   # A clone whose repository lives inside the task folder dies with it, so every local branch,
   # tag and stash must exist elsewhere. A linked worktree's repository survives the removal and
   # keeps its own refs, so only what its HEAD holds is at stake there, and in any repository kept
   # in its registration folder, which goes too.
   case "$common/" in
-    "$task"/*)
-      if [ -z "$soft" ] && git -C "$c" rev-parse -q --verify refs/stash > /dev/null 2>&1; then soft='a stash'; fi
-      if [ -n "$soft" ] && [ "$ARCHIVE" != 1 ]; then printf 'soft %s' "$soft"; return 0; fi
-      # A linked worktree elsewhere keeps its index, HEAD and objects in this repository, so
-      # removing the clone would destroy it. A path spelled differently also keeps the folder.
-      wts=$(git -C "$c" worktree list --porcelain 2>/dev/null) || return 1
-      while IFS= read -r wl; do
-        case "$wl" in
-          "worktree $task"/*) ;;
-          'worktree '*) printf 'hard repository of a worktree outside the folder'; return 0 ;;
-        esac
-      done <<<"$wts"
-      ahead=$(git -C "$c" rev-list --count HEAD --branches --tags --not --remotes 2>/dev/null) || return 1
-      ;;
-    *) ahead=$(git -C "$c" rev-list --count HEAD --not --remotes 2>/dev/null) || return 1 ;;
+  "$task"/*)
+    if [ -z "$soft" ] && git -C "$c" rev-parse -q --verify refs/stash >/dev/null 2>&1; then soft='a stash'; fi
+    if [ -n "$soft" ] && [ "$ARCHIVE" != 1 ]; then
+      printf 'soft %s' "$soft"
+      return 0
+    fi
+    # A linked worktree elsewhere keeps its index, HEAD and objects in this repository, so
+    # removing the clone would destroy it. A path spelled differently also keeps the folder.
+    wts=$(git -C "$c" worktree list --porcelain 2>/dev/null) || return 1
+    while IFS= read -r wl; do
+      case "$wl" in
+      "worktree $task"/*) ;;
+      'worktree '*)
+        printf 'hard repository of a worktree outside the folder'
+        return 0
+        ;;
+      esac
+    done <<<"$wts"
+    ahead=$(git -C "$c" rev-list --count HEAD --branches --tags --not --remotes 2>/dev/null) || return 1
+    ;;
+  *) ahead=$(git -C "$c" rev-list --count HEAD --not --remotes 2>/dev/null) || return 1 ;;
   esac
   # Submodule repositories kept in this checkout's git folder go with the folder either way: inside
   # it, or in a registration folder the prune deletes.
   nested=$(registration_repos "$gitdir" "$task") || return 1
   case "$nested" in
-    'hard '*) printf '%s' "$nested"; return 0 ;;
-    'soft '*) [ -n "$soft" ] || soft=${nested#soft } ;;
+  'hard '*)
+    printf '%s' "$nested"
+    return 0
+    ;;
+  'soft '*) [ -n "$soft" ] || soft=${nested#soft } ;;
   esac
   case "$ahead" in '' | *[!0-9]*) return 1 ;; esac
   if [ -z "$soft" ] && [ "$ahead" -gt 0 ]; then soft='unpushed commits'; fi
-  if [ -n "$soft" ] && [ "$ARCHIVE" != 1 ]; then printf 'soft %s' "$soft"; return 0; fi
+  if [ -n "$soft" ] && [ "$ARCHIVE" != 1 ]; then
+    printf 'soft %s' "$soft"
+    return 0
+  fi
   # A detached checkout is on no branch, so no pull request can be open on it.
   if branch=$(git -C "$c" symbolic-ref -q --short HEAD 2>/dev/null); then
     if slug=$(repo_slug "$c"); then
       prs=$(pr_lookup "$slug" "$branch") || return 3
-      if [ -n "$prs" ]; then printf '%s' "$prs"; return 0; fi
+      if [ -n "$prs" ]; then
+        printf '%s' "$prs"
+        return 0
+      fi
     elif [ -z "$soft" ]; then
       soft="branch ${branch} of a repository not on GitHub"
     fi
@@ -376,7 +430,7 @@ judge_checkout() {
 pr_lookup() {
   local prs
   [ -n "$GH" ] || return 1
-  prs=$("$GH" pr list --repo "$1" --head "$2" --state open --json number --jq 'length' < /dev/null 2>/dev/null) || return 1
+  prs=$("$GH" pr list --repo "$1" --head "$2" --state open --json number --jq 'length' </dev/null 2>/dev/null) || return 1
   case "$prs" in '' | *[!0-9]*) return 1 ;; esac
   [ "$prs" -eq 0 ] || printf 'hard open pull request on %s' "$2"
   return 0
@@ -399,13 +453,13 @@ unreadable_pr() {
   fi
   head=$(sed -n '1p' "$g/HEAD" 2>/dev/null) || return 1
   case "$head" in
-    'ref: refs/heads/'?*) branch=${head#ref: refs/heads/} ;;
-    *)
-      # Detached only when it is a full object name (SHA-1 or SHA-256); anything else is unknown.
-      case "${#head}" in 40 | 64) ;; *) return 1 ;; esac
-      case "$head" in *[!0-9a-f]*) return 1 ;; esac
-      return 0
-      ;;
+  'ref: refs/heads/'?*) branch=${head#ref: refs/heads/} ;;
+  *)
+    # Detached only when it is a full object name (SHA-1 or SHA-256); anything else is unknown.
+    case "${#head}" in 40 | 64) ;; *) return 1 ;; esac
+    case "$head" in *[!0-9a-f]*) return 1 ;; esac
+    return 0
+    ;;
   esac
   slug=$(repo_slug "$c") || return 1
   pr_lookup "$slug" "$branch"
@@ -418,7 +472,7 @@ gone() {
   local p=$1
   if [ -e "$p" ] || [ -L "$p" ]; then return 1; fi
   while [ ! -e "$p" ] && [ ! -L "$p" ]; do p=$(dirname -- "$p"); done
-  [ -d "$p" ] && ls -a -- "$p" > /dev/null 2>&1
+  [ -d "$p" ] && ls -a -- "$p" >/dev/null 2>&1
 }
 
 # archive_check <task> prints why a folder that still holds work may not be archived (empty: it
@@ -428,67 +482,89 @@ gone() {
 archive_check() {
   local d=$1 f g a x line wt nested rc=0
   fresh "$d" "$ARCHIVE_MINUTES" || rc=$?
-  if [ "$rc" -eq 0 ]; then printf 'written within %s' "$ARCHIVE_LABEL"; return 0; fi
+  if [ "$rc" -eq 0 ]; then
+    printf 'written within %s' "$ARCHIVE_LABEL"
+    return 0
+  fi
   [ "$rc" -eq 1 ] || return 1
-  find "$d" -name .git -type f -print0 > "$work/gitfiles.nul" 2>/dev/null || return 1
-  : > "$work/admins"
-  : > "$work/others"
-  : > "$work/linked.nul"
+  find "$d" -name .git -type f -print0 >"$work/gitfiles.nul" 2>/dev/null || return 1
+  : >"$work/admins"
+  : >"$work/others"
+  : >"$work/linked.nul"
   while IFS= read -r -d '' f; do
     line=$(sed -n '1p' "$f" 2>/dev/null) || return 1
-    case "$line" in 'gitdir: '?*) g=${line#gitdir: } ;; *) printf 'a .git file that names no repository'; return 0 ;; esac
+    case "$line" in 'gitdir: '?*) g=${line#gitdir: } ;; *)
+      printf 'a .git file that names no repository'
+      return 0
+      ;;
+    esac
     case "$g" in /*) ;; *) g="$(dirname -- "$f")/$g" ;; esac
     if gone "$g"; then continue; fi # its repository is gone: nothing outside depends on it
     g=$(cd -P -- "$g" 2>/dev/null && pwd -P) || return 1
     case "$g/" in "$d"/*) continue ;; esac # archived with the folder
     # A linked worktree's registration folder is <repository>/worktrees/<name>.
     if [ "$(basename -- "$(dirname -- "$g")")" = worktrees ]; then
-      printf '%s\n' "$g" >> "$work/admins"
-      printf '%s\0%s\0' "$(dirname -- "$f")" "$g" >> "$work/linked.nul"
+      printf '%s\n' "$g" >>"$work/admins"
+      printf '%s\0%s\0' "$(dirname -- "$f")" "$g" >>"$work/linked.nul"
     else
-      printf '%s\n' "$g" >> "$work/others"
+      printf '%s\n' "$g" >>"$work/others"
     fi
-  done < "$work/gitfiles.nul"
+  done <"$work/gitfiles.nul"
   # Any other outside repository must sit inside one of those registration folders (a submodule
   # of a linked worktree keeps its repository there); the manual rescues kept anything else.
   while IFS= read -r g; do
     nested=0
     while IFS= read -r a; do
       case "$g/" in "$a"/*) nested=1 ;; esac
-    done < "$work/admins"
-    if [ "$nested" -eq 0 ]; then printf 'a checkout whose repository %s is outside the folder' "$g"; return 0; fi
-  done < "$work/others"
-  printf '%s\n' "$d" > "$work/archive-paths"
+    done <"$work/admins"
+    if [ "$nested" -eq 0 ]; then
+      printf 'a checkout whose repository %s is outside the folder' "$g"
+      return 0
+    fi
+  done <"$work/others"
+  printf '%s\n' "$d" >"$work/archive-paths"
   # A failed sort must not read as "no registration folders".
-  LC_ALL=C sort -u "$work/admins" > "$work/admins.sorted" || return 1
+  LC_ALL=C sort -u "$work/admins" >"$work/admins.sorted" || return 1
   while IFS= read -r a; do
-    if [ -e "$a/locked" ]; then printf 'locked worktree'; return 0; fi
-    if held "$a" "$work/open"; then printf 'a process is using %s' "$a"; return 0; fi
+    if [ -e "$a/locked" ]; then
+      printf 'locked worktree'
+      return 0
+    fi
+    if held "$a" "$work/open"; then
+      printf 'a process is using %s' "$a"
+      return 0
+    fi
     for x in "$a/index" "$a/HEAD" "$a/logs/HEAD"; do
       [ -e "$x" ] || continue
       line=$(find "$x" -prune -mmin -"$ARCHIVE_MINUTES" -print 2>/dev/null) || return 1
-      if [ -n "$line" ]; then printf 'git activity within %s' "$ARCHIVE_LABEL"; return 0; fi
+      if [ -n "$line" ]; then
+        printf 'git activity within %s' "$ARCHIVE_LABEL"
+        return 0
+      fi
     done
     nested=0
     while IFS= read -r x; do
       case "$a/" in "$x"/*) nested=1 ;; esac
-    done < "$work/archive-paths"
-    [ "$nested" -eq 1 ] || printf '%s\n' "$a" >> "$work/archive-paths"
-  done < "$work/admins.sorted"
+    done <"$work/archive-paths"
+    [ "$nested" -eq 1 ] || printf '%s\n' "$a" >>"$work/archive-paths"
+  done <"$work/admins.sorted"
   # A repository inside the folder, or inside a registration folder archived with it (a submodule
   # of a linked worktree keeps its repository there), whose linked worktree lives outside it would
   # lose its index, HEAD and objects. Relative to each folder, so the folder's own path, or a
   # registration's own gitdir file, never matches.
   while IFS= read -r a; do
-    (cd -- "$a" && find . -path '*/worktrees/*/gitdir' -type f -print0) > "$work/dependents.nul" 2>/dev/null || return 1
+    (cd -- "$a" && find . -path '*/worktrees/*/gitdir' -type f -print0) >"$work/dependents.nul" 2>/dev/null || return 1
     while IFS= read -r -d '' f; do
       f=$a/${f#./}
       line=$(sed -n '1p' "$f" 2>/dev/null) || return 1
       wt=${line%/.git}
       [ -n "$wt" ] || continue
-      if outside "$wt" "$(dirname -- "$f")" "$d"; then printf 'repository of a worktree outside the folder'; return 0; fi
-    done < "$work/dependents.nul"
-  done < "$work/archive-paths"
+      if outside "$wt" "$(dirname -- "$f")" "$d"; then
+        printf 'repository of a worktree outside the folder'
+        return 0
+      fi
+    done <"$work/dependents.nul"
+  done <"$work/archive-paths"
   return 0
 }
 
@@ -514,12 +590,21 @@ LSOF=$(resolve_lsof) || LSOF=''
 resolve_gh() {
   local candidate
   if [ -n "${CODEX_WORKTREE_RETENTION_GH:-}" ]; then
-    [ -x "$CODEX_WORKTREE_RETENTION_GH" ] && { printf '%s' "$CODEX_WORKTREE_RETENTION_GH"; return 0; }
+    [ -x "$CODEX_WORKTREE_RETENTION_GH" ] && {
+      printf '%s' "$CODEX_WORKTREE_RETENTION_GH"
+      return 0
+    }
     return 1
   fi
-  candidate=$(command -v gh 2>/dev/null) && [ -x "$candidate" ] && { printf '%s' "$candidate"; return 0; }
+  candidate=$(command -v gh 2>/dev/null) && [ -x "$candidate" ] && {
+    printf '%s' "$candidate"
+    return 0
+  }
   for candidate in /opt/homebrew/bin/gh /usr/local/bin/gh; do
-    [ -x "$candidate" ] && { printf '%s' "$candidate"; return 0; }
+    [ -x "$candidate" ] && {
+      printf '%s' "$candidate"
+      return 0
+    }
   done
   return 1
 }
@@ -528,12 +613,21 @@ GH=$(resolve_gh) || GH=''
 resolve_zstd() {
   local candidate
   if [ -n "${CODEX_WORKTREE_RETENTION_ZSTD:-}" ]; then
-    [ -x "$CODEX_WORKTREE_RETENTION_ZSTD" ] && { printf '%s' "$CODEX_WORKTREE_RETENTION_ZSTD"; return 0; }
+    [ -x "$CODEX_WORKTREE_RETENTION_ZSTD" ] && {
+      printf '%s' "$CODEX_WORKTREE_RETENTION_ZSTD"
+      return 0
+    }
     return 1
   fi
-  candidate=$(command -v zstd 2>/dev/null) && [ -x "$candidate" ] && { printf '%s' "$candidate"; return 0; }
+  candidate=$(command -v zstd 2>/dev/null) && [ -x "$candidate" ] && {
+    printf '%s' "$candidate"
+    return 0
+  }
   for candidate in /opt/homebrew/bin/zstd /usr/local/bin/zstd; do
-    [ -x "$candidate" ] && { printf '%s' "$candidate"; return 0; }
+    [ -x "$candidate" ] && {
+      printf '%s' "$candidate"
+      return 0
+    }
   done
   return 1
 }
@@ -587,8 +681,8 @@ archive_setup() {
 place_new() {
   local tmp rc=0
   [ ! -e "$2" ] || return 0
-  tmp=$(mktemp "${2%/*}/.${2##*/}.XXXXXX" 2> /dev/null) || return 1
-  { cp -- "$1" "$tmp" && ln -- "$tmp" "$2" 2> /dev/null; } || [ -e "$2" ] || rc=1
+  tmp=$(mktemp "${2%/*}/.${2##*/}.XXXXXX" 2>/dev/null) || return 1
+  { cp -- "$1" "$tmp" && ln -- "$tmp" "$2" 2>/dev/null; } || [ -e "$2" ] || rc=1
   rm -f -- "$tmp"
   return "$rc"
 }
@@ -602,9 +696,9 @@ archive_day_ready() {
   [ -w "$day" ] || return 1
   # Both files are written whole to a file of this run's own and then linked into place: a link
   # never replaces a file, so a run that starts at the same time never truncates the other's rows.
-  printf 'folder\tarchive\tarchived_paths\tsize_kb\tresult\tutc\tkept_refs\n' > "$work/manifest.head" || return 1
+  printf 'folder\tarchive\tarchived_paths\tsize_kb\tresult\tutc\tkept_refs\n' >"$work/manifest.head" || return 1
   place_new "$work/manifest.head" "$day/manifest.tsv" || return 1
-  cat > "$work/restore.md" << 'EOF' || return 1
+  cat >"$work/restore.md" <<'EOF' || return 1
 # Codex lane worktree archives
 
 Each `.tar.zst` here holds one Codex task folder that `codex-worktree-retention.sh` archived and
@@ -655,12 +749,12 @@ EOF
 # attempt made stays if the attempt then fails; it only keeps objects alive.
 keep_commits() {
   local d=$1 c a keep ahead ref old when bundle heads n=0
-  : > "$work/keep-refs" || return 1
+  : >"$work/keep-refs" || return 1
   rm -rf -- "$work/codex-archive-bundles" && mkdir -- "$work/codex-archive-bundles" || return 1
   while IFS= read -r -d '' c && IFS= read -r -d '' a; do
     # Only registrations archived with the folder (one inside another is archived with it).
     grep -qxF -- "$a" <(sed '1d' "$work/archive-paths") || continue
-    git --git-dir="$a" rev-parse -q --verify HEAD > /dev/null 2>&1 || return 1
+    git --git-dir="$a" rev-parse -q --verify HEAD >/dev/null 2>&1 || return 1
     keep=''
     if [ -e "$a/index" ]; then
       cp -p -- "$a/index" "$work/index.copy" || return 1
@@ -669,32 +763,32 @@ keep_commits() {
       # When there are no changes it prints nothing, and older git (Apple's among them) also exits
       # 1, so an empty answer counts only once a diff against HEAD confirms there is nothing to
       # keep but HEAD.
-      when=$(git --git-dir="$a" log -1 --format=%cd --date=raw HEAD 2> /dev/null) || return 1
+      when=$(git --git-dir="$a" log -1 --format=%cd --date=raw HEAD 2>/dev/null) || return 1
       keep=$(GIT_INDEX_FILE="$work/index.copy" GIT_AUTHOR_DATE="$when" GIT_COMMITTER_DATE="$when" \
-        git -C "$c" stash create < /dev/null 2> /dev/null) || keep=''
+        git -C "$c" stash create </dev/null 2>/dev/null) || keep=''
       if [ -z "$keep" ]; then
         GIT_INDEX_FILE="$work/index.copy" git --no-optional-locks -C "$c" diff --quiet HEAD \
-          < /dev/null > /dev/null 2>&1 || return 1
+          </dev/null >/dev/null 2>&1 || return 1
       fi
     fi
-    [ -n "$keep" ] || keep=$(git --git-dir="$a" rev-parse --verify HEAD 2> /dev/null) || return 1
-    ahead=$(git --git-dir="$a" rev-list -n 1 "$keep" --not --remotes 2> /dev/null) || return 1
+    [ -n "$keep" ] || keep=$(git --git-dir="$a" rev-parse --verify HEAD 2>/dev/null) || return 1
+    ahead=$(git --git-dir="$a" rev-list -n 1 "$keep" --not --remotes 2>/dev/null) || return 1
     [ -n "$ahead" ] || continue
     ref="refs/codex-archive/${ARCHIVE_DAY##*/}/${d##*/}/${a##*/}"
     git check-ref-format "$ref" || return 1
-    if ! git --git-dir="$a" update-ref "$ref" "$keep" '' 2> /dev/null; then
-      old=$(git --git-dir="$a" rev-parse -q --verify "$ref" 2> /dev/null) || return 1
+    if ! git --git-dir="$a" update-ref "$ref" "$keep" '' 2>/dev/null; then
+      old=$(git --git-dir="$a" rev-parse -q --verify "$ref" 2>/dev/null) || return 1
       [ "$old" = "$keep" ] || return 1
     fi
-    printf '%s\n' "$ref" >> "$work/keep-refs" || return 1
+    printf '%s\n' "$ref" >>"$work/keep-refs" || return 1
     # A bundle names its commits by a ref, never by a bare commit; it holds only what no
     # remote-tracking branch has, so it restores into a fresh clone of the remote.
     n=$((n + 1))
     bundle="$work/codex-archive-bundles/${n}-${a##*/}.bundle"
-    git --git-dir="$a" bundle create "$bundle" "$ref" --not --remotes < /dev/null > /dev/null 2>&1 || return 1
-    heads=$(git bundle list-heads "$bundle" 2> /dev/null) || return 1
-    grep -qxF -- "${keep} ${ref}" <<< "$heads" || return 1
-  done < "$work/linked.nul"
+    git --git-dir="$a" bundle create "$bundle" "$ref" --not --remotes </dev/null >/dev/null 2>&1 || return 1
+    heads=$(git bundle list-heads "$bundle" 2>/dev/null) || return 1
+    grep -qxF -- "${keep} ${ref}" <<<"$heads" || return 1
+  done <"$work/linked.nul"
 }
 
 # manifest_row <folder> <archive> <size kb> <result> <refs> appends a row to the day's manifest,
@@ -702,7 +796,7 @@ keep_commits() {
 # UNKNOWN, and the log names the archive and refs instead.
 manifest_row() {
   if ! printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$(IFS=';' && printf '%s' "${paths[*]}")" "$3" "$4" \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$5" 2> /dev/null >> "${ARCHIVE_DAY}/manifest.tsv"; then
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$5" 2>/dev/null >>"${ARCHIVE_DAY}/manifest.tsv"; then
     log "UNKNOWN: the manifest of ${ARCHIVE_DAY} has no row for ${1} (archive ${2}, refs ${5:-none})"
     unknown=$((unknown + 1))
   fi
@@ -740,7 +834,7 @@ archive_folder() {
     unknown=$((unknown + 1))
     return 0
   fi
-  while IFS= read -r a; do paths+=("$a"); done < "$work/archive-paths"
+  while IFS= read -r a; do paths+=("$a"); done <"$work/archive-paths"
   name=${d##*/}
   # Save the linked worktrees' local commits first, so that their bundles go into the archive.
   if ! keep_commits "$d"; then
@@ -762,19 +856,19 @@ archive_folder() {
   {
     for a in "${paths[@]}"; do printf '%s\n' "${a#/}"; done
     [ -z "$bundles" ] || printf '%s\n' "${bundles#/}"
-  } > "$work/archive-list"
+  } >"$work/archive-list"
   result=''
-  if ! (umask 077 && cd / && tar -cf - -T "$work/archive-list" | "$ZSTD" -q -f -o "$tmp") < /dev/null > /dev/null 2>&1; then
+  if ! (umask 077 && cd / && tar -cf - -T "$work/archive-list" | "$ZSTD" -q -f -o "$tmp") </dev/null >/dev/null 2>&1; then
     result='archive failed'
   elif ! n_src=$(find "${paths[@]}" ${bundles:+"$bundles"} -print 2>/dev/null | wc -l | tr -d ' '); then
     result='the archived paths could not be counted'
-  elif ! "$ZSTD" -tq -- "$tmp" < /dev/null > /dev/null 2>&1; then
+  elif ! "$ZSTD" -tq -- "$tmp" </dev/null >/dev/null 2>&1; then
     result='the archive failed its integrity test'
   # tar may stop at the end-of-archive marker before the padding after it, so cat reads the rest:
   # zstd must never die of a closed pipe, which would fail a good archive.
-  elif ! "$ZSTD" -dcq -- "$tmp" < /dev/null 2> /dev/null | { tar -tf - 2> /dev/null && cat > /dev/null; } > "$work/archive-listing"; then
+  elif ! "$ZSTD" -dcq -- "$tmp" </dev/null 2>/dev/null | { tar -tf - 2>/dev/null && cat >/dev/null; } >"$work/archive-listing"; then
     result="the archive could not be read back (zstd, tar: ${PIPESTATUS[*]})"
-  elif ! n_arc=$(wc -l < "$work/archive-listing" | tr -d ' '); then
+  elif ! n_arc=$(wc -l <"$work/archive-listing" | tr -d ' '); then
     result='the archive listing could not be counted'
   elif [ "$n_src" != "$n_arc" ] || [ "$n_arc" -eq 0 ]; then
     result="the archive lists ${n_arc} entries, not ${n_src}"
@@ -833,8 +927,8 @@ archive_folder() {
   archived=$((archived + 1))
   kb_total=$((kb_total + kb))
   # Its checkouts' repositories, and those of its linked worktrees, are pruned below.
-  cat "$work/these-repos" >> "$work/repos"
-  for a in "${paths[@]:1}"; do printf '%s\n' "${a%/worktrees/*}" >> "$work/repos"; done
+  cat "$work/these-repos" >>"$work/repos"
+  for a in "${paths[@]:1}"; do printf '%s\n' "${a%/worktrees/*}" >>"$work/repos"; done
 }
 
 if [ -n "${CODEX_WORKTREE_RETENTION_ARCHIVE_DIR:-}" ]; then
@@ -851,7 +945,7 @@ if ! open_snapshot "$work/open"; then
   exit 2
 fi
 
-if ! find "$ROOT" -mindepth 1 -maxdepth 1 -print0 > "$work/children.nul" 2>/dev/null; then
+if ! find "$ROOT" -mindepth 1 -maxdepth 1 -print0 >"$work/children.nul" 2>/dev/null; then
   log "UNKNOWN: ${ROOT} could not be listed; nothing removed"
   retention_finished=1
   exit 2
@@ -867,7 +961,7 @@ kept_open=0
 kept_work=0
 failed=0
 kb_total=0
-: > "$work/repos"
+: >"$work/repos"
 
 while IFS= read -r -d '' d; do
   examined=$((examined + 1))
@@ -884,7 +978,10 @@ while IFS= read -r -d '' d; do
   fi
   rc=0
   fresh "$d" || rc=$?
-  if [ "$rc" -eq 0 ]; then kept_young=$((kept_young + 1)); continue; fi
+  if [ "$rc" -eq 0 ]; then
+    kept_young=$((kept_young + 1))
+    continue
+  fi
   if [ "$rc" -eq 2 ]; then
     log "UNKNOWN: ${d} could not be read completely; kept"
     unknown=$((unknown + 1))
@@ -909,7 +1006,7 @@ while IFS= read -r -d '' d; do
   fi
   # Every checkout inside, at any depth, so populated submodules (some sit six levels down in a
   # monorepo worktree) are judged too.
-  if ! find "$d" -name .git -prune -print0 > "$work/git.nul" 2>/dev/null; then
+  if ! find "$d" -name .git -prune -print0 >"$work/git.nul" 2>/dev/null; then
     log "UNKNOWN: checkouts under ${d} could not be listed; kept"
     unknown=$((unknown + 1))
     continue
@@ -918,7 +1015,7 @@ while IFS= read -r -d '' d; do
   soft=''
   bad=0
   unreadable=0
-  : > "$work/these-repos"
+  : >"$work/these-repos"
   while IFS= read -r -d '' g; do
     c=${g%/.git}
     rc=0
@@ -928,23 +1025,35 @@ while IFS= read -r -d '' d; do
     if [ "$rc" -eq 1 ] && [ "$ARCHIVE" = 1 ]; then
       rc=0
       why=$(unreadable_pr "$c") || rc=3
-      if [ "$rc" -eq 0 ] && [ -z "$why" ]; then unreadable=1; continue; fi
+      if [ "$rc" -eq 0 ] && [ -z "$why" ]; then
+        unreadable=1
+        continue
+      fi
     fi
-    if [ "$rc" -ne 0 ]; then bad=1; break; fi
+    if [ "$rc" -ne 0 ]; then
+      bad=1
+      break
+    fi
     case "$why" in
-      'hard '*) reason=${why#hard }; break ;;
-      'soft '*)
-        [ -n "$soft" ] || soft=${why#soft }
-        [ "$ARCHIVE" = 1 ] || break
-        ;;
+    'hard '*)
+      reason=${why#hard }
+      break
+      ;;
+    'soft '*)
+      [ -n "$soft" ] || soft=${why#soft }
+      [ "$ARCHIVE" = 1 ] || break
+      ;;
     esac
     common=$(git -C "$c" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || {
-      if [ "$ARCHIVE" = 1 ]; then unreadable=1; continue; fi
+      if [ "$ARCHIVE" = 1 ]; then
+        unreadable=1
+        continue
+      fi
       bad=1
       break
     }
-    printf '%s\n' "$common" >> "$work/these-repos"
-  done < "$work/git.nul"
+    printf '%s\n' "$common" >>"$work/these-repos"
+  done <"$work/git.nul"
   if [ "$bad" -eq 1 ]; then
     log "UNKNOWN: a checkout under ${d} could not be judged; kept"
     unknown=$((unknown + 1))
@@ -997,12 +1106,12 @@ while IFS= read -r -d '' d; do
     log "removed ${d} (~$((kb / 1024)) MB)"
     removed=$((removed + 1))
     kb_total=$((kb_total + kb))
-    cat "$work/these-repos" >> "$work/repos"
+    cat "$work/these-repos" >>"$work/repos"
   else
     log "removal of ${d} failed"
     failed=$((failed + 1))
   fi
-done < "$work/children.nul"
+done <"$work/children.nul"
 
 # Prune each repository a removed checkout belonged to, so `git worktree list` stops naming it.
 if [ -s "$work/repos" ]; then

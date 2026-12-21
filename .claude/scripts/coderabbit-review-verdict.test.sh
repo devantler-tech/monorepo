@@ -261,7 +261,11 @@ expect "real findings in two collapsed severity groups all count" 1 "FINDINGS 4"
   "$(payload "$(cat "${layout_groups_fixture}")")"
 expect "a real outside-diff finding counts beside the inline one" 1 "FINDINGS 2" "$(payload "${layout_outside}")"
 # One review can carry both subsections under `## Review comments`.
-layout_both="$(sed -n '1,29p' "${layout_arch_fixture}"; sed -n '7,26p' "${layout_inline_fixture}"; sed -n '30,$p' "${layout_arch_fixture}")"
+layout_both="$(
+  sed -n '1,29p' "${layout_arch_fixture}"
+  sed -n '7,26p' "${layout_inline_fixture}"
+  sed -n '30,$p' "${layout_arch_fixture}"
+)"
 expect "architecture and inline findings in one review add up" 1 "FINDINGS 3" "$(payload "${layout_both}")"
 expect "a findings-layout review of another head is not this head's" 1 "NONE other-head" \
   "$(payload "${layout_arch}" "${other}")"
