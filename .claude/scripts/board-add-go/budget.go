@@ -1,3 +1,4 @@
+// Command board-add checks the available API budget before changing project items.
 package main
 
 import (

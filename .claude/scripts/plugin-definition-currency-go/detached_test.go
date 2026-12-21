@@ -14,7 +14,7 @@ import (
 // TestDetachedHelperProcess is not a test: run as a child with BOUNDED_DETACH_PIDFILE set, it is a
 // helper that leaves its process group for a session of its own (as an ssh wrapper's helper can),
 // records its PID, ignores TERM and keeps the inherited output open.
-func TestDetachedHelperProcess(t *testing.T) {
+func TestDetachedHelperProcess(_ *testing.T) {
 	pidFile := os.Getenv("BOUNDED_DETACH_PIDFILE")
 	if pidFile == "" {
 		return

@@ -1,3 +1,4 @@
+// Command memory-replace commits a verified rewrite and reports the retained original.
 package main
 
 import (

@@ -23,6 +23,9 @@ cluster just to test a manifest diff**. Shared cross-repo rules are in the monor
 [`AGENTS.md`](../../../../AGENTS.md). This part of the card is a pointer by design — the repo menu is
 maintained once, in the product's own `AGENTS.md`.
 
+For future VM workloads, follow the
+[Talos Hypervisor decision](https://github.com/devantler-tech/platform/blob/main/docs/architecture.md#infrastructure).
+
 ## Status & live-platform health investigation (read-only)
 Investigating **how the platform itself is doing** is a first-class part of every Platform run — do it
 **read-only** against the running prod cluster + its observability stack, and **dedupe against the
@@ -127,7 +130,7 @@ never the first move:
 2. **Runtime-enforce** — if it's mutated/enforced at admission (Kyverno) or by the network layer
    (Cilium), it's covered even where the static scan can't see it; **graduate a fixed control into Kyverno
    `Enforce`** so it can't regress.
-3. **Except only when genuinely irreducible** (e.g. C-0002, the KubeVirt operator's `pods/exec` RBAC) — a
+3. **Except only when genuinely irreducible** — a
    narrow, justified `ClusterSecurityException` in `k8s/bases/infrastructure/cluster-security-exceptions/`
    with a written *why*, reviewed via PR, and periodically pruned. A growing exceptions dir is a smell,
    not progress.

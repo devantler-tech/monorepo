@@ -1,3 +1,4 @@
+// Package replace uses the macOS atomic file exchange operation.
 package replace
 
 import "golang.org/x/sys/unix"

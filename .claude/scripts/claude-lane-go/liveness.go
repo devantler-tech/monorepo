@@ -1,3 +1,4 @@
+// Command claude-lane checks when the scheduled engineer last ran.
 package main
 
 // liveness: did the Claude lane's dispatched runs actually RUN? The design note is
