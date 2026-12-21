@@ -58,7 +58,11 @@ Conventional-Commit title, then **merge with the command that matches the author
   `gh pr merge <n> --repo devantler-tech/<repo> --squash --match-head-commit <sha>` once
   `mergeStateStatus` is CLEAN.
 
-🔴 **Every merge mutation carries the same two pins the preflight read carries — `--repo` and
+Use [ordinary queue admission](#ordinary-queue-admission) for queue-gated agent delivery,
+including review-waived automation that requires a head pin. The direct commands apply to branches
+without a required queue.
+
+🔴 **Every direct merge mutation carries the same two pins the preflight read carries — `--repo` and
 `--match-head-commit`.** Writing the merge as a bare `gh pr merge <n>` reopens, on the mutation, the
 two holes the read above already closes:
 - **`--repo devantler-tech/<repo>`** — a bare number resolves against whatever checkout the run is
@@ -364,22 +368,21 @@ itself. This is the 2026-08-21 maintainer correction to the earlier 2026-07-16 h
 **Nothing here lowers the bar.** The three genuine-readiness conditions, the hygiene pentad, and the
 green-review gate are unchanged — this widens **who may drive a PR**, never **what makes one ready**.
 
-**Merge-queue repos — root-cause a stall or kick-out BEFORE re-queuing; never blindly re-`--auto`.**
-Some repos gate `main` behind a **GitHub merge queue** (a `Require merge queue` ruleset). On these,
-`gh pr merge --auto` *enqueues* rather than merges, `autoMergeRequest` stays `null` even while queued,
-and the strategy is set by the queue, so **drop `--squash` and keep the head pin**.
-🔴 **A merge queue does NOT widen who may use `--auto`.** The author matrix above is a closed list of
-three — `github-actions`, `botantler-1` and `botantler-2` — and prescribing `--auto` here unconditionally
-would put `devantler`, an external contributor and the classifier-conditioned updater through exactly
-the deferred path their author policy forbids. It is also unnecessary: on a queue-gated branch, a PR
-whose checks have passed is **added to the queue by a plain merge**, so the enqueue happens either way.
-So the three `--auto` authors, outside the agent namespaces, use
-`gh pr merge <n> --repo devantler-tech/<repo> --auto --match-head-commit <sha>`, and **every other
-author enqueues with `gh pr merge <n> --repo devantler-tech/<repo> --match-head-commit <sha>`** once
-the gates are clear. **Record per-repo
-whether a merge queue is in use in that repo's `AGENTS.md ## Maintenance`** (confirm once via `gh api
-repos/<owner>/<repo>/rulesets --jq '.[]|select(.name|test("merge queue";"i"))'`), so a run knows the
-merge mechanics without re-deriving them. A PR enters the queue, runs the `merge_group` checks, and is
+### Ordinary queue admission
+
+On a default `main` branch with a required merge queue, finish the review and CI gates at the
+inspected head, then run `.claude/scripts/enqueue-reviewed-pr.sh --apply devantler-tech/<repo> <n> <sha>`.
+The helper reads the current head and queue entry, appends through GitHub with `expectedHeadOid`
+and `jump: false`, and confirms the result. Use `--inspect` to read the same state without a write.
+A rejected or uncertain admission remains open for diagnosis. Re-read state before a retry and
+leave earlier queue entries in place. The helper issues only a queue admission mutation.
+
+The existing programmed automation route remains limited to the exact `--auto` authors
+(`github-actions`, `botantler-1`, and `botantler-2`) outside agent namespaces. For all other PRs,
+choose the queue or head-pinned squash path from the target branch's effective rules.
+
+Record which repositories use a merge queue in their `AGENTS.md ## Maintenance` and verify the
+effective branch rules before writing. A PR enters the queue, runs the `merge_group` checks, and is
 **evicted if any `merge_group` check fails** — so a PR that "was queued" but didn't merge has almost
 always been **kicked out by a failed `merge_group` run**, NOT "draining slowly". Before re-queuing,
 **always pull the PR's `merge_group` run and root-cause the failure** (`gh run list --repo <r> --event
@@ -661,8 +664,8 @@ gh api --method PUT repos/devantler-tech/<repo>/pulls/<n>/merge -f merge_method=
 names the unmet requirement, which is then diagnosed like any other. The fall-through is **bounded to
 that pentad-clear case**: never for a PR with a failing or pending required check, an unresolved
 thread, or any other gate above unmet (every precondition in this section still applies, the
-external-contributor evaluation record included), and never on a merge-queue repository, where the
-queue owns the merge and `gh pr merge` only enqueues.
+external-contributor evaluation record included). On queue-gated branches use
+[ordinary queue admission](#ordinary-queue-admission).
 
 🔴 **A PR in a GitHub-native stack has its own merge endpoint — the synchronous one refuses it**
 (#3587). Measured on `world-at-ruin#876` and `#879` (2026-09-25): both met every precondition, and
@@ -785,8 +788,8 @@ drive the hygiene pentad clear
 (root-cause-fix failing CI, resolve review threads — never sit on a red/unresolved/stale-review
 draft), **self-promote once the three genuine-readiness conditions hold** (*Autonomy*: programmatically
 tested + green review at head + tried-and-evaluated-as-a-user), then drive it to merge like any
-trusted-author PR after a fresh current-head pentad check (`devantler` uses bare
-`gh pr merge <n> --repo devantler-tech/<repo> --squash --match-head-commit <sha>`).
+trusted-author PR after a fresh current-head pentad check using the target branch's queue or
+head-pinned squash path.
 **Definition/self-improvement PRs take this same path** — maintainer direction 2026-07-18
 retired the separate promotion gate they used to keep (see *Self-improvement*). Self-merge means the
 **normal** path only — never `--admin` or any branch-protection bypass. **External-contributor PRs are

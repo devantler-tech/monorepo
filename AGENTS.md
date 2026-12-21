@@ -162,10 +162,9 @@ Plugin agents and skills fail closed unless these sections resolve:
 - **Maintainer-PR driving: `attribution-only`.** Drive the maintainer's interactive PRs to a terminal
   state like any other; the interactive marker only attributes his comments, and an actionable one
   stays a named blocker. The plugin reads a missing value as `hands-off`; changing it is his call.
-- **Merge mechanics:** `--auto` only for `github-actions`, `botantler-1` and `botantler-2`, never from
-  an agent namespace; every other PR merges directly with
-  `gh pr merge <n> --repo devantler-tech/<repo> --squash --match-head-commit <sha>` once `CLEAN`
-  (merge-queue repositories drop `--squash`). Never `--admin`.
+- **Merge mechanics:** Use [ordinary queue admission](.claude/guides/merge-policy.md#ordinary-queue-admission)
+  where required. Elsewhere pin squash merges to the reviewed head. Reserve `--auto` for `github-actions`,
+  `botantler-1` and `botantler-2` outside agent namespaces. Never `--admin`.
 
 ### Cadence & focus
 **This table IS the deployment's dispatch schedule** — the concrete cadence the plugin's
