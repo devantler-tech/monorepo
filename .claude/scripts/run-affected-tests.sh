@@ -36,7 +36,10 @@
 set -uo pipefail
 
 me="$(basename "$0")"
-die() { printf '%s: %s\n' "${me}" "$*" >&2; exit 2; }
+die() {
+  printf '%s: %s\n' "${me}" "$*" >&2
+  exit 2
+}
 
 base="origin/main"
 list_only=0
@@ -56,34 +59,69 @@ root=""
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --base) [ "$#" -ge 2 ] || die "--base needs a ref"; base="$2"; shift 2 ;;
-    --list) list_only=1; shift ;;
-    --list-json) list_only=1; list_json=1; shift ;;
-    --convention) convention=1; convention_explicit=1; shift ;;
-    --all) select_all=1; shift ;;
-    --shard)
-      [ "$#" -ge 2 ] || die "--shard needs index/total"
-      [[ "$2" =~ ^[1-9][0-9]{0,2}/[1-9][0-9]{0,2}$ ]] || die "--shard needs positive index/total"
-      shard_index="${2%/*}"
-      shard_total="${2#*/}"
-      [ "${shard_index}" -le "${shard_total}" ] || die "shard index exceeds total"
-      shift 2 ;;
-    --isolate)
-      [ "$#" -ge 2 ] || die "--isolate needs a test path"
-      [[ "$2" =~ ^\.claude/scripts/[A-Za-z0-9_-][A-Za-z0-9_.-]*\.test\.sh$ ]] ||
-        die "--isolate needs an exact .claude/scripts test path"
-      case $'\n'"${isolated_tests}" in *$'\n'"$2"$'\n'*) die "duplicate isolated test: $2" ;; esac
-      isolated_tests+="$2"$'\n'
-      isolated_count=$((isolated_count + 1))
-      shift 2 ;;
-    --timeout)
-      [ "$#" -ge 2 ] || die "--timeout needs seconds"
-      case "$2" in ''|*[!0-9]*|0) die "--timeout must be a positive integer: '$2'" ;; esac
-      timeout_s="$2"; timeout_explicit=1; shift 2 ;;
-    --ci-file) [ "$#" -ge 2 ] || die "--ci-file needs a path"; ci_file="$2"; convention=0; shift 2 ;;
-    --root) [ "$#" -ge 2 ] || die "--root needs a directory"; root="$2"; shift 2 ;;
-    -h|--help) sed -n "2,/^set -uo pipefail/p" "$0" | sed "\$d"; exit 0 ;;
-    *) die "unknown argument: $1" ;;
+  --base)
+    [ "$#" -ge 2 ] || die "--base needs a ref"
+    base="$2"
+    shift 2
+    ;;
+  --list)
+    list_only=1
+    shift
+    ;;
+  --list-json)
+    list_only=1
+    list_json=1
+    shift
+    ;;
+  --convention)
+    convention=1
+    convention_explicit=1
+    shift
+    ;;
+  --all)
+    select_all=1
+    shift
+    ;;
+  --shard)
+    [ "$#" -ge 2 ] || die "--shard needs index/total"
+    [[ "$2" =~ ^[1-9][0-9]{0,2}/[1-9][0-9]{0,2}$ ]] || die "--shard needs positive index/total"
+    shard_index="${2%/*}"
+    shard_total="${2#*/}"
+    [ "${shard_index}" -le "${shard_total}" ] || die "shard index exceeds total"
+    shift 2
+    ;;
+  --isolate)
+    [ "$#" -ge 2 ] || die "--isolate needs a test path"
+    [[ "$2" =~ ^\.claude/scripts/[A-Za-z0-9_-][A-Za-z0-9_.-]*\.test\.sh$ ]] ||
+      die "--isolate needs an exact .claude/scripts test path"
+    case $'\n'"${isolated_tests}" in *$'\n'"$2"$'\n'*) die "duplicate isolated test: $2" ;; esac
+    isolated_tests+="$2"$'\n'
+    isolated_count=$((isolated_count + 1))
+    shift 2
+    ;;
+  --timeout)
+    [ "$#" -ge 2 ] || die "--timeout needs seconds"
+    case "$2" in '' | *[!0-9]* | 0) die "--timeout must be a positive integer: '$2'" ;; esac
+    timeout_s="$2"
+    timeout_explicit=1
+    shift 2
+    ;;
+  --ci-file)
+    [ "$#" -ge 2 ] || die "--ci-file needs a path"
+    ci_file="$2"
+    convention=0
+    shift 2
+    ;;
+  --root)
+    [ "$#" -ge 2 ] || die "--root needs a directory"
+    root="$2"
+    shift 2
+    ;;
+  -h | --help)
+    sed -n "2,/^set -uo pipefail/p" "$0" | sed "\$d"
+    exit 0
+    ;;
+  *) die "unknown argument: $1" ;;
   esac
 done
 
@@ -119,12 +157,13 @@ done <<<"${isolated_tests}"
 glob_match() {
   local file="$1" done_part="$2" rest="$3" head tail
   case "${rest}" in
-    *'**/'*)
-      head="${rest%%'**/'*}"
-      tail="${rest#*'**/'}"
-      glob_match "${file}" "${done_part}${head}**/" "${tail}" && return 0
-      glob_match "${file}" "${done_part}${head}" "${tail}" && return 0
-      return 1 ;;
+  *'**/'*)
+    head="${rest%%'**/'*}"
+    tail="${rest#*'**/'}"
+    glob_match "${file}" "${done_part}${head}**/" "${tail}" && return 0
+    glob_match "${file}" "${done_part}${head}" "${tail}" && return 0
+    return 1
+    ;;
   esac
   # shellcheck disable=SC2053 # the right-hand side is a glob on purpose
   [[ "${file}" == ${done_part}${rest} ]]
@@ -179,10 +218,13 @@ if [ "${convention}" -eq 1 ]; then
   if [ "${select_all}" -eq 1 ]; then
     changed_count="all"
   else
-  mb="$(git merge-base "${base}" HEAD 2>/dev/null)" || die "no merge base between ${base} and HEAD (fetch ${base} first)"
-  changed="$( { git -c core.quotePath=false diff --name-only --no-renames "${mb}" || exit 2; git -c core.quotePath=false ls-files --others --exclude-standard || exit 2; } | sort -u )" \
-    || die "cannot list changed files"
-  changed_count="$(printf '%s\n' "${changed}" | grep -c . || true)"
+    mb="$(git merge-base "${base}" HEAD 2>/dev/null)" || die "no merge base between ${base} and HEAD (fetch ${base} first)"
+    changed="$({
+      git -c core.quotePath=false diff --name-only --no-renames "${mb}" || exit 2
+      git -c core.quotePath=false ls-files --others --exclude-standard || exit 2
+    } | sort -u)" ||
+      die "cannot list changed files"
+    changed_count="$(printf '%s\n' "${changed}" | grep -c . || true)"
   fi
   # Include new files so local previews can verify declarations before staging.
   tests="$(git -c core.quotePath=false ls-files --cached --others --exclude-standard -- '.claude/scripts/*.test.sh' | sort -u)" ||
@@ -204,30 +246,32 @@ if [ "${convention}" -eq 1 ]; then
   done <<<"${modules}"
   selected="$(printf '%s' "${selected}" | awk '!seen[$0]++')"
 else
-# --- the filters CI evaluates ------------------------------------------------------------
-# The paths-filter `filters:` input is a YAML document inside a string, so parse it twice.
-filters_json="$(yq '.jobs.changes.steps[] | select(.uses != null and (.uses | test("paths-filter"))) | .with.filters' "${ci_file}" \
-  | yq -o=json '.')" || die "cannot parse the paths-filter filters in ${ci_file}"
-[ "$(jq 'if type == "object" then length else 0 end' <<<"${filters_json}")" -gt 0 ] \
-  || die "no paths-filter filters found in ${ci_file}"
+  # --- the filters CI evaluates ------------------------------------------------------------
+  # The paths-filter `filters:` input is a YAML document inside a string, so parse it twice.
+  filters_json="$(yq '.jobs.changes.steps[] | select(.uses != null and (.uses | test("paths-filter"))) | .with.filters' "${ci_file}" |
+    yq -o=json '.')" || die "cannot parse the paths-filter filters in ${ci_file}"
+  [ "$(jq 'if type == "object" then length else 0 end' <<<"${filters_json}")" -gt 0 ] ||
+    die "no paths-filter filters found in ${ci_file}"
 
-# --- which filters the change hits ---------------------------------------------------------
-hit_filters=""
-if [ "${select_all}" -eq 1 ]; then
-  hit_filters="$(jq -r 'keys[]' <<<"${filters_json}")"
-  changed_count="all"
-else
-  mb="$(git merge-base "${base}" HEAD 2>/dev/null)" || die "no merge base between ${base} and HEAD (fetch ${base} first)"
-  changed="$( { git -c core.quotePath=false diff --name-only --no-renames "${mb}" || exit 2; git -c core.quotePath=false ls-files --others --exclude-standard || exit 2; } | sort -u )" \
-    || die "cannot list changed files"
-  changed_count="$(printf '%s\n' "${changed}" | grep -c . || true)"
+  # --- which filters the change hits ---------------------------------------------------------
+  hit_filters=""
+  if [ "${select_all}" -eq 1 ]; then
+    hit_filters="$(jq -r 'keys[]' <<<"${filters_json}")"
+    changed_count="all"
+  else
+    mb="$(git merge-base "${base}" HEAD 2>/dev/null)" || die "no merge base between ${base} and HEAD (fetch ${base} first)"
+    changed="$({
+      git -c core.quotePath=false diff --name-only --no-renames "${mb}" || exit 2
+      git -c core.quotePath=false ls-files --others --exclude-standard || exit 2
+    } | sort -u)" ||
+      die "cannot list changed files"
+    changed_count="$(printf '%s\n' "${changed}" | grep -c . || true)"
 
-
-  filter_keys="$(jq -e -r 'keys[]' <<<"${filters_json}")" || die "cannot list filter names in ${ci_file}"
-  while IFS= read -r name; do
-    [ -n "${name}" ] || continue
-    hit=0
-    pats="$(jq -e -r --arg n "${name}" '
+    filter_keys="$(jq -e -r 'keys[]' <<<"${filters_json}")" || die "cannot list filter names in ${ci_file}"
+    while IFS= read -r name; do
+      [ -n "${name}" ] || continue
+      hit=0
+      pats="$(jq -e -r --arg n "${name}" '
       .[$n]
       | if type == "string" then [.]
         elif type == "array" then flatten
@@ -235,23 +279,26 @@ else
       | .[]
       | if type != "string" then error("filter " + $n + " contains non-string rule") else . end
     ' <<<"${filters_json}")" || die "failed to decode filter patterns for ${name}"
-    while IFS= read -r pat; do
-      [ -n "${pat}" ] || continue
-      while IFS= read -r f; do
-        [ -n "${f}" ] || continue
-        if matches "${f}" "${pat}"; then hit=1; break; fi
-      done <<<"${changed}"
-      [ "${hit}" -eq 1 ] && break
-    done <<<"${pats}"
-    [ "${hit}" -eq 1 ] && hit_filters+="${name}"$'\n'
-  done <<<"${filter_keys}"
-fi
+      while IFS= read -r pat; do
+        [ -n "${pat}" ] || continue
+        while IFS= read -r f; do
+          [ -n "${f}" ] || continue
+          if matches "${f}" "${pat}"; then
+            hit=1
+            break
+          fi
+        done <<<"${changed}"
+        [ "${hit}" -eq 1 ] && break
+      done <<<"${pats}"
+      [ "${hit}" -eq 1 ] && hit_filters+="${name}"$'\n'
+    done <<<"${filter_keys}"
+  fi
 
-# --- the scripts the hit filters' jobs run -------------------------------------------------
-jobs_json="$(yq -o=json '.jobs' "${ci_file}")" || die "cannot parse jobs in ${ci_file}"
-hits_json="$(printf '%s' "${hit_filters}" | jq -R -s 'split("\n") | map(select(length > 0))')"
+  # --- the scripts the hit filters' jobs run -------------------------------------------------
+  jobs_json="$(yq -o=json '.jobs' "${ci_file}")" || die "cannot parse jobs in ${ci_file}"
+  hits_json="$(printf '%s' "${hit_filters}" | jq -R -s 'split("\n") | map(select(length > 0))')"
 
-selected="$(jq -r --argjson hits "${hits_json}" '
+  selected="$(jq -r --argjson hits "${hits_json}" '
   [ to_entries[]
   | .key as $job_name
   | .value as $job
@@ -279,15 +326,15 @@ selected="$(jq -r --argjson hits "${hits_json}" '
   # first row kept for each script below is the one that says how CI runs it.
   | sort_by(if .[2] == "mention" then 1 else 0 end)[]
   | @tsv' <<<"${jobs_json}")" || die "cannot read the gated jobs in ${ci_file}"
-# Go modules the selected jobs test with `go -C <dir> test`, so both selections list them.
-go_selected="$(jq -r --argjson hits "${hits_json}" '
+  # Go modules the selected jobs test with `go -C <dir> test`, so both selections list them.
+  go_selected="$(jq -r --argjson hits "${hits_json}" '
   to_entries[] | .value as $job
   | ([(($job["if"] // "") | tostring) | scan("needs\\.changes\\.outputs\\.([A-Za-z0-9_-]+)") | .[0]]) as $gates
   | select(($gates | length) == 0 or ($gates | any(. as $f | $hits | index($f))))
   | $job.steps[]? | (.run // "")
   | scan("go[ \t]+-C[ \t]+([A-Za-z0-9_./-]+)[ \t]+test") | .[0]
   | [".", ("go:" + sub("/$"; "")), "go"] | @tsv' <<<"${jobs_json}")" || die "cannot read the Go test steps in ${ci_file}"
-selected="$(printf '%s\n%s\n' "${selected}" "${go_selected}" | awk 'NF && !seen[$0]++')"
+  selected="$(printf '%s\n%s\n' "${selected}" "${go_selected}" | awk 'NF && !seen[$0]++')"
 fi
 
 # A measured slow suite may declare "# test-timeout-seconds: N" in its opening
@@ -305,8 +352,11 @@ script_timeout() {
     return 0
   fi
   case "$declaration" in
-    '# test-timeout-seconds: '*) value=${declaration#'# test-timeout-seconds: '} ;;
-    *) echo "$file: invalid test-timeout-seconds header" >&2; return 2 ;;
+  '# test-timeout-seconds: '*) value=${declaration#'# test-timeout-seconds: '} ;;
+  *)
+    echo "$file: invalid test-timeout-seconds header" >&2
+    return 2
+    ;;
   esac
   if ! [[ "$value" =~ ^[1-9][0-9]{0,3}$ ]] || [ "$value" -gt 3600 ]; then
     echo "$file: invalid test-timeout-seconds header (one integer from 1 to 3600 required)" >&2
@@ -325,7 +375,10 @@ while IFS=$'\t' read -r wd s how; do
   if [ "${how}" = go ]; then
     # A Go module: `go -C <dir> test ./...` from the repository root. A whole module suite runs
     # longer than one script, so it gets 900 seconds unless --timeout says otherwise.
-    [ -f "${s#go:}/go.mod" ] || { missing+="${s} (no go.mod)"$'\n'; continue; }
+    [ -f "${s#go:}/go.mod" ] || {
+      missing+="${s} (no go.mod)"$'\n'
+      continue
+    }
     case $'\n'"${scripts}" in *$'\n'"${s}"$'\n'*) continue ;; esac
     scripts+="${s}"$'\n'
     go_deadline=900
@@ -404,12 +457,15 @@ if [ "${list_only}" -eq 1 ]; then
   [ -z "${scripts}" ] || printf '%s\n' "${scripts%$'\n'}"
   exit 0
 fi
-[ "${n_scripts}" -gt 0 ] || { printf '%s: no affected test scripts\n' "${me}"; exit 0; }
+[ "${n_scripts}" -gt 0 ] || {
+  printf '%s: no affected test scripts\n' "${me}"
+  exit 0
+}
 
 # --- run them, one at a time, each under its own deadline ---------------------------------
 logdir="$(mktemp -d)" || die "cannot create a log directory"
 trap 'rm -rf "${logdir}"' EXIT
-set -m   # each background script gets its own process group, so a timeout kills its children too
+set -m # each background script gets its own process group, so a timeout kills its children too
 failed=0
 unknown=0
 i=0
@@ -419,13 +475,13 @@ while IFS=$'\t' read -r run_wd rel s how test_timeout; do
   log="${logdir}/${i}.log"
   start="$(date +%s)"
   if [ "${how}" = "direct" ]; then
-    cmd=( "./${rel#./}" )
+    cmd=("./${rel#./}")
   elif [ "${how}" = go ]; then
-    cmd=( go -C "${rel#go:}" test ./... )
+    cmd=(go -C "${rel#go:}" test ./...)
   else
-    cmd=( bash "${rel}" )
+    cmd=(bash "${rel}")
   fi
-  ( cd "${run_wd}" && exec "${cmd[@]}" ) >"${log}" 2>&1 &
+  (cd "${run_wd}" && exec "${cmd[@]}") >"${log}" 2>&1 &
   pid=$!
   # TERM first, then KILL after a short grace, so a script that ignores TERM cannot outlive
   # its deadline.
@@ -459,7 +515,7 @@ while IFS=$'\t' read -r run_wd rel s how test_timeout; do
   kill -TERM -- "-${watchdog}" 2>/dev/null
   wait "${watchdog}" 2>/dev/null
   watchdog_rc=$?
-  secs=$(( $(date +%s) - start ))
+  secs=$(($(date +%s) - start))
   if [ -e "${log}.timer-error" ] || [ "$watchdog_rc" -eq 2 ]; then
     unknown=1
     printf 'UNKNOWN  %4ss  %s — watchdog failed before its deadline\n' "${secs}" "${s}"
