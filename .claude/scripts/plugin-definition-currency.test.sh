@@ -1001,6 +1001,16 @@ PATH="${path_without_jq}" command -v codex >/dev/null 2>&1 ||
 # Claude's registry. Start with the negative control: one enabled, matching cached copy must pass.
 codex_home="${tmp}/codex-home"
 codex_install="${codex_home}/plugins/cache/devantler-plugins/agentic-engineering/9.9.9"
+
+# Capture the report and status independently so each Codex fixture can check both.
+capture_codex_currency() {
+  if out="$("${script}" --runtime codex --codex-home "${codex_home}" \
+    --repo-root "${tmp}/consumer" --gitlink "${gitlink}" 2>&1)"; then
+    rc=0
+  else
+    rc=$?
+  fi
+}
 mkdir -p "${codex_home}"
 cat >"${codex_home}/config.toml" <<'TOML'
 [plugins."agentic-engineering@devantler-plugins"]
@@ -1084,11 +1094,7 @@ case "${rc}:${out}" in
 esac
 
 printf 'stale Codex improver definition\n' >"${codex_install}/agents/agent-improver.agent.md"
-set +e
-out="$("${script}" --runtime codex --codex-home "${codex_home}" \
-  --repo-root "${tmp}/consumer" --gitlink "${gitlink}" 2>&1)"
-rc=$?
-set -e
+capture_codex_currency
 [ "${rc}" -eq 1 ] || fail "a drifted Codex cache must exit 1, got ${rc}: ${out}"
 case "${out}" in
 *"DRIFT    agents/agent-improver.agent.md"*) ok "a drifted Codex cached definition fires" ;;
@@ -1100,11 +1106,7 @@ cp "${p}/agents/agent-improver.agent.md" "${codex_install}/agents/agent-improver
 # which cache the runtime loaded and could report CURRENT for a copy this process never executed.
 codex_extra="${codex_home}/plugins/cache/devantler-plugins/agentic-engineering/10.0.0"
 make_install "${codex_extra}"
-set +e
-out="$("${script}" --runtime codex --codex-home "${codex_home}" \
-  --repo-root "${tmp}/consumer" --gitlink "${gitlink}" 2>&1)"
-rc=$?
-set -e
+capture_codex_currency
 [ "${rc}" -eq 2 ] || fail "ambiguous Codex caches must exit 2, got ${rc}: ${out}"
 case "${out}" in
 *"2 cached copies"*) ok "multiple Codex caches are UNKNOWN rather than guessed" ;;
@@ -1652,11 +1654,7 @@ TOML
 # operator to use the /plugin marketplace update flow prescribes an action that cannot repair this
 # lane — and may refresh the sibling Claude installation instead.
 printf 'stale under codex remediation\n' >"${codex_install}/agents/agent-improver.agent.md"
-set +e
-out="$("${script}" --runtime codex --codex-home "${codex_home}" \
-  --repo-root "${tmp}/consumer" --gitlink "${gitlink}" 2>&1)"
-rc=$?
-set -e
+capture_codex_currency
 [ "${rc}" -eq 1 ] || fail "codex drift must exit 1, got ${rc}: ${out}"
 case "${out}" in
 *"/plugin marketplace update"*)
@@ -1779,11 +1777,7 @@ git -C "${pin_repo}" switch --detach --quiet "${gitlink}"
 # `marketplace upgrade` + `remove && add` therefore tells an operator to install whatever the tip is,
 # which is the same hazard the Claude refresh path is explicitly gated against.
 printf 'stale under codex pin gate\n' >"${codex_install}/agents/agent-improver.agent.md"
-set +e
-out="$("${script}" --runtime codex --codex-home "${codex_home}" \
-  --repo-root "${tmp}/consumer" --gitlink "${gitlink}" 2>&1)"
-rc=$?
-set -e
+capture_codex_currency
 [ "${rc}" -eq 1 ] || fail "codex drift must exit 1, got ${rc}: ${out}"
 case "${out}" in
 *"Check the snapshot's revision"*"${gitlink}"*)
@@ -1817,11 +1811,7 @@ esac
 # `marketplace upgrade` moves the snapshot to the upstream tip, so a precondition checked BEFORE it
 # is invalidated by it: a following `add` installs a revision nobody reviewed.
 printf 'stale under snapshot-advance check\n' >"${codex_install}/agents/agent-improver.agent.md"
-set +e
-out="$("${script}" --runtime codex --codex-home "${codex_home}" \
-  --repo-root "${tmp}/consumer" --gitlink "${gitlink}" 2>&1)"
-rc=$?
-set -e
+capture_codex_currency
 [ "${rc}" -eq 1 ] || fail "codex drift must exit 1, got ${rc}: ${out}"
 case "${out}" in
 *"do NOT run"*"marketplace upgrade"*)
@@ -1844,11 +1834,7 @@ cp "${p}/agents/agent-improver.agent.md" "${codex_install}/agents/agent-improver
 # carrying unreviewed definitions and reports the reinstall as safe. This is the same four-assertion
 # doctrine the consumer contract already requires when reading a definition at the pin.
 printf 'stale under snapshot-bytes check\n' >"${codex_install}/agents/agent-improver.agent.md"
-set +e
-out="$("${script}" --runtime codex --codex-home "${codex_home}" \
-  --repo-root "${tmp}/consumer" --gitlink "${gitlink}" 2>&1)"
-rc=$?
-set -e
+capture_codex_currency
 [ "${rc}" -eq 1 ] || fail "codex drift must exit 1, got ${rc}: ${out}"
 case "${out}" in
 *"EVERY definition file"*)
@@ -1883,11 +1869,7 @@ cp "${p}/agents/agent-improver.agent.md" "${codex_install}/agents/agent-improver
 # must not depend on `add` being idempotent over an existing install, which the CLI does not
 # document.
 printf 'stale under destructive-order check\n' >"${codex_install}/agents/agent-improver.agent.md"
-set +e
-out="$("${script}" --runtime codex --codex-home "${codex_home}" \
-  --repo-root "${tmp}/consumer" --gitlink "${gitlink}" 2>&1)"
-rc=$?
-set -e
+capture_codex_currency
 [ "${rc}" -eq 1 ] || fail "codex drift must exit 1, got ${rc}: ${out}"
 case "${out}" in
 *"config entry"*)
@@ -1909,11 +1891,7 @@ cp "${p}/agents/agent-improver.agent.md" "${codex_install}/agents/agent-improver
 # concurrent refresh says nothing about the definition this process is still executing. Leaving that
 # unstated is the fail-open direction: the run reports itself current while following a superseded
 # definition.
-set +e
-out="$("${script}" --runtime codex --codex-home "${codex_home}" \
-  --repo-root "${tmp}/consumer" --gitlink "${gitlink}" 2>&1)"
-rc=$?
-set -e
+capture_codex_currency
 [ "${rc}" -eq 0 ] || fail "the CURRENT case must exit 0, got ${rc}: ${out}"
 case "${out}" in
 *"booted"*)
@@ -1928,11 +1906,7 @@ esac
 # therefore pass a clean-tree gate and become loaded after reinstall unless it is inventoried
 # separately across every loaded surface.
 printf 'stale under ignored-file check\n' >"${codex_install}/agents/agent-improver.agent.md"
-set +e
-out="$("${script}" --runtime codex --codex-home "${codex_home}" \
-  --repo-root "${tmp}/consumer" --gitlink "${gitlink}" 2>&1)"
-rc=$?
-set -e
+capture_codex_currency
 [ "${rc}" -eq 1 ] || fail "codex drift must exit 1, got ${rc}: ${out}"
 ignored_scan_command="$(printf '%s\n%s' \
   '         git -C <snapshot> ls-files --others --ignored --exclude-standard -- \' \
