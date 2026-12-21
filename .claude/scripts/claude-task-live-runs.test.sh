@@ -15,7 +15,7 @@
 
 set -euo pipefail
 
-SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 SCRIPT="$SCRIPT_DIR/claude-task-live-runs.sh"
 # shellcheck source=.claude/scripts/test-fixture-lib.shlib
 source "$SCRIPT_DIR/test-fixture-lib.shlib" || exit 2
