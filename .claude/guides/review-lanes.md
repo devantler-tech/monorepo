@@ -457,14 +457,12 @@ result at the current head — self-promotion is forbidden before that. Request 
   GitHub App opened, but only when a user account such as `devantler` posts the request. From 5 to 12
   December 2026, none of 19 disclosed `@codex review` requests posted by `botantler-1[bot]` or
   `botantler-2[bot]` drew a reaction, comment or review, while all 17 `devantler` requests in the
-  same sample of pull requests drew a Codex reply. So a run acting as a GitHub App, the kagent lane,
-  posts no Codex request. For it, Codex counts as not delivering for the *Local review round*: give
-  the requesting identity as its evidence, so it needs no request and no `codex:no-gate` record. Its
-  own local round does not satisfy the gate either (`local-review-verdict.sh` accepts a `devantler`
-  round only), so its PR waits for a host lane or a *cross-lane review* (*Local review round*). An
-  App's Codex request marker or `codex:no-gate`
-  record is never a live request or a completed Codex step at that head: a host lane requests Codex
-  there as the walk prescribes, and that request is how an App's PR reaches Codex.
+  same sample of pull requests drew a Codex reply. Kagent keeps Botantler for normal PR operations
+  and posts eligible Codex requests through the approved scheduled user-account route (monorepo#5418).
+  When only the GitHub App identity is available, count Codex as unavailable for the *Local review
+  round* and give the requesting identity as evidence. An App's Codex request marker or
+  `codex:no-gate` record is never a live request or a completed Codex step at that head. An
+  App-authored PR still requires an independent review under the *Local review round* rules.
 
   **Use Bugbot for the individual account's PRs.** The portfolio installation serves PRs opened by
   `devantler` and accepts a request from that account. The request lock checks the current PR author
@@ -657,17 +655,12 @@ result at the current head — self-promotion is forbidden before that. Request 
   short no-reaction window or generous acknowledged window, another instance owns that in-flight
   request: do not post any trigger. A substantive success/finding/service failure, a newer head, or
   recorded expiry of the applicable window releases it.
-- **Host lanes request the in-cluster lane's oldest waiting draft first** (maintainer answer on
-  monorepo#5389, 2026-12-13). The kagent lane opens its PRs as a GitHub App, and no provider answers a
-  review request an App posts (monorepo#5384, monorepo#5359, *Use CodeRabbit only where it is free*),
-  so its drafts reach a provider only through a host lane; a cross-lane review (*Local review
-  round*) is the fallback when no provider delivers. Before a host Engineer run requests a
-  review of its own PRs, it requests Codex for the oldest open `kagent/*` draft, by creation, that
-  waits only for a review: green CI at its current head, no merge conflict, no open finding, and no
-  current-head green or live request. It is one request, never a batch (below), and the walk, the lock
-  and the marker rules apply unchanged; it uses the maintainer's Codex allowance, as the host lanes'
-  own requests do. The duty ends when the kagent lane can post its own requests as the maintainer
-  (devantler-tech/platform#7566).
+- **Scheduled kagent runs request independent review for their own eligible drafts** using the
+  approved user-account route and the current-head checks, lock and marker above. The scheduled
+  run verified in monorepo#5418 requested Codex for application-template#386 and merged the
+  independently reviewed head through Botantler after required CI passed. This retires the host
+  sweep in monorepo#5387. If the scheduled route is unavailable, record that evidence and follow
+  the existing *Local review round* rules for an independent reviewer.
 - **Never request reviews across a batch of PRs in one pass, on any lane.** Every lane is budgeted:
   CodeRabbit's free OSS plan holds **one included review at a time** and refills it on a stated timer
   (about an hour), Codex is weekly-limited and Bugbot monthly-limited. A batch therefore serves only what
@@ -783,8 +776,8 @@ result at the current head — self-promotion is forbidden before that. Request 
   - no artifact after a generous window, or the app erroring/uninstalled on the repo;
   - **CodeRabbit where it is not free** — a private repository, or a PR a bot or GitHub App opened
     (see *Use CodeRabbit only where it is free*). No seat is bought to change that.
-  - **Codex for a request only a GitHub App can post** — the kagent lane's own runs (see *Codex
-    answers only a request a user account posts*).
+  - **Codex for a request only a GitHub App can post** — when the approved user-account route is
+    unavailable (see *Codex answers only a request a user account posts*).
 
   **A provider's quota state is never what blocks a finished PR.** That is the whole point of the
   widening: an external service's billing plan and rolling quota are *its* constraints, not a

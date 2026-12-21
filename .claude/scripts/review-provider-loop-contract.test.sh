@@ -125,18 +125,20 @@ assert_prose "${constitution}" 'post no CodeRabbit request and start the walk at
 assert_prose "${constitution}" 'Never ask the maintainer to assign a CodeRabbit seat, upgrade the plan or turn on usage-based reviews' \
   "the contract does not forbid asking for CodeRabbit spend"
 # Codex answers a request only when a user account posts it (monorepo#5384): 0 of 19 App-posted
-# requests drew any reply from 5 to 12 December 2026. An App lane posts none, and its dead marker
-# must not stand for Codex at the head, or a host lane skips the one request Codex answers.
+# requests drew any reply from 5 to 12 December 2026. The approved scheduled user-account route
+# lets kagent request review while Botantler retains normal PR operations (monorepo#5418).
 assert_prose "${constitution}" 'Codex answers only a request a user account posts** (monorepo#5384)' \
   "the contract does not say which identities Codex answers"
-assert_prose "${constitution}" 'So a run acting as a GitHub App, the kagent lane, posts no Codex request' \
-  "the contract still lets an App lane post a Codex request nobody answers"
+assert_prose "${constitution}" 'Kagent keeps Botantler for normal PR operations and posts eligible Codex requests through the approved scheduled user-account route' \
+  "the contract does not bind scheduled Codex requests to the approved account"
+assert_prose "${constitution}" 'This retires the host sweep in monorepo#5387' \
+  "the contract does not retire the host review sweep after scheduled acceptance"
 assert_prose "${constitution}" 'An App'"'"'s Codex request marker or `codex:no-gate` record is never a live request or a completed Codex step at that head' \
   "the contract lets an unanswered App request stand for Codex at the head"
 assert_prose "${constitution}" '**Codex for a request only a GitHub App can post**' \
   "the local review round does not count Codex as not delivering for an App's request"
 # The surveyor reports the same state the guide reasons about. If it still counts an App's Codex
-# marker as pending, or its expiry as a completed Codex step, a host lane reads the digest and skips
+# marker as pending, or its expiry as a completed Codex step, an engineer reads the digest and skips
 # the one Codex request that would be answered, while a later user request must stay visible.
 assert_prose "${surveyor}" 'a `provider=codex` request marker whose author'"'"'s REST login ends in `[bot]`, and a `codex` no-gate record whose `request=` names such a comment, count toward neither `review_pending` nor `review_progress`' \
   "the surveyor still counts an App-posted Codex request as pending or as a completed Codex step"
