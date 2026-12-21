@@ -351,16 +351,13 @@ log "go temp dir=${GO_TMP_ROOT} go_tmp_min_age_hours=${GO_TMP_MIN_AGE_HOURS} lin
 # passed. Resolve it, and if it genuinely does not exist say so loudly rather than
 # reaping nothing in silence.
 find_lsof() {
-  local candidate
-  candidate=$(command -v lsof 2>/dev/null) && [ -x "$candidate" ] && {
-    printf '%s' "$candidate"
-    return 0
-  }
-  for candidate in /usr/sbin/lsof /usr/bin/lsof /bin/lsof; do
-    [ -x "$candidate" ] && {
+  local candidate preferred
+  preferred=$(command -v lsof 2>/dev/null) || preferred=''
+  for candidate in "$preferred" /usr/sbin/lsof /usr/bin/lsof /bin/lsof; do
+    if [ -x "$candidate" ]; then
       printf '%s' "$candidate"
       return 0
-    }
+    fi
   done
   return 1
 }

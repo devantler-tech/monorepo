@@ -778,14 +778,19 @@ run_check "$db"
 expect_rc 1 "an all-stub lane with no outcome record must still be NOT-PRODUCING"
 expect_out "cause=unknown" "an unfindable cause must be reported as unknown"
 
+add_account_quota_refusals() {
+  local fixture_db=$1
+  add_run "$fixture_db" lane-e $((GRACE_MS + 900000)) 4 no
+  add_run "$fixture_db" lane-e $((GRACE_MS + 60000)) 3 no
+  add_rollout "$fixture_db" lane-e usage_limit_exceeded
+}
+
 # THE LIVE SHAPE: one automation all stubs, the other's newest run the same refusal beside a healthy run.
 db=$TMP/acct-live.db
 mkstore "$db"
 add_automation "$db" lane-e ACTIVE
 add_automation "$db" lane-i ACTIVE
-add_run "$db" lane-e $((GRACE_MS + 900000)) 4 no
-add_run "$db" lane-e $((GRACE_MS + 60000)) 3 no
-add_rollout "$db" lane-e usage_limit_exceeded
+add_account_quota_refusals "$db"
 add_run "$db" lane-i $((GRACE_MS + 7200000)) 900 yes
 add_run "$db" lane-i $((GRACE_MS + 120000)) 3 no
 add_rollout "$db" lane-i usage_limit_exceeded
@@ -804,9 +809,7 @@ db=$TMP/acct-sibling.db
 mkstore "$db"
 add_automation "$db" lane-e ACTIVE
 add_automation "$db" lane-i ACTIVE
-add_run "$db" lane-e $((GRACE_MS + 900000)) 4 no
-add_run "$db" lane-e $((GRACE_MS + 60000)) 3 no
-add_rollout "$db" lane-e usage_limit_exceeded
+add_account_quota_refusals "$db"
 add_run "$db" lane-i $((GRACE_MS + 7200000)) 900 yes
 add_run "$db" lane-i $((GRACE_MS + 3600000)) 800 yes
 run_check "$db" --automation lane-i
@@ -1023,6 +1026,11 @@ add_obsolete() {
 }
 OLD_MS=$((NOW_MS - 6 * 86400000))
 
+add_healthy_store_runs() {
+  add_run "$1" lane-a $((GRACE_MS + 60000)) 900 yes
+  add_run "$1" lane-a $((GRACE_MS + 900000)) 800 yes
+}
+
 # Both stores present, the abandoned one ACTIVE and overdue: the declared healthy store decides.
 home=$TMP/home-migrated
 mkdir -p "$home/sqlite"
@@ -1031,8 +1039,7 @@ add_obsolete "$home/sqlite/codex-dev.db" lane-a "$OLD_MS"
 db=$home/sqlite/codex.db
 mkstore "$db"
 add_automation "$db" lane-a ACTIVE
-add_run "$db" lane-a $((GRACE_MS + 60000)) 900 yes
-add_run "$db" lane-a $((GRACE_MS + 900000)) 800 yes
+add_healthy_store_runs "$db"
 run_default "$home"
 expect_rc 0 "an abandoned store beside the declared one must not report a producing lane as stopped"
 expect_out "store=$db" "the default run must read the declared store"
@@ -1054,8 +1061,7 @@ add_obsolete "$home/sqlite/codex-dev.db" lane-a "$OLD_MS"
 db=$home/sqlite/codex.db
 mkstore "$db"
 add_automation "$db" lane-a ACTIVE $((NOW_MS - GRACE_MS - 3600000))
-add_run "$db" lane-a $((GRACE_MS + 60000)) 900 yes
-add_run "$db" lane-a $((GRACE_MS + 900000)) 800 yes
+add_healthy_store_runs "$db"
 run_default "$home"
 expect_rc 1 "a genuinely overdue declared store must be NOT-PRODUCING"
 expect_out "overdue" "the real outage must be named as overdue"
@@ -1066,8 +1072,7 @@ mkdir -p "$home/sqlite"
 db=$home/sqlite/codex.db
 mkstore "$db"
 add_automation "$db" lane-a ACTIVE
-add_run "$db" lane-a $((GRACE_MS + 60000)) 900 yes
-add_run "$db" lane-a $((GRACE_MS + 900000)) 800 yes
+add_healthy_store_runs "$db"
 mkstore "$home/sqlite/codex-next.db"
 add_obsolete "$home/sqlite/codex-next.db" lane-a $((NOW_MS + 60000))
 run_default "$home"
@@ -1083,8 +1088,7 @@ mkdir -p "$home/sqlite"
 db=$home/sqlite/codex.db
 mkstore "$db"
 add_automation "$db" lane-a ACTIVE
-add_run "$db" lane-a $((GRACE_MS + 60000)) 900 yes
-add_run "$db" lane-a $((GRACE_MS + 900000)) 800 yes
+add_healthy_store_runs "$db"
 mkstore "$home/sqlite/codex-next.db"
 add_obsolete "$home/sqlite/codex-next.db" lane-a "$OLD_MS"
 sqlite3 "$home/sqlite/codex-next.db" "INSERT INTO automation_runs (thread_id,automation_id,status,created_at,updated_at)
@@ -1098,8 +1102,7 @@ mkdir -p "$home/sqlite"
 db=$home/sqlite/codex.db
 mkstore "$db"
 add_automation "$db" lane-a ACTIVE
-add_run "$db" lane-a $((GRACE_MS + 60000)) 900 yes
-add_run "$db" lane-a $((GRACE_MS + 900000)) 800 yes
+add_healthy_store_runs "$db"
 printf 'not a database\n' >"$home/sqlite/codex-dev.db"
 run_default "$home"
 expect_rc 2 "an unreadable store beside the declared one must be UNKNOWN"
