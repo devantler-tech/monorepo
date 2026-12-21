@@ -18,7 +18,7 @@ env:
 
 jobs:
   affected-plan:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     permissions:
       contents: read
     outputs:
@@ -55,7 +55,7 @@ jobs:
           printf 'matrix=%s\n' "$matrix" >>"$GITHUB_OUTPUT"
 
   changes:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     permissions:
       pull-requests: read
     outputs:
@@ -526,7 +526,7 @@ jobs:
   report-unsigned-commits:
     name: Report unsigned commits (non-blocking)
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     permissions:
       contents: read # checkout of the reporter script
       pull-requests: read # gh api reads this pull request's commits and their verification objects
@@ -806,7 +806,7 @@ jobs:
     # and the routine-role writing contract are properties of the PR body, not of any file the PR
     # touches, so a filtered job would pass precisely when a body-only edit needs validation.
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     permissions:
       contents: read
     steps:
@@ -1090,7 +1090,7 @@ jobs:
   # purpose: any PR can break the wiring, and the check takes seconds.
   test-ci-aggregate-contract:
     name: Test independent CI aggregate contract
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     permissions:
       contents: read
     steps:
@@ -1106,7 +1106,7 @@ jobs:
   # purpose: any PR can break the wiring, and the check takes seconds.
   test-ci-job-wiring:
     name: Test CI job wiring
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     permissions:
       contents: read
     steps:
