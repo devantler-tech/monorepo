@@ -374,6 +374,8 @@ On a default `main` branch with a required merge queue, finish the review and CI
 inspected head, then run `.claude/scripts/enqueue-reviewed-pr.sh --apply devantler-tech/<repo> <n> <sha>`.
 The helper reads the current head and queue entry, appends through GitHub with `expectedHeadOid`
 and `jump: false`, and confirms the result. Use `--inspect` to read the same state without a write.
+A live entry reports `enqueuer` and `enqueuedAt`. In kagent, use the normal brokered GitHub App
+identity for admission. The personal review route has its own authorization.
 A rejected or uncertain admission remains open for diagnosis. Re-read state before a retry and
 leave earlier queue entries in place. The helper issues only a queue admission mutation.
 

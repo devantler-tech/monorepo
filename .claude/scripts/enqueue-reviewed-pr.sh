@@ -31,7 +31,7 @@ snapshot() {
         mergeQueue(branch: "main") { id }
         pullRequest(number: $number) {
           id number state isDraft headRefOid baseRefName mergedAt isInMergeQueue
-          mergeQueueEntry { id jump position state }
+          mergeQueueEntry { id jump position state enqueuedAt enqueuer { __typename login } }
         }
       }
     }' -f repo="${repository#*/}" -F number="$number" |

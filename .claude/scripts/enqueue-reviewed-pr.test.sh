@@ -36,7 +36,8 @@ case "$6" in
         id:$id, jump:false, pullRequest:{id:"PR_7",headRefOid:$head}}}}}'
     ;;
   *'query('*)
-    [[ $# == 10 && "$7 $8 $9 ${10}" == '-f repo=platform -F number=7' ]] || exit 99
+    [[ $# == 10 && "$7 $8 $9 ${10}" == '-f repo=platform -F number=7' &&
+      "$6" == *'enqueuedAt enqueuer { __typename login }'* ]] || exit 99
     queue='{"id":"QUEUE_1"}'
     entry=null
     actual_head="$FIXTURE_HEAD"
@@ -66,7 +67,9 @@ case "$6" in
         defaultBranchRef:{name:"main"}, mergeQueue:$queue,
         pullRequest:{id:"PR_7",number:7,state:$state,isDraft:$draft,headRefOid:$head,
           baseRefName:"main",mergedAt:$timestamp,isInMergeQueue:($entry != null),
-          mergeQueueEntry:$entry}}}}'
+          mergeQueueEntry:($entry | if . == null then . else . + {
+            enqueuedAt:"2026-12-21T02:00:00Z", enqueuer:{__typename:"Bot",login:"botantler-1"}
+          } end)}}}}'
     ;;
   *) exit 99 ;;
 esac
@@ -87,7 +90,11 @@ exercise() {
   fi
   if [[ "$rc" == 0 ]]; then
     jq -e --arg status "$expected_result" --arg head "$head" '
-      .status == $status and .head_sha == $head and .pull_request == 7
+      .status == $status and .head_sha == $head and .pull_request == 7 and
+      (if $status == "enqueued" or $status == "already_queued" then
+        .queue_entry.enqueuer == {__typename:"Bot",login:"botantler-1"} and
+        .queue_entry.enqueuedAt == "2026-12-21T02:00:00Z"
+      else .queue_entry == null end)
     ' "$fixture_dir/out" >/dev/null
   else
     [[ ! -s "$fixture_dir/out" ]]
