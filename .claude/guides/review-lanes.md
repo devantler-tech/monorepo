@@ -488,6 +488,16 @@ result at the current head — self-promotion is forbidden before that. Request 
   Accounting matches the command case-insensitively anywhere on that first nonblank line,
   with whitespace between `@cursor` and `review`, and `review` ending at a non-word character or end of line;
   `@cursor reviewer` does not count. Text before the command is conservatively counted, never emitted.
+
+  **Keep the receipt from a scheduled review request.** Pipe the successful `github-upstream`
+  comment POST response through `review-request-comment.sh --receipt-for devantler-tech/<repo>#<n>`
+  with pipefail and the same provider, head, actor and `--full` flags as the request. Include its
+  JSON receipt in that scheduled run's native report. The receipt binds the returned comment to the
+  PR and its full head. Keep the originating scheduled run with it because the comment's GitHub
+  identity is shared with interactive sessions. If the receipt is unknown, check the existing
+  current-head markers before considering another request. The receipt records the request and all
+  required review and merge gates still apply.
+
   🔴 **Take the review-request lock immediately before posting, and stand down when it is held.**
   The marker re-read is not atomic with the post: an instance that read the comments seconds before a
   sibling posted cannot see that request, and rung 1 sends every instance to the same PR. Measured

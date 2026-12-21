@@ -132,6 +132,48 @@ if ! grep -qF -- "--actor must be engineer (agentic-engineer) or improver (agent
   bad "near-miss actor: refusal does not name the invalid actor"
 fi
 expect_refusal "unknown flag" --provider cr --head "${sha}" --body x
+expect_refusal "receipt scope must be in the portfolio" \
+  --provider codex --head "${sha}" --receipt-for others/repo#42
+expect_refusal "receipt scope cannot name dot-dot" \
+  --provider codex --head "${sha}" --receipt-for devantler-tech/..#42
+expect_refusal "receipt requires a single-comment provider" \
+  --provider bugbot --head "${sha}" --part disclosure --receipt-for devantler-tech/.github#42
+expect_refusal "receipt cannot use a focus suffix on the scheduled route" \
+  --provider codex --head "${sha}" --focus scope --receipt-for devantler-tech/.github#42
+
+# The scheduled route returns the comment JSON. Keep only the evidence needed to tie it to
+# the run report and fail closed on a different request, actor or pull request (monorepo#5418).
+receipt_args=(--provider codex --head "${sha}" --receipt-for devantler-tech/.github#42)
+request_body="$("${composer}" --provider codex --head "${sha}")"
+response="$(jq -cn --arg body "${request_body}" '{id:123456, user:{login:"devantler"}, body:$body,
+  issue_url:"https://api.github.com/repos/devantler-tech/.github/issues/42",
+  html_url:"https://github.com/devantler-tech/.github/pull/42#issuecomment-123456",
+  created_at:"2026-12-20T23:15:07Z"}')"
+receipt="$("${composer}" "${receipt_args[@]}" <<<"${response}")"
+if ! jq -e --arg head "${sha}" '. == {repository:"devantler-tech/.github", pull_request:42,
+  head:$head, provider:"codex", comment_id:123456,
+  comment_url:"https://github.com/devantler-tech/.github/pull/42#issuecomment-123456",
+  created_at:"2026-12-20T23:15:07Z"}' <<<"${receipt}" >/dev/null; then
+  bad 'receipt failed to identify the exact GitHub comment without quoting its body'
+fi
+
+expect_receipt_unknown() {
+  local what="$1" input="$2" rc=0
+  "${composer}" "${receipt_args[@]}" <<<"${input}" >"${tmpdir}/out" 2>"${tmpdir}/err" || rc=$?
+  if [ "${rc}" -ne 2 ] || [ -s "${tmpdir}/out" ] ||
+    ! grep -qF 'did not establish the requested comment receipt' "${tmpdir}/err"; then
+    bad "${what}: expected an unknown receipt and no output, got exit ${rc}"
+  fi
+}
+
+expect_receipt_unknown 'missing GitHub response' ''
+expect_receipt_unknown 'malformed GitHub response' '{'
+expect_receipt_unknown 'multiple GitHub responses' "${response}"$'\n'"${response}"
+expect_receipt_unknown 'wrong actor' "$(jq -c '.user.login="botantler-1[bot]"' <<<"${response}")"
+expect_receipt_unknown 'wrong issue' "$(jq -c '.issue_url |= sub("/42$"; "/43")' <<<"${response}")"
+expect_receipt_unknown 'wrong comment URL' "$(jq -c '.id += 1' <<<"${response}")"
+expect_receipt_unknown 'different head' "$(jq -c --arg head "${sha}" \
+  '.body |= sub($head; "0000000000000000000000000000000000000000")' <<<"${response}")"
 
 # --- 2. end-to-end through the real drift guard ------------------------------------------
 # Build a payload from composed bodies in posting order. jq --rawfile keeps every byte.
