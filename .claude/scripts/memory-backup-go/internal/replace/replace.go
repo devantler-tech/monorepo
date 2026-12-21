@@ -13,6 +13,7 @@ import (
 
 type exchangeFunc func(string, string) error
 
+// Commit verifies and installs the candidate, returning the path of any displaced source.
 func Commit(source, candidate, digest string) (string, error) {
 	return commitWith(source, candidate, digest, exchangeFiles)
 }

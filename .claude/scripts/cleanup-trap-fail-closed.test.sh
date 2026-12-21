@@ -389,6 +389,7 @@ agent-role-delivery-contract.test.sh|
 maintainer-digest.sh|
 maintainer-digest.test.sh|
 fix-hint-contract.test.sh|
+check-pinned-agent-plugin-links.test.sh|
 lint-go-modules.test.sh|
 "
 

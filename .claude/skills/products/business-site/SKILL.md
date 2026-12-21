@@ -7,7 +7,11 @@ description: Maintenance menu for the devantler.tech business website, Projects 
 
 - **Serves:** visitors to devantler.tech, invited customers and operators, in English and Danish · **Outcome:** visitors can explore the project catalogue and Journal. The [portal](https://portal.devantler.tech/) is the workspace for invited customers and operators.
 - **Constraints:** the public site uses SvelteKit's prerendered static output ([ADR 0027](https://github.com/devantler-tech/business-site/blob/main/docs/adr/0027-svelte-only-public-build.md)). The Go runtime serves the public site and the live invite-only portal. Verify the effective portal configuration in the protected Platform deployment before reporting a workflow available.
-- **Portal access:** never open the portal's sign-in. It needs the maintainer's passkey, and agents never use a human login. Prove flows with native Go unit and integration tests in GitHub Actions or Testkube E2E tests in Kubernetes, never by submitting forms in production. To see production pages, run `.claude/scripts/portal-view.sh <route>...` once your lane holds the read-only viewer credential ([monorepo#5486](https://github.com/devantler-tech/monorepo/issues/5486)); never read, print or post that credential or a token. The portal redacts customer data for the viewer, but its screenshots still show internal work: keep them out of public artifacts.
+- **Portal access:** never open the portal's sign-in. It needs the maintainer's passkey, and agents never use a human login.
+  Prove flows with native Go unit and integration tests in GitHub Actions or Testkube E2E tests in Kubernetes, never by submitting forms in production.
+  To see production pages, run `.claude/scripts/portal-view.sh <route>...` once your lane holds the read-only viewer credential
+  ([monorepo#5486](https://github.com/devantler-tech/monorepo/issues/5486)); never read, print or post that credential or a token.
+  The portal redacts customer data for the viewer, but its screenshots still show internal work: keep them out of public artifacts.
 - **Non-goals:** public account registration. Client access follows the approved invitation flow.
 - **Evidence:** privacy-safe aggregate Umami data, read in the Blog Stewardship task below
 

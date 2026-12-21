@@ -1,3 +1,4 @@
+// Package replace exchanges a candidate with its source through opened parent directories.
 package replace
 
 import (

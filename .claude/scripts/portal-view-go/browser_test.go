@@ -63,7 +63,7 @@ func TestBrowserAgainstFixtures(t *testing.T) {
 
 	mux := http.NewServeMux()
 	page := func(body string) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
+		return func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			fmt.Fprintf(w, `<!doctype html><html lang="en"><head><title>Fixture</title></head><body>%s</body></html>`, body)
 		}
@@ -185,19 +185,19 @@ func TestBrowserAgainstFixtures(t *testing.T) {
 			t.Fatalf("a secret reached stdout or stderr")
 		}
 	}
-	real, err := filepath.EvalSymlinks(outDir)
+	resolvedDir, err := filepath.EvalSymlinks(outDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info, err := os.Stat(real); err != nil || info.Mode().Perm() != 0o700 {
+	if info, err := os.Stat(resolvedDir); err != nil || info.Mode().Perm() != 0o700 {
 		t.Fatalf("output folder mode %v, %v", info.Mode(), err)
 	}
-	entries, err := os.ReadDir(real)
+	entries, err := os.ReadDir(resolvedDir)
 	if err != nil || len(entries) != 6 {
 		t.Fatalf("got %d output files, want 6: %v", len(entries), err)
 	}
 	for _, e := range entries {
-		path := filepath.Join(real, e.Name())
+		path := filepath.Join(resolvedDir, e.Name())
 		info, err := os.Stat(path)
 		if err != nil || info.Mode().Perm() != 0o600 {
 			t.Errorf("%s: mode %v, %v", e.Name(), info.Mode(), err)
@@ -212,11 +212,11 @@ func TestBrowserAgainstFixtures(t *testing.T) {
 			}
 		}
 	}
-	snapshot, err := os.ReadFile(filepath.Join(real, "01-portal-company.ax.txt"))
+	snapshot, err := os.ReadFile(filepath.Join(resolvedDir, "01-portal-company.ax.txt"))
 	if err != nil || !bytes.Contains(snapshot, []byte(`heading "Company workspace"`)) {
 		t.Fatalf("the accessibility snapshot lacks the page heading: %v\n%s", err, snapshot)
 	}
-	shot, err := os.ReadFile(filepath.Join(real, "01-portal-company.png"))
+	shot, err := os.ReadFile(filepath.Join(resolvedDir, "01-portal-company.png"))
 	if err != nil || !bytes.HasPrefix(shot, []byte(pixel)) {
 		t.Fatalf("the screenshot is not a PNG: %v", err)
 	}
