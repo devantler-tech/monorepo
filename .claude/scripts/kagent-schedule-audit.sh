@@ -120,15 +120,16 @@ read_snapshot() {
     read_job
     return
   fi
-  local reconciliation pod
+  local reconciliation job pod
   reconciliation=$(read_reconciliation) || return 1
+  job=$(read_job) || return 1
   pod=$(read_schedule_pod) || return 1
-  # The Pod carries the settings that actually reached the scheduler. Limit
-  # coverage to the later of its exit and Flux's confirmed reconciliation.
-  jq -cne --argjson reconciliation "$reconciliation" --argjson pod "$pod" '
-    $pod + {reconciliation:$reconciliation,
-      config:($pod.config + {CONFIRMED_FROM:([$reconciliation.confirmedFrom, $pod.finishedAt] |
-        map(fromdateiso8601) | max | todateiso8601)})}
+  # Flux also reconciles unrelated services. Bind the Pod to the current
+  # completed Job and use that Job's completion as the schedule boundary.
+  jq -cne --argjson reconciliation "$reconciliation" --argjson job "$job" --argjson pod "$pod" '
+    select($pod.jobUID == $job.uid and $pod.config == ($job.config | del(.CONFIRMED_FROM)) and
+      ($pod.finishedAt | fromdateiso8601) <= ($job.config.CONFIRMED_FROM | fromdateiso8601)) |
+    {reconciliation:$reconciliation, jobUID:$job.uid, podUID:$pod.uid, config:$job.config}
   '
 }
 

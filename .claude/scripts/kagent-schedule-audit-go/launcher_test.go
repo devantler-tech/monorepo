@@ -30,11 +30,16 @@ func TestLauncherScopesReadsAndRefusesAnUnstableSchedule(t *testing.T) {
 		{"missing scoped context", "admin", "production context is not scoped", 2, false},
 		{"incomplete Job", "incomplete", "could not read the reconciled schedule job", 2, false},
 		{"schedule replaced", "replaced", "schedule source changed while reading reports", 2, true},
-		{"scheduled reader", "pod", "\"context\":\"cluster-reader@prod\"", 1, true},
+		{"scheduled reader preserves the Job completion across later reconciliation", "pod", "\"context\":\"cluster-reader@prod\"", 1, true},
 		{"pending reconciliation", "pod-reconciling", "could not read the reconciled schedule pod", 2, false},
+		{"Job access refused", "pod-job-denied", "could not read the reconciled schedule pod", 2, false},
 		{"wrong Pod owner", "pod-wrong-owner", "could not read the reconciled schedule pod", 2, false},
+		{"Pod belongs to a previous Job", "pod-stale-owner", "could not read the reconciled schedule pod", 2, false},
+		{"Pod configuration differs from the Job", "pod-wrong-config", "could not read the reconciled schedule pod", 2, false},
+		{"Pod finished after the Job", "pod-late", "could not read the reconciled schedule pod", 2, false},
 		{"missing Pod", "pod-absent", "could not read the reconciled schedule pod", 2, false},
 		{"Pod replaced", "pod-changed", "schedule source changed while reading reports", 2, true},
+		{"Job replaced", "pod-job-changed", "could not recheck the reconciled schedule pod", 2, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Setenv("AUDIT_BEHAVIOR", test.behavior)
@@ -92,21 +97,31 @@ if [[ $AUDIT_BEHAVIOR == pod* ]]; then
 {"type":"Reconciling","status":"$reconciling","observedGeneration":1}],
 "inventory":{"entries":[{"id":"agentic-engineer_agent-schedules_batch_Job","v":"v1"}]},
 "lastAppliedRevision":"$revision","lastAttemptedRevision":"$revision","history":[
-{"digest":"fixture","firstReconciled":"2026-12-19T15:34:58Z","lastReconciledStatus":"ReconciliationSucceeded","metadata":{"revision":"$revision"}}]}}
+{"digest":"fixture","firstReconciled":"2026-12-20T14:30:00Z","lastReconciledStatus":"ReconciliationSucceeded","metadata":{"revision":"$revision"}}]}}
 EOF
       exit 0
+      ;;
+    '--context cluster-reader@prod --request-timeout=12s -n agentic-engineer get job agent-schedules -o json')
+      if [[ $AUDIT_BEHAVIOR == pod-job-denied ]]; then exit 1; fi
+      uid=job
+      if [[ $AUDIT_BEHAVIOR == pod-job-changed && -e $AUDIT_FIXTURE/called ]]; then uid=second; fi
       ;;
     '--context cluster-reader@prod --request-timeout=12s -n agentic-engineer get pods -l batch.kubernetes.io/job-name=agent-schedules -o json')
       if [[ $AUDIT_BEHAVIOR == pod-absent ]]; then printf '%s\n' '{"items":[]}'; exit 0; fi
       if [[ $AUDIT_BEHAVIOR == pod-changed && -e $AUDIT_FIXTURE/called ]]; then uid=second; fi
       owner=job
+      label_owner=job
+      finished=2026-12-19T15:34:54Z
       if [[ $AUDIT_BEHAVIOR == pod-wrong-owner ]]; then owner=unrelated; fi
+      if [[ $AUDIT_BEHAVIOR == pod-stale-owner ]]; then owner=previous; label_owner=previous; fi
+      if [[ $AUDIT_BEHAVIOR == pod-wrong-config ]]; then schedule=${schedule/14400s/18000s}; fi
+      if [[ $AUDIT_BEHAVIOR == pod-late ]]; then finished=2026-12-19T15:35:00Z; fi
       cat <<EOF
 {"items":[{"kind":"Pod","apiVersion":"v1","metadata":{"namespace":"agentic-engineer","uid":"$uid",
 "ownerReferences":[{"kind":"Job","apiVersion":"batch/v1","name":"agent-schedules","controller":true,"uid":"$owner"}],
-"labels":{"batch.kubernetes.io/job-name":"agent-schedules","batch.kubernetes.io/controller-uid":"job"}},
+"labels":{"batch.kubernetes.io/job-name":"agent-schedules","batch.kubernetes.io/controller-uid":"$label_owner"}},
 "spec":$schedule,"status":{"phase":"Succeeded","containerStatuses":[{"name":"schedule",
-"state":{"terminated":{"exitCode":0,"finishedAt":"2026-12-19T15:34:54Z"}}}]}}]}
+"state":{"terminated":{"exitCode":0,"finishedAt":"$finished"}}}]}}]}
 EOF
       exit 0
       ;;
@@ -136,7 +151,6 @@ confirmed=2026-12-19T15:34:56Z
 if [[ $AUDIT_BEHAVIOR == pod* ]]; then
   context=cluster-reader@prod
   source=pod
-  confirmed=2026-12-19T15:34:58Z
 fi
 [[ $1 == -reader && $2 == */kagent-lane-runs.sh && $3 == -context && $4 == "$context" &&
    $5 == -as-of && $6 == 2026-12-20T15:40:00Z && $KUBECTL == kubectl &&

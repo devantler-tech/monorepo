@@ -255,12 +255,13 @@ parse exits `2`, never an empty list. The other checks treat the lane like this:
 - **Per-schedule coverage:** Run [.claude/scripts/kagent-schedule-audit.sh](../scripts/kagent-schedule-audit.sh)
   alongside role liveness when verifying a kagent recovery or a missing firing (devantler-tech/platform#7977).
   It reads the successfully reconciled schedule Job through the scoped host context. Inside
-  kagent, the existing cluster reader verifies the successful Flux reconciliation and the
-  settings from the completed scheduler Pod. A scoped host can exercise that path with
-  `--pod`. Both paths check the latest and latest elapsed slots for each active schedule.
+  kagent, the cluster reader also verifies the Flux reconciliation and matches the completed
+  scheduler Pod to that exact Job and configuration. Its Job grant is a named `get` on
+  `agent-schedules`. A scoped host can exercise that path with `--pod`. Both paths check the
+  latest and latest elapsed slots for each active schedule.
   A matching terminal report names the Agent and starts within ten minutes of the expected slot,
   before the next firing.
-  Slots before the current reconciliation, unreadable reports, and in-progress report windows
+  Slots before the current schedule Job completed, unreadable reports, and in-progress report windows
   have explicit states.
   A completed run establishes report production. A provider refusal, including a credit or spend
   limit, appears separately from a missing report. A missing report alone cannot establish that the
