@@ -153,7 +153,9 @@ read_inventory() {
     unknown "organisation repository totals are malformed"
   pub=${totals%% *}
   priv=${totals##* }
-  is_count "$pub" && is_count "$priv" || unknown "the credential cannot see the organisation's private repository total"
+  if ! is_count "$pub" || ! is_count "$priv"; then
+    unknown "the credential cannot see the organisation's private repository total"
+  fi
   repos=$(printf '%s\n' "$pages" | jq -cse '.[1]
     | select(type == "array" and length > 0 and all(.[]; type == "array"))
     | [.[][] | {name, archived: (.archived == true)}] | sort_by(.name)') ||
@@ -200,7 +202,9 @@ jq -en --argjson a "$inv" --argjson b "$inv2" --argjson c "${inv3:-$inv2}" '$a =
   unknown "the organisation's repositories changed while the drafts were being read"
 repos_expected=$(printf '%s' "$inv" | jq -r '.expected')
 repos_visible=$(printf '%s' "$inv" | jq -r '.visible')
-is_count "$repos_expected" && is_count "$repos_visible" || unknown "repository coverage is not a number"
+if ! is_count "$repos_expected" || ! is_count "$repos_visible"; then
+  unknown "repository coverage is not a number"
+fi
 [ "$repos_visible" -eq "$repos_expected" ] || unknown "the credential sees $repos_visible of $repos_expected organisation repositories"
 
 total=$(printf '%s' "$nodes" | jq 'length')
