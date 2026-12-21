@@ -1,3 +1,4 @@
+// Command claude-lane validates common scheduler inputs.
 package main
 
 import (

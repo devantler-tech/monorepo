@@ -1,3 +1,4 @@
+// Command claude-lane evaluates usage against the pacing rules.
 package main
 
 // dispatch-rate: how many of a Claude task's scheduled slots actually dispatched? The design note
