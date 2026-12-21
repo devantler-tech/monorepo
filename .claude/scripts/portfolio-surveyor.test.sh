@@ -4129,8 +4129,7 @@ awk '
   END { if (quoted) exit 1 }
 ' <<<"${_aggregation_cmd}" ||
   fail "the aggregation reference block must hold exactly one pipeline (#3444)"
-_aggregation_shape="${_aggregation_cmd//$'\\\n'/$'\n'}"
-_aggregation_shape="$(tr '\n' ' ' <<<"${_aggregation_shape%\\}" | tr -s ' ')"
+_aggregation_shape="$(sed 's/[\\]$//' <<<"${_aggregation_cmd}" | tr '\n' ' ' | tr -s ' ')"
 case "${_aggregation_shape}" in
 " gh api graphql --paginate --slurp "*"| jq -ce '"*'error("QUERY-UNKNOWN: incomplete or malformed issue aggregation input")'*'error("QUERY-UNKNOWN: issue aggregation query failed")'*) ;;
 *) fail "the aggregation reference command must be the admitted forge read piped into jq with both fail-closed branches (#3444)" ;;
@@ -4295,20 +4294,10 @@ grep -Fq -- "Read the verdict from the helper's native tool result, never by cap
   fail "step 4 must use the native tool result, not the guard-denied \`; echo \"EXIT=\$?\"\` idiom (monorepo#3390)"
 grep -Fq '**Green.** An observed native process status 0 and completely empty output means there are no red runs on the branch.' <<<"${_out_step}" ||
   fail "step 4 must require both native process status 0 and empty output as the green case (monorepo#3390)"
-printf -v _red_verdict '%s' \
-  "**Red runs.** Require observed native process status 0 and **well-formed TSV rows**" \
-  " with exactly nine tab-separated fields in helper order. Read the numeric \`workflow_id\`," \
-  " red \`conclusion\` (\`failure\`, \`timed_out\`, or \`startup_failure\`), \`html_url\`, \`name\`, supported \`event\`," \
-  " \`path\`, valid \`created_at\`, numeric \`run_id\`, and positive numeric \`run_attempt\`."
-grep -Fq "${_red_verdict}" <<<"${_out_step}" ||
+grep -Fq "**Red runs.** Require observed native process status 0 and **well-formed TSV rows** with exactly nine tab-separated fields in helper order. Read the numeric \`workflow_id\`, red \`conclusion\` (\`failure\`, \`timed_out\`, or \`startup_failure\`), \`html_url\`, \`name\`, supported \`event\`, \`path\`, valid \`created_at\`, numeric \`run_id\`, and positive numeric \`run_attempt\`." <<<"${_out_step}" ||
   fail "step 4 must couple the complete nine-field TSV predicate to the red verdict (monorepo#3390, #3427)"
-printf -v _unknown_verdict '%s' \
-  "**\`QUERY-UNKNOWN\`.** The helper failed for that repository on any nonzero or unavailable" \
-  " native process status or any other output, including mixed valid and malformed rows." \
-  " Never report \`nothing_on_fire: true\` in that case."
-grep -Fq "${_unknown_verdict}" <<<"${_out_step}" ||
+grep -Fq "**\`QUERY-UNKNOWN\`.** The helper failed for that repository on any nonzero or unavailable native process status or any other output, including mixed valid and malformed rows. Never report \`nothing_on_fire: true\` in that case." <<<"${_out_step}" ||
   fail "step 4 must route nonzero or unavailable status and malformed or mixed output to QUERY-UNKNOWN (monorepo#3390)"
-unset _red_verdict _unknown_verdict
 grep -Fq 'never treat "not empty" as "red runs"' <<<"${_out_step}" ||
   fail "step 4 must require POSITIVE identification of red rows — the helper's \`usage:\` block is not empty and is not TSV (monorepo#3390)"
 grep -Fq 'status 0 plus empty output stays the one green case' <<<"${_out_step}" ||
@@ -4523,10 +4512,10 @@ _err=$(_local_read_rule_error "${_safety_block}")
 _mut_removed=$(grep -vF 'Local files are read with the Read, Grep and Glob tools' <<<"${_safety_block}")
 [[ "$(_local_read_rule_error "${_mut_removed}")" == *'must say local files are read with the Read, Grep and Glob tools'* ]] ||
   fail "round-20 control: the local-read check did not reject a Safety block with the rule removed (#3638)"
-_mut_scope=$(awk '{ sub(/In a delegated/, "In any"); print }' <<<"${_safety_block}")
+_mut_scope=$(sed 's/In a delegated/In any/' <<<"${_safety_block}")
 [[ "$(_local_read_rule_error "${_mut_scope}")" == *"must name 'In a delegated survey'"* ]] ||
   fail "round-20 control: the local-read check did not reject a rule that lost its delegated-survey scope (#3638)"
-_mut_inline=$(awk '{ sub(/may read them with its shell\./, "reads them the same way."); print }' <<<"${_safety_block}")
+_mut_inline=$(sed 's/may read them with its shell\./reads them the same way./' <<<"${_safety_block}")
 [[ "$(_local_read_rule_error "${_mut_inline}")" == *"must name 'An inline survey"* ]] ||
   fail "round-20 control: the local-read check did not reject a rule that dropped the inline-survey carve-out (#3638)"
 echo "portfolio surveyor contract: round-20 local-file read assertions passed"
@@ -4610,7 +4599,16 @@ echo "portfolio surveyor contract: monorepo#3067 worktree-holder assertions pass
 # the checker's `required=` value, and the grammar on every row template that carries `checks=`.
 _required_gate_error() {
   local flat="$1" clause
-  while IFS= read -r clause; do
+  for clause in \
+    "**(a) is \`green\` only when every REQUIRED gate ran at the head**" \
+    "For each deepened PR with no ordinary failing check, run \`gh pr view <n> --repo devantler-tech/<repo> --json url,baseRefName,headRefOid | <repo-root>/.claude/scripts/required-gate-completeness.sh --input -\`" \
+    "copy the value of its last line, \`required=\`, verbatim" \
+    "\`complete\` leaves (a) as the rollup read it; any other value replaces \`green\`, or joins a \`managed-failing:\` one with \`+\`" \
+    "A \`missing:<gate>\`, \`failing:<gate>\` or \`pending:<gate>\` PR is \`NEEDS-FIX\` naming the gate, **never \`REVIEW-READY\` or \`MERGE-READY\`**" \
+    "\`pending:\` is still on its way, so its fix is to wait" \
+    "\`unverified:<gate>\` (every readable gate passed, and this one has no readable surface) decides no class by itself" \
+    "\`unknown:<reason>\`, a failed call or a missing \`required=\` line is \`QUERY-UNKNOWN … failed=checks:<reason>\`, **never \`green\`**" \
+    "no ordinary failing check (\`managed-failing\` alone does not count), no missing, failing or pending required gate, it is not CONFLICTING"; do
     case "${flat}" in
     *"${clause}"*) ;;
     *)
@@ -4618,17 +4616,7 @@ _required_gate_error() {
       return
       ;;
     esac
-  done <<'REQUIRED_GATE_CLAUSES'
-**(a) is `green` only when every REQUIRED gate ran at the head**
-For each deepened PR with no ordinary failing check, run `gh pr view <n> --repo devantler-tech/<repo> --json url,baseRefName,headRefOid | <repo-root>/.claude/scripts/required-gate-completeness.sh --input -`
-copy the value of its last line, `required=`, verbatim
-`complete` leaves (a) as the rollup read it; any other value replaces `green`, or joins a `managed-failing:` one with `+`
-A `missing:<gate>`, `failing:<gate>` or `pending:<gate>` PR is `NEEDS-FIX` naming the gate, **never `REVIEW-READY` or `MERGE-READY`**
-`pending:` is still on its way, so its fix is to wait
-`unverified:<gate>` (every readable gate passed, and this one has no readable surface) decides no class by itself
-`unknown:<reason>`, a failed call or a missing `required=` line is `QUERY-UNKNOWN … failed=checks:<reason>`, **never `green`**
-no ordinary failing check (`managed-failing` alone does not count), no missing, failing or pending required gate, it is not CONFLICTING
-REQUIRED_GATE_CLAUSES
+  done
 }
 _err=$(_required_gate_error "${surveyor_flat}")
 [ -z "${_err}" ] || fail "${_err} (monorepo#3506)"
