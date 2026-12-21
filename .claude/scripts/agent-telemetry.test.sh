@@ -2183,7 +2183,7 @@ EOF
   check "a drifted two-minute rule still derives slots from the runtime" "$OUT" \
     "local engineer slots scheduled/day: 72"
   # The table names both minutes: MATCH, and the slot count follows the schedule.
-  set_cadence_cell Codex 'Every hour at `:10` and `:40`'
+  set_cadence_cell Codex "Every hour at \`:10\` and \`:40\`"
   OUT=$(NOBASE --section drift)
   check "a two-minute schedule matches a two-minute table cell" "$OUT" \
     "codex engineer:  expected=*@10,40 actual=*@10,40 MATCH"
@@ -2197,13 +2197,13 @@ EOF
   check "minute order does not read as drift" "$OUT" \
     "codex engineer:  expected=*@10,40 actual=*@10,40 MATCH"
   # The accepted cell spellings: minutes joined by a comma, "and", or both.
-  for good_cell in 'Every hour at `:10`, `:40`' 'Every hour at `:40`, and `:10`' 'every hour at :10 and :40'; do
+  for good_cell in "Every hour at \`:10\`, \`:40\`" "Every hour at \`:40\`, and \`:10\`" 'every hour at :10 and :40'; do
     set_cadence_cell Codex "$good_cell"
     OUT=$(NOBASE --section drift)
     check "cell '$good_cell' reads as two start minutes" "$OUT" \
       "codex engineer:  expected=*@10,40 actual=*@10,40 MATCH"
   done
-  set_cadence_cell Codex 'Every hour at `:10` and `:40`'
+  set_cadence_cell Codex "Every hour at \`:10\` and \`:40\`"
   # The second start disappears from the runtime while the table still names it.
   set_codex_engineer_rule 'FREQ=HOURLY;INTERVAL=1;BYMINUTE=10'
   OUT=$(NOBASE --section drift)
@@ -2229,8 +2229,8 @@ EOF
   set_codex_engineer_rule 'FREQ=HOURLY;INTERVAL=1;BYMINUTE=10,40'
   # A cell is read only as a whole, so a fragment no token pattern covers (`:x`, a
   # trailing note) leaves it unreadable too, instead of being skipped unseen.
-  for bad_cell in 'Every hour at `:10` and `:400`' 'Every hour at `:10` and `10:40`' 'Every hour at `:10` and `:60`' \
-    'Every hour at `:10`, `:40`, and `:x`' 'Every hour at `:10` and `:40` or so' 'Every hour at `:10` `:40`'; do
+  for bad_cell in "Every hour at \`:10\` and \`:400\`" "Every hour at \`:10\` and \`10:40\`" "Every hour at \`:10\` and \`:60\`" \
+    "Every hour at \`:10\`, \`:40\`, and \`:x\`" "Every hour at \`:10\` and \`:40\` or so" "Every hour at \`:10\` \`:40\`"; do
     set_cadence_cell Codex "$bad_cell"
     OUT=$(NOBASE --section drift)
     check "cell '$bad_cell' is unreadable" "$OUT" \
@@ -2239,7 +2239,7 @@ EOF
     check "cell '$bad_cell' suppresses the slot count" "$OUT" \
       "local engineer slots scheduled/day: UNKNOWN"
   done
-  set_cadence_cell Codex 'Every hour at `:10`'
+  set_cadence_cell Codex "Every hour at \`:10\`"
   set_codex_engineer_rule 'RRULE:FREQ=HOURLY;INTERVAL=1;BYMINUTE=10;BYSECOND=0'
 
   # A schedule on listed hours may also start at several minutes of each. The cell
@@ -2286,7 +2286,7 @@ EOF
   OUT=$(NOBASE --section drift)
   check "a two-minute cron the table lacks is drift" "$OUT" \
     "DRIFT: claude engineer schedule expected=*@50 actual=*@20,50"
-  set_cadence_cell Claude 'Every hour at `:50` and `:20`'
+  set_cadence_cell Claude "Every hour at \`:50\` and \`:20\`"
   OUT=$(NOBASE --section drift)
   check "a two-minute cron matches a two-minute table cell" "$OUT" \
     "claude engineer: expected=*@20,50 actual=*@20,50 MATCH"
@@ -2298,7 +2298,7 @@ EOF
   jq '(.scheduledTasks[] | select(.id == "daily-ai-assistant") | .cronExpression) = "50 * * * *"' \
     "$FIX/claude-store/scheduled-tasks.json" >"$FIX/claude-store/scheduled-tasks.json.one"
   mv "$FIX/claude-store/scheduled-tasks.json.one" "$FIX/claude-store/scheduled-tasks.json"
-  set_cadence_cell Claude 'Every hour at `:50`'
+  set_cadence_cell Claude "Every hour at \`:50\`"
   OUT=$(NOBASE --section drift)
   check "a record off the one due minute stays uncounted" "$OUT" \
     "claude engineer dispatch refusals: 3 slot(s)"
@@ -2347,7 +2347,7 @@ EOF
     "DRIFT: claude engineer schedule expected=*@50 actual=*@20,50"
   check "a two-entry lane prints each entry's schedule" "$OUT" \
     "entries: daily-ai-assistant=*@50 $ENTRY2=*@20"
-  set_cadence_cell Claude 'Every hour at `:20` and `:50`'
+  set_cadence_cell Claude "Every hour at \`:20\` and \`:50\`"
   OUT=$(TWO --section drift)
   check "two entries match a two-minute table cell" "$OUT" \
     "claude engineer: expected=*@20,50 actual=*@20,50 MATCH"
@@ -2384,13 +2384,13 @@ EOF
   OUT=$(TWO_BASE --section drift)
   check "two entries that both dispatched after the baseline confirm persistence" "$OUT" \
     "claude engineer: expected=*@20,50 actual=*@20,50 MATCH persistence=CONFIRMED"
-  set_entry2 '(.scheduledTasks[] | select(.id == $id) | .lastRunAt) = "2025-01-01T00:00:00.000Z"'
+  set_entry2 "(.scheduledTasks[] | select(.id == \$id) | .lastRunAt) = \"2025-01-01T00:00:00.000Z\""
   OUT=$(TWO_BASE --section drift)
   check "an entry that has not dispatched since the baseline withholds persistence" "$OUT" \
     "claude engineer: expected=*@20,50 actual=*@20,50 MATCH persistence=UNKNOWN (change marker did not advance"
   nocheck "the first entry's dispatch never confirms the lane alone" "$OUT" \
     "claude engineer: expected=*@20,50 actual=*@20,50 MATCH persistence=CONFIRMED"
-  set_entry2 'del(.scheduledTasks[] | select(.id == $id) | .lastRunAt)'
+  set_entry2 "del(.scheduledTasks[] | select(.id == \$id) | .lastRunAt)"
   OUT=$(TWO_BASE --section drift)
   check "an entry without a dispatch marker withholds persistence" "$OUT" \
     "claude engineer: expected=*@20,50 actual=*@20,50 MATCH persistence=UNKNOWN (change marker missing)"
@@ -2398,7 +2398,7 @@ EOF
   # replacement. Its own pointer is then the one that must exist: the default
   # entry's pointer is not part of the lane and its absence is not a finding.
   set_entry2 .
-  set_cadence_cell Claude 'Every hour at `:20`'
+  set_cadence_cell Claude "Every hour at \`:20\`"
   mv "$FIX/claude-sched/daily-ai-assistant/SKILL.md" "$FIX/claude-sched/daily-ai-assistant/SKILL.md.hidden"
   OUT=$(CLAUDE_ENGINEER_ENTRIES="$ENTRY2" CLAUDE_LOADER_PATH="$FIX/claude-sched/daily-ai-assistant/SKILL.md" NOBASE --section drift)
   check "a lane naming one other entry reads that entry's pointer" "$OUT" \
@@ -2414,7 +2414,7 @@ EOF
   check "a lane naming one other entry reports that entry's missing pointer" "$OUT" \
     "UNKNOWN: claude engineer schedule pointer missing"
   mv "$FIX/claude-sched/$ENTRY2/SKILL.md.hidden" "$FIX/claude-sched/$ENTRY2/SKILL.md"
-  set_cadence_cell Claude 'Every hour at `:20` and `:50`'
+  set_cadence_cell Claude "Every hour at \`:20\` and \`:50\`"
   # NEGATIVE CONTROLS: a named entry that cannot be read leaves the lane unreadable.
   # It is never read as the remaining entry alone.
   unreadable_two() { # $1 = case label, $2 = the UNKNOWN text expected
@@ -2426,13 +2426,13 @@ EOF
     check "$1 suppresses the refusal count" "$OUT" \
       "claude engineer dispatch refusals: UNKNOWN (claude engineer schedule unmeasured)"
   }
-  set_entry2 '(.scheduledTasks[] | select(.id == $id) | .enabled) = false'
+  set_entry2 "(.scheduledTasks[] | select(.id == \$id) | .enabled) = false"
   # A switched-off entry is named as that (monorepo#4158), and is as unreadable as
   # any other: no schedule, no drift of the lane, no figures.
   unreadable_two "a disabled second entry" "entry $ENTRY2 is switched off in the scheduler store"
-  set_entry2 'del(.scheduledTasks[] | select(.id == $id))'
+  set_entry2 "del(.scheduledTasks[] | select(.id == \$id))"
   unreadable_two "a second entry absent from the store" "entry $ENTRY2 has no readable scheduler record"
-  set_entry2 '(.scheduledTasks[] | select(.id == $id) | .cronExpression) = "*/30 * * * *"'
+  set_entry2 "(.scheduledTasks[] | select(.id == \$id) | .cronExpression) = \"*/30 * * * *\""
   unreadable_two "a second entry with an unsupported cron" "entry $ENTRY2 has no readable scheduler record"
   set_entry2 .
   mv "$FIX/claude-sched/$ENTRY2/SKILL.md" "$FIX/claude-sched/$ENTRY2/SKILL.md.hidden"
@@ -2440,11 +2440,11 @@ EOF
   mv "$FIX/claude-sched/$ENTRY2/SKILL.md.hidden" "$FIX/claude-sched/$ENTRY2/SKILL.md"
   # Two entries of one lane starting in the same minute work one branch namespace at
   # once; the union would hide that as a single start.
-  set_entry2 '(.scheduledTasks[] | select(.id == $id) | .cronExpression) = "50 * * * *"'
+  set_entry2 "(.scheduledTasks[] | select(.id == \$id) | .cronExpression) = \"50 * * * *\""
   unreadable_two "a second entry on the first entry's minute" \
     "entries daily-ai-assistant and $ENTRY2 both start at minute 50"
   # hours x minutes is the compact form, so entries on different hours have no union.
-  set_entry2 '(.scheduledTasks[] | select(.id == $id) | .cronExpression) = "20 0,12 * * *"'
+  set_entry2 "(.scheduledTasks[] | select(.id == \$id) | .cronExpression) = \"20 0,12 * * *\""
   unreadable_two "a second entry on other hours" "entries cover different hours"
   set_entry2 .
   # The entry list itself is read only as a whole: ids of lowercase letters, digits
@@ -2514,7 +2514,7 @@ EOF
   # A replacement: the lane names only the new entry and the old one is disabled.
   jq '(.scheduledTasks[] | select(.id == "daily-ai-assistant") | .enabled) = false' \
     "$FIX/claude-store/scheduled-tasks.json" >"$FIX/claude-root/a/b/scheduled-tasks.json"
-  set_cadence_cell Claude 'Every hour at `:20`'
+  set_cadence_cell Claude "Every hour at \`:20\`"
   OUT=$(CLAUDE_ENGINEER_ENTRIES="$ENTRY2" DISCOVER --section drift)
   check "a store holding only the named replacement entry is discovered" "$OUT" \
     "claude engineer: expected=*@20 actual=*@20 MATCH"
@@ -2532,7 +2532,7 @@ EOF
     "claude engineer: expected="
   check "a one-entry lane whose entry is disabled suppresses the slot count" "$OUT" \
     "local engineer slots scheduled/day: UNKNOWN"
-  set_cadence_cell Claude 'Every hour at `:50`'
+  set_cadence_cell Claude "Every hour at \`:50\`"
   cp "$FIX/claude-store/scheduled-tasks.json.bak" "$FIX/claude-root/a/b/scheduled-tasks.json"
   OUT=$(DISCOVER --section drift)
   check "the default lane's store is still discovered" "$OUT" \
@@ -2541,7 +2541,7 @@ EOF
   check "a store lacking a named entry is not discovered" "$OUT" \
     "MISSING: authoritative Claude scheduled-tasks store"
   rm -r "$FIX/claude-root"
-  set_cadence_cell Claude 'Every hour at `:50`'
+  set_cadence_cell Claude "Every hour at \`:50\`"
   mv "$FIX/claude-store/scheduled-tasks.json.bak" "$FIX/claude-store/scheduled-tasks.json"
   rm -r "$FIX/claude-sched/$ENTRY2"
   OUT=$(NOBASE --section drift)
@@ -2578,7 +2578,7 @@ EOF
     "DRIFT: codex engineer schedule expected=*@10 actual=*@10,40"
   check "a two-automation lane prints each entry's schedule" "$OUT" \
     "entries: daily-ai-engineer=*@10 $CX2=*@40"
-  set_cadence_cell Codex 'Every hour at `:10` and `:40`'
+  set_cadence_cell Codex "Every hour at \`:10\` and \`:40\`"
   OUT=$(CX_TWO --section drift)
   check "two automations match a two-minute table cell" "$OUT" \
     "codex engineer:  expected=*@10,40 actual=*@10,40 MATCH"
@@ -2629,7 +2629,7 @@ EOF
     "UNKNOWN: codex engineer entry $CX2 is not ACTIVE in the scheduler store"
   # The same holds for a lane of one automation, and for the improver: no MATCH.
   codex_entry2 "$R40" "$R40"
-  set_cadence_cell Codex 'Every hour at `:10`'
+  set_cadence_cell Codex "Every hour at \`:10\`"
   sqlite3 "$CODEX_AUTOMATION_STORE" "UPDATE automations SET status = 'PAUSED' WHERE id = 'daily-ai-engineer';"
   OUT=$(NOBASE --section drift)
   check "a one-automation lane that is not ACTIVE has no readable record" "$OUT" \
@@ -2646,7 +2646,7 @@ EOF
   OUT=$(NOBASE --section drift)
   check "CONTROL: the same automations read MATCH again once ACTIVE" "$OUT" \
     "codex engineer:  expected=*@10 actual=*@10 MATCH"
-  set_cadence_cell Codex 'Every hour at `:10` and `:40`'
+  set_cadence_cell Codex "Every hour at \`:10\` and \`:40\`"
   codex_entry2 'RRULE:FREQ=HOURLY;INTERVAL=1' "$R40"
   unreadable_cx_two "a second automation with an incomplete rule" \
     "UNKNOWN: codex engineer entry $CX2 recurrence rule is incomplete or unsupported"
@@ -2690,7 +2690,7 @@ EOF
     "MISSING: $FIX/codex/automations/$CX2/automation.toml"
   rm -r "$FIX/codex/automations/$CX2"
   sqlite3 "$CODEX_AUTOMATION_STORE" "DELETE FROM automations WHERE id = '$CX2';"
-  set_cadence_cell Codex 'Every hour at `:10`'
+  set_cadence_cell Codex "Every hour at \`:10\`"
   OUT=$(NOBASE --section drift)
   check "the fixture is back on its one-automation lane" "$OUT" \
     "codex engineer:  expected=*@10 actual=*@10 MATCH"
@@ -2707,8 +2707,8 @@ EOF
     unset CLAUDE_ENGINEER_ENTRIES CODEX_ENGINEER_ENTRIES
     NOBASE "$@"
   ); }
-  set_cadence_cell Claude 'Every hour at `:20` and `:50`'
-  set_cadence_cell Codex 'Every hour at `:10` and `:40`'
+  set_cadence_cell Claude "Every hour at \`:20\` and \`:50\`"
+  set_cadence_cell Codex "Every hour at \`:10\` and \`:40\`"
   OUT=$(DEPLOYED --section drift)
   check "the deployed default names the Claude lane's second entry" "$OUT" \
     "UNKNOWN: claude engineer has an entry that is not created yet (no schedule pointer, no scheduler record): $NC2"
@@ -2946,8 +2946,8 @@ EOF
   check "a lost entry suppresses the slot figure" "$OUT" "local engineer slots scheduled/day: UNKNOWN"
   rm -r "$FIX/codex/automations/$NC2" "$FIX/claude-sched/$NC2"
   mv "$FIX/claude-store/scheduled-tasks.json.bak" "$FIX/claude-store/scheduled-tasks.json"
-  set_cadence_cell Claude 'Every hour at `:50`'
-  set_cadence_cell Codex 'Every hour at `:10`'
+  set_cadence_cell Claude "Every hour at \`:50\`"
+  set_cadence_cell Codex "Every hour at \`:10\`"
   OUT=$(NOBASE --section drift)
   check "the fixture is back on its one-entry lanes" "$OUT" \
     "claude engineer: expected=*@50 actual=*@50 MATCH"
@@ -4589,7 +4589,7 @@ EOF
   respell_is_linear() {
     ! grep -q 'gsub(' <<<"$1" && grep -qF 'split("/") | join("\\/")' <<<"$1"
   }
-  MASK_BODY=$(sed -n '/def blank_unambiguous/,/\. as \$raw/p' "$TARGET")
+  MASK_BODY=$(sed -n "/def blank_unambiguous/,/\\. as \\\$raw/p" "$TARGET")
   if [ -z "$MASK_BODY" ]; then
     bad "the escaped-solidus respelling is linear" "blank_unambiguous not found in $TARGET"
   elif ! respell_is_linear "$MASK_BODY"; then
@@ -7492,7 +7492,7 @@ EOF
   if [ "$SNAPNOW" -le "$SNAPLEFT" ]; then
     ok "no transcript snapshot directory is left on disk"
   else bad "no transcript snapshot directory is left on disk" "before=$SNAPLEFT after=$SNAPNOW"; fi
-  if grep -q 'cp "$f" "$SNAP/cur"' "$TARGET"; then
+  if grep -q "cp \"\$f\" \"\$SNAP/cur\"" "$TARGET"; then
     bad "the classifier does not copy raw transcripts to a temp dir" "found a raw transcript cp"
   else ok "the classifier does not copy raw transcripts to a temp dir"; fi
 
@@ -9904,7 +9904,7 @@ EOF
   # per-line (`jq -Rr`), so only the offending record is lost: 3 -> 2. Slurping is
   # what turns a single awkward block into a whole-transcript blackout, which is
   # also why the dispatch classifier reported "unreadable" rather than a low count.
-  shared_ablate 's/(def content_blocks:.*?)\n  \| objects;/$1;/s' \
+  shared_ablate "s/(def content_blocks:.*?)\\n  \\| objects;/\$1;/s" \
     "content_blocks objects guard is load-bearing in two sections" 0 2
   # Drop `strings` from block_text: the object-valued .text reaches join(), which
   # refuses to join an object, aborting the line in every walk that flattens text.
@@ -9977,7 +9977,7 @@ EOF
   # isolates the window bound rather than the validity guard beside it. Both
   # signature walks carry the predicate, so two changed lines is correct here and
   # is stated rather than assumed.
-  ablate 's/select(($ts | usable_ts) and $ts >= $since)/select(($ts | usable_ts) and true)/' \
+  ablate "s/select((\$ts | usable_ts) and \$ts >= \$since)/select((\$ts | usable_ts) and true)/" \
     "removing the timestamp filter lets an out-of-window record count" 2 1 2
 
 }
@@ -10069,7 +10069,7 @@ t_reliability_windowing() {
   # branch condition leaves the `U` branch and the emit shape untouched, so the
   # arm isolates the WINDOW BOUND rather than disabling the walk — an arm that
   # broke the whole walk would also produce a changed number while proving nothing.
-  rel_ablate 's/^          elif \$rts >= \$since then$/          elif true then/' \
+  rel_ablate "s/^          elif \\\$rts >= \\\$since then\$/          elif true then/" \
     "removing the reliability record-timestamp filter lets a weeks-old failure count" 2 1
 
   # FAIL-CLOSED: if the cutoff cannot be computed, the section must REFUSE to
@@ -10669,7 +10669,7 @@ t_redactor_units() {
   # runs on macOS as well as Linux, so the escape is required rather than
   # cosmetic. Pin the fragment the two spellings SHARE, so one count still covers
   # all nine sites without forcing a single spelling on both contexts.
-  SITES_NEW=$(grep -oF -- '[!-,.-`{-~ ]([!-,.-`{-~ ]|-[!-,.-`{-~ ])*)? *PRIVATE KEY( BLOCK)?' "$TARGET" | grep -c '' || true)
+  SITES_NEW=$(grep -oF -- "[!-,.-\`{-~ ]([!-,.-\`{-~ ]|-[!-,.-\`{-~ ])*)? *PRIVATE KEY( BLOCK)?" "$TARGET" | grep -c '' || true)
   # The INTERNAL-HYPHEN production is pinned SEPARATELY, because the fragment above
   # stops short of it. A site that widened the class but dropped the `|-CLASS`
   # alternative would still satisfy SITES_NEW while losing the one production RFC
@@ -10985,7 +10985,7 @@ t_redactor_units() {
   # earlier round of this fix had. The matrix must stop reading 2/8.
   TSABL=$(fixture_script_path timestamp-roundtrip) || exit 1
   cp "$TARGET" "$TSABL"
-  sed -i.bak 's/and \$r == (\$o | sub/and true; # ablated: (\$o | sub/' "$TSABL"
+  sed -i.bak "s/and \\\$r == (\\\$o | sub/and true; # ablated: (\\\$o | sub/" "$TSABL"
   rm -f "$TSABL.bak"
   TSABL_CHANGED=$(diff "$TARGET" "$TSABL" | grep -c '^<')
   if [ "$TSABL_CHANGED" -ne 1 ]; then
@@ -11216,8 +11216,8 @@ t_assertion_writer_status() {
   # known-bad line — and that it catches the reversed flag order (`-Eq`), which
   # is the spelling the first sweep of this fix missed.
   PIPEQ_CTL=$(printf '%s\n%s\n' \
-    "$(_pq 'if printf "%s" "$X"' 'qF needle; then :; fi')" \
-    "$(_pq 'if printf "%s" "$X"' 'Eq needle; then :; fi')" |
+    "$(_pq "if printf \"%s\" \"\$X\"" 'qF needle; then :; fi')" \
+    "$(_pq "if printf \"%s\" \"\$X\"" 'Eq needle; then :; fi')" |
     grep -cE "$PIPEQ_RE" || true)
   if [ "$PIPEQ_CTL" -eq 2 ]; then
     ok "structural guard control: detector fires on both -qF and -Eq spellings"
@@ -11231,8 +11231,8 @@ t_assertion_writer_status() {
   # `||` fallback into a grep that reads a FILE — there is no writer to kill, so
   # that shape is safe and flagging it would push someone to "fix" working code.
   PIPEQ_NEG=$(printf '%s\n%s\n' \
-    'if grep -qF -- needle <<<"$X"; then :; fi' \
-    'if cached "$1" || grep -qF -- "$1" "$keepfile"; then :; fi' |
+    "if grep -qF -- needle <<<\"\$X\"; then :; fi" \
+    "if cached \"\$1\" || grep -qF -- \"\$1\" \"\$keepfile\"; then :; fi" |
     grep -cE "$PIPEQ_RE" || true)
   if [ "$PIPEQ_NEG" -eq 0 ]; then
     ok "structural guard control: detector stays silent on the correct here-string form"
@@ -11402,7 +11402,7 @@ t_checkout_then_build() {
     mk_cmd q1 'gh pr checkout 8'
     mk_cmd q2 'CC=clang MAKEFLAGS=-j2 make check'
     mk_cmd q3 "printf 'Dry-run with (make -n deploy)'"
-    mk_cmd q4 'echo "run it; make sure" && echo "$(make version)"'
+    mk_cmd q4 "echo \"run it; make sure\" && echo \"\$(make version)\""
     mk_cmd q5 'npm ci'
   } | mk_run makequoted)
   if grep -qE '^ +1 npm ci$' <<<"$MK_OUT" &&
@@ -15029,8 +15029,8 @@ t_monorepo_fallback() {
     return
   }
   root=${copy%/.claude/scripts/agent-telemetry.sh}
-  sed -i.bak -E 's/^\|[[:blank:]]*\*\*kagent\*\* — `kagent\/\*`[[:blank:]]*\|[^|]*\|[^|]*\|$/| **kagent** — `kagent\/*` | 7 runs\/day | 3 runs\/day |/' "$root/AGENTS.md"
-  if grep -qF '| **kagent** — `kagent/*` | 7 runs/day | 3 runs/day |' "$root/AGENTS.md"; then
+  sed -i.bak -E "s/^\\|[[:blank:]]*\\*\\*kagent\\*\\* — \`kagent\\/\\*\`[[:blank:]]*\\|[^|]*\\|[^|]*\\|\$/| **kagent** — \`kagent\\/*\` | 7 runs\\/day | 3 runs\\/day |/" "$root/AGENTS.md"
+  if grep -qF "| **kagent** — \`kagent/*\` | 7 runs/day | 3 runs/day |" "$root/AGENTS.md"; then
     ok "monorepo fallback: the copy's cadence row is marked"
   else bad "monorepo fallback: the copy's cadence row is marked" "$(grep -F '**kagent**' "$root/AGENTS.md")"; fi
   mkdir -p "$FIX/fallback-home-empty" "$FIX/fallback-home/git-personal/monorepo"
