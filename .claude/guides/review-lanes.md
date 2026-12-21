@@ -489,14 +489,15 @@ result at the current head — self-promotion is forbidden before that. Request 
   with whitespace between `@cursor` and `review`, and `review` ending at a non-word character or end of line;
   `@cursor reviewer` does not count. Text before the command is conservatively counted, never emitted.
 
-  **Keep the receipt from a scheduled review request.** Pipe the successful `github-upstream`
-  comment POST response through `review-request-comment.sh --receipt-for devantler-tech/<repo>#<n>`
-  with pipefail and the same provider, head, actor and `--full` flags as the request. Include its
-  JSON receipt in that scheduled run's native report. The receipt binds the returned comment to the
-  PR and its full head. Keep the originating scheduled run with it because the comment's GitHub
-  identity is shared with interactive sessions. If the receipt is unknown, check the existing
-  current-head markers before considering another request. The receipt records the request and all
-  required review and merge gates still apply.
+  **Keep the receipt from a scheduled review request.** After choosing Codex through the provider
+  loop and checking for a request already in flight, use
+  `review-request-comment.sh --provider codex --head <sha> --post-scheduled devantler-tech/<repo>#<n> --lock-owner <kagent-run>`
+  from the scheduled kagent run. The command checks the open Botantler PR and its full head on
+  both sides of acquiring the review lock. It submits one comment to the approved route and emits
+  the verified GitHub response as a JSON receipt. Include it in the native run report so the
+  scheduled run stays bound to the returned comment. If creation is uncertain, check the existing
+  current-head markers before another request. For an already captured response, use
+  `--receipt-for` with the original request flags to verify it. All review and merge gates still apply.
 
   🔴 **Take the review-request lock immediately before posting, and stand down when it is held.**
   The marker re-read is not atomic with the post: an instance that read the comments seconds before a

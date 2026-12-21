@@ -8,6 +8,7 @@
 # test-inputs: .claude/scripts/disclosure-drift-sweep.test.sh .claude/scripts/go-helper-build.sh
 # test-inputs: .claude/scripts/maintainer-comment-candidates.sh
 # test-inputs: .claude/scripts/maintainer-comment-candidates.test.sh .github/workflows/ci.yaml
+# test-inputs: .claude/scripts/review-request-lock.sh
 # test-inputs: AGENTS.md
 # Hermetic test for review-request-comment.sh (monorepo#3319).
 #
@@ -174,6 +175,93 @@ expect_receipt_unknown 'wrong issue' "$(jq -c '.issue_url |= sub("/42$"; "/43")'
 expect_receipt_unknown 'wrong comment URL' "$(jq -c '.id += 1' <<<"${response}")"
 expect_receipt_unknown 'different head' "$(jq -c --arg head "${sha}" \
   '.body |= sub($head; "0000000000000000000000000000000000000000")' <<<"${response}")"
+
+expect_refusal 'scheduled posting requires Codex' \
+  --provider cr --head "${sha}" --post-scheduled 'devantler-tech/.github#42' --lock-owner kagent-fixture
+expect_refusal 'scheduled posting requires a kagent run lock owner' \
+  --provider codex --head "${sha}" --post-scheduled 'devantler-tech/.github#42' --lock-owner host-fixture
+expect_refusal 'scheduled posting and captured response are distinct modes' \
+  "${receipt_args[@]}" --post-scheduled 'devantler-tech/.github#42' --lock-owner kagent-fixture
+
+# The submitted receipt must come from exactly one attempt through the declared route. Stub the
+# transport and lock without changing the composer, validation, receipt parser or JSON payload.
+mkdir "${tmpdir}/scheduled" "${tmpdir}/bin"
+cp "${composer}" "${tmpdir}/scheduled/"
+printf '%s\n' "${response}" >"${tmpdir}/scheduled/response"
+printf '%s\n' "${request_body}" >"${tmpdir}/scheduled/body"
+printf '%s\n' "${sha}" >"${tmpdir}/scheduled/head"
+
+cat >"${tmpdir}/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "$*" == "api repos/devantler-tech/.github/pulls/42" ]]
+printf 'read\n' >>"${fixture}/trace"
+head=$(cat "${fixture}/head")
+actor='botantler-2[bot]'
+if [ "${scenario}" = 'untrusted' ]; then
+  actor='devantler'
+fi
+if [ "${scenario}" = 'moved' ] && grep -qx lock "${fixture}/trace"; then
+  head='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+fi
+jq -cn --arg head "${head}" --arg actor "${actor}" '{number:42, state:"open", user:{login:$actor},
+  head:{sha:$head, ref:"kagent/fixture", repo:{full_name:"devantler-tech/.github"}},
+  base:{repo:{full_name:"devantler-tech/.github"}}}'
+STUB
+
+cat >"${tmpdir}/scheduled/review-request-lock.sh" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+head=$(cat "${fixture}/head")
+[[ "$*" == "acquire --repo devantler-tech/.github --pr 42 --head ${head} --provider codex --owner kagent-fixture" ]]
+printf 'lock\n' >>"${fixture}/trace"
+state=ACQUIRED
+[ "${scenario}" != held ] || state=HELD
+printf '%s agent-review-lock/42/%s/1 owner=kagent-fixture provider=codex lane=kagent\n' "${state}" "${head}"
+STUB
+
+cat >"${tmpdir}/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "${!#}" == "http://github-upstream.kagent-credentials.svc.cluster.local:8082/repos/devantler-tech/.github/issues/42/comments" ]]
+[[ "$*" == *"Authorization: Bearer kagent-credential-injected"* ]]
+printf 'post\n' >>"${fixture}/trace"
+body=$(cat "${fixture}/body")
+jq -e --arg body "${body}" '. == {body:$body}' >/dev/null
+if [ "${scenario}" = 'uncertain' ]; then
+  exit 28
+fi
+cat "${fixture}/response"
+if [ "${scenario}" = 'old-response' ]; then
+  printf '\n200'
+else
+  printf '\n201'
+fi
+STUB
+chmod +x "${tmpdir}/bin/gh" "${tmpdir}/bin/curl" "${tmpdir}/scheduled/review-request-lock.sh"
+
+expect_scheduled() {
+  local scenario="$1" want="$2" trace="$3" rc=0
+  : >"${tmpdir}/scheduled/trace"
+  PATH="${tmpdir}/bin:${PATH}" fixture="${tmpdir}/scheduled" scenario="${scenario}" \
+    "${tmpdir}/scheduled/review-request-comment.sh" --provider codex --head "${sha}" \
+    --post-scheduled 'devantler-tech/.github#42' --lock-owner kagent-fixture \
+    >"${tmpdir}/out" 2>"${tmpdir}/err" || rc=$?
+  if [ "${rc}" -ne "${want}" ] || [ "$(cat "${tmpdir}/scheduled/trace")" != "${trace}" ]; then
+    bad "${scenario}: unexpected exit ${rc} or API calls"
+  elif [ "${want}" -eq 0 ]; then
+    [ "$(cat "${tmpdir}/out")" = "${receipt}" ] || bad "${scenario}: expected the verified receipt"
+  elif [ -s "${tmpdir}/out" ]; then
+    bad "${scenario}: printed a receipt without confirmed creation"
+  fi
+}
+
+expect_scheduled success 0 $'read\nlock\nread\npost'
+expect_scheduled untrusted 2 read
+expect_scheduled held 2 $'read\nlock'
+expect_scheduled moved 2 $'read\nlock\nread'
+expect_scheduled uncertain 2 $'read\nlock\nread\npost'
+expect_scheduled old-response 2 $'read\nlock\nread\npost'
 
 # --- 2. end-to-end through the real drift guard ------------------------------------------
 # Build a payload from composed bodies in posting order. jq --rawfile keeps every byte.
