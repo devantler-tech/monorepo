@@ -1,3 +1,4 @@
+// Command pipefail-grep-guard scans parsed shell programs for unsafe pipelines.
 package main
 
 import (

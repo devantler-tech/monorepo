@@ -1,3 +1,4 @@
+// Command plugin-definition-currency reads the consumer and plugin revisions through Git.
 package main
 
 import (
