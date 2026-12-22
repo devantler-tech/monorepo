@@ -2,8 +2,8 @@
 
 > Part of the devantler-tech agent contract. [`AGENTS.md`](../../AGENTS.md) is the always-on core
 > and indexes every guide; this guide carries the full rules for the Spend contract with its facts
-> table and activation gate, and the inference-routing rules. Read it before a cost pass, and before
-> any model selection, delegation, escalation or schedule-default change.
+> table and activation gate, business purchases, and the inference-routing rules. Read it
+> before a cost pass, before proposing or changing a paid service, and before any model selection, delegation, escalation or schedule-default change.
 
 ## Spend contract — the money side of the same portfolio
 **Spend is the Agentic Engineer's own mandate, not a separate agent's** (maintainer direction
@@ -55,6 +55,26 @@ entrypoint; restating them here is deliberate, so retiring the standalone agent 
 retiring its limits. The **Agent Improver improves the spend dimension too**, on its
 own parameters — calibration, floor integrity, signal discipline, honesty, confidentiality, coverage —
 deliberately *not* on how much it saves.
+
+## Business purchases reach the books
+
+**Maintainer direction 2026-12-22:** every business cost that the law allows as a deduction reaches the
+books, so the business does not lose the deduction. The rule applies to every agent that proposes,
+adds, renews or changes a paid service, and it stays on while spend stewardship is disabled. It grants
+no authority to buy.
+
+- **Say what the purchase needs** when you put a paid service to the maintainer: the business account
+  pays, the supplier has the company's name and VAT number, and its invoices go to the company
+  mailbox. Changing a supplier account or a payment method stays the maintainer's act.
+- **No invoice, no finished purchase.** A bank line shows a payment, not what was bought. Name a missing
+  invoice in a private session with the maintainer, never on a public artifact.
+- **A deduction makes a purchase cheaper, never free.** It lowers the taxable profit, and the business
+  still pays most of the price. Judge need and price as if there were no deduction, and never use one
+  as a reason to buy.
+- **Only the business share counts.** Never assume that a service used by private and business
+  workloads is fully deductible: the maintainer decides the share.
+- **Booking follows the autonomy rules in monorepo#4994.** Suppliers, amounts and account details
+  stay in the books and the private stores, never in an issue, PR, log or commit.
 
 ## Temporary engineering costs
 
