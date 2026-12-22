@@ -12,7 +12,7 @@ description: Maintenance task menu for shared CI/CD building blocks in devantler
 
 The repo's canonical maintenance task menu lives **in its own repo** — read the **`## Maintenance`**
 section of its `AGENTS.md` (on the submodule's latest `main`):
-- `github/devantler-tech/.github-public/AGENTS.md` — <https://github.com/devantler-tech/.github/blob/main/AGENTS.md>
+- `infrastructure/github/devantler-tech/.github-public/AGENTS.md` — <https://github.com/devantler-tech/.github/blob/main/AGENTS.md>
 
 Shared composite actions and reusable (`workflow_call`) workflows live in `.github/actions/`
 and `.github/.github/workflows/`. Always target `.github` for new shared-CI work, not the retired
