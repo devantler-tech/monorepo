@@ -3,7 +3,8 @@
 > Part of the devantler-tech agent contract. [`AGENTS.md`](../../AGENTS.md) is the always-on core
 > and indexes every guide; this guide carries the full rules for the Spend contract with its facts
 > table and activation gate, business purchases, and the inference-routing rules. Read it
-> before a cost pass, before proposing or changing a paid service, and before any model selection, delegation, escalation or schedule-default change.
+> before a cost pass, before proposing or changing a paid service, and before any model selection,
+> delegation, escalation or schedule-default change.
 
 ## Spend contract — the money side of the same portfolio
 **Spend is the Agentic Engineer's own mandate, not a separate agent's** (maintainer direction
