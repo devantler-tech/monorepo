@@ -670,8 +670,8 @@ outwt15="${tmp}/outside15-wt"
 unreadwt15="${tmp}/unreadable15-wt"
 wt15 "$branch15" && wt15 "$outside15" && wt15 "$clean15" && wt15 "$unread15" || exit 2
 case "$(git -C "$branch15/repo/sub" rev-parse --path-format=absolute --git-common-dir)" in
-  "${repo15}/.git/worktrees/"*/modules/sub) ;;
-  *) fail '15: the fixture submodule does not keep its repository in the registration folder' ;;
+"${repo15}/.git/worktrees/"*/modules/sub) ;;
+*) fail '15: the fixture submodule does not keep its repository in the registration folder' ;;
 esac
 git -C "$branch15/repo/sub" switch -q -c local-work && git -C "$branch15/repo/sub" commit -q --allow-empty -m 'local only' &&
   git -C "$branch15/repo/sub" switch -q --detach HEAD~1 || exit 2

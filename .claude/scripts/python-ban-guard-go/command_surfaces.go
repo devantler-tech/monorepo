@@ -1,3 +1,4 @@
+// Command python-ban-guard examines command invocations across supported inputs.
 package main
 
 import "strings"
