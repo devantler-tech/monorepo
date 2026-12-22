@@ -23,7 +23,7 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 SUT="$SCRIPT_DIR/worktree-inventory-merged-check.sh"
 INVENTORY="$SCRIPT_DIR/worktree-submodule-inventory.sh"
 
-# shellcheck source=worktree-inventory-test-lib.shlib
+# shellcheck source-path=SCRIPTDIR source=worktree-inventory-test-lib.shlib
 . "$SCRIPT_DIR/worktree-inventory-test-lib.shlib" || exit 1
 
 TMP=$(mktemp -d)
@@ -93,8 +93,10 @@ entry() { # worktree class [unpushed] [local_only] [path]
 }
 # seal <file> -> appends the closing line the inventory would print for those rows.
 seal() {
-  awk -F'\t' '$1 == "ENTRY" { e++; if ($4 == "unpushed") u++; if ($4 == "local-only") l++ }
-    END { printf "CHECKED\tworktrees=1\tentries=%d\tunpushed=%d\tlocal_only=%d\tbelow_min_idle=0\tunreadable=0\n", e, u, l }' "$1" >>"$1"
+  local footer
+  footer=$(awk -F'\t' '$1 == "ENTRY" { e++; if ($4 == "unpushed") u++; if ($4 == "local-only") l++ }
+    END { printf "CHECKED\tworktrees=1\tentries=%d\tunpushed=%d\tlocal_only=%d\tbelow_min_idle=0\tunreadable=0\n", e, u, l }' "$1") || return
+  printf '%s\n' "$footer" >>"$1"
 }
 
 run() { # stdin -> OUT, RC
@@ -1101,9 +1103,11 @@ f_run "$TMP/files.all"
 check 'without a reference no file is compared and no commit looked up' eval "! grep -qE \"FILE-CHECK|files_|^MERGE-CHECK\" <<<\"\$OUT\" && [ ! -s \"\$CALLS\" ] && [ \"\$RC\" = 0 ]"
 
 f_one() { # worktree -> an inventory holding that entry alone, with its TIP rows
+  local footer
   grep "^[A-Z]*	$1	" "$TMP/files.all" >"$TMP/files.one"
-  awk -F'\t' '$1 == "ENTRY" { e++; if ($4 == "unpushed") u++; if ($4 == "local-only") l++ } $1 == "TIP" { t++ }
-    END { printf "CHECKED\tworktrees=1\tentries=%d\tunpushed=%d\tlocal_only=%d\tbelow_min_idle=0\tunreadable=0\ttips=%d\n", e, u, l, t }' "$TMP/files.one" >>"$TMP/files.one"
+  footer=$(awk -F'\t' '$1 == "ENTRY" { e++; if ($4 == "unpushed") u++; if ($4 == "local-only") l++ } $1 == "TIP" { t++ }
+    END { printf "CHECKED\tworktrees=1\tentries=%d\tunpushed=%d\tlocal_only=%d\tbelow_min_idle=0\tunreadable=0\ttips=%d\n", e, u, l, t }' "$TMP/files.one") || return
+  printf '%s\n' "$footer" >>"$TMP/files.one"
 }
 f_one f-copy
 f_run "$TMP/files.one" "$TMP/ref-empty"
