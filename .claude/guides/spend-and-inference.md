@@ -59,23 +59,22 @@ deliberately *not* on how much it saves.
 
 ## Business purchases reach the books
 
-**Maintainer direction 2026-12-22:** every business cost that the law allows as a deduction reaches the
-books, so the business does not lose the deduction. The rule applies to every agent that proposes,
-adds, renews or changes a paid service, and it stays on while spend stewardship is disabled. It grants
-no authority to buy.
+**Maintainer direction 2026-12-22:** the Bookkeeper integration (`devantler-tech/bookkeeper`) is
+responsible for getting every business payment registered correctly in Numina. Unless the
+maintainer asks for it, no other agent registers payments, collects invoices or chases them.
 
-- **Say what the purchase needs** when you put a paid service to the maintainer: the business account
-  pays, the supplier has the company's name and VAT number, and its invoices go to the company
-  mailbox. Changing a supplier account or a payment method stays the maintainer's act.
-- **No invoice, no finished purchase.** A bank line shows a payment, not what was bought. Name a missing
-  invoice in a private session with the maintainer, never on a public artifact.
-- **A deduction makes a purchase cheaper, never free.** It lowers the taxable profit, and the business
-  still pays most of the price. Judge need and price as if there were no deduction, and never use one
-  as a reason to buy.
-- **Only the business share counts.** Never assume that a service used by private and business
-  workloads is fully deductible: the maintainer decides the share.
-- **Booking follows the autonomy rules in monorepo#4994.** Suppliers, amounts and account details
-  stay in the books and the private stores, never in an issue, PR, log or commit.
+What agents do is notice when the integration falls short:
+
+- **Report a fault or a gap** you come across, such as a failed run, a kind of invoice it misses or a
+  payment type it cannot handle yet. Search `devantler-tech/bookkeeper` for an existing issue first,
+  then file one there. Fix it in the integration, never by hand in the books.
+- **Keep the report public-safe.** Describe the kind of problem. Supplier invoices, amounts and account
+  details stay in the books and the private stores.
+- **Keep the integration's inputs intact.** It reads invoices from the company mailbox, so a purchase
+  put to the maintainer says that the invoice must be issued to the company and sent there.
+
+This gives no authority to buy, to book or to change a supplier account. A tax deduction makes a
+purchase cheaper, never free, so it is never a reason to buy.
 
 ## Temporary engineering costs
 
