@@ -329,7 +329,7 @@ Guides govern their topics; summaries must agree, and rule changes update both i
 
 - [definition-and-plugin](.claude/guides/definition-and-plugin.md) — acting on a plugin role, or changing a definition.
 - [definition-surfaces](.claude/guides/definition-surfaces.md) — editing a definition, schedule or permission.
-- [spend-and-inference](.claude/guides/spend-and-inference.md) — a cost pass, purchase or routing change.
+- [spend-and-inference](.claude/guides/spend-and-inference.md) — costs, purchases, or routing.
 - [maintainer-channels](.claude/guides/maintainer-channels.md) — escalating, or authoring anything.
 - [work-selection](.claude/guides/work-selection.md) — choosing or skipping work.
 - [claim-protocol](.claude/guides/claim-protocol.md) — claiming or abandoning an issue.
