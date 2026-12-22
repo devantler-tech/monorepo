@@ -21,7 +21,7 @@
 #
 # OUTPUT
 #   One `GATE <kind> <name> <state>` line per required gate, where <kind> is check | workflow |
-#   code_quality and <state> is PASS | PENDING | FAILED | MISSING | UNVERIFIED.
+#   code_scanning | code_quality and <state> is PASS | PENDING | FAILED | MISSING | UNVERIFIED.
 #   A required check with no run is PENDING while a workflow run or an Actions job at the head is
 #   unfinished, and MISSING once all have finished: a job publishes its check-run only when it
 #   starts (monorepo#3506). Another app's unfinished check-run does not delay MISSING, and an
@@ -32,6 +32,9 @@
 #   requires both a check-run and a commit status that share a required name, so the gate is PASS
 #   only when both passed, FAILED when either failed, and PENDING when either is unfinished and
 #   neither failed. A name only one source reports keeps that source's verdict (monorepo#3971).
+#   A `code_scanning` rule needs a check-run named after its tool from GitHub Advanced Security. It is
+#   PENDING while a run at the head is unfinished. MISSING means GitHub never started the scan, which
+#   leaves a pull request blocked with every check green (agent-plugins#841, platform#8241).
 #   An active `code_quality` rule is always UNVERIFIED: no readable surface reports its analysis
 #   for a head. Its line is `GATE code_quality setup=<state|unreadable> UNVERIFIED`, and the setup
 #   state is the lead when a merge is refused.
@@ -217,6 +220,9 @@ required="$(jq -n -c \
         | {kind: "check", name: .context, app: (.integration_id // null)}),
       ($b[0].protection.required_status_checks | select(. != null and .enforcement_level != "off") | .checks // [] | .[]
         | {kind: "check", name: .context, app: (.app_id // null)}),
+      # GitHub Advanced Security (app 57789) publishes one check-run named after each scanning tool.
+      ($rules[] | select(.type == "code_scanning") | .parameters.code_scanning_tools[]
+        | {kind: "code_scanning", name: .tool, app: 57789}),
       ($rules[] | select(.type == "workflows") | .parameters.workflows[]
         | {kind: "workflow", name: .path, app: null}),
       ($rules[] | select(.type == "code_quality") | {kind: "code_quality", name: "code_quality", app: null})
@@ -257,7 +263,7 @@ gates="$(jq -n -r \
      or any($runs[]; .status != "completed" and (.app.slug // "") == "github-actions")) as $unfinished
   | $req[]
   | . as $g
-  | (if $g.kind == "check" then
+  | (if $g.kind == "check" or $g.kind == "code_scanning" then
        ([$runs[] | select(.name == $g.name and ($g.app == null or .app.id == $g.app))]
           | max_by(.id)
           | if . == null then "MISSING"
@@ -282,6 +288,7 @@ gates="$(jq -n -r \
        # Actions run delay a gate bound to another app, which no Actions job can publish.
        | if $seen == "MISSING" and $unfinished and ($g.app == null or $g.app == actions_app)
          then "PENDING" else $seen end
+       | if . == "MISSING" and $unfinished and $g.kind == "code_scanning" then "PENDING" else . end
      elif $g.kind == "workflow" then
        # A required workflow runs under /actions/required_workflows/; an ordinary workflow at the same
        # path, including one the PR itself adds, never satisfies it.

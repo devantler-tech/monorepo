@@ -121,6 +121,24 @@ fixture code-quality-not-json "[{\"type\":\"code_quality\",\"parameters\":{\"sev
   '{"total_count":0,"check_runs":[]}' '[]' '{"total_count":0,"workflow_runs":[]}' '<html>oops</html>'
 fixture code-quality-not-object "[{\"type\":\"code_quality\",\"parameters\":{\"severity\":\"all\"}}]" "${branch_off}" \
   '{"total_count":0,"check_runs":[]}' '[]' '{"total_count":0,"workflow_runs":[]}' '["configured"]'
+# agent-plugins#841, platform#8241: GitHub never started its CodeQL scan for a new pull request, so
+# every check passed and nothing named the blocker.
+rules_scan='[{"type":"code_scanning","parameters":{"code_scanning_tools":[{"tool":"CodeQL","alerts_threshold":"all","security_alerts_threshold":"all"}]}}]'
+scan_check() { # scan_check <status> <conclusion JSON> [app id]
+  printf '{"id":20,"name":"CodeQL","status":"%s","conclusion":%s,"app":{"id":%s}}' "$1" "$2" "${3:-57789}"
+}
+no_runs='{"total_count":0,"workflow_runs":[]}'
+fixture scan-passed "${rules_scan}" "${branch_off}" \
+  "{\"total_count\":1,\"check_runs\":[$(scan_check completed '"neutral"')]}" '[]' "${no_runs}"
+fixture scan-failed "${rules_scan}" "${branch_off}" \
+  "{\"total_count\":1,\"check_runs\":[$(scan_check completed '"failure"')]}" '[]' "${no_runs}"
+fixture scan-never-started "${rules_scan}" "${branch_off}" \
+  "{\"total_count\":1,\"check_runs\":[${build_ok}]}" '[]' "{\"total_count\":1,\"workflow_runs\":[${scan_ok}]}"
+fixture scan-running "${rules_scan}" "${branch_off}" '{"total_count":0,"check_runs":[]}' '[]' \
+  '{"total_count":1,"workflow_runs":[{"id":400,"path":"dynamic/github-code-scanning/codeql","status":"in_progress","conclusion":null,"created_at":"2026-12-22T10:00:00Z"}]}'
+# A job that merely shares the tool name is not the scan result.
+fixture scan-name-shadow "${rules_scan}" "${branch_off}" \
+  "{\"total_count\":1,\"check_runs\":[$(scan_check completed '"success"' 15368)]}" '[]' "${no_runs}"
 # A second page was never fetched: the required check may sit on it.
 fixture truncated "${rules_check_and_workflow}" "${branch_off}" \
   '{"total_count":150,"check_runs":[]}' '[]' \
@@ -324,6 +342,14 @@ expect "classic branch protection contributes required checks" "${tool}" classic
 expect "a code_quality rule is UNVERIFIED and names its setup" "${tool}" code-quality 2 \
   "GATE code_quality setup=not-configured UNVERIFIED"
 expect "an unreadable code_quality setup is named" "${tool}" code-quality-unreadable 2 "setup=unreadable"
+expect "a required code scan that passed is complete" "${tool}" scan-passed 0 "GATE code_scanning CodeQL PASS"
+expect "a required code scan that failed is FAILED" "${tool}" scan-failed 1 "GATE code_scanning CodeQL FAILED"
+expect "a required code scan that never started is MISSING" "${tool}" scan-never-started 1 \
+  "GATE code_scanning CodeQL MISSING"
+expect "a required code scan is PENDING while its run is unfinished" "${tool}" scan-running 1 \
+  "GATE code_scanning CodeQL PENDING"
+expect "a job named like the scan does not satisfy it" "${tool}" scan-name-shadow 1 \
+  "GATE code_scanning CodeQL MISSING"
 expect "a truncated check list is UNKNOWN, never MISSING" "${tool}" truncated 2 \
   "UNKNOWN truncated check_runs fetched=0 total=150"
 expect "a failed read is UNKNOWN on stdout" "${tool}" read-failed 2 "UNKNOWN read-failed check-runs"
@@ -653,6 +679,8 @@ if cmp -s "${aborting}" "${aborting_no_backstop}"; then
   echo "FAIL ablation aborting-no-backstop did not change the tool" >&2
   failures=$((failures + 1))
 fi
+no_scan_rule="$(ablate no-scan-rule 's/select\(\.type == "code_scanning"\)/select(false)/')"
+any_scan_app="$(ablate any-scan-app 's/, app: 57789\}/, app: null}/')"
 no_required_url="$(ablate no-required-url 's/ and \(\.workflow_url \/\/ "" \| contains\("\/actions\/required_workflows\/"\)\)//')"
 no_value_guard="$(ablate no-value-guard 's/\[ "\$#" -ge 2 \] \|\| usage(?:; |(?=\n))//g')"
 # monorepo#4434: judging the list alone, and keeping a run read by its id from any commit.
@@ -674,6 +702,8 @@ expect_ablation_fails() { # <label> <ablated tool> <fixture> <rc the real tool g
 expect_ablation_fails "without the truncation guard a partial list is judged" "${no_trunc}" truncated 2
 expect_ablation_fails "without MISSING an absent check reads green" "${no_missing}" missing-check 1
 expect_ablation_fails "without the UNVERIFIED guard code_quality reads complete" "${no_unverified}" code-quality 2
+expect_ablation_fails "without the code_scanning rule a scan that never started reads complete" "${no_scan_rule}" scan-never-started 1
+expect_ablation_fails "without the app test a job named like the scan satisfies it" "${any_scan_app}" scan-name-shadow 1
 expect_ablation_fails "without the required-run filter a local run shadows a failure" "${no_required_url}" local-shadow 1
 # Both arms exit 1, so these compare the gate line rather than the status. The ablated tool must
 # print the OTHER state for that gate: an ablation that merely crashed prints neither line.
