@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # test-inputs: .claude/scripts/run-affected-tests.sh .claude/scripts/run-affected-tests.test.sh
 # test-inputs: .claude/scripts/submodule-init.sh .github/workflows/ci.yaml .gitmodules
-# test-inputs: applications/business-site docs/** github/devantler-tech/.github-public
-# test-inputs: github/devantler-tech/.github-public/.github/workflows/**
-# test-inputs: github/devantler-tech/.github-public/actions/**
+# test-inputs: applications/business-site docs/** infrastructure/github/devantler-tech/.github-public
+# test-inputs: infrastructure/github/devantler-tech/.github-public/.github/workflows/**
+# test-inputs: infrastructure/github/devantler-tech/.github-public/actions/**
 # Exercise portfolio aggregation selection without a monorepo application build.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -63,7 +63,7 @@ cp "$root/.claude/scripts/business-site-ci.test.sh" "$tmp/.claude/scripts/"
 git -C "$tmp" init -q
 git -C "$tmp" add .github/workflows/ci.yaml .claude/scripts
 git -C "$tmp" -c user.name=Fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit -qm baseline
-for path in .gitmodules docs/AGENTS.md docs/adr/0008-example.md docs/src/restored.astro docs/package.json github/devantler-tech/.github-public github/devantler-tech/.github-public/actions/new/action.yaml github/devantler-tech/.github-public/.github/workflows/new.yml; do
+for path in .gitmodules docs/AGENTS.md docs/adr/0008-example.md docs/src/restored.astro docs/package.json infrastructure/github/devantler-tech/.github-public infrastructure/github/devantler-tech/.github-public/actions/new/action.yaml infrastructure/github/devantler-tech/.github-public/.github/workflows/new.yml; do
   mkdir -p "$(dirname "$tmp/$path")"
   printf 'changed\n' >"$tmp/$path"
   selected="$(bash "$root/.claude/scripts/run-affected-tests.sh" --root "$tmp" --base HEAD --list)"
@@ -139,7 +139,7 @@ verify_runner_tools "$tmp/explicit-false.json" || {
 
 jq -e '.catalogue.steps | map(select(.with.repository == "devantler-tech/.github")) | .[0]' \
   "$tmp/jobs.json" >"$tmp/checkout.json"
-jq -e '.with.path == "github/devantler-tech/.github-public" and .with["persist-credentials"] == false and
+jq -e '.with.path == "infrastructure/github/devantler-tech/.github-public" and .with["persist-credentials"] == false and
   (.with.ref | test("^\\$\\{\\{ steps\\.[a-z-]+\\.outputs\\.revision \\}\\}$"))' \
   "$tmp/checkout.json" >/dev/null || {
   echo 'FAIL: CI must bind the current automation owner to its immutable resolver' >&2
@@ -147,17 +147,17 @@ jq -e '.with.path == "github/devantler-tech/.github-public" and .with["persist-c
 }
 resolver_id="$(jq -er '.with.ref | capture("steps\\.(?<id>[a-z-]+)\\.outputs").id' "$tmp/checkout.json")"
 resolver="$(jq -er --arg id "$resolver_id" '.catalogue.steps | map(select(.id == $id)) | .[0].run | select(type == "string" and length > 0)' "$tmp/jobs.json")"
-expected="$(git -C "$root" --no-replace-objects rev-parse HEAD:github/devantler-tech/.github-public)"
+expected="$(git -C "$root" --no-replace-objects rev-parse HEAD:infrastructure/github/devantler-tech/.github-public)"
 [[ "$expected" =~ ^[0-9a-f]{40}$ ]] || {
   echo 'FAIL: expected source revision is not immutable' >&2
   exit 1
 }
 # A blob also has a 40-character object ID, but is not a source gitlink.
 invalid="$tmp/ordinary-file"
-mkdir -p "$invalid/github/devantler-tech"
-printf 'not a submodule\n' >"$invalid/github/devantler-tech/.github-public"
+mkdir -p "$invalid/infrastructure/github/devantler-tech"
+printf 'not a submodule\n' >"$invalid/infrastructure/github/devantler-tech/.github-public"
 git init -q "$invalid"
-git -C "$invalid" add github/devantler-tech/.github-public
+git -C "$invalid" add infrastructure/github/devantler-tech/.github-public
 git -C "$invalid" -c user.name=Fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit -qm 'ordinary file'
 # macOS system Bash 3.2 can ignore errexit for a failed compound [[ ... && ... ]].
 # Execute the actual resolver with both shells even when PATH selects a newer Bash.

@@ -1,13 +1,13 @@
 [submodule "github/devantler-tech/.github-public"]
-	path = github/devantler-tech/.github-public
+	path = infrastructure/github/devantler-tech/.github-public
 	url = git@github.com:devantler-tech/.github.git
 	branch = main
 [submodule "github/personal/.github-public"]
-	path = github/personal/.github-public
+	path = infrastructure/github/personal/.github-public
 	url = git@github.com:devantler/.github.git
 	branch = main
 [submodule "github/personal/profile"]
-	path = github/personal/profile
+	path = infrastructure/github/personal/profile
 	url = git@github.com:devantler/devantler.git
 	branch = main
 [submodule "platform"]
