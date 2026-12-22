@@ -25,7 +25,7 @@ Populate a submodule with `.claude/scripts/submodule-init.sh <path>` — never a
 | Platform (GitOps)      | `devantler-tech/platform`                           | `platform`                             | `AGENTS.md`  |
 | AWS tenant             | `devantler-tech/aws`                                | `infrastructure/aws`                   | `AGENTS.md`  |
 | Portfolio aggregator   | `devantler-tech/monorepo`                           | repo root                              | this file    |
-| Shared CI and defaults | `devantler-tech/.github`                            | `github/devantler-tech/.github-public` | `AGENTS.md`  |
+| Shared CI and defaults | `devantler-tech/.github`             | `infrastructure/github/devantler-tech/.github-public` | `AGENTS.md`  |
 | Application template   | `devantler-tech/application-template`               | `templates/platform-tenant-template`   | `AGENTS.md`  |
 | Platform template      | `devantler-tech/platform-template`                  | `templates/platform-template`          | `AGENTS.md`  |
 | Homebrew tap           | `devantler-tech/homebrew-tap`                       | `homebrew-tap`                         | `AGENTS.md`  |

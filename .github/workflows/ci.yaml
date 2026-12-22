@@ -103,9 +103,9 @@ jobs:
               - '.claude/scripts/business-site-ci.test.sh'
               - '.claude/scripts/submodule-init.sh'
               - '.gitmodules'
-              - 'github/devantler-tech/.github-public'
-              - 'github/devantler-tech/.github-public/actions/**'
-              - 'github/devantler-tech/.github-public/.github/workflows/**'
+              - 'infrastructure/github/devantler-tech/.github-public'
+              - 'infrastructure/github/devantler-tech/.github-public/actions/**'
+              - 'infrastructure/github/devantler-tech/.github-public/.github/workflows/**'
               # Self-gate on the workflow too, so a change that breaks this
               # job's own wiring still runs the guards it gates.
               - '.github/workflows/ci.yaml'
@@ -143,7 +143,6 @@ jobs:
               - 'infrastructure/**'
               - 'libraries/**'
               - 'templates/**'
-              - 'github/**'
               - 'platform'
               - 'homebrew-tap'
               # Self-gate on the workflow too, so a change that breaks this
@@ -469,9 +468,9 @@ jobs:
       - name: Resolve current automation gitlink
         id: automation-pin
         run: |
-          read -r mode kind revision owner <<< "$(git --no-replace-objects ls-tree HEAD -- github/devantler-tech/.github-public)"
+          read -r mode kind revision owner <<< "$(git --no-replace-objects ls-tree HEAD -- infrastructure/github/devantler-tech/.github-public)"
           # Bash 3.2 does not reliably apply errexit to a compound [[ ... && ... ]].
-          if [[ "$mode" != 160000 || "$kind" != commit || ! "$revision" =~ ^[0-9a-f]{40}$ || "$owner" != github/devantler-tech/.github-public ]]; then
+          if [[ "$mode" != 160000 || "$kind" != commit || ! "$revision" =~ ^[0-9a-f]{40}$ || "$owner" != infrastructure/github/devantler-tech/.github-public ]]; then
             printf 'ERROR: committed automation source is not the expected gitlink\n' >&2
             exit 1
           fi
@@ -481,7 +480,7 @@ jobs:
         with:
           repository: devantler-tech/.github
           ref: ${{ steps.automation-pin.outputs.revision }}
-          path: github/devantler-tech/.github-public
+          path: infrastructure/github/devantler-tech/.github-public
           persist-credentials: false
       - name: Check Active Projects lists for drift
         env:
@@ -690,7 +689,7 @@ jobs:
           # deliberately not rebuilt as devantler-tech/<last path segment>: a
           # repository whose GitHub name differs from its directory would get the
           # wrong remote silently, and .gitmodules already contains such a case
-          # (github/personal/profile is devantler/devantler). An explicit mapping
+          # (infrastructure/github/personal/profile is devantler/devantler). An explicit mapping
           # is the only form that is both trusted and exact.
           repository_origin='https://github.com'
           for entry in platform:devantler-tech/platform \
@@ -1250,7 +1249,7 @@ jobs:
       actions: read
     steps:
       - name: Inspect workflow startup metadata
-        uses: devantler-tech/.github/actions/aggregate-job-checks@c1b899d8d7169adb849e3765f2722b7f19fec533 # v26.21.23
+        uses: devantler-tech/.github/actions/aggregate-job-checks@47c9bf483206f4861aab3a4c94cc36e542cd9dac # v26.21.27
         with:
           check-name: Workflow startup snapshot
           check-workflow-startup: "true"
@@ -1341,7 +1340,7 @@ jobs:
     permissions: {}
     steps:
       - name: Check job results
-        uses: devantler-tech/.github/actions/aggregate-job-checks@c1b899d8d7169adb849e3765f2722b7f19fec533 # v26.21.23
+        uses: devantler-tech/.github/actions/aggregate-job-checks@47c9bf483206f4861aab3a4c94cc36e542cd9dac # v26.21.27
         with:
           job-results: >-
             ${{ needs.affected-plan.result }}

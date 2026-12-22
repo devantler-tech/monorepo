@@ -20,7 +20,7 @@ updates:
     directory: "/"
     # Opt in to the org-level "Git Source" registry (https://github.com, a classic
     # PAT) so Dependabot can reach every submodule this repo tracks — including the
-    # ones outside devantler-tech, since github/personal/* point at the maintainer's
+    # ones outside devantler-tech, since infrastructure/github/personal/* point at the maintainer's
     # own account. Without access the whole "submodules in /." job fails with
     # git_dependencies_not_reachable. The credential lives in the org's Dependabot
     # private-registries UI (not a repo secret); .gitmodules keeps its SSH URLs, so
