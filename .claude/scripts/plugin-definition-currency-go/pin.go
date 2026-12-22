@@ -1,3 +1,4 @@
+// Command plugin-definition-currency resolves the plugin revision pinned by the consumer.
 package main
 
 import (
@@ -256,10 +257,10 @@ func (c *check) resolvePin() error {
 			c.worktreePin = pin
 		}
 	}
-	switch {
-	case c.worktreePin == "":
+	switch c.worktreePin {
+	case "":
 		c.worktreeLine = "no gitlink readable at HEAD — only the adopted pin was compared"
-	case c.worktreePin == o.gitlink:
+	case o.gitlink:
 		if o.adoptedRefSet {
 			c.worktreeLine = c.worktreePin + " at HEAD " + c.worktreeHead + " — the caller-named pin"
 		} else {
@@ -273,10 +274,10 @@ func (c *check) resolvePin() error {
 				forkPin = pin
 			}
 		}
-		switch {
-		case forkPin == "":
+		switch forkPin {
+		case "":
 			c.worktreeNote = "UNADOPTED"
-		case forkPin == c.worktreePin:
+		case c.worktreePin:
 			c.worktreeNote = "SUPERSEDED"
 		default:
 			c.worktreeNote = "ROLLOUT"

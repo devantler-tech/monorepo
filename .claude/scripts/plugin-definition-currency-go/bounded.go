@@ -1,3 +1,4 @@
+// Command plugin-definition-currency bounds the lifetime of runtime probes.
 package main
 
 import (

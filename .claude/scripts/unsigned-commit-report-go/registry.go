@@ -1,3 +1,4 @@
+// Command unsigned-commit-report reads the installed agent registry for attribution.
 package main
 
 import (

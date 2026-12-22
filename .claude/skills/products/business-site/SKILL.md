@@ -7,6 +7,11 @@ description: Maintenance menu for the devantler.tech business website, Projects 
 
 - **Serves:** visitors to devantler.tech, invited customers and operators, in English and Danish · **Outcome:** visitors can explore the project catalogue and Journal. The [portal](https://portal.devantler.tech/) is the workspace for invited customers and operators.
 - **Constraints:** the public site uses SvelteKit's prerendered static output ([ADR 0027](https://github.com/devantler-tech/business-site/blob/main/docs/adr/0027-svelte-only-public-build.md)). The Go runtime serves the public site and the live invite-only portal. Verify the effective portal configuration in the protected Platform deployment before reporting a workflow available.
+- **Portal access:** never open the portal's sign-in. It needs the maintainer's passkey, and agents never use a human login.
+  Prove flows with native Go unit and integration tests in GitHub Actions or Testkube E2E tests in Kubernetes, never by submitting forms in production.
+  To see production pages, run `.claude/scripts/portal-view.sh <route>...` once your lane holds the read-only viewer credential
+  ([monorepo#5486](https://github.com/devantler-tech/monorepo/issues/5486)); never read, print or post that credential or a token.
+  The portal redacts customer data for the viewer, but its screenshots still show internal work: keep them out of public artifacts.
 - **Non-goals:** public account registration. Client access follows the approved invitation flow.
 - **Evidence:** privacy-safe aggregate Umami data, read in the Blog Stewardship task below
 
@@ -64,6 +69,59 @@ material refreshes. Validate with the Node 24 root application build before any 
   after a material-refresh PR has merged and deployed; **`last_blog_stewardship` is the later of actual
   publish/refresh dates** and never advances for a draft, open PR, failed deployment, or review-only
   work.
+  **Share each new post once, when it is first deployed, channel by channel** (maintainer direction
+  2026-12-16). Refreshes, and posts deployed before this rule, get no share. Its share records,
+  `share pending` and the share ask below, belong to the deployment step: a run that finds a post
+  first deployed within the last 7 days whose experiment issue has neither adds them. **Every step
+  that writes a post's share records** (adding them, filing its share ask, posting, recording a
+  reply, and expiry) **holds the shared claim on its experiment issue** under the claim protocol
+  (`.claude/guides/claim-protocol.md`): acquire it, re-read the issue and any ask, act, and retire it
+  when done, including when the step fails. Renew it before each post and after any pause, and stand
+  down if renewal fails.
+  - **Channels with a posting route this deployment holds and can use:** one of the kinds the egress
+    guide lists, namely the channel's own official API, an MCP server or connector the channel itself
+    publishes for that API, or Devantler Tech's own hosted posting server on it (monorepo#5492), each
+    free and only where the channel's API terms allow automated posting. Post only to the
+    maintainer's or Devantler Tech's own profile on that channel, never into a group, community,
+    thread or reply, and never through a browser or computer-use session. At deployment, record
+    `share pending: <channel>` on the experiment issue. Post only inside the maintainer's sharing
+    window, kept in private memory, at the time inside it that should reach the most readers; a run
+    that cannot read the window does not post. For each channel still pending, first check that
+    profile for the post's link, since an earlier run may have posted and stopped before recording
+    it; post only when the link is absent. Record `shared: <channel>, <link>` at once, which ends
+    it. A channel still pending 7 days after deployment gets the same profile check: it is recorded
+    as `shared` if the link is there, otherwise as `not shared: <channel>`; it never becomes a
+    share ask.
+  - **Channels without such a route (today: LinkedIn and X):** the maintainer posts these himself.
+    At deployment, file one public-safe `maintainer-ask` titled `Share: <post title>`, covering every
+    such channel, for the daily digest to deliver to him:
+    - `### Question`: whether he will post it on those channels, with the post's link.
+    - `### Options`: post on all of them as drafted, post on some, or skip.
+    - `### Recommendation`: ready text for each channel, with every social handle written without
+      its `@`, so no GitHub user or bot is notified (he adds it back when posting), and a suggested
+      day and time inside his sharing window that should reach the most readers. Never state the
+      window itself; a runtime that cannot read it suggests no time.
+    - `### If unanswered`: the close date, 7 days after filing. The digest lists an open, unanswered
+      ask again every day, so a share ask must not linger.
+
+    Each channel in the ask ends with one outcome on the experiment issue: `shared: <channel>,
+    <link>` when he says he posted it, or `not shared: <channel>` when he skips it. Close the ask
+    once every channel has an outcome; a reply about only some channels, or that he will post
+    later, keeps it open for a further reply, though the digest does not deliver it again once he
+    has replied. On or after the close date, record `not shared` for each channel still without an
+    outcome, then close the ask, so an interrupted run leaves the ask open rather than a channel
+    without an outcome. Because recording a reply and expiring the ask both hold the claim and
+    re-read the ask's replies and recorded outcomes first, a channel never gets two outcomes. A
+    reply after the ask closed saying he did post a channel corrects it. The digest reads only open
+    asks, so the experiment's follow-up re-reads the closed ask before it reads the reception, and
+    for each such reply, under the same claim, edits that channel's `not shared` record to
+    `shared: <channel>, <link>`; the ask stays closed.
+
+  Link the ask from the experiment issue, never as a blocker. Reddit and Hacker News stay off until
+  monorepo#5483 finds an official integration. At the experiment's follow-up, read the reception:
+  referrers such as linkedin.com and t.co, stars, and Umami once readable. Record on the experiment
+  issue what worked and what did not, and use it for the next post and its share.
+
   Choose a worthwhile evidence-backed story, never filler. For shipped work use problem/context → why
   it matters → what Devantler Tech built or learned → verified outcome/trade-offs → clear next step.
   For a current initiative use problem → why now → current status, clearly separate shipped from

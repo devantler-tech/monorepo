@@ -28,6 +28,13 @@ fixtures="${here}/fixtures"
 hint_fixture="${fixtures}/coderabbit-review-body-hint-prefix-2819.txt"
 outside_fixture="${fixtures}/coderabbit-review-body-outside-diff-2748.txt"
 icon_fixture="${fixtures}/coderabbit-review-body-icon-titles-5091.txt"
+# The findings layout (monorepo#5360), trimmed from real bodies with their markers and structure
+# kept: platform#7883 review 6372070955 and monorepo#5485 review 6372644179 (2026-12-16),
+# agent-plugins#756 reviews 6249780675 (2026-12-08) and 6315056386 (2026-12-12).
+layout_arch_fixture="${fixtures}/coderabbit-review-body-findings-layout-architecture-5360.txt"
+layout_inline_fixture="${fixtures}/coderabbit-review-body-findings-layout-inline-5360.txt"
+layout_groups_fixture="${fixtures}/coderabbit-review-body-findings-layout-groups-5360.txt"
+layout_outside_fixture="${fixtures}/coderabbit-review-body-findings-layout-outside-diff-5360.txt"
 head="0123456789abcdef0123456789abcdef01234567"
 other="89abcdef0123456789abcdef0123456789abcdef"
 
@@ -47,7 +54,8 @@ trap on_exit EXIT
 failures=0
 checks=0
 
-for f in "${hint_fixture}" "${outside_fixture}" "${icon_fixture}"; do
+for f in "${hint_fixture}" "${outside_fixture}" "${icon_fixture}" "${layout_arch_fixture}" \
+  "${layout_inline_fixture}" "${layout_groups_fixture}" "${layout_outside_fixture}"; do
   [ -s "${f}" ] || {
     echo "FAIL fixture missing or empty: ${f}" >&2
     exit 1
@@ -241,6 +249,86 @@ expect "a did-not-run marker keeps the findings" 1 "FINDINGS 3" \
 **Actionable comments posted: 3**
 <!-- rate limited by coderabbit.ai -->")"
 
+# The findings layout (monorepo#5360). A leading `actionable-findings-layout:v1` comment identifies
+# the review, and each finding carries its own marker. Before this rule every one of these real
+# bodies read `NONE not-a-review`, so a run waited for a review that had already arrived.
+layout_arch="$(cat "${layout_arch_fixture}")"
+layout_inline="$(cat "${layout_inline_fixture}")"
+layout_outside="$(cat "${layout_outside_fixture}")"
+expect "a real architecture finding with no inline thread counts" 1 "FINDINGS 1" "$(payload "${layout_arch}")"
+expect "a real severity group of two inline findings counts both" 1 "FINDINGS 2" "$(payload "${layout_inline}")"
+expect "real findings in two collapsed severity groups all count" 1 "FINDINGS 4" \
+  "$(payload "$(cat "${layout_groups_fixture}")")"
+expect "a real outside-diff finding counts beside the inline one" 1 "FINDINGS 2" "$(payload "${layout_outside}")"
+# One review can carry both subsections under `## Review comments`.
+layout_both="$(
+  sed -n '1,29p' "${layout_arch_fixture}"
+  sed -n '7,26p' "${layout_inline_fixture}"
+  sed -n '30,$p' "${layout_arch_fixture}"
+)"
+expect "architecture and inline findings in one review add up" 1 "FINDINGS 3" "$(payload "${layout_both}")"
+expect "a findings-layout review of another head is not this head's" 1 "NONE other-head" \
+  "$(payload "${layout_arch}" "${other}")"
+# CodeRabbit also marks the informational `Additional comments` with `cr-comment` (khoist#718).
+layout_info="${layout_inline}
+<details>
+<summary>${icon} Additional comments: 1</summary><blockquote>
+<details>
+<summary>docs/example.md-30-30: 1</summary><blockquote>
+<!-- cr-comment:v1:9f16e45d05faa67852d9d5b6 -->
+</blockquote></details>
+</blockquote></details>"
+expect "an informational cr-comment is not a finding" 1 "FINDINGS 2" "$(payload "${layout_info}")"
+# A layout finding inside a counted section carries a marker too: it is one finding, not two.
+layout_section="${layout_arch}
+<details>
+<summary>${icon} Nitpick comments: 2</summary><blockquote>
+<details>
+<summary>docs/example.md-12-12: 1</summary><blockquote>
+<!-- cr-comment:v1:1a2b3c4d5e6f708192a3b4c5 -->
+</blockquote></details>
+<details>
+<summary>docs/example.md-40-40: 1</summary><blockquote>
+<!-- cr-comment:v1:6f5e4d3c2b1a0918273645ab -->
+</blockquote></details>
+</blockquote></details>"
+expect "a marked finding in a counted section is counted once" 1 "FINDINGS 3" "$(payload "${layout_section}")"
+# Negative controls: the layout comment identifies a review but never makes it green.
+layout_unmarked="$(sed -E 's/<!-- (actionable-inline:[0-9a-f]+|actionable-architecture-row:start|cr-comment:v1:[0-9a-f]+) -->//g' "${layout_inline_fixture}")"
+checks=$((checks + 1))
+if grep -Fq 'actionable-findings-layout:v1' <<<"${layout_unmarked}" &&
+  ! grep -Eq 'actionable-inline|actionable-architecture-row|cr-comment' <<<"${layout_unmarked}"; then
+  echo "ok   the unmarked control keeps the layout comment and loses every finding marker"
+else
+  echo "FAIL the unmarked control is not the real body minus its finding markers" >&2
+  failures=$((failures + 1))
+fi
+expect "a findings-layout review with no finding marker is UNKNOWN, never green" 2 "UNKNOWN uncounted-findings" \
+  "$(payload "${layout_unmarked}")"
+expect "the layout comment alone is a reply container" 1 "NONE empty-container" \
+  "$(payload "<!-- coderabbit-ai-generated:v1 -->
+
+<!-- actionable-findings-layout:v1 -->")"
+layout_prose_first="Thanks for the update.
+<!-- actionable-findings-layout:v1 -->
+<!-- actionable-inline:9373637acbf1c5309822f35e817df61f6eb864833b8dada97a6705460ec18222 -->"
+expect "a layout comment further in is not a review" 1 "NONE not-a-review" "$(payload "${layout_prose_first}")"
+layout_v2="$(sed 's/actionable-findings-layout:v1/actionable-findings-layout:v2/' "${layout_inline_fixture}")"
+expect "another layout version is UNKNOWN, not an absent review" 2 "UNKNOWN unknown-layout" "$(payload "${layout_v2}")"
+# A did-not-run marker cannot vouch for findings whose markers went uncounted (a respelt marker).
+layout_notrun="<!-- actionable-findings-layout:v1 -->
+
+## Review comments
+
+<!-- actionable-inline:ABC123 -->
+
+> ## Review limit reached"
+expect "a did-not-run marker in an uncounted layout review is still UNKNOWN" 2 "UNKNOWN uncounted-findings" \
+  "$(payload "${layout_notrun}")"
+layout_spaced="$(sed 's/<!-- actionable-findings-layout:v1 -->/<!--actionable-findings-layout:v1-->/' "${layout_inline_fixture}")"
+expect "another spelling of the layout comment is UNKNOWN, not an absent review" 2 "UNKNOWN unknown-layout" \
+  "$(payload "${layout_spaced}")"
+
 # Malformed input judges nothing.
 for bad in '{}' '{"head":"x","author":"a","commit_id":"y","body":""}' \
   "{\"head\":\"${head}\",\"author\":\"a\",\"commit_id\":\"${head}\"}" \
@@ -339,6 +427,32 @@ ablate "findings survive a did-not-run marker" 'elif $n > 0 then "FINDINGS \($n)
 
 **Actionable comments posted: 3**
 <!-- rate limited by coderabbit.ai -->")" "FINDINGS 3"
+# monorepo#5360. Without the layout rule the real 2026-12-16 body reads as no review: the defect.
+ablate "no findings-layout identification" '($marker or $outside or $layout | not)' '($marker or $outside | not)' \
+  "$(payload "${layout_arch}")" "FINDINGS 1"
+ablate "layout comment matched anywhere" '($body | leading) as $comments' '[$body | scan("<!--[\\s\\S]*?-->")] as $comments' \
+  "$(payload "${layout_prose_first}")" "NONE not-a-review"
+ablate "inline markers not counted" '<!-- (?:actionable-inline:[0-9a-f]+|' '<!-- (?:' \
+  "$(payload "${layout_both}")" "FINDINGS 3"
+ablate "architecture rows not counted" '|actionable-architecture-row:start|' '|' \
+  "$(payload "${layout_both}")" "FINDINGS 3"
+ablate "outside-diff markers not counted" '|cr-comment:v1:[0-9a-f]+) -->' ') -->' \
+  "$(payload "${layout_outside}")" "FINDINGS 2"
+ablate "informational markers counted" 'then (if .skip == null then .marks += 1 else . end)' 'then (.marks += 1)' \
+  "$(payload "${layout_info}")" "FINDINGS 2"
+# Older layouts put `cr-comment` on section-counted findings too, so a sum counts them twice.
+ablate "markers added to section counts in an older layout" '([$actionable + $sections, $walk.marks] | max) as $n' '($actionable + $sections + $walk.marks) as $n' \
+  "$(payload "${outside_body}")" "FINDINGS 1"
+ablate "markers added to section counts" '([$actionable + $sections, $walk.marks] | max) as $n' '($actionable + $sections + $walk.marks) as $n' \
+  "$(payload "${layout_section}")" "FINDINGS 3"
+ablate "an unmarked layout review reads green" 'elif $layout then "UNKNOWN uncounted-findings"' 'elif false then "UNKNOWN uncounted-findings"' \
+  "$(payload "${layout_unmarked}")" "UNKNOWN uncounted-findings"
+ablate "another layout version reads as no review" 'elif $any_layout and ($layout | not) then' 'elif false then' \
+  "$(payload "${layout_v2}")" "UNKNOWN unknown-layout"
+ablate "another layout spelling reads as no review" 'any(test("^<!--\\s*actionable-findings-layout"))' \
+  'any(startswith("<!-- actionable-findings-layout:"))' "$(payload "${layout_spaced}")" "UNKNOWN unknown-layout"
+ablate "a did-not-run marker discards uncounted layout findings" 'elif $layout then "UNKNOWN uncounted-findings"' \
+  'elif $layout and ($notrun | not) then "UNKNOWN uncounted-findings"' "$(payload "${layout_notrun}")" "UNKNOWN uncounted-findings"
 
 completed=1
 if [ "${failures}" -gt 0 ]; then

@@ -11,4 +11,4 @@ on:
 
 jobs:
   todos:
-    uses: devantler-tech/.github/.github/workflows/scan-for-todo-comments.yaml@1bd445d81e19641d4555ff7c989571576a69eafe # v26.12.17
+    uses: devantler-tech/.github/.github/workflows/scan-for-todo-comments.yaml@c1b899d8d7169adb849e3765f2722b7f19fec533 # v26.21.23

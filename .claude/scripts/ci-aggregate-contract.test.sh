@@ -219,7 +219,7 @@ plan() {
   ) >"$tmp/plan.log" 2>&1
 }
 plan "$base" || fail "empty test selection failed"
-sed -n 's/^matrix=//p' "$tmp/matrix" | jq -e '.[0] == {os:"ubuntu-latest",shard:0} and length == 1' \
+sed -n 's/^matrix=//p' "$tmp/matrix" | jq -e '.[0] == {os:"ubuntu-24.04-arm",shard:0} and length == 1' \
   >/dev/null || fail "an empty selection must produce one lightweight receipt"
 printf 'exit 0\n' >"$fixture/.claude/scripts/agent-telemetry.test.sh"
 printf 'exit 0\n' >"$fixture/.claude/scripts/sample.sh"
@@ -227,7 +227,7 @@ plan "$base" || fail "populated test selection failed"
 sed -n 's/^matrix=//p' "$tmp/matrix" | jq -e '
   sort_by(.os,.shard) == [
     {os:"macos-latest",shard:1}, {os:"macos-latest",shard:3},
-    {os:"ubuntu-latest",shard:1}, {os:"ubuntu-latest",shard:3}
+    {os:"ubuntu-24.04-arm",shard:1}, {os:"ubuntu-24.04-arm",shard:3}
   ]
 ' >/dev/null || fail "the matrix must run only populated shards on both OSes"
 if plan non-existent-base; then fail "test planning accepted an unavailable base"; fi

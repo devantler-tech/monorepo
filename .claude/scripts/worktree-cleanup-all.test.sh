@@ -26,8 +26,11 @@ if [ "$#" -eq 0 ]; then
   exec "$BASH" "$SCRIPT_DIR/test-partitions.sh" --suite "$SCRIPT_DIR/worktree-cleanup-all.test.sh"
 fi
 case "$1:$#" in
-  --list-cases:1|--run-cases:3) ;;
-  *) echo 'worktree-cleanup-all.test: expected --list-cases or --run-cases MANIFEST RECEIPT' >&2; exit 2 ;;
+--list-cases:1 | --run-cases:3) ;;
+*)
+  echo 'worktree-cleanup-all.test: expected --list-cases or --run-cases MANIFEST RECEIPT' >&2
+  exit 2
+  ;;
 esac
 # The claim-tip sweep (#3590) reads GitHub; every case runs without it unless it names a stub.
 export WORKTREE_CLEANUP_CLAIM_SWEEP=off
@@ -42,19 +45,30 @@ on_orchestrator_exit() {
 }
 trap on_orchestrator_exit EXIT
 
-pass=0; fail=0
-ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
-bad() { fail=$((fail+1)); printf '  FAIL %s\n     %s\n' "$1" "${2:-}"; }
+pass=0
+fail=0
+ok() {
+  pass=$((pass + 1))
+  printf '  ok   %s\n' "$1"
+}
+bad() {
+  fail=$((fail + 1))
+  printf '  FAIL %s\n     %s\n' "$1" "${2:-}"
+}
 
 # A root repo with one submodule-like nested repo, each carrying a spent worktree.
 make_root() {
-  local root; root=$(mktemp -d); root=$(cd "$root" && pwd -P)
+  local root
+  root=$(mktemp -d)
+  root=$(cd "$root" && pwd -P)
   for r in main sub; do
     git init -q --bare "$root/$r.git"
   done
   git init -q -b main "$root/repo"
-  git -C "$root/repo" config user.email t@t.t; git -C "$root/repo" config user.name t
-  echo base > "$root/repo/f"; git -C "$root/repo" add f
+  git -C "$root/repo" config user.email t@t.t
+  git -C "$root/repo" config user.name t
+  echo base >"$root/repo/f"
+  git -C "$root/repo" add f
   git -C "$root/repo" commit -qm base
   git -C "$root/repo" remote add origin "$root/main.git"
   git -C "$root/repo" push -q origin main
@@ -63,16 +77,18 @@ make_root() {
   git init -q -b main "$root/repo/nested"
   git -C "$root/repo/nested" config user.email t@t.t
   git -C "$root/repo/nested" config user.name t
-  echo n > "$root/repo/nested/g"; git -C "$root/repo/nested" add g
+  echo n >"$root/repo/nested/g"
+  git -C "$root/repo/nested" add g
   git -C "$root/repo/nested" commit -qm base
   git -C "$root/repo/nested" remote add origin "$root/sub.git"
   git -C "$root/repo/nested" push -q origin main
   printf '[submodule "nested"]\n\tpath = nested\n\turl = %s\n' https://github.com/devantler-tech/ksail.git \
-    > "$root/repo/.gitmodules"
+    >"$root/repo/.gitmodules"
   # Register it as a REAL gitlink (mode 160000). The orchestrator requires this: a
   # .gitmodules entry alone can name an ordinary nested repository, which is not a
   # portfolio submodule and must not be swept.
-  local nsha; nsha=$(git -C "$root/repo/nested" rev-parse HEAD)
+  local nsha
+  nsha=$(git -C "$root/repo/nested" rev-parse HEAD)
   git -C "$root/repo" update-index --add --cacheinfo "160000,$nsha,nested"
   git -C "$root/repo" add .gitmodules
   git -C "$root/repo" commit -qm "register nested as a submodule"
@@ -100,15 +116,15 @@ add_session_with_nested() {
   git -C "$root/repo" worktree add -q -b "$lane/sess" "$sess" main || return 1
   git -C "$root/repo" push -q origin "$lane/sess" || return 1
   git -C "$sess" config submodule.nested.url "$root/sub.git"
-  git -C "$sess" -c protocol.file.allow=always submodule update --init -q nested >/dev/null 2>&1 \
-    || return 1
+  git -C "$sess" -c protocol.file.allow=always submodule update --init -q nested >/dev/null 2>&1 ||
+    return 1
   [ -d "$(git -C "$sess" rev-parse --absolute-git-dir)/modules/nested" ] || return 1
   git -C "$sess/nested" config user.email t@t.t && git -C "$sess/nested" config user.name t
   mkdir -p "$sess/nested/.claude/worktrees"
   git -C "$sess/nested" worktree add -q -b "$lane/inner" "$inner" HEAD || return 1
   if [ "$state" = unpushed ]; then
-    echo local > "$inner/h" && git -C "$inner" add h && git -C "$inner" commit -qm "local only" \
-      || return 1
+    echo local >"$inner/h" && git -C "$inner" add h && git -C "$inner" commit -qm "local only" ||
+      return 1
   else
     git -C "$sess/nested" push -q origin "$lane/inner" || return 1
   fi
@@ -120,16 +136,22 @@ t_sweeps_worktrees_nested_in_session_submodules() {
   # parent session worktree was kept forever. The nested pass must reap it (dry-run only
   # reports), and the same run's root sweep must then reap the freed parent.
   local name="sweeps a worktree nested in a session worktree's submodule, then its parent"
-  local root; root=$(make_root)
-  add_session_with_nested "$root" pushed || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  local root
+  root=$(make_root)
+  add_session_with_nested "$root" pushed || {
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  }
   local sess="$root/repo/.claude/worktrees/sess" dry out rc dry_kept
   dry=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" dry-run 24 2>&1)
   [ -d "$sess/nested/.claude/worktrees/inner" ] && dry_kept=yes || dry_kept=NO
-  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 2>&1); rc=$?
-  if grep -qx '### .claude/worktrees/sess/nested' <<<"$dry" && grep -q 'REAP  .*inner' <<<"$dry" \
-     && [ "$dry_kept" = yes ] && [ "$rc" -eq 0 ] \
-     && [ ! -e "$sess/nested/.claude/worktrees/inner" ] && [ ! -e "$sess" ] \
-     && ls "$root/home/.claude/worktree-cleanup-manifests/"nested-sess-nested-*.tsv >/dev/null 2>&1; then
+  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 2>&1)
+  rc=$?
+  if grep -qx '### .claude/worktrees/sess/nested' <<<"$dry" && grep -q 'REAP  .*inner' <<<"$dry" &&
+    [ "$dry_kept" = yes ] && [ "$rc" -eq 0 ] &&
+    [ ! -e "$sess/nested/.claude/worktrees/inner" ] && [ ! -e "$sess" ] &&
+    ls "$root/home/.claude/worktree-cleanup-manifests/"nested-sess-nested-*.tsv >/dev/null 2>&1; then
     ok "$name"
   else
     bad "$name" "rc=$rc dry_kept=$dry_kept inner=$([ -e "$sess/nested/.claude/worktrees/inner" ] && echo present || echo gone) sess=$([ -e "$sess" ] && echo present || echo gone)
@@ -151,15 +173,20 @@ t_nested_sweep_never_salvages() {
   # a `stat` shim that answers a ctime query with the mtime, as worktree-cleanup.test.sh
   # does for its salvage fixtures.
   local name="the nested pass never salvages: a nested worktree with local-only work is kept"
-  local root; root=$(make_root)
-  add_session_with_nested "$root" unpushed || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  local root
+  root=$(make_root)
+  add_session_with_nested "$root" unpushed || {
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  }
   local sess="$root/repo/.claude/worktrees/sess" out rc admin f
   local inner="$sess/nested/.claude/worktrees/inner" shim="$root/stat-shim"
   admin=$(git -C "$inner" rev-parse --absolute-git-dir)
   find "$inner" -mindepth 1 -exec touch -h -t 202001010000 {} + 2>/dev/null
   for f in "$admin/index" "$admin/logs/HEAD" "$inner"; do touch -t 202001010000 "$f"; done
   mkdir -p "$shim"
-  cat > "$shim/stat" <<EOF
+  cat >"$shim/stat" <<EOF
 #!/usr/bin/env bash
 args=()
 for a in "\$@"; do
@@ -169,10 +196,11 @@ exec '$(command -v stat)' "\${args[@]}"
 EOF
   chmod +x "$shim/stat"
   out=$(PATH="$shim:$PATH" HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" \
-        bash "$SUT" apply 24 2>&1); rc=$?
-  if [ "$rc" -eq 0 ] && [ -d "$sess/nested/.claude/worktrees/inner" ] && [ -d "$sess" ] \
-     && [ -z "$(git -C "$sess/nested" for-each-ref refs/salvaged 2>/dev/null)" ] \
-     && [ "$(git -C "$sess/nested/.claude/worktrees/inner" log -1 --format=%s 2>/dev/null)" = "local only" ]; then
+    bash "$SUT" apply 24 2>&1)
+  rc=$?
+  if [ "$rc" -eq 0 ] && [ -d "$sess/nested/.claude/worktrees/inner" ] && [ -d "$sess" ] &&
+    [ -z "$(git -C "$sess/nested" for-each-ref refs/salvaged 2>/dev/null)" ] &&
+    [ "$(git -C "$sess/nested/.claude/worktrees/inner" log -1 --format=%s 2>/dev/null)" = "local only" ]; then
     ok "$name"
   else
     bad "$name" "rc=$rc $out"
@@ -184,18 +212,26 @@ t_nested_failure_does_not_block_the_root_sweep() {
   # One session worktree's broken submodule repository must not stop every later sweep:
   # the run carries on to the root, and still exits non-zero so the failure is seen.
   local name="a failed nested sweep is reported, the root is still swept, and the run exits non-zero"
-  local root; root=$(make_root)
-  add_session_with_nested "$root" pushed || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  local root
+  root=$(make_root)
+  add_session_with_nested "$root" pushed || {
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  }
   local inner="$root/repo/.claude/worktrees/sess/nested/.claude/worktrees/inner" out rc
   if [ "$(id -u)" -eq 0 ]; then
-    printf '  skip %s (chmod cannot deny root)\n' "$name"; rm -rf "$root"; return
+    printf '  skip %s (chmod cannot deny root)\n' "$name"
+    rm -rf "$root"
+    return
   fi
-  chmod 000 "$inner"   # the per-repo sweep cannot resolve this candidate and aborts
-  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" dry-run 24 2>&1); rc=$?
+  chmod 000 "$inner" # the per-repo sweep cannot resolve this candidate and aborts
+  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" dry-run 24 2>&1)
+  rc=$?
   chmod 755 "$inner"
-  if [ "$rc" -ne 0 ] && grep -q 'sweep of .claude/worktrees/sess/nested failed .* continuing' <<<"$out" \
-     && grep -q 'REAP  .*spent-root' <<<"$out" && grep -q 'REAP  .*spent-sub' <<<"$out" \
-     && grep -q 'a nested submodule sweep failed' <<<"$out"; then
+  if [ "$rc" -ne 0 ] && grep -q 'sweep of .claude/worktrees/sess/nested failed .* continuing' <<<"$out" &&
+    grep -q 'REAP  .*spent-root' <<<"$out" && grep -q 'REAP  .*spent-sub' <<<"$out" &&
+    grep -q 'a nested submodule sweep failed' <<<"$out"; then
     ok "$name"
   else
     bad "$name" "rc=$rc $out"
@@ -208,13 +244,18 @@ t_nested_listing_failure_exits_non_zero() {
   # not a verdict: the root is still swept and the run must exit non-zero, or the scheduled
   # log (which keeps only a summary on success) would hide that the pass never ran there.
   local name="a session worktree whose submodules cannot be listed makes the run exit non-zero"
-  local root; root=$(make_root)
-  add_session_with_nested "$root" pushed || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  local root
+  root=$(make_root)
+  add_session_with_nested "$root" pushed || {
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  }
   local shim="$root/git-shim" real_git out rc
   real_git=$(command -v git)
   mkdir -p "$shim"
   # Fail the parent metadata listing; every other git call passes through.
-  cat > "$shim/git" <<EOF
+  cat >"$shim/git" <<EOF
 #!/usr/bin/env bash
 if [ "\${1:-}" = -C ] && [ "\${2:-}" = '$root/repo/.claude/worktrees/sess' ] \\
    && [ "\${3:-}" = config ]; then
@@ -224,10 +265,11 @@ exec '$real_git' "\$@"
 EOF
   chmod +x "$shim/git"
   out=$(PATH="$shim:$PATH" HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" \
-        bash "$SUT" dry-run 24 2>&1); rc=$?
-  if [ "$rc" -ne 0 ] && grep -q 'SKIP .claude/worktrees/sess (cannot list its submodules)' <<<"$out" \
-     && grep -q 'cannot list the submodules of .claude/worktrees/sess .* exit non-zero' <<<"$out" \
-     && grep -q 'REAP  .*spent-root' <<<"$out"; then
+    bash "$SUT" dry-run 24 2>&1)
+  rc=$?
+  if [ "$rc" -ne 0 ] && grep -q 'SKIP .claude/worktrees/sess (cannot list its submodules)' <<<"$out" &&
+    grep -q 'cannot list the submodules of .claude/worktrees/sess .* exit non-zero' <<<"$out" &&
+    grep -q 'REAP  .*spent-root' <<<"$out"; then
     ok "$name"
   else
     bad "$name" "rc=$rc $out"
@@ -240,12 +282,17 @@ t_nested_resolution_failure_continues() {
   # session removed it) must not abort the run before the root: that is the disk-fill mode
   # the nested pass's continue policy exists to prevent.
   local name="a nested repository that cannot be resolved does not abort the run"
-  local root; root=$(make_root)
-  add_session_with_nested "$root" pushed || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  local root
+  root=$(make_root)
+  add_session_with_nested "$root" pushed || {
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  }
   local shim="$root/git-shim" real_git out rc
   real_git=$(command -v git)
   mkdir -p "$shim"
-  cat > "$shim/git" <<EOF
+  cat >"$shim/git" <<EOF
 #!/usr/bin/env bash
 if [ "\${1:-}" = -C ] && [ "\${2:-}" = '$root/repo/.claude/worktrees/sess/nested' ] \\
    && [ "\${3:-}" = rev-parse ] && [ "\${4:-}" = --show-toplevel ]; then
@@ -255,10 +302,11 @@ exec '$real_git' "\$@"
 EOF
   chmod +x "$shim/git"
   out=$(PATH="$shim:$PATH" HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" \
-        bash "$SUT" dry-run 24 2>&1); rc=$?
-  if [ "$rc" -eq 2 ] && ! grep -q 'ABORTING' <<<"$out" \
-     && grep -q 'cannot resolve repository at .*/sess/nested — continuing' <<<"$out" \
-     && grep -q 'REAP  .*spent-root' <<<"$out"; then
+    bash "$SUT" dry-run 24 2>&1)
+  rc=$?
+  if [ "$rc" -eq 2 ] && ! grep -q 'ABORTING' <<<"$out" &&
+    grep -q 'cannot resolve repository at .*/sess/nested — continuing' <<<"$out" &&
+    grep -q 'REAP  .*spent-root' <<<"$out"; then
     ok "$name"
   else
     bad "$name" "rc=$rc $out"
@@ -269,11 +317,20 @@ EOF
 t_nested_pass_skips_an_emptied_worktree_dir() {
   # The emptied .claude/worktrees a reap leaves behind must not cost a per-repo pass per run.
   local name="a submodule whose .claude/worktrees holds no linked worktree gets no nested pass"
-  local root; root=$(make_root)
-  add_session_with_nested "$root" pushed || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  local root
+  root=$(make_root)
+  add_session_with_nested "$root" pushed || {
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  }
   local sess="$root/repo/.claude/worktrees/sess" out
-  git -C "$sess/nested" worktree remove -f "$sess/nested/.claude/worktrees/inner" \
-    && [ -d "$sess/nested/.claude/worktrees" ] || { bad "$name" "FIXTURE: remove inner"; rm -rf "$root"; return; }
+  git -C "$sess/nested" worktree remove -f "$sess/nested/.claude/worktrees/inner" &&
+    [ -d "$sess/nested/.claude/worktrees" ] || {
+    bad "$name" "FIXTURE: remove inner"
+    rm -rf "$root"
+    return
+  }
   out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" dry-run 24 2>&1)
   if ! grep -q '^### .claude/worktrees/sess/nested$' <<<"$out" && grep -q 'REAP  .*spent-root' <<<"$out"; then
     ok "$name"
@@ -287,16 +344,23 @@ t_nested_pass_leaves_a_live_session_alone() {
   # The repo's own sweep keeps a session worktree a live process works in. Its nested
   # worktrees must be left with it, even when they alone would qualify.
   local name="the nested pass leaves a session worktree a live process works in alone"
-  local root; root=$(make_root)
-  add_session_with_nested "$root" pushed || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  local root
+  root=$(make_root)
+  add_session_with_nested "$root" pushed || {
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  }
   local sess="$root/repo/.claude/worktrees/sess" pid out rc
-  ( cd "$sess" && exec sleep 120 ) &
+  (cd "$sess" && exec sleep 120) &
   pid=$!
   sleep 1
-  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 2>&1); rc=$?
-  kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
-  if [ "$rc" -eq 0 ] && [ -d "$sess/nested/.claude/worktrees/inner" ] \
-     && grep -q 'SKIP .claude/worktrees/sess (a live process works inside it' <<<"$out"; then
+  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 2>&1)
+  rc=$?
+  kill "$pid" 2>/dev/null
+  wait "$pid" 2>/dev/null
+  if [ "$rc" -eq 0 ] && [ -d "$sess/nested/.claude/worktrees/inner" ] &&
+    grep -q 'SKIP .claude/worktrees/sess (a live process works inside it' <<<"$out"; then
     ok "$name"
   else
     bad "$name" "rc=$rc inner=$([ -d "$sess/nested/.claude/worktrees/inner" ] && echo present || echo GONE) $out"
@@ -308,13 +372,18 @@ t_nested_pass_refreshes_liveness_before_sweep() {
   # A process can enter the parent session after the first lsof read. The nested
   # worktree must remain when the latest read sees that session in use.
   local name="the nested pass rechecks parent liveness before sweeping its submodule"
-  local root; root=$(make_root)
-  add_session_with_nested "$root" pushed || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  local root
+  root=$(make_root)
+  add_session_with_nested "$root" pushed || {
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  }
   local sess="$root/repo/.claude/worktrees/sess" inner
   inner="$sess/nested/.claude/worktrees/inner"
   local shim="$root/shim" out rc
   mkdir -p "$shim"
-  cat > "$shim/lsof" <<'EOF'
+  cat >"$shim/lsof" <<'EOF'
 #!/usr/bin/env bash
 count_file=${LSOF_COUNT_FILE:?}
 count=$(cat "$count_file" 2>/dev/null || echo 0)
@@ -328,9 +397,10 @@ fi
 EOF
   chmod +x "$shim/lsof"
   out=$(PATH="$shim:$PATH" LSOF_COUNT_FILE="$root/lsof-count" LIVE_SESSION="$sess" \
-        HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 2>&1); rc=$?
-  if [ "$rc" -eq 0 ] && [ -d "$inner" ] \
-     && grep -q 'SKIP .claude/worktrees/sess (a live process works inside it' <<<"$out"; then
+    HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 2>&1)
+  rc=$?
+  if [ "$rc" -eq 0 ] && [ -d "$inner" ] &&
+    grep -q 'SKIP .claude/worktrees/sess (a live process works inside it' <<<"$out"; then
     ok "$name"
   else
     bad "$name" "rc=$rc inner=$([ -d "$inner" ] && echo present || echo GONE) $out"
@@ -343,31 +413,35 @@ t_nested_pass_covers_submodule_session_worktrees() {
   # submodule holds a nested worktree. The nested pass runs before every repository's sweep,
   # not only the root's.
   local name="the nested pass also covers session worktrees of the main checkout's submodules"
-  local root; root=$(make_root)
+  local root
+  root=$(make_root)
   local nested="$root/repo/nested" nsess="$root/repo/nested/.claude/worktrees/nsess"
   local inner2="$nsess/deep/.claude/worktrees/inner2" out rc
-  if ! { git init -q -b main "$root/deepsrc" && echo d > "$root/deepsrc/d" \
-         && git -C "$root/deepsrc" add d \
-         && git -C "$root/deepsrc" -c user.email=t@t.t -c user.name=t commit -qm base \
-         && git clone -q --bare "$root/deepsrc" "$root/deep.git" \
-         && git -C "$nested" -c protocol.file.allow=always submodule add -q "$root/deep.git" deep >/dev/null 2>&1 \
-         && git -C "$nested" config -f .gitmodules submodule.deep.url https://github.com/devantler-tech/platform.git \
-         && git -C "$nested" add .gitmodules \
-         && git -C "$nested" commit -qm "add deep" && git -C "$nested" push -q origin main \
-         && git -C "$nested" worktree add -q -b claude/nsess "$nsess" main \
-         && git -C "$nested" push -q origin claude/nsess \
-         && git -C "$nsess" config submodule.deep.url "$root/deep.git" \
-         && git -C "$nsess" -c protocol.file.allow=always submodule update --init -q deep >/dev/null 2>&1 \
-         && mkdir -p "$nsess/deep/.claude/worktrees" \
-         && git -C "$nsess/deep" worktree add -q -b claude/inner2 "$inner2" HEAD \
-         && git -C "$nsess/deep" push -q origin claude/inner2; }; then
-    bad "$name" "FIXTURE"; rm -rf "$root"; return
+  if ! { git init -q -b main "$root/deepsrc" && echo d >"$root/deepsrc/d" &&
+    git -C "$root/deepsrc" add d &&
+    git -C "$root/deepsrc" -c user.email=t@t.t -c user.name=t commit -qm base &&
+    git clone -q --bare "$root/deepsrc" "$root/deep.git" &&
+    git -C "$nested" -c protocol.file.allow=always submodule add -q "$root/deep.git" deep >/dev/null 2>&1 &&
+    git -C "$nested" config -f .gitmodules submodule.deep.url https://github.com/devantler-tech/platform.git &&
+    git -C "$nested" add .gitmodules &&
+    git -C "$nested" commit -qm "add deep" && git -C "$nested" push -q origin main &&
+    git -C "$nested" worktree add -q -b claude/nsess "$nsess" main &&
+    git -C "$nested" push -q origin claude/nsess &&
+    git -C "$nsess" config submodule.deep.url "$root/deep.git" &&
+    git -C "$nsess" -c protocol.file.allow=always submodule update --init -q deep >/dev/null 2>&1 &&
+    mkdir -p "$nsess/deep/.claude/worktrees" &&
+    git -C "$nsess/deep" worktree add -q -b claude/inner2 "$inner2" HEAD &&
+    git -C "$nsess/deep" push -q origin claude/inner2; }; then
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
   fi
   touch -t 202001010000 "$inner2" "$nsess"
-  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 2>&1); rc=$?
-  if [ "$rc" -eq 0 ] && [ ! -e "$inner2" ] \
-     && grep -qx '### nested/.claude/worktrees/nsess/deep' <<<"$out" \
-     && ls "$root/home/.claude/worktree-cleanup-manifests/"nested-nested-nsess-deep-*.tsv >/dev/null 2>&1; then
+  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 2>&1)
+  rc=$?
+  if [ "$rc" -eq 0 ] && [ ! -e "$inner2" ] &&
+    grep -qx '### nested/.claude/worktrees/nsess/deep' <<<"$out" &&
+    ls "$root/home/.claude/worktree-cleanup-manifests/"nested-nested-nsess-deep-*.tsv >/dev/null 2>&1; then
     ok "$name"
   else
     bad "$name" "rc=$rc inner2=$([ -e "$inner2" ] && echo present || echo gone) $out"
@@ -379,19 +453,27 @@ t_nested_pass_keeps_uncommitted_work() {
   # A nested worktree holding uncommitted work is kept whatever its age, with no salvage
   # refs written (salvage is off for the nested pass), and its parent stays with it.
   local name="the nested pass keeps a nested worktree with uncommitted work, and its parent"
-  local root; root=$(make_root)
-  add_session_with_nested "$root" pushed || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  local root
+  root=$(make_root)
+  add_session_with_nested "$root" pushed || {
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  }
   local sess="$root/repo/.claude/worktrees/sess" out rc
   local inner="$sess/nested/.claude/worktrees/inner"
-  if ! { echo edited > "$inner/g" && echo untracked > "$inner/u"; }; then
-    bad "$name" "FIXTURE: dirty inner"; rm -rf "$root"; return
+  if ! { echo edited >"$inner/g" && echo untracked >"$inner/u"; }; then
+    bad "$name" "FIXTURE: dirty inner"
+    rm -rf "$root"
+    return
   fi
   find "$inner" -mindepth 1 -exec touch -h -t 202001010000 {} + 2>/dev/null
   touch -t 202001010000 "$inner" "$sess"
-  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 2>&1); rc=$?
-  if [ "$rc" -eq 0 ] && [ -d "$sess" ] \
-     && [ "$(cat "$inner/g" 2>/dev/null)" = edited ] && [ "$(cat "$inner/u" 2>/dev/null)" = untracked ] \
-     && [ -z "$(git -C "$sess/nested" for-each-ref refs/salvaged 2>/dev/null)" ]; then
+  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 2>&1)
+  rc=$?
+  if [ "$rc" -eq 0 ] && [ -d "$sess" ] &&
+    [ "$(cat "$inner/g" 2>/dev/null)" = edited ] && [ "$(cat "$inner/u" 2>/dev/null)" = untracked ] &&
+    [ -z "$(git -C "$sess/nested" for-each-ref refs/salvaged 2>/dev/null)" ]; then
     ok "$name"
   else
     bad "$name" "rc=$rc inner=$([ -d "$inner" ] && echo present || echo GONE) sess=$([ -d "$sess" ] && echo present || echo GONE) $out"
@@ -407,20 +489,26 @@ t_nested_pass_honours_a_parent_ownership_claim() {
   for state in active malformed symlink; do
     name="the nested pass leaves a parent alone when its ownership claim is $state"
     root=$(make_root)
-    add_session_with_nested "$root" pushed || { bad "$name" "FIXTURE"; rm -rf "$root"; continue; }
-    sess="$root/repo/.claude/worktrees/sess"; inner="$sess/nested/.claude/worktrees/inner"
+    add_session_with_nested "$root" pushed || {
+      bad "$name" "FIXTURE"
+      rm -rf "$root"
+      continue
+    }
+    sess="$root/repo/.claude/worktrees/sess"
+    inner="$sess/nested/.claude/worktrees/inner"
     marker="$sess/.claude-worktree-owner"
     if [ "$state" = active ]; then
-      printf 'owner=other-session\ncreated_at=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$marker"
+      printf 'owner=other-session\ncreated_at=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$marker"
     elif [ "$state" = malformed ]; then
-      printf 'owner=other-session\n' > "$marker"
+      printf 'owner=other-session\n' >"$marker"
     else
-      ln -s "$root/no-such-marker" "$marker"   # dangling: `-e` alone reads it as absent
+      ln -s "$root/no-such-marker" "$marker" # dangling: `-e` alone reads it as absent
     fi
     touch -t 202001010000 "$sess"
-    out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 2>&1); rc=$?
-    if [ "$rc" -eq 0 ] && [ -d "$inner" ] && [ -d "$sess" ] \
-       && grep -q "SKIP .claude/worktrees/sess ($state ownership claim\|SKIP .claude/worktrees/sess (ambiguous ownership claim" <<<"$out"; then
+    out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 2>&1)
+    rc=$?
+    if [ "$rc" -eq 0 ] && [ -d "$inner" ] && [ -d "$sess" ] &&
+      grep -q "SKIP .claude/worktrees/sess ($state ownership claim\|SKIP .claude/worktrees/sess (ambiguous ownership claim" <<<"$out"; then
       ok "$name"
     else
       bad "$name" "rc=$rc inner=$([ -d "$inner" ] && echo present || echo GONE) $out"
@@ -435,19 +523,26 @@ t_nested_pass_refuses_symlinked_and_escaping_submodules() {
   # A sentinel repository outside the session holds an aged, pushed worktree the per-repo
   # sweep WOULD reap, so a sweep through either path would be visible as its removal.
   local name="the nested pass refuses a symlinked or escaping submodule path"
-  local root; root=$(make_root)
-  add_session_with_nested "$root" pushed || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  local root
+  root=$(make_root)
+  add_session_with_nested "$root" pushed || {
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  }
   local sess="$root/repo/.claude/worktrees/sess" ext="$root/ext"
   local sentinel="$root/ext/.claude/worktrees/extinner" out rc
-  if ! { git init -q --bare "$root/ext.git" && git init -q -b main "$ext" \
-         && echo e > "$ext/e" && git -C "$ext" add e \
-         && git -C "$ext" -c user.email=t@t.t -c user.name=t commit -qm base \
-         && git -C "$ext" remote add origin "$root/ext.git" && git -C "$ext" push -q origin main \
-         && mkdir -p "$ext/.claude/worktrees" \
-         && git -C "$ext" worktree add -q -b claude/extinner "$sentinel" main \
-         && git -C "$ext" push -q origin claude/extinner \
-         && ln -s "$ext" "$sess/link"; }; then
-    bad "$name" "FIXTURE"; rm -rf "$root"; return
+  if ! { git init -q --bare "$root/ext.git" && git init -q -b main "$ext" &&
+    echo e >"$ext/e" && git -C "$ext" add e &&
+    git -C "$ext" -c user.email=t@t.t -c user.name=t commit -qm base &&
+    git -C "$ext" remote add origin "$root/ext.git" && git -C "$ext" push -q origin main &&
+    mkdir -p "$ext/.claude/worktrees" &&
+    git -C "$ext" worktree add -q -b claude/extinner "$sentinel" main &&
+    git -C "$ext" push -q origin claude/extinner &&
+    ln -s "$ext" "$sess/link"; }; then
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
   fi
   touch -t 202001010000 "$sentinel"
   git -C "$sess" config -f .gitmodules submodule.link.path link
@@ -455,13 +550,14 @@ t_nested_pass_refuses_symlinked_and_escaping_submodules() {
   git -C "$sess" config -f .gitmodules submodule.escape.path ../../../../ext
   git -C "$sess" config -f .gitmodules submodule.escape.url https://github.com/devantler-tech/ksail.git
   out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" \
-        bash "$SUT" apply 24 2>&1); rc=$?
-  if [ "$rc" -eq 0 ] && [ -d "$sentinel" ] \
-     && [ "$(git -C "$ext" worktree list --porcelain | grep -c '^worktree ')" -eq 2 ] \
-     && grep -q 'submodule path is a symlink — refusing to follow it' <<<"$out" \
-     && grep -q 'escapes its session worktree' <<<"$out" \
-     && ! grep -q '^### .*ext$' <<<"$out" \
-     && ! ls "$root/home/.claude/worktree-cleanup-manifests/"*ext*.tsv >/dev/null 2>&1; then
+    bash "$SUT" apply 24 2>&1)
+  rc=$?
+  if [ "$rc" -eq 0 ] && [ -d "$sentinel" ] &&
+    [ "$(git -C "$ext" worktree list --porcelain | grep -c '^worktree ')" -eq 2 ] &&
+    grep -q 'submodule path is a symlink — refusing to follow it' <<<"$out" &&
+    grep -q 'escapes its session worktree' <<<"$out" &&
+    ! grep -q '^### .*ext$' <<<"$out" &&
+    ! ls "$root/home/.claude/worktree-cleanup-manifests/"*ext*.tsv >/dev/null 2>&1; then
     ok "$name"
   else
     bad "$name" "rc=$rc sentinel=$([ -d "$sentinel" ] && echo present || echo GONE) $out"
@@ -470,11 +566,13 @@ t_nested_pass_refuses_symlinked_and_escaping_submodules() {
 }
 
 t_sweeps_root_and_submodules() {
-  local root; root=$(make_root)
-  local out; out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" \
-                   bash "$SUT" dry-run 24 2>&1)
-  if grep -q 'REAP  .*spent-root' <<<"$out" \
-     && grep -q 'REAP  .*spent-sub' <<<"$out"; then
+  local root
+  root=$(make_root)
+  local out
+  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" \
+    bash "$SUT" dry-run 24 2>&1)
+  if grep -q 'REAP  .*spent-root' <<<"$out" &&
+    grep -q 'REAP  .*spent-sub' <<<"$out"; then
     ok "sweeps the root AND every submodule from .gitmodules"
   else
     bad "sweeps the root AND every submodule from .gitmodules" "$out"
@@ -485,17 +583,19 @@ t_sweeps_root_and_submodules() {
 t_rewrites_session_worktree_root() {
   # Invoked with a root INSIDE .claude/worktrees/, it must sweep the MAIN checkout —
   # otherwise a run launched from a session worktree only ever sees its own nested tree.
-  local root; root=$(make_root)
+  local root
+  root=$(make_root)
   local inner="$root/repo/.claude/worktrees/spent-root"
-  local out; out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$inner" \
-                   bash "$SUT" dry-run 24 2>&1)
+  local out
+  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$inner" \
+    bash "$SUT" dry-run 24 2>&1)
   # NB: match the banner's trailing " ===" rather than anchoring with $ — the path is
   # not at end-of-line, so a $ anchor never matches even when the rewrite is correct.
   if grep -qF "root=$root/repo ===" <<<"$out"; then
     ok "rewrites a session-worktree root to the main checkout"
   else
     bad "rewrites a session-worktree root to the main checkout" \
-        "$(printf '%s' "$out" | head -3)"
+      "$(printf '%s' "$out" | head -3)"
   fi
   rm -rf "$root"
 }
@@ -509,14 +609,16 @@ t_skips_uninitialised_submodule() {
   # isolation means live sessions are silently colliding in one physical tree. This
   # fixture builds the uninitialised case (it deletes the metadata outright), so
   # asserting the broken-isolation wording here is what let the two blur together.
-  local root; root=$(make_root)
-  rm -rf "$root/repo/nested/.git"          # now resolves up to the parent repo
+  local root
+  root=$(make_root)
+  rm -rf "$root/repo/nested/.git" # now resolves up to the parent repo
   mkdir -p "$root/repo/nested/.claude/worktrees"
-  local out; out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" \
-                   bash "$SUT" dry-run 24 2>&1)
-  if grep -q 'SKIP .*nested .*not initialised' <<<"$out" \
-     && grep -q 'submodule-init.sh' <<<"$out" \
-     && ! grep -q 'nested .*broken isolation' <<<"$out"; then
+  local out
+  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" \
+    bash "$SUT" dry-run 24 2>&1)
+  if grep -q 'SKIP .*nested .*not initialised' <<<"$out" &&
+    grep -q 'submodule-init.sh' <<<"$out" &&
+    ! grep -q 'nested .*broken isolation' <<<"$out"; then
     ok "SKIPs an uninitialised submodule and names it as such"
   else
     bad "SKIPs an uninitialised submodule and names it as such" "$out"
@@ -530,26 +632,30 @@ t_skips_broken_isolation() {
   # dangerous case — sweeping through that alias would operate on the wrong tree — and
   # until now nothing covered it, because the only test that claimed to deleted .git
   # instead and so exercised the uninitialised path.
-  local root; root=$(make_root)
+  local root
+  root=$(make_root)
   # Relocate the nested gitdir the way a real submodule stores it, then point
   # core.worktree at the PARENT so the toplevel resolves outside the submodule.
   mkdir -p "$root/repo/.git/modules"
   mv "$root/repo/nested/.git" "$root/repo/.git/modules/nested"
-  printf 'gitdir: %s\n' "$root/repo/.git/modules/nested" > "$root/repo/nested/.git"
+  printf 'gitdir: %s\n' "$root/repo/.git/modules/nested" >"$root/repo/nested/.git"
   git -C "$root/repo/.git/modules/nested" config core.worktree "$root/repo"
   mkdir -p "$root/repo/nested/.claude/worktrees"
   # Guard the fixture itself: it is only a broken-isolation case if the metadata is
   # still present AND the toplevel now resolves away from the submodule.
-  local top; top=$(git -C "$root/repo/nested" rev-parse --show-toplevel 2>/dev/null)
+  local top
+  top=$(git -C "$root/repo/nested" rev-parse --show-toplevel 2>/dev/null)
   if [ ! -e "$root/repo/nested/.git" ] || [ "$top" = "$root/repo/nested" ]; then
     bad "SKIPs a submodule with broken worktree isolation" \
-        "fixture did not reproduce broken isolation (toplevel=$top)"
-    rm -rf "$root"; return
+      "fixture did not reproduce broken isolation (toplevel=$top)"
+    rm -rf "$root"
+    return
   fi
-  local out; out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" \
-                   bash "$SUT" dry-run 24 2>&1)
-  if grep -q 'SKIP .*nested .*broken isolation' <<<"$out" \
-     && ! grep -q 'nested .*not initialised' <<<"$out"; then
+  local out
+  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" \
+    bash "$SUT" dry-run 24 2>&1)
+  if grep -q 'SKIP .*nested .*broken isolation' <<<"$out" &&
+    ! grep -q 'nested .*not initialised' <<<"$out"; then
     ok "SKIPs a submodule with broken worktree isolation"
   else
     bad "SKIPs a submodule with broken worktree isolation" "$out"
@@ -569,12 +675,13 @@ t_inherited_git_environment_cannot_redirect_sweeps() {
     GIT_OBJECT_DIRECTORY="$root/main.git/objects" \
     GIT_ALTERNATE_OBJECT_DIRECTORIES="$root/sub.git/objects" \
     GIT_PREFIX=inherited/ GIT_NAMESPACE=inherited GIT_CEILING_DIRECTORIES="$root/repo" \
-    bash "$SUT" apply 24 2>&1); rc=$?
-  if [ "$rc" -eq 0 ] \
-     && [ ! -e "$root/repo/.claude/worktrees/spent-root" ] \
-     && [ ! -e "$root/repo/nested/.claude/worktrees/spent-sub" ] \
-     && [ ! -e "$root/foreign-index" ] \
-     && [ "$(git --git-dir="$root/main.git" rev-parse refs/heads/main)" = "$foreign_head" ]; then
+    bash "$SUT" apply 24 2>&1)
+  rc=$?
+  if [ "$rc" -eq 0 ] &&
+    [ ! -e "$root/repo/.claude/worktrees/spent-root" ] &&
+    [ ! -e "$root/repo/nested/.claude/worktrees/spent-sub" ] &&
+    [ ! -e "$root/foreign-index" ] &&
+    [ "$(git --git-dir="$root/main.git" rev-parse refs/heads/main)" = "$foreign_head" ]; then
     ok "inherited Git state cannot redirect root or child cleanup"
   else
     bad "inherited Git state cannot redirect root or child cleanup" "rc=$rc $out"
@@ -590,18 +697,20 @@ t_nested_pass_validates_repository_identity() {
   for state in uninitialised aliased unreadable initialised; do
     root=$(make_root)
     case "$state" in
-      uninitialised) rm -rf "$root/repo/nested/.git" ;;
-      aliased) git -C "$root/repo/nested" config core.worktree "$root/repo" ;;
-      unreadable)
-        rm -rf "$root/repo/nested/.git"
-        printf 'gitdir: %s\n' "$root/missing-gitdir" > "$root/repo/nested/.git"
-        ;;
+    uninitialised) rm -rf "$root/repo/nested/.git" ;;
+    aliased) git -C "$root/repo/nested" config core.worktree "$root/repo" ;;
+    unreadable)
+      rm -rf "$root/repo/nested/.git"
+      printf 'gitdir: %s\n' "$root/missing-gitdir" >"$root/repo/nested/.git"
+      ;;
     esac
     mkdir -p "$root/repo/.codex/worktrees"
-    shim="$root/git-shim"; mkdir -p "$shim"; real_git=$(command -v git)
+    shim="$root/git-shim"
+    mkdir -p "$shim"
+    real_git=$(command -v git)
     # Observe the dangerous boundary, but retain real Git's enumeration and all
     # production eligibility/identity checks instead of stubbing their verdicts.
-    cat > "$shim/git" <<EOF
+    cat >"$shim/git" <<EOF
 #!/usr/bin/env bash
 if [ "\${1:-}" = -C ] && [ "\${2:-}" = '$root/repo/nested' ] \\
    && [ "\${3:-}" = worktree ] && [ "\${4:-}" = list ]; then
@@ -611,13 +720,16 @@ exec '$real_git' "\$@"
 EOF
     chmod +x "$shim/git"
     out=$(PATH="$shim:$PATH" HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" \
-      bash "$SUT" dry-run 24 --lane codex 2>&1); rc=$?
-    expected=0; enumerated=no
+      bash "$SUT" dry-run 24 --lane codex 2>&1)
+    rc=$?
+    expected=0
+    enumerated=no
     [ "$state" != unreadable ] || expected=2
     [ "$state" != initialised ] || enumerated=yes
-    if [ "$rc" -eq "$expected" ] \
-       && { if [ "$enumerated" = yes ]; then [ -s "$root/child-enumeration" ];
-            else [ ! -e "$root/child-enumeration" ]; fi; }; then
+    if [ "$rc" -eq "$expected" ] &&
+      { if [ "$enumerated" = yes ]; then
+        [ -s "$root/child-enumeration" ]
+      else [ ! -e "$root/child-enumeration" ]; fi; }; then
       ok "nested pass checks $state repository identity before enumeration"
     else
       bad "nested pass checks $state repository identity before enumeration" \
@@ -632,11 +744,18 @@ t_nested_pass_validates_session_submodule_identity() {
   # not only before entering the shared Codex root for a main-checkout child.
   local root sess child shim real_git out rc
   root=$(make_root)
-  add_session_with_nested "$root" pushed || { bad "nested child identity" "FIXTURE"; rm -rf "$root"; return; }
-  sess="$root/repo/.claude/worktrees/sess"; child="$sess/nested"
+  add_session_with_nested "$root" pushed || {
+    bad "nested child identity" "FIXTURE"
+    rm -rf "$root"
+    return
+  }
+  sess="$root/repo/.claude/worktrees/sess"
+  child="$sess/nested"
   git -C "$child" config core.worktree "$sess"
-  shim="$root/git-shim"; mkdir -p "$shim"; real_git=$(command -v git)
-  cat > "$shim/git" <<EOF
+  shim="$root/git-shim"
+  mkdir -p "$shim"
+  real_git=$(command -v git)
+  cat >"$shim/git" <<EOF
 #!/usr/bin/env bash
 if [ "\${1:-}" = -C ] && [ "\${2:-}" = '$child' ] \\
    && [ "\${3:-}" = worktree ] && [ "\${4:-}" = list ]; then
@@ -646,10 +765,11 @@ exec '$real_git' "\$@"
 EOF
   chmod +x "$shim/git"
   out=$(PATH="$shim:$PATH" HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" \
-    bash "$SUT" dry-run 24 2>&1); rc=$?
-  if [ "$rc" -eq 0 ] && [ ! -e "$root/child-enumeration" ] \
-     && grep -q 'nested .*broken isolation' <<< "$out" \
-     && [ -d "$child/.claude/worktrees/inner" ]; then
+    bash "$SUT" dry-run 24 2>&1)
+  rc=$?
+  if [ "$rc" -eq 0 ] && [ ! -e "$root/child-enumeration" ] &&
+    grep -q 'nested .*broken isolation' <<<"$out" &&
+    [ -d "$child/.claude/worktrees/inner" ]; then
     ok "nested pass skips an aliased session submodule before enumeration"
   else
     bad "nested pass skips an aliased session submodule before enumeration" "rc=$rc $out"
@@ -660,13 +780,16 @@ EOF
 t_aborts_and_exits_nonzero_on_sweep_failure() {
   # An infrastructure failure in one repo must stop the run and surface a nonzero exit,
   # not be swallowed by the `| tail` pipeline and the trailing success banner.
-  local root; root=$(make_root)
-  local shim="$root/shim"; mkdir -p "$shim"
-  printf '#!/usr/bin/env bash\nexit 1\n' > "$shim/lsof"   # force the fail-closed abort
+  local root
+  root=$(make_root)
+  local shim="$root/shim"
+  mkdir -p "$shim"
+  printf '#!/usr/bin/env bash\nexit 1\n' >"$shim/lsof" # force the fail-closed abort
   chmod +x "$shim/lsof"
   local out rc
   out=$(PATH="$shim:$PATH" HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" \
-        bash "$SUT" dry-run 24 2>&1); rc=$?
+    bash "$SUT" dry-run 24 2>&1)
+  rc=$?
   if [ "$rc" -ne 0 ] && grep -q 'ABORTING' <<<"$out"; then
     ok "aborts and exits nonzero when a sweep fails"
   else
@@ -676,20 +799,23 @@ t_aborts_and_exits_nonzero_on_sweep_failure() {
 }
 
 t_per_repo_manifest_isolation() {
-  local root; root=$(make_root)
+  local root
+  root=$(make_root)
   HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 >/dev/null 2>&1
-  local n; n=$(ls -1 "$root/home/.claude/worktree-cleanup-manifests/"*.tsv 2>/dev/null | wc -l | tr -d ' ')
+  local n
+  n=$(ls -1 "$root/home/.claude/worktree-cleanup-manifests/"*.tsv 2>/dev/null | wc -l | tr -d ' ')
   if [ "${n:-0}" -ge 2 ]; then
     ok "writes a separate manifest per repository"
   else
     bad "writes a separate manifest per repository" \
-        "manifests=$n $(ls -1 "$root/home/.claude/worktree-cleanup-manifests/" 2>&1)"
+      "manifests=$n $(ls -1 "$root/home/.claude/worktree-cleanup-manifests/" 2>&1)"
   fi
   rm -rf "$root"
 }
 
 t_rejects_bad_mode() {
-  local root; root=$(make_root)
+  local root
+  root=$(make_root)
   HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" alpply 24 >/dev/null 2>&1
   local rc=$?
   if [ "$rc" -ne 0 ] && [ -d "$root/repo/.claude/worktrees/spent-root" ]; then
@@ -703,10 +829,12 @@ t_rejects_bad_mode() {
 t_validates_args_even_with_no_worktree_dirs() {
   # With no .claude/worktrees/ anywhere, every per-repo call returns before validating,
   # so a malformed launcher invocation used to print "done" and exit 0.
-  local root; root=$(make_root)
+  local root
+  root=$(make_root)
   rm -rf "$root/repo/.claude/worktrees" "$root/repo/nested/.claude/worktrees"
   local out rc
-  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" alpply 24 2>&1); rc=$?
+  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" alpply 24 2>&1)
+  rc=$?
   if [ "$rc" -ne 0 ] && grep -qi 'invalid MODE' <<<"$out"; then
     ok "validates MODE even when no repository has a worktree dir"
   else
@@ -715,16 +843,18 @@ t_validates_args_even_with_no_worktree_dirs() {
   rm -rf "$root"
 }
 
-
 t_passes_salvage_age_and_validates_it() {
   # The scheduled launcher passes only MODE and min_age, so the wrapper's own default is
   # what turns salvage on for the real sweep (#2831). A malformed value must stop the run.
-  local root; root=$(make_root)
+  local root
+  root=$(make_root)
   local out rc out_bad rc_bad
-  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" dry-run 24 2>&1); rc=$?
-  out_bad=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" dry-run 24 2w 2>&1); rc_bad=$?
-  if [ "$rc" -eq 0 ] && grep -q 'salvage_age=336h' <<<"$out" \
-     && [ "$rc_bad" -eq 2 ] && grep -q 'salvage_age_hours must be a non-negative integer' <<<"$out_bad"; then
+  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" dry-run 24 2>&1)
+  rc=$?
+  out_bad=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" dry-run 24 2w 2>&1)
+  rc_bad=$?
+  if [ "$rc" -eq 0 ] && grep -q 'salvage_age=336h' <<<"$out" &&
+    [ "$rc_bad" -eq 2 ] && grep -q 'salvage_age_hours must be a non-negative integer' <<<"$out_bad"; then
     ok "defaults salvage_age to 336h and rejects a malformed value"
   else
     bad "defaults salvage_age to 336h and rejects a malformed value" "rc=$rc rc_bad=$rc_bad $out $out_bad"
@@ -736,10 +866,12 @@ t_aborts_on_malformed_gitmodules() {
   # Both the --get-regexp and the --list probe fail on a malformed file, producing no
   # output; testing only the probe's emptiness read that as "no submodules" and
   # silently degraded the sweep to the root repo.
-  local root; root=$(make_root)
-  printf '[submodule "broken"\n\tpath =\n' > "$root/repo/.gitmodules"
+  local root
+  root=$(make_root)
+  printf '[submodule "broken"\n\tpath =\n' >"$root/repo/.gitmodules"
   local out rc
-  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" dry-run 24 2>&1); rc=$?
+  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" dry-run 24 2>&1)
+  rc=$?
   if [ "$rc" -ne 0 ] && grep -q 'ABORTING' <<<"$out"; then
     ok "aborts on a malformed .gitmodules instead of sweeping only the root"
   else
@@ -752,22 +884,24 @@ t_skips_a_gitmodules_entry_that_is_not_a_gitlink() {
   # Containment is not sufficient: a stale or malformed .gitmodules entry can name an
   # ordinary nested repository INSIDE the root, which is not a portfolio submodule and
   # must never be swept destructively.
-  local root; root=$(make_root)
-  git -C "$root/repo" rm -q --cached nested >/dev/null 2>&1   # drop the gitlink, keep the dir
+  local root
+  root=$(make_root)
+  git -C "$root/repo" rm -q --cached nested >/dev/null 2>&1 # drop the gitlink, keep the dir
   git -C "$root/repo" commit -qm "de-register nested" >/dev/null 2>&1
-  local out; out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" \
-                   bash "$SUT" apply 24 2>&1)
+  local out
+  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" \
+    bash "$SUT" apply 24 2>&1)
   # Assert the SAFETY PROPERTY, not one reason string: de-registering the gitlink can be
   # caught either by the exact-path check (index entry resolves to nothing) or by the
   # mode check. Both are correct SKIPs; what must hold is that the nested repository is
   # left alone while the root is still swept.
-  if grep -q '### SKIP nested' <<<"$out" \
-     && [ -d "$root/repo/nested/.claude/worktrees/spent-sub" ] \
-     && grep -q 'REAPED .*spent-root' <<<"$out"; then
+  if grep -q '### SKIP nested' <<<"$out" &&
+    [ -d "$root/repo/nested/.claude/worktrees/spent-sub" ] &&
+    grep -q 'REAPED .*spent-root' <<<"$out"; then
     ok "SKIPs a .gitmodules entry that is not a real gitlink"
   else
     bad "SKIPs a .gitmodules entry that is not a real gitlink" \
-        "sub_present=$([ -d "$root/repo/nested/.claude/worktrees/spent-sub" ] && echo yes || echo NO) $out"
+      "sub_present=$([ -d "$root/repo/nested/.claude/worktrees/spent-sub" ] && echo yes || echo NO) $out"
   fi
   rm -rf "$root"
 }
@@ -776,31 +910,34 @@ t_gitlink_validation_uses_a_literal_pathspec() {
   # A .gitmodules path containing pathspec metacharacters must not validate against a
   # DIFFERENT index entry: `nested[12]` matches the real `nested` gitlink under wildcard
   # magic, which would let an ordinary nested repository be swept.
-  local root; root=$(make_root)
+  local root
+  root=$(make_root)
   # Point .gitmodules at a metacharacter path that glob-matches the real gitlink, and
   # make that literal path a real (non-submodule) repository with a spent worktree.
   printf '[submodule "x"]\n\tpath = nested[12]\n\turl = %s\n' https://github.com/devantler-tech/ksail.git \
-    >> "$root/repo/.gitmodules"
+    >>"$root/repo/.gitmodules"
   git init -q -b main "$root/repo/nested[12]"
   git -C "$root/repo/nested[12]" config user.email t@t.t
   git -C "$root/repo/nested[12]" config user.name t
-  echo z > "$root/repo/nested[12]/z"; git -C "$root/repo/nested[12]" add z
+  echo z >"$root/repo/nested[12]/z"
+  git -C "$root/repo/nested[12]" add z
   git -C "$root/repo/nested[12]" commit -qm base
   git -C "$root/repo/nested[12]" remote add origin "$root/sub.git"
   git -C "$root/repo/nested[12]" fetch -q origin 2>/dev/null || true
   mkdir -p "$root/repo/nested[12]/.claude/worktrees"
   git -C "$root/repo/nested[12]" worktree add -q -b claude/victim \
-      "$root/repo/nested[12]/.claude/worktrees/victim" main 2>/dev/null
-  echo "only copy" > "$root/repo/nested[12]/.claude/worktrees/victim/precious.txt"
+    "$root/repo/nested[12]/.claude/worktrees/victim" main 2>/dev/null
+  echo "only copy" >"$root/repo/nested[12]/.claude/worktrees/victim/precious.txt"
   touch -t 202001010000 "$root/repo/nested[12]/.claude/worktrees/victim"
-  local out; out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" \
-                   bash "$SUT" apply 24 2>&1)
-  if [ -f "$root/repo/nested[12]/.claude/worktrees/victim/precious.txt" ] \
-     && grep -q 'SKIP nested\[12\]' <<<"$out"; then
+  local out
+  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" \
+    bash "$SUT" apply 24 2>&1)
+  if [ -f "$root/repo/nested[12]/.claude/worktrees/victim/precious.txt" ] &&
+    grep -q 'SKIP nested\[12\]' <<<"$out"; then
     ok "gitlink validation uses a literal pathspec (metacharacter path is SKIPped)"
   else
     bad "gitlink validation uses a literal pathspec (metacharacter path is SKIPped)" \
-        "victim=$([ -f "$root/repo/nested[12]/.claude/worktrees/victim/precious.txt" ] && echo present || echo GONE) $out"
+      "victim=$([ -f "$root/repo/nested[12]/.claude/worktrees/victim/precious.txt" ] && echo present || echo GONE) $out"
   fi
   rm -rf "$root"
 }
@@ -816,9 +953,9 @@ t_gitlink_validation_uses_a_literal_pathspec() {
 add_codex_wts() {
   local root=$1 spec repo path branch
   for spec in "repo|$root/repo/.codex/worktrees/codex-root|codex/root" \
-              "repo/nested|$root/repo/nested/.codex/worktrees/codex-sub|codex/sub" \
-              "repo/nested|$root/repo/.codex/worktrees/codex-sub-in-root|codex/sub-in-root" \
-              "repo|$root/home/.codex/worktrees/ab12/repo|codex/app"; do
+    "repo/nested|$root/repo/nested/.codex/worktrees/codex-sub|codex/sub" \
+    "repo/nested|$root/repo/.codex/worktrees/codex-sub-in-root|codex/sub-in-root" \
+    "repo|$root/home/.codex/worktrees/ab12/repo|codex/app"; do
     IFS='|' read -r repo path branch <<<"$spec"
     mkdir -p "$(dirname "$path")"
     git -C "$root/$repo" worktree add -q -b "$branch" "$path" main || return 1
@@ -829,17 +966,23 @@ add_codex_wts() {
 
 t_claude_lane_leaves_codex_roots_untouched() {
   local name="the claude lane (the default) sweeps no codex root"
-  local root; root=$(make_root)
-  add_codex_wts "$root" || { bad "$name" "FIXTURE: codex worktree add failed"; rm -rf "$root"; return; }
+  local root
+  root=$(make_root)
+  add_codex_wts "$root" || {
+    bad "$name" "FIXTURE: codex worktree add failed"
+    rm -rf "$root"
+    return
+  }
   local out rc
-  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 2>&1); rc=$?
-  if [ "$rc" -eq 0 ] && grep -q 'lane=claude' <<<"$out" \
-     && grep -q 'REAPED .*spent-root' <<<"$out" && grep -q 'REAPED .*spent-sub' <<<"$out" \
-     && [ -d "$root/repo/.codex/worktrees/codex-root" ] \
-     && [ -d "$root/repo/nested/.codex/worktrees/codex-sub" ] \
-     && [ -d "$root/repo/.codex/worktrees/codex-sub-in-root" ] \
-     && [ -d "$root/home/.codex/worktrees/ab12/repo" ] \
-     && ! grep -q 'codex-root\|codex-sub\|ab12/repo' <<<"$out"; then
+  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 2>&1)
+  rc=$?
+  if [ "$rc" -eq 0 ] && grep -q 'lane=claude' <<<"$out" &&
+    grep -q 'REAPED .*spent-root' <<<"$out" && grep -q 'REAPED .*spent-sub' <<<"$out" &&
+    [ -d "$root/repo/.codex/worktrees/codex-root" ] &&
+    [ -d "$root/repo/nested/.codex/worktrees/codex-sub" ] &&
+    [ -d "$root/repo/.codex/worktrees/codex-sub-in-root" ] &&
+    [ -d "$root/home/.codex/worktrees/ab12/repo" ] &&
+    ! grep -q 'codex-root\|codex-sub\|ab12/repo' <<<"$out"; then
     ok "$name"
   else
     bad "$name" "rc=$rc $out"
@@ -851,8 +994,20 @@ t_claude_lane_leaves_codex_roots_untouched() {
 # fixture sits on, so a refs/reaped ref for it can only come from reaping `inner`.
 give_inner_its_own_pushed_commit() {
   local inner="$1/nested/.claude/worktrees/inner"
-  echo own > "$inner/own" && git -C "$inner" add own && git -C "$inner" commit -qm "inner only" \
-    && git -C "$inner" push -q origin claude/inner && touch -t 202001010000 "$inner" "$1"
+  echo own >"$inner/own" && git -C "$inner" add own && git -C "$inner" commit -qm "inner only" &&
+    git -C "$inner" push -q origin claude/inner && touch -t 202001010000 "$inner" "$1"
+}
+
+make_root_with_pushed_inner() {
+  local root
+  root=$(make_root) || return
+  if add_session_with_nested "$root" pushed &&
+    give_inner_its_own_pushed_commit "$root/repo/.claude/worktrees/sess"; then
+    printf '%s\n' "$root"
+  else
+    rm -rf "$root"
+    return 1
+  fi
 }
 
 t_nested_pass_hands_off_recovery_refs() {
@@ -861,14 +1016,24 @@ t_nested_pass_hands_off_recovery_refs() {
   # parent, so the nested pass must copy those refs into the checkout's copy of the submodule
   # and verify them before the parent may go.
   local name="the nested pass hands its recovery refs to the checkout's submodule before the parent goes"
-  local root; root=$(make_root)
-  add_session_with_nested "$root" pushed || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  local root
+  root=$(make_root)
+  add_session_with_nested "$root" pushed || {
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  }
   local sess="$root/repo/.claude/worktrees/sess" sha out rc
-  give_inner_its_own_pushed_commit "$sess" || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  give_inner_its_own_pushed_commit "$sess" || {
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  }
   sha=$(git -C "$sess/nested/.claude/worktrees/inner" rev-parse HEAD)
-  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 2>&1); rc=$?
-  if [ "$rc" -eq 0 ] && [ ! -e "$sess" ] \
-     && [ "$(git -C "$root/repo/nested" rev-parse -q --verify "refs/reaped/$sha" 2>/dev/null)" = "$sha" ]; then
+  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 2>&1)
+  rc=$?
+  if [ "$rc" -eq 0 ] && [ ! -e "$sess" ] &&
+    [ "$(git -C "$root/repo/nested" rev-parse -q --verify "refs/reaped/$sha" 2>/dev/null)" = "$sha" ]; then
     ok "$name"
   else
     bad "$name" "rc=$rc sess=$([ -e "$sess" ] && echo present || echo gone) ref=$(git -C "$root/repo/nested" rev-parse -q --verify "refs/reaped/$sha" 2>&1)
@@ -879,19 +1044,25 @@ $out"
 
 t_codex_lane_leaves_claude_roots_untouched() {
   local name="the codex lane sweeps every codex root and no claude root"
-  local root; root=$(make_root)
-  add_codex_wts "$root" || { bad "$name" "FIXTURE: codex worktree add failed"; rm -rf "$root"; return; }
+  local root
+  root=$(make_root)
+  add_codex_wts "$root" || {
+    bad "$name" "FIXTURE: codex worktree add failed"
+    rm -rf "$root"
+    return
+  }
   local out rc
-  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 --lane codex 2>&1); rc=$?
+  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 --lane codex 2>&1)
+  rc=$?
   # apply prints only each repository's summary tail, so the removals are asserted on disk.
-  if [ "$rc" -eq 0 ] && grep -q 'lane=codex' <<<"$out" \
-     && [ ! -e "$root/repo/.codex/worktrees/codex-root" ] \
-     && [ ! -e "$root/repo/nested/.codex/worktrees/codex-sub" ] \
-     && [ ! -e "$root/repo/.codex/worktrees/codex-sub-in-root" ] \
-     && [ ! -e "$root/home/.codex/worktrees/ab12/repo" ] \
-     && [ -d "$root/repo/.claude/worktrees/spent-root" ] \
-     && [ -d "$root/repo/nested/.claude/worktrees/spent-sub" ] \
-     && ! grep -q 'spent-root\|spent-sub' <<<"$out"; then
+  if [ "$rc" -eq 0 ] && grep -q 'lane=codex' <<<"$out" &&
+    [ ! -e "$root/repo/.codex/worktrees/codex-root" ] &&
+    [ ! -e "$root/repo/nested/.codex/worktrees/codex-sub" ] &&
+    [ ! -e "$root/repo/.codex/worktrees/codex-sub-in-root" ] &&
+    [ ! -e "$root/home/.codex/worktrees/ab12/repo" ] &&
+    [ -d "$root/repo/.claude/worktrees/spent-root" ] &&
+    [ -d "$root/repo/nested/.claude/worktrees/spent-sub" ] &&
+    ! grep -q 'spent-root\|spent-sub' <<<"$out"; then
     ok "$name"
   else
     bad "$name" "rc=$rc $out"
@@ -904,24 +1075,28 @@ t_nested_pass_retains_parent_until_handoff() {
   # refs would die with it) and the run must exit non-zero. Once the checkout's copy exists,
   # a later run completes the handoff and only then reaps the parent.
   local name="the parent is retained while its nested recovery refs cannot be handed off, then reaped"
-  local root; root=$(make_root)
-  add_session_with_nested "$root" pushed || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  local root
+  root=$(make_root_with_pushed_inner) || {
+    bad "$name" "FIXTURE"
+    return
+  }
   local sess="$root/repo/.claude/worktrees/sess" sha out rc out2 rc2 kept
-  give_inner_its_own_pushed_commit "$sess" || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
   sha=$(git -C "$sess/nested/.claude/worktrees/inner" rev-parse HEAD)
   mv "$root/repo/nested" "$root/nested.aside"
-  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 2>&1); rc=$?
+  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 2>&1)
+  rc=$?
   kept=NO
-  if [ -d "$sess" ] && [ ! -e "$sess/nested/.claude/worktrees/inner" ] \
-     && [ "$(git -C "$sess/nested" rev-parse -q --verify "refs/reaped/$sha" 2>/dev/null)" = "$sha" ]; then
+  if [ -d "$sess" ] && [ ! -e "$sess/nested/.claude/worktrees/inner" ] &&
+    [ "$(git -C "$sess/nested" rev-parse -q --verify "refs/reaped/$sha" 2>/dev/null)" = "$sha" ]; then
     kept=yes
   fi
   mv "$root/nested.aside" "$root/repo/nested"
-  out2=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 2>&1); rc2=$?
-  if [ "$rc" -eq 2 ] && [ "$kept" = yes ] && grep -q '^### RETAIN .claude/worktrees/sess' <<<"$out" \
-     && grep -q 'mode=apply reaped=1 kept=1 ' <<<"$out" \
-     && [ "$rc2" -eq 0 ] && [ ! -e "$sess" ] \
-     && [ "$(git -C "$root/repo/nested" rev-parse -q --verify "refs/reaped/$sha" 2>/dev/null)" = "$sha" ]; then
+  out2=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 2>&1)
+  rc2=$?
+  if [ "$rc" -eq 2 ] && [ "$kept" = yes ] && grep -q '^### RETAIN .claude/worktrees/sess' <<<"$out" &&
+    grep -q 'mode=apply reaped=1 kept=1 ' <<<"$out" &&
+    [ "$rc2" -eq 0 ] && [ ! -e "$sess" ] &&
+    [ "$(git -C "$root/repo/nested" rev-parse -q --verify "refs/reaped/$sha" 2>/dev/null)" = "$sha" ]; then
     ok "$name"
   else
     bad "$name" "rc=$rc kept=$kept rc2=$rc2 sess=$([ -e "$sess" ] && echo present || echo gone)
@@ -934,8 +1109,13 @@ $out2"
 
 t_lane_manifests_never_share_a_file() {
   local name="each lane records its removals in its own manifests"
-  local root; root=$(make_root)
-  add_codex_wts "$root" || { bad "$name" "FIXTURE: codex worktree add failed"; rm -rf "$root"; return; }
+  local root
+  root=$(make_root)
+  add_codex_wts "$root" || {
+    bad "$name" "FIXTURE: codex worktree add failed"
+    rm -rf "$root"
+    return
+  }
   HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 --lane codex >/dev/null 2>&1
   HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 --lane claude >/dev/null 2>&1
   local dir="$root/home/.claude/worktree-cleanup-manifests" claude_rows codex_rows
@@ -947,9 +1127,9 @@ t_lane_manifests_never_share_a_file() {
   # writer fail the pipeline, which the `!` would read as "no stray row".
   claude_paths=$(cut -f1 <<<"$claude_rows")
   codex_paths=$(cut -f1 <<<"$codex_rows")
-  if [ -n "$claude_rows" ] && [ -n "$codex_rows" ] \
-     && ! grep -qv '/\.claude/worktrees/' <<<"$claude_paths" \
-     && ! grep -qv '/\.codex/worktrees/' <<<"$codex_paths"; then
+  if [ -n "$claude_rows" ] && [ -n "$codex_rows" ] &&
+    ! grep -qv '/\.claude/worktrees/' <<<"$claude_paths" &&
+    ! grep -qv '/\.codex/worktrees/' <<<"$codex_paths"; then
     ok "$name"
   else
     bad "$name" "claude=[$claude_rows] codex=[$codex_rows]"
@@ -963,14 +1143,20 @@ t_codex_lane_from_a_codex_app_worktree_sweeps_the_main_checkout() {
   # elsewhere, so the app root can only come from WORKTREE_CLEANUP_CODEX_APP_ROOT; and
   # --lane= leads the positionals.
   local name="run from a Codex app worktree, the codex lane sweeps the main checkout"
-  local root; root=$(make_root)
-  add_codex_wts "$root" || { bad "$name" "FIXTURE: codex worktree add failed"; rm -rf "$root"; return; }
+  local root
+  root=$(make_root)
+  add_codex_wts "$root" || {
+    bad "$name" "FIXTURE: codex worktree add failed"
+    rm -rf "$root"
+    return
+  }
   local out rc
   out=$(HOME="$root/otherhome" WORKTREE_CLEANUP_CODEX_APP_ROOT="$root/home/.codex/worktrees" \
-        WORKTREE_CLEANUP_ROOT="$root/home/.codex/worktrees/ab12/repo" \
-        bash "$SUT" --lane=codex dry-run 24 2>&1); rc=$?
-  if [ "$rc" -eq 0 ] && grep -qF "root=$root/repo ===" <<<"$out" \
-     && grep -q 'REAP  *codex-root ' <<<"$out" && grep -q 'REAP  *ab12/repo ' <<<"$out"; then
+    WORKTREE_CLEANUP_ROOT="$root/home/.codex/worktrees/ab12/repo" \
+    bash "$SUT" --lane=codex dry-run 24 2>&1)
+  rc=$?
+  if [ "$rc" -eq 0 ] && grep -qF "root=$root/repo ===" <<<"$out" &&
+    grep -q 'REAP  *codex-root ' <<<"$out" && grep -q 'REAP  *ab12/repo ' <<<"$out"; then
     ok "$name"
   else
     bad "$name" "rc=$rc $out"
@@ -988,22 +1174,29 @@ t_codex_lane_sweeps_worktrees_nested_in_its_sessions() {
     name="the codex lane reaps a worktree nested in a Codex session's submodule, then its parent ($where)"
     root=$(make_root)
     if [ "$where" = checkout ]; then
-      sess="$root/repo/.codex/worktrees/sess"; header='.codex/worktrees/sess/nested'
+      sess="$root/repo/.codex/worktrees/sess"
+      header='.codex/worktrees/sess/nested'
       label='nested-sess-nested'
     else
-      sess="$root/home/.codex/worktrees/ab12/repo"; header="$sess/nested"
+      sess="$root/home/.codex/worktrees/ab12/repo"
+      header="$sess/nested"
       label="nested-$(printf '%s' "${root#/}" | tr '/' '-')-home-ab12-repo-nested"
     fi
-    add_session_with_nested "$root" pushed codex "$sess" || { bad "$name" "FIXTURE"; rm -rf "$root"; continue; }
+    add_session_with_nested "$root" pushed codex "$sess" || {
+      bad "$name" "FIXTURE"
+      rm -rf "$root"
+      continue
+    }
     dry=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" dry-run 24 --lane codex 2>&1)
     [ -d "$sess/nested/.claude/worktrees/inner" ] && dry_kept=yes || dry_kept=NO
-    out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 --lane codex 2>&1); rc=$?
+    out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 --lane codex 2>&1)
+    rc=$?
     dir="$root/home/.claude/worktree-cleanup-manifests"
-    if grep -qxF "### $header" <<<"$dry" && grep -q 'REAP  .*inner' <<<"$dry" \
-       && [ "$dry_kept" = yes ] && [ "$rc" -eq 0 ] \
-       && [ ! -e "$sess/nested/.claude/worktrees/inner" ] && [ ! -e "$sess" ] \
-       && ls "$dir/codex/$label-"*.tsv >/dev/null 2>&1 \
-       && ! ls "$dir"/nested-*.tsv >/dev/null 2>&1; then
+    if grep -qxF "### $header" <<<"$dry" && grep -q 'REAP  .*inner' <<<"$dry" &&
+      [ "$dry_kept" = yes ] && [ "$rc" -eq 0 ] &&
+      [ ! -e "$sess/nested/.claude/worktrees/inner" ] && [ ! -e "$sess" ] &&
+      ls "$dir/codex/$label-"*.tsv >/dev/null 2>&1 &&
+      ! ls "$dir"/nested-*.tsv >/dev/null 2>&1; then
       ok "$name"
     else
       bad "$name" "rc=$rc dry_kept=$dry_kept inner=$([ -e "$sess/nested/.claude/worktrees/inner" ] && echo present || echo gone) sess=$([ -e "$sess" ] && echo present || echo gone) manifests=$(find "$dir" -name '*.tsv' 2>&1 | tr '\n' ' ')
@@ -1019,16 +1212,23 @@ t_codex_nested_pass_leaves_a_live_session_alone() {
   # The same protection the claude lane gives its sessions: a Codex session a live process
   # works in keeps its nested worktrees, even when they alone would qualify.
   local name="the codex lane leaves the nested worktrees of a live Codex session alone"
-  local root; root=$(make_root)
-  add_session_with_nested "$root" pushed codex || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  local root
+  root=$(make_root)
+  add_session_with_nested "$root" pushed codex || {
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
+  }
   local sess="$root/repo/.codex/worktrees/sess" pid out rc
-  ( cd "$sess" && exec sleep 120 ) &
+  (cd "$sess" && exec sleep 120) &
   pid=$!
   sleep 1
-  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 --lane codex 2>&1); rc=$?
-  kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
-  if [ "$rc" -eq 0 ] && [ -d "$sess/nested/.claude/worktrees/inner" ] && [ -d "$sess" ] \
-     && grep -q 'SKIP .codex/worktrees/sess (a live process works inside it' <<<"$out"; then
+  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 --lane codex 2>&1)
+  rc=$?
+  kill "$pid" 2>/dev/null
+  wait "$pid" 2>/dev/null
+  if [ "$rc" -eq 0 ] && [ -d "$sess/nested/.claude/worktrees/inner" ] && [ -d "$sess" ] &&
+    grep -q 'SKIP .codex/worktrees/sess (a live process works inside it' <<<"$out"; then
     ok "$name"
   else
     bad "$name" "rc=$rc inner=$([ -d "$sess/nested/.claude/worktrees/inner" ] && echo present || echo GONE) $out"
@@ -1040,20 +1240,25 @@ t_nested_passes_never_cross_lanes() {
   # A Claude session and a Codex session, each with a spent nested worktree. Each lane's nested
   # pass enters only its own sessions, so each lane's run leaves the other's pair untouched.
   local name="each lane's nested pass reaps its own sessions' nested worktrees and never the other's"
-  local root; root=$(make_root)
+  local root
+  root=$(make_root)
   if ! add_session_with_nested "$root" pushed claude || ! add_session_with_nested "$root" pushed codex; then
-    bad "$name" "FIXTURE"; rm -rf "$root"; return
+    bad "$name" "FIXTURE"
+    rm -rf "$root"
+    return
   fi
   local cs="$root/repo/.claude/worktrees/sess" xs="$root/repo/.codex/worktrees/sess"
   local out1 rc1 out2 rc2 after_claude
-  out1=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 --lane claude 2>&1); rc1=$?
+  out1=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 --lane claude 2>&1)
+  rc1=$?
   after_claude=NO
   if [ ! -e "$cs" ] && [ -d "$xs/nested/.claude/worktrees/inner" ] && [ -d "$xs" ]; then
     after_claude=yes
   fi
-  out2=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 --lane codex 2>&1); rc2=$?
-  if [ "$rc1" -eq 0 ] && [ "$after_claude" = yes ] && [ "$rc2" -eq 0 ] && [ ! -e "$xs" ] \
-     && ! grep -q '\.codex/worktrees' <<<"$out1" && ! grep -q '\.claude/worktrees/sess' <<<"$out2"; then
+  out2=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 --lane codex 2>&1)
+  rc2=$?
+  if [ "$rc1" -eq 0 ] && [ "$after_claude" = yes ] && [ "$rc2" -eq 0 ] && [ ! -e "$xs" ] &&
+    ! grep -q '\.codex/worktrees' <<<"$out1" && ! grep -q '\.claude/worktrees/sess' <<<"$out2"; then
     ok "$name"
   else
     bad "$name" "rc1=$rc1 after_claude=$after_claude rc2=$rc2 xs=$([ -e "$xs" ] && echo present || echo gone)
@@ -1070,41 +1275,52 @@ t_claude_lane_judges_submodule_worktrees_in_the_monorepo_root() {
   # own pass over that root judges it with every gate: a clean, pushed one is reaped; dirty,
   # unpushed, in-use and another lane's are kept with their reason; a real stray stays a stray.
   local name="the claude lane judges a submodule's worktrees in the monorepo root with every gate"
-  local root; root=$(make_root)
+  local root
+  root=$(make_root)
   local wts="$root/repo/.claude/worktrees" n spec branch pid out rc dry dry_rc
   for spec in sub-spent:claude/sub-spent sub-dirty:claude/sub-dirty sub-unpushed:claude/sub-unpushed \
-              sub-live:claude/sub-live sub-other-lane:codex/sub-other-lane; do
-    n=${spec%%:*}; branch=${spec#*:}
-    if ! git -C "$root/repo/nested" worktree add -q -b "$branch" "$wts/$n" main \
-       || ! git -C "$root/repo/nested" push -q origin "$branch"; then
-      bad "$name" "FIXTURE: worktree add $n"; rm -rf "$root"; return
+    sub-live:claude/sub-live sub-other-lane:codex/sub-other-lane; do
+    n=${spec%%:*}
+    branch=${spec#*:}
+    if ! git -C "$root/repo/nested" worktree add -q -b "$branch" "$wts/$n" main ||
+      ! git -C "$root/repo/nested" push -q origin "$branch"; then
+      bad "$name" "FIXTURE: worktree add $n"
+      rm -rf "$root"
+      return
     fi
   done
-  echo edited >> "$wts/sub-dirty/g"
-  echo local > "$wts/sub-unpushed/h" && git -C "$wts/sub-unpushed" add h \
-    && git -C "$wts/sub-unpushed" commit -qm "local only" \
-    || { bad "$name" "FIXTURE: unpushed commit"; rm -rf "$root"; return; }
+  echo edited >>"$wts/sub-dirty/g"
+  echo local >"$wts/sub-unpushed/h" && git -C "$wts/sub-unpushed" add h &&
+    git -C "$wts/sub-unpushed" commit -qm "local only" ||
+    {
+      bad "$name" "FIXTURE: unpushed commit"
+      rm -rf "$root"
+      return
+    }
   mkdir -p "$wts/stray"
   touch -t 202001010000 "$wts"/sub-* "$wts/stray"
-  ( cd "$wts/sub-live" && exec sleep 120 ) &
+  (cd "$wts/sub-live" && exec sleep 120) &
   pid=$!
   sleep 1
-  dry=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" dry-run 24 0 2>&1); dry_rc=$?
-  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 0 2>&1); rc=$?
-  kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
-  if [ "$dry_rc" -eq 0 ] && [ "$rc" -eq 0 ] \
-     && grep -q "### nested  \[$wts\]" <<<"$dry" \
-     && grep -q '^REAP .*sub-spent' <<<"$dry" \
-     && grep -q 'KEEP .*sub-dirty.*uncommitted change' <<<"$dry" \
-     && grep -q 'KEEP .*sub-unpushed.*unpushed commit' <<<"$dry" \
-     && grep -q 'KEEP .*sub-live.*live process CWD' <<<"$dry" \
-     && grep -q 'KEEP .*sub-other-lane.*outside the claude/ namespace' <<<"$dry" \
-     && grep -q 'KEEP .*stray.*not a registered worktree' <<<"$dry" \
-     && [ ! -e "$wts/sub-spent" ] && [ -d "$wts/sub-dirty" ] && [ -d "$wts/sub-unpushed" ] \
-     && [ -d "$wts/sub-live" ] && [ -d "$wts/sub-other-lane" ] && [ -d "$wts/stray" ] \
-     && [ ! -e "$wts/spent-root" ] && [ ! -e "$root/repo/nested/.claude/worktrees/spent-sub" ] \
-     && [ "$(git -C "$wts/sub-unpushed" log -1 --format=%s 2>/dev/null)" = "local only" ] \
-     && grep -qx 'edited' <(tail -1 "$wts/sub-dirty/g"); then
+  dry=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" dry-run 24 0 2>&1)
+  dry_rc=$?
+  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 0 2>&1)
+  rc=$?
+  kill "$pid" 2>/dev/null
+  wait "$pid" 2>/dev/null
+  if [ "$dry_rc" -eq 0 ] && [ "$rc" -eq 0 ] &&
+    grep -q "### nested  \[$wts\]" <<<"$dry" &&
+    grep -q '^REAP .*sub-spent' <<<"$dry" &&
+    grep -q 'KEEP .*sub-dirty.*uncommitted change' <<<"$dry" &&
+    grep -q 'KEEP .*sub-unpushed.*unpushed commit' <<<"$dry" &&
+    grep -q 'KEEP .*sub-live.*live process CWD' <<<"$dry" &&
+    grep -q 'KEEP .*sub-other-lane.*outside the claude/ namespace' <<<"$dry" &&
+    grep -q 'KEEP .*stray.*not a registered worktree' <<<"$dry" &&
+    [ ! -e "$wts/sub-spent" ] && [ -d "$wts/sub-dirty" ] && [ -d "$wts/sub-unpushed" ] &&
+    [ -d "$wts/sub-live" ] && [ -d "$wts/sub-other-lane" ] && [ -d "$wts/stray" ] &&
+    [ ! -e "$wts/spent-root" ] && [ ! -e "$root/repo/nested/.claude/worktrees/spent-sub" ] &&
+    [ "$(git -C "$wts/sub-unpushed" log -1 --format=%s 2>/dev/null)" = "local only" ] &&
+    grep -qx 'edited' <(tail -1 "$wts/sub-dirty/g"); then
     ok "$name"
   else
     bad "$name" "dry_rc=$dry_rc rc=$rc
@@ -1119,13 +1335,15 @@ t_claude_lane_skips_a_submodule_with_no_worktree_in_the_monorepo_root() {
   # The extra pass runs only when the submodule registers a worktree in the monorepo root, so
   # an ordinary sweep's output gains no section, and the root pass still keeps its strays.
   local name="the claude lane adds no monorepo-root pass for a submodule with no worktree there"
-  local root; root=$(make_root)
+  local root
+  root=$(make_root)
   mkdir -p "$root/repo/.claude/worktrees/stray"
   local out rc
-  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" dry-run 24 0 2>&1); rc=$?
-  if [ "$rc" -eq 0 ] && ! grep -q "### nested  \[" <<<"$out" \
-     && grep -q 'KEEP .*stray.*not a registered worktree' <<<"$out" \
-     && grep -q '^REAP .*spent-sub' <<<"$out"; then
+  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" dry-run 24 0 2>&1)
+  rc=$?
+  if [ "$rc" -eq 0 ] && ! grep -q "### nested  \[" <<<"$out" &&
+    grep -q 'KEEP .*stray.*not a registered worktree' <<<"$out" &&
+    grep -q '^REAP .*spent-sub' <<<"$out"; then
     ok "$name"
   else
     bad "$name" "rc=$rc $out"
@@ -1135,15 +1353,19 @@ t_claude_lane_skips_a_submodule_with_no_worktree_in_the_monorepo_root() {
 
 t_rejects_a_bad_lane_or_extra_argument() {
   local name="an unknown lane, a missing lane value or an extra argument stops the run"
-  local root; root=$(make_root)
+  local root
+  root=$(make_root)
   local o1 r1 o2 r2 o3 r3
-  o1=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 --lane cursor 2>&1); r1=$?
-  o2=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 --lane 2>&1); r2=$?
-  o3=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 336 codex 2>&1); r3=$?
-  if [ "$r1" -eq 2 ] && grep -q "invalid --lane 'cursor'" <<<"$o1" \
-     && [ "$r2" -eq 2 ] && grep -q -- '--lane needs a value' <<<"$o2" \
-     && [ "$r3" -eq 2 ] && grep -q "unexpected argument 'codex'" <<<"$o3" \
-     && [ -d "$root/repo/.claude/worktrees/spent-root" ]; then
+  o1=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 --lane cursor 2>&1)
+  r1=$?
+  o2=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 --lane 2>&1)
+  r2=$?
+  o3=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 336 codex 2>&1)
+  r3=$?
+  if [ "$r1" -eq 2 ] && grep -q "invalid --lane 'cursor'" <<<"$o1" &&
+    [ "$r2" -eq 2 ] && grep -q -- '--lane needs a value' <<<"$o2" &&
+    [ "$r3" -eq 2 ] && grep -q "unexpected argument 'codex'" <<<"$o3" &&
+    [ -d "$root/repo/.claude/worktrees/spent-root" ]; then
     ok "$name"
   else
     bad "$name" "r1=$r1 r2=$r2 r3=$r3 :: $o1 :: $o2 :: $o3"
@@ -1157,17 +1379,20 @@ t_nested_failure_before_handoff_retains_parent() {
   # that the repo's own sweep, reading lsof again moments later, does not share — the parent
   # must still be kept: that sweep would otherwise delete the only copy of the refs.
   local name="a nested failure before the handoff still retains the parent holding recovery refs"
-  local root; root=$(make_root)
-  add_session_with_nested "$root" pushed || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
+  local root
+  root=$(make_root_with_pushed_inner) || {
+    bad "$name" "FIXTURE"
+    return
+  }
   local sess="$root/repo/.claude/worktrees/sess" sha out rc out2 rc2 shim="$root/shim"
-  give_inner_its_own_pushed_commit "$sess" || { bad "$name" "FIXTURE"; rm -rf "$root"; return; }
   sha=$(git -C "$sess/nested/.claude/worktrees/inner" rev-parse HEAD)
   mv "$root/repo/nested" "$root/nested.aside"
-  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 2>&1); rc=$?
+  out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 2>&1)
+  rc=$?
   mv "$root/nested.aside" "$root/repo/nested"
   mkdir -p "$shim"
   # Fail only the FIRST lsof call (the nested pass's); every later call is the real one.
-  cat > "$shim/lsof" <<EOF
+  cat >"$shim/lsof" <<EOF
 #!/usr/bin/env bash
 count=\$(cat '$root/lsof-count' 2>/dev/null || echo 0)
 printf '%s\n' "\$((count + 1))" > '$root/lsof-count'
@@ -1176,11 +1401,12 @@ exec '$(command -v lsof)' "\$@"
 EOF
   chmod +x "$shim/lsof"
   out2=$(PATH="$shim:$PATH" HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" \
-         bash "$SUT" apply 24 2>&1); rc2=$?
-  if [ "$rc" -eq 2 ] && [ "$rc2" -eq 2 ] && [ -d "$sess" ] \
-     && grep -q 'cannot read live process CWDs (lsof)' <<<"$out2" \
-     && grep -q 'nested recovery refs not yet handed off' <<<"$out2" \
-     && [ "$(git -C "$sess/nested" rev-parse -q --verify "refs/reaped/$sha" 2>/dev/null)" = "$sha" ]; then
+    bash "$SUT" apply 24 2>&1)
+  rc2=$?
+  if [ "$rc" -eq 2 ] && [ "$rc2" -eq 2 ] && [ -d "$sess" ] &&
+    grep -q 'cannot read live process CWDs (lsof)' <<<"$out2" &&
+    grep -q 'nested recovery refs not yet handed off' <<<"$out2" &&
+    [ "$(git -C "$sess/nested" rev-parse -q --verify "refs/reaped/$sha" 2>/dev/null)" = "$sha" ]; then
     ok "$name"
   else
     bad "$name" "rc=$rc rc2=$rc2 sess=$([ -e "$sess" ] && echo present || echo gone)
@@ -1198,12 +1424,17 @@ t_excluded_submodule_is_never_probed() {
   for mode in dry-run apply; do
     for lane in claude codex; do
       root=$(make_root)
-      add_codex_wts "$root" || { bad "excluded submodule fixture" "FIXTURE"; rm -rf "$root"; return; }
+      add_codex_wts "$root" || {
+        bad "excluded submodule fixture" "FIXTURE"
+        rm -rf "$root"
+        return
+      }
       git -C "$root/repo" config -f .gitmodules submodule.nested.url \
         "$url"
-      shim="$root/git-shim"; mkdir -p "$shim"
+      shim="$root/git-shim"
+      mkdir -p "$shim"
       real_git=$(command -v git)
-      cat > "$shim/git" <<EOF
+      cat >"$shim/git" <<EOF
 #!/usr/bin/env bash
 if [ "\${1:-}" = -C ] && [ "\${2:-}" = '$root/repo/nested' ]; then
   printf 'excluded repository probe\\n' >> '$root/forbidden-probes'
@@ -1213,10 +1444,11 @@ exec '$real_git' "\$@"
 EOF
       chmod +x "$shim/git"
       out=$(PATH="$shim:$PATH" HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" \
-        bash "$SUT" "$mode" 24 --lane "$lane" 2>&1); rc=$?
-      if [ "$rc" -eq 0 ] && [ ! -e "$root/forbidden-probes" ] \
-         && [ -d "$root/repo/nested/.claude/worktrees/spent-sub" ] \
-         && [ -d "$root/repo/nested/.codex/worktrees/codex-sub" ]; then
+        bash "$SUT" "$mode" 24 --lane "$lane" 2>&1)
+      rc=$?
+      if [ "$rc" -eq 0 ] && [ ! -e "$root/forbidden-probes" ] &&
+        [ -d "$root/repo/nested/.claude/worktrees/spent-sub" ] &&
+        [ -d "$root/repo/nested/.codex/worktrees/codex-sub" ]; then
         ok "excluded submodule is never probed ($mode, $lane)"
       else
         bad "excluded submodule is never probed ($mode, $lane)" \
@@ -1241,20 +1473,28 @@ t_declared_only_excluded_submodule_is_swept() {
       root=$(make_root)
       sess="$root/repo/.$lane/worktrees/sess"
       git -C "$root/repo" worktree add -q -b "$lane/sess" "$sess" main || {
-        bad "declared-only fixture" "FIXTURE"; rm -rf "$root"; return; }
+        bad "declared-only fixture" "FIXTURE"
+        rm -rf "$root"
+        return
+      }
       git -C "$sess" config -f .gitmodules submodule.nested.url https://github.com/fixture-excluded/fixture.git
-      git -C "$sess" add .gitmodules && git -C "$sess" commit -qm "exclude nested" \
-        && git -C "$sess" push -q origin "$lane/sess" || {
-        bad "declared-only fixture" "FIXTURE"; rm -rf "$root"; return; }
+      git -C "$sess" add .gitmodules && git -C "$sess" commit -qm "exclude nested" &&
+        git -C "$sess" push -q origin "$lane/sess" || {
+        bad "declared-only fixture" "FIXTURE"
+        rm -rf "$root"
+        return
+      }
       mkdir -p "$sess/nested"
       gitdir=$(git -C "$sess" rev-parse --absolute-git-dir)
       case "$presence" in
-        stray)  echo x > "$sess/nested/stray" ;;
-        stored) mkdir -p "$gitdir/modules/nested" ;;
+      stray) echo x >"$sess/nested/stray" ;;
+      stored) mkdir -p "$gitdir/modules/nested" ;;
       esac
       touch -t 202001010000 "$sess"
-      shim="$root/git-shim"; mkdir -p "$shim"; real_git=$(command -v git)
-      cat > "$shim/git" <<SHIM
+      shim="$root/git-shim"
+      mkdir -p "$shim"
+      real_git=$(command -v git)
+      cat >"$shim/git" <<SHIM
 #!/usr/bin/env bash
 if [ "\${1:-}" = -C ]; then
   case "\${2:-}" in '$sess/nested'|'$sess/nested/'*)
@@ -1265,10 +1505,12 @@ exec '$real_git' "\$@"
 SHIM
       chmod +x "$shim/git"
       out=$(PATH="$shim:$PATH" HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" \
-        bash "$SUT" "$mode" 24 --lane "$lane" 2>&1); rc=$?
+        bash "$SUT" "$mode" 24 --lane "$lane" 2>&1)
+      rc=$?
       if [ "$presence" = absent ]; then
         # dry-run reports the reap and removes nothing; apply removes it.
-        if [ "$mode" = apply ]; then [ ! -d "$sess" ] && want=yes || want=no
+        if [ "$mode" = apply ]; then
+          [ ! -d "$sess" ] && want=yes || want=no
         else grep -q 'REAP  .*sess' <<<"$out" && [ -d "$sess" ] && want=yes || want=no; fi
         grep -q 'not checked out here' <<<"$out" || want=no
       else
@@ -1292,9 +1534,13 @@ t_excluded_nested_submodule_retains_parent() {
     for lane in claude codex; do
       root=$(make_root)
       add_session_with_nested "$root" pushed "$lane" || {
-        bad "excluded nested fixture" "FIXTURE"; rm -rf "$root"; return; }
+        bad "excluded nested fixture" "FIXTURE"
+        rm -rf "$root"
+        return
+      }
       sess="$root/repo/.$lane/worktrees/sess"
-      if [ "$metadata" = missing ]; then git -C "$sess" rm -q -- .gitmodules
+      if [ "$metadata" = missing ]; then
+        git -C "$sess" rm -q -- .gitmodules
       else
         git -C "$sess" config -f .gitmodules submodule.nested.url https://github.com/fixture-excluded/fixture.git
         git -C "$sess" add .gitmodules
@@ -1302,8 +1548,10 @@ t_excluded_nested_submodule_retains_parent() {
       git -C "$sess" commit -qm "exclude nested"
       git -C "$sess" push -q origin "$lane/sess"
       touch -t 202001010000 "$sess"
-      shim="$root/git-shim"; mkdir -p "$shim"; real_git=$(command -v git)
-      cat > "$shim/git" <<EOF
+      shim="$root/git-shim"
+      mkdir -p "$shim"
+      real_git=$(command -v git)
+      cat >"$shim/git" <<EOF
 #!/usr/bin/env bash
 if [ "\${1:-}" = -C ]; then
   case "\${2:-}" in '$sess/nested'|'$sess/nested/'*)
@@ -1319,9 +1567,10 @@ exec '$real_git' "\$@"
 EOF
       chmod +x "$shim/git"
       out=$(PATH="$shim:$PATH" HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" \
-        bash "$SUT" "$mode" 24 --lane "$lane" 2>&1); rc=$?
-      if [ "$rc" -eq "$expected" ] && [ ! -e "$root/forbidden-probes" ] \
-         && [ -d "$sess/nested/.claude/worktrees/inner" ]; then
+        bash "$SUT" "$mode" 24 --lane "$lane" 2>&1)
+      rc=$?
+      if [ "$rc" -eq "$expected" ] && [ ! -e "$root/forbidden-probes" ] &&
+        [ -d "$sess/nested/.claude/worktrees/inner" ]; then
         ok "$metadata nested repository retains its parent without probes ($mode, $lane)"
       else
         bad "$metadata nested repository retains its parent without probes ($mode, $lane)" "rc=$rc $out"
@@ -1336,9 +1585,10 @@ t_unknown_submodule_eligibility_fails_closed() {
   for mode in dry-run apply; do
     root=$(make_root)
     git -C "$root/repo" config -f .gitmodules --unset submodule.nested.url
-    out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" "$mode" 24 2>&1); rc=$?
-    if [ "$rc" -eq 2 ] && [ -d "$root/repo/nested/.claude/worktrees/spent-sub" ] \
-       && grep -q 'unknown submodule eligibility' <<< "$out"; then
+    out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" "$mode" 24 2>&1)
+    rc=$?
+    if [ "$rc" -eq 2 ] && [ -d "$root/repo/nested/.claude/worktrees/spent-sub" ] &&
+      grep -q 'unknown submodule eligibility' <<<"$out"; then
       ok "unknown eligibility fails closed ($mode)"
     else bad "unknown eligibility fails closed ($mode)" "rc=$rc $out"; fi
     rm -rf "$root"
@@ -1382,25 +1632,27 @@ t_claim_sweep_runs_for_every_portfolio_repository() {
   # it after the worktree sweep, once per Portfolio-map repository, against an empty repository
   # whose origin names it, then waits out its minimum interval.
   local name="the claude lane sweeps claim tips in every portfolio repository, then waits a day"
-  local root; root=$(make_root)
+  local root
+  root=$(make_root)
   claim_sweep_stub "$root/stub" 0
   local out rc again calls repos
   out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" WORKTREE_CLEANUP_CLAIM_SWEEP="$root/stub/sweep" \
-    bash "$SUT" apply 24 2>&1); rc=$?
+    bash "$SUT" apply 24 2>&1)
+  rc=$?
   again=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" WORKTREE_CLEANUP_CLAIM_SWEEP="$root/stub/sweep" \
     bash "$SUT" apply 24 2>&1)
   calls=$(wc -l <"$root/stub/calls" 2>/dev/null | tr -d ' ')
   repos=$(sed -n 's/^claims mode=apply repos=\([0-9]*\) .*/\1/p' <<<"$out")
-  if [ "$rc" -eq 0 ] && [ -n "$repos" ] && [ "$repos" -gt 1 ] && [ "$calls" = "$repos" ] \
-     && grep -qx "devantler-tech/monorepo yes https://github.com/devantler-tech/monorepo.git empty" "$root/stub/calls" \
-     && grep -qx "devantler-tech/ksail yes https://github.com/devantler-tech/ksail.git empty" "$root/stub/calls" \
-     && [ "$(grep -c ' yes ' "$root/stub/calls")" = "$calls" ] \
-     && grep -qx "claims mode=apply repos=$repos kept=$repos removed=$repos raced=0 failed=0 unknown=0" <<<"$out" \
-     && grep -q '^REMOVE 3 closed' <<<"$out" && ! grep -q '^KEEP 1 open' <<<"$out" \
-     && [ -s "$root/home/.claude/agent-claim-sweep-apply.last" ] \
-     && [ ! -e "$root/home/.claude/agent-claim-sweep-apply.attempt" ] \
-     && grep -q '^claims skipped: last complete apply sweep 0h ago (minimum 20h)$' <<<"$again" \
-     && [ "$(wc -l <"$root/stub/calls" | tr -d ' ')" = "$calls" ]; then
+  if [ "$rc" -eq 0 ] && [ -n "$repos" ] && [ "$repos" -gt 1 ] && [ "$calls" = "$repos" ] &&
+    grep -qx "devantler-tech/monorepo yes https://github.com/devantler-tech/monorepo.git empty" "$root/stub/calls" &&
+    grep -qx "devantler-tech/ksail yes https://github.com/devantler-tech/ksail.git empty" "$root/stub/calls" &&
+    [ "$(grep -c ' yes ' "$root/stub/calls")" = "$calls" ] &&
+    grep -qx "claims mode=apply repos=$repos kept=$repos removed=$repos raced=0 failed=0 unknown=0" <<<"$out" &&
+    grep -q '^REMOVE 3 closed' <<<"$out" && ! grep -q '^KEEP 1 open' <<<"$out" &&
+    [ -s "$root/home/.claude/agent-claim-sweep-apply.last" ] &&
+    [ ! -e "$root/home/.claude/agent-claim-sweep-apply.attempt" ] &&
+    grep -q '^claims skipped: last complete apply sweep 0h ago (minimum 20h)$' <<<"$again" &&
+    [ "$(wc -l <"$root/stub/calls" | tr -d ' ')" = "$calls" ]; then
     ok "$name"
   else
     bad "$name" "rc=$rc repos=$repos calls=$calls
@@ -1415,24 +1667,27 @@ t_claim_sweep_failure_is_visible_and_never_blocks() {
   # A failed or UNKNOWN claim sweep must not stop the worktree sweep it runs beside, and must not
   # read as a clean run: its lines are printed, the script exits 2, and the clock is not restarted.
   local name="a failed claim sweep is reported, exits 2, leaves the worktree sweep done, then backs off"
-  local root; root=$(make_root)
+  local root
+  root=$(make_root)
   claim_sweep_stub "$root/stub" 2
   local out rc again rc_again calls
   out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" WORKTREE_CLEANUP_CLAIM_SWEEP="$root/stub/sweep" \
-    bash "$SUT" apply 24 2>&1); rc=$?
+    bash "$SUT" apply 24 2>&1)
+  rc=$?
   calls=$(wc -l <"$root/stub/calls" 2>/dev/null | tr -d ' ')
   # The next run inside the retry interval reads nothing and says why.
   again=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" WORKTREE_CLEANUP_CLAIM_SWEEP="$root/stub/sweep" \
-    bash "$SUT" apply 24 2>&1); rc_again=$?
-  if [ "$rc" -eq 2 ] && [ ! -e "$root/repo/.claude/worktrees/spent-root" ] \
-     && [ "$rc_again" -eq 2 ] && [ "$(wc -l <"$root/stub/calls" | tr -d ' ')" = "$calls" ] \
-     && grep -q '^claims skipped: the last apply attempt 0h ago did not finish cleanly; retrying after 3h$' <<<"$again" \
-     && [ -s "$root/home/.claude/agent-claim-sweep-apply.attempt" ] \
-     && grep -q '^UNKNOWN 2 issue read failed$' <<<"$out" \
-     && grep -q '^claims mode=apply repos=[0-9]* kept=[0-9]* removed=[0-9]* raced=0 failed=0 unknown=1$' <<<"$out" \
-     && grep -q 'the claim-tip sweep did not finish cleanly' <<<"$out" \
-     && grep -q '^=== done' <<<"$out" \
-     && [ ! -e "$root/home/.claude/agent-claim-sweep-apply.last" ]; then
+    bash "$SUT" apply 24 2>&1)
+  rc_again=$?
+  if [ "$rc" -eq 2 ] && [ ! -e "$root/repo/.claude/worktrees/spent-root" ] &&
+    [ "$rc_again" -eq 2 ] && [ "$(wc -l <"$root/stub/calls" | tr -d ' ')" = "$calls" ] &&
+    grep -q '^claims skipped: the last apply attempt 0h ago did not finish cleanly; retrying after 3h$' <<<"$again" &&
+    [ -s "$root/home/.claude/agent-claim-sweep-apply.attempt" ] &&
+    grep -q '^UNKNOWN 2 issue read failed$' <<<"$out" &&
+    grep -q '^claims mode=apply repos=[0-9]* kept=[0-9]* removed=[0-9]* raced=0 failed=0 unknown=1$' <<<"$out" &&
+    grep -q 'the claim-tip sweep did not finish cleanly' <<<"$out" &&
+    grep -q '^=== done' <<<"$out" &&
+    [ ! -e "$root/home/.claude/agent-claim-sweep-apply.last" ]; then
     ok "$name"
   else
     bad "$name" "rc=$rc spent-root=$([ -e "$root/repo/.claude/worktrees/spent-root" ] && echo present || echo gone)
@@ -1445,7 +1700,8 @@ t_claim_sweep_dry_run_and_codex_lane() {
   # dry-run must never pass --apply, the codex lane never runs the sweep (the claude lane owns it),
   # and an executable that is not there is UNKNOWN rather than a silent skip.
   local name="dry-run sweeps without --apply; codex never sweeps claims; a missing sweep is UNKNOWN"
-  local root; root=$(make_root)
+  local root
+  root=$(make_root)
   claim_sweep_stub "$root/stub" 0
   local dry codex missing rc_missing
   dry=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" WORKTREE_CLEANUP_CLAIM_SWEEP="$root/stub/sweep" \
@@ -1453,14 +1709,15 @@ t_claim_sweep_dry_run_and_codex_lane() {
   codex=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" WORKTREE_CLEANUP_CLAIM_SWEEP="$root/stub/sweep" \
     bash "$SUT" dry-run 24 --lane codex 2>&1)
   missing=$(HOME="$root/home2" WORKTREE_CLEANUP_ROOT="$root/repo" WORKTREE_CLEANUP_CLAIM_SWEEP="$root/stub/absent" \
-    bash "$SUT" dry-run 24 2>&1); rc_missing=$?
-  if [ -s "$root/stub/calls" ] && ! grep -q ' yes ' "$root/stub/calls" \
-     && grep -q '^claims mode=dry-run repos=' <<<"$dry" \
-     && grep -q '^(dry-run: removed counts tips that WOULD be removed)$' <<<"$dry" \
-     && [ -s "$root/home/.claude/agent-claim-sweep-dry-run.last" ] \
-     && [ ! -e "$root/home/.claude/agent-claim-sweep-apply.last" ] \
-     && ! grep -q 'claim tips' <<<"$codex" \
-     && [ "$rc_missing" -eq 2 ] && grep -q '^claims UNKNOWN: the claim sweep .* is not executable$' <<<"$missing"; then
+    bash "$SUT" dry-run 24 2>&1)
+  rc_missing=$?
+  if [ -s "$root/stub/calls" ] && ! grep -q ' yes ' "$root/stub/calls" &&
+    grep -q '^claims mode=dry-run repos=' <<<"$dry" &&
+    grep -q '^(dry-run: removed counts tips that WOULD be removed)$' <<<"$dry" &&
+    [ -s "$root/home/.claude/agent-claim-sweep-dry-run.last" ] &&
+    [ ! -e "$root/home/.claude/agent-claim-sweep-apply.last" ] &&
+    ! grep -q 'claim tips' <<<"$codex" &&
+    [ "$rc_missing" -eq 2 ] && grep -q '^claims UNKNOWN: the claim sweep .* is not executable$' <<<"$missing"; then
     ok "$name"
   else
     bad "$name" "rc_missing=$rc_missing
@@ -1533,7 +1790,10 @@ invocations="$(case_invocations)"
 registry="$(printf '%s\n' "$invocations" | awk '!seen[$1]++ {print $1}')"
 listed="$(printf '%s\n' "$registry" | LC_ALL=C sort)"
 declared="$(declare -F | awk '{print $NF}' | sed -n '/^t_[a-zA-Z0-9_]*$/p' | LC_ALL=C sort)"
-registry_failure() { echo 'worktree-cleanup-all.test: case invocation registry differs from complete declared cases and variants' >&2; exit 2; }
+registry_failure() {
+  echo 'worktree-cleanup-all.test: case invocation registry differs from complete declared cases and variants' >&2
+  exit 2
+}
 # Forty-seven groups cover fifty-two invocations. Together with
 # unique calls and the exact allowed arguments below, the census also proves
 # that no parameter variant was silently dropped, repeated or substituted.
@@ -1544,16 +1804,19 @@ registry_failure() { echo 'worktree-cleanup-all.test: case invocation registry d
 while read -r invocation_name invocation_argument invocation_extra; do
   [ -z "$invocation_extra" ] || registry_failure
   case "$invocation_name" in
-    t_excluded_submodule_is_never_probed)
-      case "$invocation_argument" in
-        ''|https://github.com/devantler-tech/fixture-unmapped.git|https://github.com/devantler-tech/reusable-workflows.git) ;;
-        *) registry_failure ;;
-      esac ;;
-    t_excluded_nested_submodule_retains_parent)
-      case "$invocation_argument" in ''|missing) ;; *) registry_failure ;; esac ;;
-    t_declared_only_excluded_submodule_is_swept)
-      case "$invocation_argument" in absent|stray|stored) ;; *) registry_failure ;; esac ;;
-    *) [ -z "$invocation_argument" ] || registry_failure ;;
+  t_excluded_submodule_is_never_probed)
+    case "$invocation_argument" in
+    '' | https://github.com/devantler-tech/fixture-unmapped.git | https://github.com/devantler-tech/reusable-workflows.git) ;;
+    *) registry_failure ;;
+    esac
+    ;;
+  t_excluded_nested_submodule_retains_parent)
+    case "$invocation_argument" in '' | missing) ;; *) registry_failure ;; esac
+    ;;
+  t_declared_only_excluded_submodule_is_swept)
+    case "$invocation_argument" in absent | stray | stored) ;; *) registry_failure ;; esac
+    ;;
+  *) [ -z "$invocation_argument" ] || registry_failure ;;
   esac
 done <<<"$invocations"
 if [ "$1" = --list-cases ]; then
@@ -1562,11 +1825,23 @@ if [ "$1" = --list-cases ]; then
   exit 0
 fi
 requested="$(cat "$2")" || exit 2
-[ -n "$requested" ] || { echo 'worktree-cleanup-all.test: empty assignment' >&2; exit 2; }
-[ ! -e "$3" ] && [ ! -L "$3" ] || { echo 'worktree-cleanup-all.test: receipt already exists' >&2; exit 2; }
-[ -z "$(printf '%s\n' "$requested" | LC_ALL=C sort | uniq -d)" ] || { echo 'worktree-cleanup-all.test: duplicate assigned case' >&2; exit 2; }
+[ -n "$requested" ] || {
+  echo 'worktree-cleanup-all.test: empty assignment' >&2
+  exit 2
+}
+[ ! -e "$3" ] && [ ! -L "$3" ] || {
+  echo 'worktree-cleanup-all.test: receipt already exists' >&2
+  exit 2
+}
+[ -z "$(printf '%s\n' "$requested" | LC_ALL=C sort | uniq -d)" ] || {
+  echo 'worktree-cleanup-all.test: duplicate assigned case' >&2
+  exit 2
+}
 while IFS= read -r orchestrator_case; do
-  grep -qxF -- "$orchestrator_case" <<<"$registry" || { echo 'worktree-cleanup-all.test: unknown assigned case' >&2; exit 2; }
+  grep -qxF -- "$orchestrator_case" <<<"$registry" || {
+    echo 'worktree-cleanup-all.test: unknown assigned case' >&2
+    exit 2
+  }
 done <<<"$requested"
 : >"$3" || exit 2
 printf 'worktree-cleanup-all.sh partition contract tests\n'

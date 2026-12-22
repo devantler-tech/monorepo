@@ -1,3 +1,4 @@
+// Command claude-lane decodes scheduling records and checks their fields.
 package main
 
 // The scripts read every JSON value through jq. These helpers reproduce the few jq semantics the
@@ -108,7 +109,7 @@ func extremeString(values []any, largest bool) (string, bool) {
 		switch {
 		case largest && rv > rb, !largest && rv < rb:
 			best = v
-		case rv == rb && rv == 4:
+		case rv == 4 && rb == 4:
 			if s := v.(string); (largest && s > best.(string)) || (!largest && s < best.(string)) {
 				best = v
 			}
