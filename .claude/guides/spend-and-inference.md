@@ -60,8 +60,9 @@ deliberately *not* on how much it saves.
 ## Business purchases reach the books
 
 **Maintainer direction 2026-12-22:** the Bookkeeper integration (`devantler-tech/bookkeeper`) is
-responsible for getting every business payment registered correctly in Numina. Unless the
-maintainer asks for it, no other agent registers payments, collects invoices or chases them.
+responsible for getting every business payment registered correctly in Numina: it delivers what
+Numina needs, and the booking itself stays in Numina. Unless the maintainer asks for it, no agent
+registers payments, collects invoices or chases them by hand.
 
 What agents do is notice when the integration falls short:
 
