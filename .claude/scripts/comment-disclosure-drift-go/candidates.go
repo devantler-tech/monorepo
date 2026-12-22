@@ -1,3 +1,4 @@
+// Command comment-disclosure-drift selects GitHub artifacts to check for disclosure drift.
 package main
 
 // Candidate maintainer comments (monorepo#3163).

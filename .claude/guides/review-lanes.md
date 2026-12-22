@@ -87,7 +87,9 @@ is precisely why the marker-based sweep missed it. **`Didn't find any major issu
 the green can be newer than the finding, so recency decides nothing here.
 
 **CodeRabbit success is about its review result, not GitHub's approval event:** **a finding-free current-head CodeRabbit review completion is `cr@<sha>` even without `APPROVED`**. Accept either its current-head review object submitted after the latest authenticated request for that head **and positively identified as a review** — its body begins
-`**Actionable comments posted:` **after stripping any leading HTML comments and the whitespace around them**, because **an empty object is a reply container, never a review**, whatever its `commit_id` (a body opening instead with the outside-diff `> [!CAUTION]` block is a review too, and so is one whose leading comments include `<!-- actionable-findings-layout:v1 -->` — see below) — or its substantive auto-generated summary comment
+`**Actionable comments posted:` **after stripping any leading HTML comments and the whitespace around them**, because **an empty object is a reply container, never a review**,
+whatever its `commit_id` (a body opening instead with the outside-diff `> [!CAUTION]` block is a review too, and so is one whose leading comments include `<!-- actionable-findings-layout:v1 -->` — see below)
+— or its substantive auto-generated summary comment
 (`<!-- This is an auto-generated comment: summarize by coderabbit.ai -->`) updated after that request **and carrying a verdict for the head** (see the summary rule below), or its **command-invocation reply comment carrying a verdict** — a body stating `Reviewed pull request #<n> at <sha>` whose `<sha>` is a **prefix of `headRefOid`**, together with
 `I found no actionable issues`, updated after that request. **`@coderabbitai full review` announces its own completion differently, and that form counts too** — a body stating `Full review is complete for <sha>` together with `I found no blocking issues`, whose `<sha>` **must still match `headRefOid`**. It is the same satisfier in CodeRabbit's other
 wording, so it carries the same conjuncts: the completion line alone would accept a completion naming an older head, exactly as a verdict with no `at <sha>` clause would. **Those two wordings are examples, not the definition:** CodeRabbit words the same verdict many other ways, so a reply comment is judged by its structure with the helper below, never by
@@ -455,13 +457,12 @@ result at the current head — self-promotion is forbidden before that. Request 
   GitHub App opened, but only when a user account such as `devantler` posts the request. From 5 to 12
   December 2026, none of 19 disclosed `@codex review` requests posted by `botantler-1[bot]` or
   `botantler-2[bot]` drew a reaction, comment or review, while all 17 `devantler` requests in the
-  same sample of pull requests drew a Codex reply. So a run acting as a GitHub App, the kagent lane,
-  posts no Codex request. For it, Codex counts as not delivering for the *Local review round*: give
-  the requesting identity as its evidence, so it needs no request and no `codex:no-gate` record. Its
-  own local round does not satisfy the gate either (`local-review-verdict.sh` accepts a `devantler`
-  round only), so its PR waits for a host lane. An App's Codex request marker or `codex:no-gate`
-  record is never a live request or a completed Codex step at that head: a host lane requests Codex
-  there as the walk prescribes, and that request is how an App's PR reaches Codex.
+  same sample of pull requests drew a Codex reply. Kagent keeps Botantler for normal PR operations
+  and posts eligible Codex requests through the approved scheduled user-account route (monorepo#5418).
+  When only the GitHub App identity is available, count Codex as unavailable for the *Local review
+  round* and give the requesting identity as evidence. An App's Codex request marker or
+  `codex:no-gate` record is never a live request or a completed Codex step at that head. An
+  App-authored PR still requires an independent review under the *Local review round* rules.
 
   **Use Bugbot for the individual account's PRs.** The portfolio installation serves PRs opened by
   `devantler` and accepts a request from that account. The request lock checks the current PR author
@@ -643,16 +644,12 @@ result at the current head — self-promotion is forbidden before that. Request 
   short no-reaction window or generous acknowledged window, another instance owns that in-flight
   request: do not post any trigger. A substantive success/finding/service failure, a newer head, or
   recorded expiry of the applicable window releases it.
-- **Host lanes request the in-cluster lane's oldest waiting draft first** (maintainer answer on
-  monorepo#5389, 2026-12-13). The kagent lane opens its PRs as a GitHub App, and no provider answers a
-  review request an App posts (monorepo#5384, monorepo#5359, *Use CodeRabbit only where it is free*),
-  so its drafts reach a reviewer only through a host lane. Before a host Engineer run requests a
-  review of its own PRs, it requests Codex for the oldest open `kagent/*` draft, by creation, that
-  waits only for a review: green CI at its current head, no merge conflict, no open finding, and no
-  current-head green or live request. It is one request, never a batch (below), and the walk, the lock
-  and the marker rules apply unchanged; it uses the maintainer's Codex allowance, as the host lanes'
-  own requests do. The duty ends when the kagent lane can post its own requests as the maintainer
-  (devantler-tech/platform#7566).
+- **Scheduled kagent runs request independent review for their own eligible drafts** using the
+  approved user-account route and the current-head checks, lock and marker above. The scheduled
+  run verified in monorepo#5418 requested Codex for application-template#386 and merged the
+  independently reviewed head through Botantler after required CI passed. This retires the host
+  sweep in monorepo#5387. If the scheduled route is unavailable, record that evidence and follow
+  the existing *Local review round* rules for an independent reviewer.
 - **Never request reviews across a batch of PRs in one pass, on any lane.** Every lane is budgeted:
   CodeRabbit's free OSS plan holds **one included review at a time** and refills it on a stated timer
   (about an hour), Codex is weekly-limited and Bugbot monthly-limited. A batch therefore serves only what
@@ -768,8 +765,8 @@ result at the current head — self-promotion is forbidden before that. Request 
   - no artifact after a generous window, or the app erroring/uninstalled on the repo;
   - **CodeRabbit where it is not free** — a private repository, or a PR a bot or GitHub App opened
     (see *Use CodeRabbit only where it is free*). No seat is bought to change that.
-  - **Codex for a request only a GitHub App can post** — the kagent lane's own runs (see *Codex
-    answers only a request a user account posts*).
+  - **Codex for a request only a GitHub App can post** — when the approved user-account route is
+    unavailable (see *Codex answers only a request a user account posts*).
 
   **A provider's quota state is never what blocks a finished PR.** That is the whole point of the
   widening: an external service's billing plan and rolling quota are *its* constraints, not a
@@ -862,6 +859,31 @@ result at the current head — self-promotion is forbidden before that. Request 
     real current-head green from CodeRabbit, Codex or Cursor Bugbot. While every lane is down it is
     **parked on a named blocker** — that is a terminal state under *You own EVERY pull request in the
     portfolio*, and the correct one here.
+  - **Cross-lane review: one kagent model lane may review a draft a different kagent model lane
+    wrote** (maintainer decision 2026-12-20, monorepo#5418). An in-cluster kagent run may post the
+    local round on an open `kagent/*` pull request when all three provider lanes are unavailable
+    for it at its current head, the same precondition as any local round. It may do so only when
+    no non-merge commit on the pull request was written by its own model provider: a commit with
+    a `Co-Authored-By: Claude …` trailer is the Claude lane's, and a kagent commit without one is
+    the OpenAI lane's. A run that cannot tell does not review, and a lane never reviews its own
+    work. Build the payload with
+    `local-review-payload.sh … --cross-lane <author> <reviewer>` (each lane is `claude` or
+    `openai`), which writes a `## Cross-lane review (fallback` heading and both lanes. Post it as
+    `devantler` through the cluster's identity route, with
+    `POST /repos/devantler-tech/<repo>/pulls/<n>/reviews` on the github-upstream origin; the
+    route refuses any other review shape, including `APPROVE`. Every kagent lane posts as the
+    same account, so the lane lines are the reviewing run's word and not evidence on their own:
+    the run that judges the round reads the authoring lane from the pull request's commits
+    itself, by the trailer rule above, and passes it as `local-review-verdict.sh --author-lane
+    <lane>`. A clean round prints `GREEN self@<sha>` only when that lane equals the one the round
+    states; one judged without it, one that disagrees, and one whose lanes are missing, unknown
+    or equal is not a round. The surveyor's stdin call cannot pass a lane, so the digest reads
+    a cross-lane round as `none`; the run that acts on that pull request judges it with
+    `--head <sha> --author-lane <lane>` before it treats the pull request as waiting for a
+    review. The reviewing lane stays self-declared, which is the limit of a shared account. The bar is the same as for any round:
+    correctness, security and the repo's `## Review guidelines`. Findings become threads that the
+    authoring lane fixes or refutes, the round stales on the next push, and an external
+    contributor's pull request never qualifies.
   - **Never** self-review to bypass a lane that is merely slow, never let a self-review substitute for
     the other hygiene surfaces (CI, threads, non-thread findings, and conflicts), and never go easy on
     a diff because clearing it would finish the PR.

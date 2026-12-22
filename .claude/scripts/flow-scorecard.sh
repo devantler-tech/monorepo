@@ -205,16 +205,20 @@ load_board_items() {
   # per_page=100 covers the documented 50-field project cap, and an empty id
   # is rejected explicitly — a field pushed past the page would otherwise
   # yield an empty id that "succeeds" into a malformed items query.
-  load_array FLOW_ITEMS_JSON bash -c '
-      set -o pipefail
-      fid_status=$(gh api "orgs/devantler-tech/projectsV2/5/fields?per_page=100" \
-        --jq ".[] | select(.name==\"Status\") | .id") && [ -n "$fid_status" ] || exit 1
-      fid_type=$(gh api "orgs/devantler-tech/projectsV2/5/fields?per_page=100" \
-        --jq ".[] | select(.name==\"Type\") | .id") && [ -n "$fid_type" ] || exit 1
-      fid_first=$(gh api "orgs/devantler-tech/projectsV2/5/fields?per_page=100" \
-        --jq ".[] | select(.name==\"First started\") | .id") && [ -n "$fid_first" ] || exit 1
-      gh api "orgs/devantler-tech/projectsV2/5/items?per_page=100&q=is:open&fields=$fid_status,$fid_type,$fid_first" \
-        --paginate --jq ".[]" | jq -s .'
+  load_array FLOW_ITEMS_JSON bash -s <<'FETCH_ITEMS'
+    set -o pipefail
+    fid_status=$(gh api "orgs/devantler-tech/projectsV2/5/fields?per_page=100" \
+      --jq '.[] | select(.name=="Status") | .id') || exit 1
+    [ -n "$fid_status" ] || exit 1
+    fid_type=$(gh api "orgs/devantler-tech/projectsV2/5/fields?per_page=100" \
+      --jq '.[] | select(.name=="Type") | .id') || exit 1
+    [ -n "$fid_type" ] || exit 1
+    fid_first=$(gh api "orgs/devantler-tech/projectsV2/5/fields?per_page=100" \
+      --jq '.[] | select(.name=="First started") | .id') || exit 1
+    [ -n "$fid_first" ] || exit 1
+    gh api "orgs/devantler-tech/projectsV2/5/items?per_page=100&q=is:open&fields=$fid_status,$fid_type,$fid_first" \
+      --paginate --jq '.[]' | jq -s .
+FETCH_ITEMS
 }
 
 load_closed_issues() {
@@ -230,17 +234,20 @@ load_closed_issues() {
   # success) instead of silently publishing an undercount; and the retry fires
   # only on a rate-limit/incomplete signature — a permanent error fails the
   # section immediately rather than blocking on a pointless cooldown.
-  load_array FLOW_CLOSED_JSON bash -c '
+  load_array FLOW_CLOSED_JSON bash -s -- "$CUTOFF_DATE" <<'FETCH_CLOSED'
     set -o pipefail
-    errf=$(mktemp); trap "rm -f \"$errf\"" EXIT
+    cutoff_date=$1
+    errf=$(mktemp) || exit 1
+    trap 'rm -f "$errf"' EXIT
     fetch() {
-      gh api "search/issues?q=org:devantler-tech+is:issue+closed:%3E%3D'"$CUTOFF_DATE"'+-type:Epic&per_page=100" \
-        --paginate --jq "if .incomplete_results then error(\"incomplete_results\") else .items[] | {number, created_at, closed_at, repository_url} end" \
+      gh api "search/issues?q=org:devantler-tech+is:issue+closed:%3E%3D$cutoff_date+-type:Epic&per_page=100" \
+        --paginate --jq 'if .incomplete_results then error("incomplete_results") else .items[] | {number, created_at, closed_at, repository_url} end' \
         2>"$errf"
     }
     retryable() { grep -qiE "rate limit|HTTP 4(03|29)|incomplete_results" "$errf"; }
     out=$(fetch) || { retryable || exit 1; sleep 65; out=$(fetch) || exit 1; }
-    printf "%s\n" "$out" | jq -s .'
+    printf "%s\n" "$out" | jq -s .
+FETCH_CLOSED
 }
 
 # ── WIP per board Status ─────────────────────────────────────────
@@ -475,9 +482,11 @@ if want age; then
   # issue search (verified live: it excludes archived-repo tombstone issues that
   # would otherwise sit as the oldest entry forever).
   age_read_status=0
-  substantive=$(load_array FLOW_SUBSTANTIVE_JSON bash -c '
+  substantive=$(
+    load_array FLOW_SUBSTANTIVE_JSON bash -s <<'FETCH_SUBSTANTIVE'
     set -o pipefail
-    errf=$(mktemp); trap "rm -f \"$errf\"" EXIT
+    errf=$(mktemp) || exit 1
+    trap 'rm -f "$errf"' EXIT
     retryable() { grep -qiE "rate limit|HTTP 4(03|29)|incomplete_results" "$errf"; }
     for t in Feature Bug Security Performance; do
       fetch() {
@@ -490,13 +499,15 @@ if want age; then
         # Keep the existing per-search pacing; a control is another search (#4437).
         sleep 2
         control=$(gh api "search/issues?q=org:devantler-tech+is:issue+is:open+type:$t&sort=created&order=asc&per_page=1" \
-          --jq "if .incomplete_results == false and .total_count == 0 and (.items | type == \"array\" and length == 0) then 0 else 1 end" \
+          --jq 'if .incomplete_results == false and .total_count == 0 and (.items | type == "array" and length == 0) then 0 else 1 end' \
           2>"$errf") || exit 2
         [ "$control" = 0 ] || exit 2
       fi
       printf "%s\n" "$out"
       sleep 2
-    done | jq -s .') || {
+    done | jq -s .
+FETCH_SUBSTANTIVE
+  ) || {
     age_read_status=$?
     substantive=""
   }
@@ -543,19 +554,22 @@ if want mix; then
   if [ -z "$registry" ]; then
     section_failed mix "instance registry is unreadable or malformed -- UNKNOWN"
   else
-    prs=$(load_array FLOW_PRS_JSON bash -c '
+    prs=$(
+      load_array FLOW_PRS_JSON bash -s -- "$CUTOFF_DATE" <<'FETCH_PULL_REQUESTS'
       set -o pipefail
-      q="org:devantler-tech is:pr is:merged merged:>='"$CUTOFF_DATE"'"
+      q="org:devantler-tech is:pr is:merged merged:>=$1"
       cursor=""; out="[]"
       for _page in 1 2 3 4 5 6 7 8 9 10; do
         args=(-f q="$q"); [ -n "$cursor" ] && args+=(-f after="$cursor")
-        resp=$(gh api graphql -f query="query(\$q:String!,\$after:String){search(query:\$q,type:ISSUE,first:100,after:\$after){pageInfo{hasNextPage endCursor} nodes{... on PullRequest{title headRefName mergedAt author{login} isCrossRepository repository{name}}}}}" "${args[@]}") || exit 1
+        resp=$(gh api graphql -f query='query($q:String!,$after:String){search(query:$q,type:ISSUE,first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{... on PullRequest{title headRefName mergedAt author{login} isCrossRepository repository{name}}}}}' "${args[@]}") || exit 1
         out=$(jq -n --argjson a "$out" --argjson r "$resp" \
-          "\$a + [\$r.data.search.nodes[] | if has(\"author\") then {title, headRefName, mergedAt, author, isCrossRepository, repo: .repository.name} else error(\"author not read\") end]") || exit 1
+          '$a + [$r.data.search.nodes[] | if has("author") then {title, headRefName, mergedAt, author, isCrossRepository, repo: .repository.name} else error("author not read") end]') || exit 1
         [ "$(printf "%s" "$resp" | jq -r .data.search.pageInfo.hasNextPage)" = "true" ] || break
         cursor=$(printf "%s" "$resp" | jq -r .data.search.pageInfo.endCursor)
       done
-      printf "%s" "$out"') || prs=""
+      printf "%s" "$out"
+FETCH_PULL_REQUESTS
+    ) || prs=""
     if ! printf '%s' "$prs" | is_array; then
       section_failed mix "merged-PR query returned no JSON array"
     else

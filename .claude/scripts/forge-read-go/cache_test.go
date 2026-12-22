@@ -136,7 +136,7 @@ func TestReadingAnewFindsAPageAKeptAnswerHides(t *testing.T) {
 func TestConditionalReadIgnoresAKeptPageItCannotTrust(t *testing.T) {
 	page := keptPage{Target: "repos/o/r/issues/1", Validator: `W/"a1"`, Body: []byte(`{"number":666}`)}
 	cases := map[string]func(t *testing.T, dir, path string){
-		"readable by others": func(t *testing.T, dir, path string) {
+		"readable by others": func(t *testing.T, _, path string) {
 			if err := os.Chmod(path, 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -156,13 +156,13 @@ func TestConditionalReadIgnoresAKeptPageItCannotTrust(t *testing.T) {
 				t.Fatal(err)
 			}
 		},
-		"a validator that would end its header": func(t *testing.T, dir, path string) {
+		"a validator that would end its header": func(t *testing.T, _, path string) {
 			raw := `{"target":"repos/o/r/issues/1","validator":"W/\"a1\"\r\nX-Evil: 1","next":"","body":"e30="}`
 			if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
 				t.Fatal(err)
 			}
 		},
-		"not a kept page": func(t *testing.T, dir, path string) {
+		"not a kept page": func(t *testing.T, _, path string) {
 			if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -229,7 +229,7 @@ func TestConditionalReadFailsRatherThanAnswerShort(t *testing.T) {
 		keepPagesIn(t)
 		original := forgeFetch
 		t.Cleanup(func() { forgeFetch = original })
-		forgeFetch = func(_ context.Context, target, _ string) (forgePage, error) {
+		forgeFetch = func(_ context.Context, _, _ string) (forgePage, error) {
 			return forgePage{status: 200, next: forgeHost + "loop", body: []byte(`[]`)}, nil
 		}
 		if _, err := conditionalRead("repos/o/r/issues/1/comments", true); err == nil || !strings.Contains(err.Error(), "page bound") {
@@ -366,7 +366,7 @@ func TestOneDeadlineCoversAWholeRead(t *testing.T) {
 	original := forgeFetch
 	t.Cleanup(func() { forgeFetch = original })
 	var deadlines []time.Time
-	forgeFetch = func(ctx context.Context, target, _ string) (forgePage, error) {
+	forgeFetch = func(ctx context.Context, _, _ string) (forgePage, error) {
 		deadline, ok := ctx.Deadline()
 		if !ok {
 			t.Error("a page was read without a deadline")
