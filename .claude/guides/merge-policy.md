@@ -620,6 +620,10 @@ runs every workflow again at a new head:
 gh api --method PUT repos/devantler-tech/<repo>/pulls/<n>/update-branch -f expected_head_sha=<headRefOid>
 ```
 
+The same call fixes `GATE code_scanning CodeQL MISSING`: GitHub sometimes fails to start its own scan for a
+new pull request, which then stays `BLOCKED` with every check green (agent-plugins#841, platform#8241).
+When the branch is already up to date, the next pushed commit starts the scan.
+
 It merges the base and never rewrites history. On another lane's PR it is the repair push *Autonomy*
 already permits once the active-work test shows the PR unowned. On an external contributor's PR it
 is the same API call and runs nothing locally. Every push stales the green review, so re-secure it at
