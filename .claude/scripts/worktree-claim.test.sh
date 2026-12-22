@@ -268,10 +268,11 @@ check "add refuses an origin with a credential in its query" 1 "$rc" "$out" "ori
 check "origin refusal redacts a query credential" 1 "$(grep -qE 's3cr3t' <<<"$out" && echo 0 || echo 1)"
 
 # A refusal never echoes a credential carried in a remote URL.
-registered_fixture_password='gm-s3cr3t'
-origin_fixture_password='s3cr3t-token'
-git -C "$super" config -f .gitmodules submodule.mod.url "https://agent:${registered_fixture_password}@github.com/example/sub"
-git -C "$super/mod" config remote.origin.url "https://agent:${origin_fixture_password}@github.com/example/other"
+# The passwords are variables, so a secret scan does not read these URLs as real credentials.
+registered_password='gm-s3cr3t'
+origin_password='s3cr3t-token'
+git -C "$super" config -f .gitmodules submodule.mod.url "https://agent:${registered_password}@github.com/example/sub"
+git -C "$super/mod" config remote.origin.url "https://agent:${origin_password}@github.com/example/other"
 rc=0
 out="$(GIT_ALLOW_PROTOCOL='file' "$script" add "$super/mod" "$tmp/wt-sub-cred" "claim-branch-sub-cred" "session-sub-cred" 2>&1)" || rc=$?
 check "add refuses a credential-bearing foreign origin" 1 "$rc" "$out" "origin urls:     https://***@github.com/example/other"

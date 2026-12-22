@@ -19,7 +19,7 @@
 set -euo pipefail
 export TZ=UTC
 
-SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 SCRIPT="$SCRIPT_DIR/claude-lane-liveness.sh"
 [ -f "$SCRIPT" ] || {
   echo "FAIL: script not found at $SCRIPT" >&2

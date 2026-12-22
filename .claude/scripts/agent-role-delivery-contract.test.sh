@@ -152,10 +152,8 @@ extract_guide_version_controlled_surfaces() {
        inside { print }
        END { if (!found || !ended) exit 1 }'
 }
-if ! guide_version_controlled_surfaces_flat="$(
-  extract_agent_definition_locations <"${constitution}" |
-    extract_guide_version_controlled_surfaces | tr '\n' ' ' | tr -s '[:space:]' ' '
-)"; then
+if ! extract_agent_definition_locations <"${constitution}" |
+  extract_guide_version_controlled_surfaces >/dev/null; then
   fail "Agent definition locations has no bounded Version-controlled surfaces list"
 fi
 extract_guide_telemetry_surface_entry() {
@@ -181,7 +179,7 @@ assert_guide_telemetry_surface_entry_prose() {
   *) fail "$2" ;;
   esac
 }
-telemetry_grant='The observation-plane implementation at `.claude/scripts/agent-telemetry.sh` is a definition surface; no other script source is included by that grant.'
+telemetry_grant="The observation-plane implementation at \`.claude/scripts/agent-telemetry.sh\` is a definition surface; no other script source is included by that grant."
 assert_guide_telemetry_surface_entry_prose "${telemetry_grant}" \
   "Agent definition locations does not grant the Agent Improver narrow authority to repair its observation-plane implementation"
 assert_guide_telemetry_surface_entry_prose \
@@ -297,7 +295,7 @@ assert_root_version_controlled_surface_prose() {
   *) fail "$2" ;;
   esac
 }
-root_telemetry_grant='`.claude/scripts/*.test.sh`, `.github/workflows/ci.yaml`; observers: `.claude/scripts/agent-telemetry.sh`, `.claude/scripts/automation-memory-read.sh`; deployment: `.claude/`'
+root_telemetry_grant="\`.claude/scripts/*.test.sh\`, \`.github/workflows/ci.yaml\`; observers: \`.claude/scripts/agent-telemetry.sh\`, \`.claude/scripts/automation-memory-read.sh\`; deployment: \`.claude/\`"
 assert_root_version_controlled_surface_prose "${root_telemetry_grant}" \
   "root Version-controlled surfaces do not grant the Agent Improver authority over the telemetry collector"
 
@@ -307,7 +305,7 @@ real_root_version_controlled_surfaces_flat="${root_version_controlled_surfaces_f
 root_version_controlled_surfaces_flat="$(
   printf '%s\n' \
     '### Agent definition locations' \
-    '- **Version-controlled**: `AGENTS.md`, `.claude/scripts/*.test.sh`, `.github/workflows/ci.yaml`; this grant does not include `.claude/scripts/agent-telemetry.sh`; deployment surfaces under `.claude/`.' \
+    "- **Version-controlled**: \`AGENTS.md\`, \`.claude/scripts/*.test.sh\`, \`.github/workflows/ci.yaml\`; this grant does not include \`.claude/scripts/agent-telemetry.sh\`; deployment surfaces under \`.claude/\`." \
     '- **Runtime-local**: local settings.' \
     '### Authority model' |
     extract_root_agent_definition_locations |
@@ -324,9 +322,9 @@ real_root_version_controlled_surfaces_flat="${root_version_controlled_surfaces_f
 root_version_controlled_surfaces_flat="$(
   printf '%s\n' \
     '### Agent definition locations' \
-    '- **Version-controlled**: `AGENTS.md`.' \
+    "- **Version-controlled**: \`AGENTS.md\`." \
     '' \
-    'Never edit `.claude/scripts/agent-telemetry.sh`.' \
+    "Never edit \`.claude/scripts/agent-telemetry.sh\`." \
     '- **Runtime-local**: local settings.' \
     '### Authority model' |
     extract_root_agent_definition_locations |
@@ -344,11 +342,11 @@ real_root_version_controlled_surfaces_flat="${root_version_controlled_surfaces_f
 root_version_controlled_surfaces_flat="$(
   printf '%s\n' \
     '### Agent definition locations' \
-    '- **Version-controlled**: `AGENTS.md`.' \
+    "- **Version-controlled**: \`AGENTS.md\`." \
     '- **Runtime-local**: local settings.' \
     '### Authority model' \
     '## Agent definition locations' \
-    '`.claude/scripts/agent-telemetry.sh` remains in the guide.' |
+    "\`.claude/scripts/agent-telemetry.sh\` remains in the guide." |
     extract_root_agent_definition_locations |
     extract_root_version_controlled_surfaces | tr '\n' ' ' | tr -s '[:space:]' ' '
 )"
@@ -363,7 +361,7 @@ if printf '%s\n' '### Agent definition locations' '.claude/scripts/agent-telemet
 fi
 if printf '%s\n' \
   '### Agent definition locations' \
-  '- **Version-controlled**: `.claude/scripts/agent-telemetry.sh`.' \
+  "- **Version-controlled**: \`.claude/scripts/agent-telemetry.sh\`." \
   '### Authority model' |
   extract_root_agent_definition_locations |
   extract_root_version_controlled_surfaces >/dev/null; then
@@ -634,7 +632,7 @@ grep -Fq 'Classify each target by the file-level ownership and authority rules' 
   fail "self-improvement distillation does not classify definition ownership before choosing a repository"
 grep -Fq 'metadata.github-repo' "${self_improvement_overlay}" ||
   fail "self-improvement distillation does not route synced skills by structured provenance"
-if grep -Fq '`.claude/agents/*`, `.claude/skills/*`' "${self_improvement_overlay}"; then
+if grep -Fq "\`.claude/agents/*\`, \`.claude/skills/*\`" "${self_improvement_overlay}"; then
   fail "self-improvement distillation still routes every local agent or skill change to the monorepo"
 fi
 grep -Fq 'agentic-engineer.agent.md' "${portable_loader}" ||
@@ -770,7 +768,7 @@ assert_prose 'a signature the sibling has already **settled** is **not re-measur
   "Memory does not forbid re-measuring a signature the sibling has already settled"
 assert_prose 'whatever direction that verdict took and whichever window produced it' \
   "Memory does not extend the no-re-measure rule to negative verdicts and earlier windows, so both could be re-measured"
-assert_prose 'A sibling `NO-VERDICT`, `NOT-YET-DUE`, or an explicitly unmet measurement floor is **unsettled**, and those stay measurable' \
+assert_prose "A sibling \`NO-VERDICT\`, \`NOT-YET-DUE\`, or an explicitly unmet measurement floor is **unsettled**, and those stay measurable" \
   "Memory does not classify NO-VERDICT/NOT-YET-DUE/unmet-floor as unsettled, so pending hypotheses could be frozen"
 # Without the escape below a settled verdict becomes PERMANENT: the signature could change, or new
 # evidence arrive, and the hypothesis could still never be measured again.
@@ -862,7 +860,7 @@ assert_prose 'self-progressing only while' \
   "consumer does not require positive current evidence before yielding a dependency PR"
 assert_prose 'unable to reach merge without a new agent action' \
   "consumer does not make individually stalled dependency PRs actionable"
-assert_prose 'A missing or failed join is `QUERY-UNKNOWN` for that PR, never `NO-ACTION`' \
+assert_prose "A missing or failed join is \`QUERY-UNKNOWN\` for that PR, never \`NO-ACTION\`" \
   "consumer fails open when dependency-PR liveness cannot be read"
 assert_prose 'An untouched bot-generated head keeps the repository automation' \
   "consumer does not preserve the existing untouched-bot automation path"
@@ -895,26 +893,26 @@ assert_prose 're-read after at least one dispatch of that schedule' \
 assert_prose 'a reverted value with an advanced marker means the runtime overwrote the file' \
   "runtime-local delivery does not recognise the dispatch-time rewrite failure mode"
 for marker_baseline in \
-  '`CLAUDE_ENGINEER_MARKER_BASELINE`' \
-  '`CLAUDE_IMPROVER_MARKER_BASELINE`' \
-  '`CODEX_ENGINEER_MARKER_BASELINE`' \
-  '`CODEX_IMPROVER_MARKER_BASELINE`'; do
+  "\`CLAUDE_ENGINEER_MARKER_BASELINE\`" \
+  "\`CLAUDE_IMPROVER_MARKER_BASELINE\`" \
+  "\`CODEX_ENGINEER_MARKER_BASELINE\`" \
+  "\`CODEX_IMPROVER_MARKER_BASELINE\`"; do
   assert_prose "${marker_baseline}" \
     "runtime-local delivery does not name ${marker_baseline} for persistence verification"
 done
-assert_prose 'authoritative `scheduled-tasks.json` record selected by exact task id plus pointer path' \
+assert_prose "authoritative \`scheduled-tasks.json\` record selected by exact task id plus pointer path" \
   "runtime-local delivery does not require the authoritative Claude scheduler record"
-assert_prose '`lastRunAt` as its marker; the `SKILL.md` description is not scheduler state' \
+assert_prose "\`lastRunAt\` as its marker; the \`SKILL.md\` description is not scheduler state" \
   "runtime-local delivery can mistake Claude loader prose for deployed cadence"
 # The natural guess, `~/.claude/scheduled-tasks.json`, does not exist, and searching `$HOME` for the
 # real store timed out a run (#2656), so the contract names the path the scripts already read.
-assert_prose 'That record lives at `~/Library/Application Support/Claude/claude-code-sessions/<session-uuid>/<task-uuid>/scheduled-tasks.json`, not under `~/.claude`.' \
+assert_prose "That record lives at \`~/Library/Application Support/Claude/claude-code-sessions/<session-uuid>/<task-uuid>/scheduled-tasks.json\`, not under \`~/.claude\`." \
   "runtime-local delivery does not say where the Claude scheduler record lives"
-assert_prose 'never a `.bak-<epoch>` sibling' \
+assert_prose "never a \`.bak-<epoch>\` sibling" \
   "runtime-local delivery can select a stale Claude scheduler backup"
 grep -Fq 'Library/Application Support/Claude/claude-code-sessions' "${repo_root}/.claude/scripts/agent-telemetry.sh" ||
   fail "the contract's Claude scheduler path no longer matches the store agent-telemetry.sh reads"
-assert_prose 'A missing or ambiguous store, missing baseline, marker that did not advance, or incomplete recurrence rule is `UNKNOWN`, never `MATCH`.' \
+assert_prose "A missing or ambiguous store, missing baseline, marker that did not advance, or incomplete recurrence rule is \`UNKNOWN\`, never \`MATCH\`." \
   "runtime-local delivery does not fail closed on incomplete persistence evidence"
 
 # --- Scheduled cadence is not delivered cadence (#2716) -----------------------
@@ -924,7 +922,7 @@ assert_prose 'A missing or ambiguous store, missing baseline, marker that did no
 # starts the overlapping run instead. A run that plans off "the next tick" is
 # therefore wrong about a third of the time on one lane and right on the other,
 # which is the undeliberate instance asymmetry this contract must state outright.
-assert_prose '`per_task_limit`' \
+assert_prose "\`per_task_limit\`" \
   "cadence does not name the mechanism by which Claude dispatches are dropped"
 assert_prose 'Claude dispatched 108/161' \
   "cadence does not state the measured Claude dispatch shortfall"
@@ -953,15 +951,15 @@ assert_maintenance_prose 'cheap exhaustive enumeration' \
   "portfolio maintenance does not separate cheap ordering from candidate deepening"
 assert_maintenance_prose "candidate repository's default-head health" \
   "candidate clearance does not preserve repository-local default-head safety evidence"
-assert_maintenance_prose 'unrelated failed or capped joins remain `QUERY-UNKNOWN`' \
+assert_maintenance_prose "unrelated failed or capped joins remain \`QUERY-UNKNOWN\`" \
   "portfolio maintenance does not preserve uncertainty for incomplete unrelated joins"
 assert_maintenance_prose 'never block an independently fully joined candidate' \
   "portfolio maintenance still permits unrelated query failures to freeze cleared work"
 assert_maintenance_prose 'A candidate repository query failure blocks that candidate' \
   "portfolio maintenance can act after the candidate repository query fails"
-assert_maintenance_prose 'An attempted in-shard join failure emits `QUERY-UNKNOWN <repo> #<n> — failed=<component>:<reason>`' \
+assert_maintenance_prose "An attempted in-shard join failure emits \`QUERY-UNKNOWN <repo> #<n> — failed=<component>:<reason>\`" \
   "portfolio maintenance does not define the candidate-scoped producer row for failed joins"
-assert_maintenance_prose 'never-attempted candidates remain `NOT-DEEPENED`' \
+assert_maintenance_prose "never-attempted candidates remain \`NOT-DEEPENED\`" \
   "portfolio maintenance conflates failed attempted joins with candidates outside the shard"
 assert_maintenance_prose 'issue descent remains blocked until the actionable-PR queue is completely classified' \
   "portfolio maintenance can descend into issues while higher-priority PR state is unknown"
@@ -1012,7 +1010,7 @@ assert_prose 'Product-specific actions, workflows, paths, permissions, secrets, 
   "consumer contract does not keep product-specific automation close to its source"
 assert_prose 'Possible future reuse, superficial similarity, or a desire to centralise is not evidence' \
   "consumer contract still permits speculative workflow centralisation"
-assert_prose 'World at Ruin-specific automation therefore stays in `devantler-tech/world-at-ruin`' \
+assert_prose "World at Ruin-specific automation therefore stays in \`devantler-tech/world-at-ruin\`" \
   "consumer contract does not pin the named World at Ruin locality example"
 
 # --- The merged spend mandate -------------------------------------------------
@@ -1053,21 +1051,23 @@ assert_spend_configuration "${spend_guide}" "${desired_state}"
 cmp -s "${desired_state}" "${plugin_root}/resources/provider-neutral.desired-state.json" ||
   fail "consumer desired-state mirror differs from the pinned canonical document"
 
-# Exercise the same check on invalid inputs; no runtime registry or live spend
-# source is involved. A correct path outside the Spend contract cannot mask drift.
+# A shell abort can report status 0 inside an EXIT trap. Require the spend cases
+# to finish before accepting the subshell's result.
+spend_cleanup() {
+  local status=$?
+  rm -rf "${spend_tmp}"
+  if [ "${spend_cases_finished}" != 1 ] && [ "${status}" = 0 ]; then
+    echo "agent-role-delivery-contract.test.sh: the spend cases aborted before finishing" >&2
+    status=1
+  fi
+  exit "${status}"
+}
+
+# Exercise the same check on invalid inputs with local fixtures. A correct path
+# outside the Spend contract cannot mask drift.
 (
   spend_tmp="$(mktemp -d)"
   spend_cases_finished=0
-  # The same abort inside this subshell would end it with status 0 and skip the cases silently.
-  spend_cleanup() {
-    local status=$?
-    rm -rf "${spend_tmp}"
-    if [ "${spend_cases_finished}" != 1 ] && [ "${status}" = 0 ]; then
-      echo "agent-role-delivery-contract.test.sh: the spend cases aborted before finishing" >&2
-      status=1
-    fi
-    exit "${status}"
-  }
   trap spend_cleanup EXIT
   for invalid_flag in missing null '"false"' 0 '[]' '{}' true; do
     if [ "${invalid_flag}" = missing ]; then
@@ -2302,7 +2302,7 @@ for ask_filing_rule in \
   "find your ask by its number" \
   "reword the ask at once" \
   "the ask has already published it, so remove it and follow the [privacy guide](egress-and-privacy.md)" \
-  'Exit `1` can be another ask'"'"'s finding; exit `2` is UNKNOWN, never clean.'; do
+  "Exit \`1\` can be another ask""'""s finding; exit \`2\` is UNKNOWN, never clean."; do
   assert_maintainer_channels_prose "${ask_filing_rule}" "the filer of an ask no longer previews it (monorepo#4535)"
 done
 # An ask's 7-day STALE clock once read as a timer to ask again, against the maintainer's 2026-11-13
@@ -2350,7 +2350,7 @@ trust_gate_words="$(printf '%s' "${trust_gate_flat}" | wc -w | tr -d ' ')"
 [ "${trust_gate_words}" -lt 4000 ] ||
   fail "Trust gate section extracted as ${trust_gate_words} words — its end anchor (the next '### ' heading) is missing, so the declaration check is no longer scoped to the section"
 case "${trust_gate_flat}" in
-*'**Maintainer-PR driving: `attribution-only`.**'*) ;;
+*"**Maintainer-PR driving: \`attribution-only\`.**"*) ;;
 *) fail "Trust gate does not declare 'Maintainer-PR driving: \`attribution-only\`' — the plugin would default to hands-off and stop driving the maintainer's interactive PRs this contract hands the engineer" ;;
 esac
 # The plugin surveyor reads the AI-disclosure prefix and, beside it, the interactive-session marker
@@ -2368,8 +2368,8 @@ contract_channels_words="$(printf '%s' "${contract_channels_flat}" | wc -w | tr 
 [ "${contract_channels_words}" -lt 1500 ] ||
   fail "Maintainer channels section extracted as ${contract_channels_words} words — its end anchor (the next heading) is missing, so the marker check is no longer scoped to the section"
 for channels_rule in \
-  '**AI-disclosure line:** every `devantler-tech` artifact this deployment authors begins with' \
-  '**Interactive-session marker:** the literal `Generated with [Claude Code]`'; do
+  "**AI-disclosure line:** every \`devantler-tech\` artifact this deployment authors begins with" \
+  "**Interactive-session marker:** the literal \`Generated with [Claude Code]\`"; do
   case "${contract_channels_flat}" in
   *"${channels_rule}"*) ;;
   *) fail "AGENTS.md Maintainer channels no longer declares '${channels_rule}' — the plugin surveyor reads both markers there and cannot attribute the maintainer's interactive PRs without them (monorepo#3225)" ;;
@@ -2401,7 +2401,7 @@ for ownership_doc in \
     ;;
   esac
   case "${ownership_doc_flat}" in
-  *'`attribution-only`'*) ;;
+  *"\`attribution-only\`"*) ;;
   *) fail "${ownership_doc_name} no longer says the deployment's maintainer-PR driving is \`attribution-only\`, so nothing in it tells a reader an interactive PR is still driven" ;;
   esac
 done

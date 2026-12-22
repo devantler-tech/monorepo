@@ -1,6 +1,9 @@
 # ADR 0016: Run a dev and a prod deployment of every custom-built app on the one platform
 
-Status: Accepted.
+Status: Withdrawn on 2026-12-21.
+
+Platform does not provide dedicated workload development environments by default. Reconsider them
+only in response to an explicit request. [Track removal of the staged resources](https://github.com/devantler-tech/platform/issues/8102).
 
 Date: 2026-11-12
 

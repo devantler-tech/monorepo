@@ -1,3 +1,4 @@
+// Command claude-lane interprets the scheduled execution windows.
 package main
 
 // Cron evaluation for the two shapes the deployment uses: `M * * * *` (hourly at one minute) and
