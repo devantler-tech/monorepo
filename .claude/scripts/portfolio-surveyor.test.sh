@@ -4129,7 +4129,8 @@ awk '
   END { if (quoted) exit 1 }
 ' <<<"${_aggregation_cmd}" ||
   fail "the aggregation reference block must hold exactly one pipeline (#3444)"
-_aggregation_shape="$(sed 's/[\\]$//' <<<"${_aggregation_cmd}" | tr '\n' ' ' | tr -s ' ')"
+_aggregation_shape="${_aggregation_cmd//$'\\\n'/$'\n'}"
+_aggregation_shape="$(tr '\n' ' ' <<<"${_aggregation_shape%\\}" | tr -s ' ')"
 case "${_aggregation_shape}" in
 " gh api graphql --paginate --slurp "*"| jq -ce '"*'error("QUERY-UNKNOWN: incomplete or malformed issue aggregation input")'*'error("QUERY-UNKNOWN: issue aggregation query failed")'*) ;;
 *) fail "the aggregation reference command must be the admitted forge read piped into jq with both fail-closed branches (#3444)" ;;
@@ -4512,10 +4513,10 @@ _err=$(_local_read_rule_error "${_safety_block}")
 _mut_removed=$(grep -vF 'Local files are read with the Read, Grep and Glob tools' <<<"${_safety_block}")
 [[ "$(_local_read_rule_error "${_mut_removed}")" == *'must say local files are read with the Read, Grep and Glob tools'* ]] ||
   fail "round-20 control: the local-read check did not reject a Safety block with the rule removed (#3638)"
-_mut_scope=$(sed 's/In a delegated/In any/' <<<"${_safety_block}")
+_mut_scope=$(awk '{ sub(/In a delegated/, "In any"); print }' <<<"${_safety_block}")
 [[ "$(_local_read_rule_error "${_mut_scope}")" == *"must name 'In a delegated survey'"* ]] ||
   fail "round-20 control: the local-read check did not reject a rule that lost its delegated-survey scope (#3638)"
-_mut_inline=$(sed 's/may read them with its shell\./reads them the same way./' <<<"${_safety_block}")
+_mut_inline=$(awk '{ sub(/may read them with its shell\./, "reads them the same way."); print }' <<<"${_safety_block}")
 [[ "$(_local_read_rule_error "${_mut_inline}")" == *"must name 'An inline survey"* ]] ||
   fail "round-20 control: the local-read check did not reject a rule that dropped the inline-survey carve-out (#3638)"
 echo "portfolio surveyor contract: round-20 local-file read assertions passed"
