@@ -1,3 +1,4 @@
+// Package mergeconfirmation validates the policy used to interpret merge confirmations.
 package mergeconfirmation
 
 import (

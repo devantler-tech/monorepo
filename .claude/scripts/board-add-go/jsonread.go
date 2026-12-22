@@ -1,3 +1,4 @@
+// Command board-add decodes and validates project data returned by GitHub.
 package main
 
 import (

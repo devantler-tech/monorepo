@@ -18,7 +18,7 @@
 
 set -euo pipefail
 
-SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 SCRIPT="$SCRIPT_DIR/submodule-pin-currency.sh"
 [ -f "$SCRIPT" ] || {
   echo "FAIL: script not found at $SCRIPT" >&2

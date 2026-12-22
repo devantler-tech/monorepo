@@ -48,7 +48,7 @@ If November 17 is quiet and a later summary is selected in the same batch, this 
 
 - **Source mode**: Auto
 - **Repository**: [devantler-tech/monorepo](<https://github.com/devantler-tech/monorepo>)
-- **Branch**: [claude/digest-2026-11-17-4285](<https://github.com/devantler-tech/monorepo/tree/claude%2Fdigest-2026-11-17-4285>)
+- **Branch**: [claude/digest-2026-11-17-4285](<https://github.com/devantler-tech/monorepo/tree/d5680042a9bb78213f414427168cfd4558f75acd>)
 - **File**: [.coderabbit.yaml](<https://github.com/devantler-tech/monorepo/blob/d5680042a9bb78213f414427168cfd4558f75acd/.coderabbit.yaml>)
 - **Commit**: [d568004](<https://github.com/devantler-tech/monorepo/commit/d5680042a9bb78213f414427168cfd4558f75acd>)
 - **Layers**: Repository YAML (base), Organization UI (inherited)
