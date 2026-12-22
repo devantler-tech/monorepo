@@ -235,9 +235,14 @@ parse exits `2`, never an empty list. The other checks treat the lane like this:
 
 - **Liveness:** `kagent-lane-runs.sh liveness` exits `0` (`PRODUCING`) when the newest run in the
   `agentic-engineer` store is dated no more than two days before today (UTC) and left a report that is
-  not empty. A run has no time limit and can end after midnight, so a one-day limit would report a long
-  healthy run as overdue. It exits `1` (`NOT-PRODUCING`) when that run is overdue or left no report,
-  and `2` when it cannot tell. A run listed without its report reads as `NOT-PRODUCING`. The verdict
+  not empty. A run may take up to kagent's four-hour deadline and can end after midnight, so a one-day
+  limit would report a long healthy run as overdue. A `PRODUCING` verdict ends with
+  `long_run=<selector> long_run_minutes=<N>` when a run of the newest date took over two hours, half
+  that deadline, and with `long_run=unknown` when a report of that date could not be read. kagent
+  cancels a run at the deadline, so on `long_run` raise `EXECUTION_TIMEOUT` in the platform's
+  `job-schedule-agents.yaml` before runs reach it (devantler-tech/platform#7977). It exits `1`
+  (`NOT-PRODUCING`) when that run is overdue or left no report, and `2` when it cannot tell. A run
+  listed without its report reads as `NOT-PRODUCING`. The verdict
   counts the runs of every provider, so one provider that stops, such as `claude-api` once a month's
   credit is used up, does not make it `NOT-PRODUCING`. The same line ends with the `agent-improver`
   store judged the same way, as `improver=<verdict>` and fields that start with `improver_`, or

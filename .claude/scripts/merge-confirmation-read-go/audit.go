@@ -1,3 +1,4 @@
+// Package mergeconfirmation validates the policy used to interpret merge confirmations.
 package mergeconfirmation
 
 import (
@@ -63,7 +64,7 @@ func auditPolicy(text string) error {
 	flat := space.ReplaceAllString(section, " ")
 	for _, rule := range proseRules {
 		if !strings.Contains(flat, rule.needle) {
-			return fmt.Errorf("Merge policy %s", rule.diagnostic)
+			return fmt.Errorf("merge policy %s", rule.diagnostic)
 		}
 	}
 	return nil

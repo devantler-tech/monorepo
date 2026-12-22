@@ -74,6 +74,14 @@ done
 [[ "$REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "--repo must be <owner>/<repo> (got '$REPO')"
 [[ -d "$REPO_DIR" ]] || die "--repo-dir '$REPO_DIR' is not a directory"
 
+# The reaper's LaunchAgent runs this sweep with launchd's PATH, which holds no
+# Homebrew: every issue read failed there, so the reaper exited 2 on every run
+# (monorepo#2831). A gh missing from PATH is looked for where Homebrew puts it.
+gh_dirs="${AGENT_CLAIM_SWEEP_GH_DIRS:-/opt/homebrew/bin:/usr/local/bin}"
+command -v gh >/dev/null 2>&1 || PATH="$PATH:$gh_dirs"
+command -v gh >/dev/null 2>&1 ||
+  die "UNKNOWN — gh was not found on PATH or in $gh_dirs; no claim can be judged"
+
 # Issue numbers are repository-scoped: the issue read must be about the same
 # repository the listing reads and `retire` deletes from. Git contacts the
 # EFFECTIVE URLs — after `insteadOf`, `pushurl` and `pushInsteadOf` — so every

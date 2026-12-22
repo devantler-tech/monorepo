@@ -59,7 +59,7 @@ func TestBehaviour(t *testing.T) {
 	}
 	// An inherited ignored SIGPIPE makes Bash report EPIPE as status 1 instead of signal status
 	// 141. Only accept that alternative together with the closed-pipe error.
-	if !(status == "141:141:0" || (status == "1:1:0" && broken == "yes")) {
+	if status != "141:141:0" && (status != "1:1:0" || broken != "yes") {
 		t.Errorf("behaviour: piping a writer into 'grep -q' reports FAILURE on a successful match: %s", status)
 	}
 	if hereRC != "0" {
@@ -129,8 +129,8 @@ func TestShebangSweep(t *testing.T) {
 // unknown, so its pipelines would go unscanned while the sweep reported the tree clean.
 func TestSweepUnreadableTrackedFile(t *testing.T) {
 	for _, c := range []struct {
-		name   string
-		break_ func(path string) error
+		name        string
+		makeInvalid func(path string) error
 	}{
 		{"a tracked file deleted from the working tree is an error", os.Remove},
 		{"a tracked file that cannot be opened is an error", func(p string) error { return os.Chmod(p, 0) }},
@@ -138,7 +138,7 @@ func TestSweepUnreadableTrackedFile(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			dir := mkrepo(t, "#!/bin/bash")
 			tool := filepath.Join(dir, "tool")
-			if err := c.break_(tool); err != nil {
+			if err := c.makeInvalid(tool); err != nil {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = os.Chmod(tool, 0o644) })
