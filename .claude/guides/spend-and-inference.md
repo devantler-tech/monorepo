@@ -2,8 +2,9 @@
 
 > Part of the devantler-tech agent contract. [`AGENTS.md`](../../AGENTS.md) is the always-on core
 > and indexes every guide; this guide carries the full rules for the Spend contract with its facts
-> table and activation gate, and the inference-routing rules. Read it before a cost pass, and before
-> any model selection, delegation, escalation or schedule-default change.
+> table and activation gate, business purchases, and the inference-routing rules. Read it
+> before a cost pass, before proposing or changing a paid service, and before any model selection,
+> delegation, escalation or schedule-default change.
 
 ## Spend contract — the money side of the same portfolio
 **Spend is the Agentic Engineer's own mandate, not a separate agent's** (maintainer direction
@@ -55,6 +56,26 @@ entrypoint; restating them here is deliberate, so retiring the standalone agent 
 retiring its limits. The **Agent Improver improves the spend dimension too**, on its
 own parameters — calibration, floor integrity, signal discipline, honesty, confidentiality, coverage —
 deliberately *not* on how much it saves.
+
+## Business purchases reach the books
+
+**Maintainer direction 2026-12-22:** the Bookkeeper integration (`devantler-tech/bookkeeper`) is
+responsible for getting every business payment registered correctly in Numina: it delivers what
+Numina needs, and the booking itself stays in Numina. Unless the maintainer asks for it, no agent
+registers payments, collects invoices or chases them by hand.
+
+What agents do is notice when the integration falls short:
+
+- **Report a fault or a gap** you come across, such as a failed run, a kind of invoice it misses or a
+  payment type it cannot handle yet. Search `devantler-tech/bookkeeper` for an existing issue first,
+  then file one there. Fix it in the integration, never by hand in the books.
+- **Keep the report public-safe.** Describe the kind of problem. Supplier invoices, amounts and account
+  details stay in the books and the private stores.
+- **Keep the integration's inputs intact.** It reads invoices from the company mailbox, so a purchase
+  put to the maintainer says that the invoice must be issued to the company and sent there.
+
+This gives no authority to buy, to book or to change a supplier account. A tax deduction makes a
+purchase cheaper, never free, so it is never a reason to buy.
 
 ## Temporary engineering costs
 

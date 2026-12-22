@@ -8,6 +8,7 @@ description: Product card for devantler-tech/bookkeeper, the small Go program th
 - **Serves:** the business's bookkeeping · **Outcome:** supplier invoices reach the Numina books without anyone forwarding them by hand ([README](https://github.com/devantler-tech/bookkeeper#readme))
 - **Constraints:** fixed rules only, no AI; the standard library only; it may read mail and set one of two keywords, and upload to Numina's inbox, and nothing more
 - **Non-goals:** booking, reconciliation and VAT, which stay in Numina
+- **Responsibility:** this integration makes sure every business payment ends up correctly registered in Numina. It delivers what Numina needs, and the booking itself stays in Numina. Agents report its faults and gaps ([spend guide](../../../guides/spend-and-inference.md#business-purchases-reach-the-books))
 - **Evidence:** UNKNOWN
 
 `devantler-tech/bookkeeper` is one Go command, `collect-vouchers`, packaged with a Helm chart that
