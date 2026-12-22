@@ -861,7 +861,8 @@ result at the current head — self-promotion is forbidden before that. Request 
     portfolio*, and the correct one here.
   - **Cross-lane review: one kagent model lane may review a draft a different kagent model lane
     wrote** (maintainer decision 2026-12-20, monorepo#5418). An in-cluster kagent run may post the
-    local round on an open `kagent/*` pull request when all three provider lanes are unavailable
+    local round on an open `kagent/*` pull request, or on the adapted dependency-bot draft the
+    next bullet describes, when all three provider lanes are unavailable
     for it at its current head, the same precondition as any local round. It may do so only when
     no non-merge commit on the pull request was written by its own model provider: a commit with
     a `Co-Authored-By: Claude …` trailer is the Claude lane's, and a kagent commit without one is
@@ -884,6 +885,33 @@ result at the current head — self-promotion is forbidden before that. Request 
     correctness, security and the repo's `## Review guidelines`. Findings become threads that the
     authoring lane fixes or refutes, the round stales on the next push, and an external
     contributor's pull request never qualifies.
+  - **A dependency-bot draft that the Claude lane adapted takes the same cross-lane round, from the
+    OpenAI lane** (Agent Improver, 2026-12-22, monorepo#5554). It qualifies only when all five hold:
+    - The reviewing run's own prompt allows a cross-lane round on such a draft. A prompt that names
+      only `kagent/*` pull requests does not, and this guide never widens it: until
+      platform#8220 is deployed, these drafts wait for a provider.
+    - `dependabot[bot]` or `renovate[bot]`, by exact login, opened it from a branch of the same
+      repository, and an agent adaptation put it back in draft under the
+      [merge policy](merge-policy.md#dependency-automation-and-programmed-bot-prs).
+    - At least one non-merge commit is an adaptation, and every non-merge commit that is not the
+      update bot's own was authored by `botantler-1[bot]` or `botantler-2[bot]` **and** carries a
+      `Co-Authored-By: Claude …` trailer. The trailer is the only evidence of a lane here: these
+      branches are outside the `kagent/*` namespace and programmed workflows sign as the same Apps,
+      so a commit without a trailer has no known author and leaves the draft ineligible.
+    - The upstream release review is recorded on the pull request.
+    - All three provider lanes are unavailable at its current head, as for any local round. The
+      author is the evidence for CodeRabbit and Bugbot. Codex counts only by its own state: while
+      Codex answers, request it through the route and post no cross-lane round.
+
+    The OpenAI lane reviews the whole diff, the bot's bump as well as the adaptation, with
+    `--cross-lane claude openai`; the run that judges it checks the same commits and passes
+    `--author-lane claude`. The round stales on the next push, including the bot's own rebase.
+    Why: CodeRabbit and Bugbot skip a bot's pull request, so without this only Codex can clear such
+    a draft in the cluster. On 2026-12-22, 22 of them were green in CI with no review at their head,
+    the oldest since 12 December, while Codex was at its usage limit; an interactive session had to
+    clear them by hand. The protection this removes is that a provider reviewed every adapted bump.
+    The other lane's review of the whole diff, the trailer rule and the recorded release review
+    cover that risk. A draft outside these conditions still waits for a provider.
   - **Never** self-review to bypass a lane that is merely slow, never let a self-review substitute for
     the other hygiene surfaces (CI, threads, non-thread findings, and conflicts), and never go easy on
     a diff because clearing it would finish the PR.
