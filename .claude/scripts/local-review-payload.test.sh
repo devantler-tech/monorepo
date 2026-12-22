@@ -296,6 +296,24 @@ else
   fail "contract: the review-lanes guide must name local-review-payload.sh"
 fi
 
+# The cross-lane round also covers a dependency-bot draft one kagent lane adapted (monorepo#5554).
+# The guide must keep each condition that bounds it, so the widening cannot lose one unnoticed.
+for phrase in \
+  'A dependency-bot draft that one kagent lane adapted takes the same cross-lane round' \
+  'by exact login, opened it from a branch of the same' \
+  'they all belong to one model lane' \
+  'commit by any other author, commits of both lanes, or a commit whose lane cannot be told' \
+  'The upstream release review is recorded on the pull request' \
+  'Codex answers, request it through the route and post no cross-lane round' \
+  'The other lane reviews the whole diff'; do
+  checks=$((checks + 1))
+  if grep -Fq -- "${phrase}" "${root}/.claude/guides/review-lanes.md"; then
+    pass "contract: the review-lanes guide bounds the adapted dependency draft round: ${phrase}"
+  else
+    fail "contract: the review-lanes guide must say: ${phrase}"
+  fi
+done
+
 completed=1
 echo "local-review-payload: ${checks} checks, ${failures} failures"
 [ "${failures}" -eq 0 ]
