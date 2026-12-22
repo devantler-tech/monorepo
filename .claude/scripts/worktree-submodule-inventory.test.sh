@@ -21,7 +21,7 @@ set -uo pipefail
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 SUT="$SCRIPT_DIR/worktree-submodule-inventory.sh"
 
-# shellcheck source=worktree-inventory-test-lib.shlib
+# shellcheck source-path=SCRIPTDIR source=worktree-inventory-test-lib.shlib
 . "$SCRIPT_DIR/worktree-inventory-test-lib.shlib" || exit 1
 
 TMP=$(mktemp -d)
