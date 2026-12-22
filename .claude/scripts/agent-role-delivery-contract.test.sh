@@ -152,10 +152,8 @@ extract_guide_version_controlled_surfaces() {
        inside { print }
        END { if (!found || !ended) exit 1 }'
 }
-if ! guide_version_controlled_surfaces_flat="$(
-  extract_agent_definition_locations <"${constitution}" |
-    extract_guide_version_controlled_surfaces | tr '\n' ' ' | tr -s '[:space:]' ' '
-)"; then
+if ! extract_agent_definition_locations <"${constitution}" |
+  extract_guide_version_controlled_surfaces >/dev/null; then
   fail "Agent definition locations has no bounded Version-controlled surfaces list"
 fi
 extract_guide_telemetry_surface_entry() {
@@ -1053,21 +1051,23 @@ assert_spend_configuration "${spend_guide}" "${desired_state}"
 cmp -s "${desired_state}" "${plugin_root}/resources/provider-neutral.desired-state.json" ||
   fail "consumer desired-state mirror differs from the pinned canonical document"
 
-# Exercise the same check on invalid inputs; no runtime registry or live spend
-# source is involved. A correct path outside the Spend contract cannot mask drift.
+# A shell abort can report status 0 inside an EXIT trap. Require the spend cases
+# to finish before accepting the subshell's result.
+spend_cleanup() {
+  local status=$?
+  rm -rf "${spend_tmp}"
+  if [ "${spend_cases_finished}" != 1 ] && [ "${status}" = 0 ]; then
+    echo "agent-role-delivery-contract.test.sh: the spend cases aborted before finishing" >&2
+    status=1
+  fi
+  exit "${status}"
+}
+
+# Exercise the same check on invalid inputs with local fixtures. A correct path
+# outside the Spend contract cannot mask drift.
 (
   spend_tmp="$(mktemp -d)"
   spend_cases_finished=0
-  # The same abort inside this subshell would end it with status 0 and skip the cases silently.
-  spend_cleanup() {
-    local status=$?
-    rm -rf "${spend_tmp}"
-    if [ "${spend_cases_finished}" != 1 ] && [ "${status}" = 0 ]; then
-      echo "agent-role-delivery-contract.test.sh: the spend cases aborted before finishing" >&2
-      status=1
-    fi
-    exit "${status}"
-  }
   trap spend_cleanup EXIT
   for invalid_flag in missing null '"false"' 0 '[]' '{}' true; do
     if [ "${invalid_flag}" = missing ]; then
