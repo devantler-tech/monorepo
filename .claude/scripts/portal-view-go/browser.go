@@ -1,3 +1,4 @@
+// Command portal-view manages the browser session that captures read-only portal views.
 package main
 
 import (

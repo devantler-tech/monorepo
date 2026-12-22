@@ -1,3 +1,4 @@
+// Command plugin-definition-currency resolves the plugin revision pinned by the consumer.
 package main
 
 import (

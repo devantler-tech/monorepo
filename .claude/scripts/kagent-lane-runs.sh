@@ -743,8 +743,8 @@ long_runs() {
     start_epoch=$(jq -nr --arg t "$started" '$t | fromdateiso8601' 2>/dev/null) || continue
     end_epoch=$(jq -nr --arg t "$ended" '$t | fromdateiso8601' 2>/dev/null) || continue
     # Report text is data: only whole seconds reach the arithmetic below.
-    case "$start_epoch" in ''|*[!0-9]*) continue ;; esac
-    case "$end_epoch" in ''|*[!0-9]*) continue ;; esac
+    case "$start_epoch" in '' | *[!0-9]*) continue ;; esac
+    case "$end_epoch" in '' | *[!0-9]*) continue ;; esac
     elapsed=$((end_epoch - start_epoch))
     if [ "$elapsed" -gt "$longest" ]; then
       longest=$elapsed

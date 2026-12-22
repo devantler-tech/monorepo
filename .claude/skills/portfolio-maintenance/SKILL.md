@@ -555,7 +555,10 @@ Products → cards: [ksail](../products/ksail/SKILL.md) · [khoist](../products/
 [cloudflare](../products/cloudflare/SKILL.md) · [bookkeeper](../products/bookkeeper/SKILL.md) · [monorepo](../products/monorepo/SKILL.md) · [business-site](../products/business-site/SKILL.md) · [templates](../products/templates/SKILL.md) ·
 [github-actions](../products/github-actions/SKILL.md) · [agent plugins and skills](../products/agent-plugins/SKILL.md) ·
 [homebrew-tap](../products/homebrew-tap/SKILL.md) · [applications](../products/applications/SKILL.md) ·
-[provider-upjet-unifi](../products/provider-upjet-unifi/SKILL.md) · [provider-umami](../products/provider-umami/SKILL.md) · [provider-healthchecks](../products/provider-healthchecks/SKILL.md) · [provider-anthropic](../products/provider-anthropic/SKILL.md) · [provider-cloudflare](../products/provider-cloudflare/SKILL.md) · [provider-stalwart](../products/provider-stalwart/SKILL.md) · [unifi](../products/unifi/SKILL.md) · [healthchecks](../products/healthchecks/SKILL.md) · [anthropic](../products/anthropic/SKILL.md) ·
+[provider-upjet-unifi](../products/provider-upjet-unifi/SKILL.md) · [provider-umami](../products/provider-umami/SKILL.md) ·
+[provider-healthchecks](../products/provider-healthchecks/SKILL.md) · [provider-anthropic](../products/provider-anthropic/SKILL.md) ·
+[provider-cloudflare](../products/provider-cloudflare/SKILL.md) · [provider-stalwart](../products/provider-stalwart/SKILL.md) · [unifi](../products/unifi/SKILL.md) ·
+[healthchecks](../products/healthchecks/SKILL.md) · [anthropic](../products/anthropic/SKILL.md) ·
 [kyverno-policies](../products/kyverno-policies/SKILL.md) ·
 [world-at-ruin](../products/world-at-ruin/SKILL.md) *(game — a first-class product in the normal
 rotation and fairness rules, like every other card; maintainer direction 2026-07-17)* ·
@@ -836,7 +839,7 @@ measurement the first valuable slice when evidence is missing. Record `last_valu
    restarted sequence clears those earlier findings without a redundant same-provider request;
    service failure advances to the next lane) — plus the **last-resort
    local review round** when no lane will deliver at that head — unavailable, OR rate/billing limited — reviewed with your own review skills and posted as a **real GitHub Review
-   with inline comments** (`event: COMMENT`, disclosure line, `## Self-review (fallback` heading,
+   with inline comments** (`event: COMMENT`, disclosure line, `## Self-review (fallback` heading, or `## Cross-lane review (fallback` with an author and a reviewer lane, each `claude` or `openai`, when one kagent lane reviews the other's draft,
    verdict line: built by `local-review-payload.sh`, never by hand) so the sibling agent can see and act on it, incremental re-reviews,
    green-while-draft as the promotion precondition, the **dependency-PR self-progressing/intervention boundary**, and the trusted programmed
    **bot carve-out** — exact-classifier-matched exit-0 agent-skills updater PRs and tap cask PRs

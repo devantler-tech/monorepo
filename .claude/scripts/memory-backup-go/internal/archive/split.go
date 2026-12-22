@@ -1,3 +1,4 @@
+// Package archive separates selected sections and verifies that the split preserves the source.
 package archive
 
 import (
@@ -14,6 +15,7 @@ import (
 	"github.com/yuin/goldmark/text"
 )
 
+// These errors identify the source-preservation check that failed.
 var (
 	ErrBytes    = errors.New("byte conservation")
 	ErrLines    = errors.New("line conservation")
@@ -179,6 +181,7 @@ func records(data []byte) ([]string, int) {
 	return result, nonblank
 }
 
+// Check verifies that the retained and archived records account for the original source.
 func Check(source, keep, moved []byte) error {
 	if len(source) != len(keep)+len(moved) {
 		return ErrBytes
