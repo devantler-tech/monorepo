@@ -928,8 +928,10 @@ result at the current head — self-promotion is forbidden before that. Request 
   authoring lane pushes the commit that starts it: do not review a head that still has to move. When
   the round is clean, wait for CI, then promote and merge under the usual readiness conditions and
   [merge policy](merge-policy.md). If `main` moves meanwhile, read `mergeStateStatus`
-  again: keep the round and merge while the head needs no update, and only when it is `BEHIND` or
-  conflicting update it and review the new head in the same run. A finding is posted whatever the branch state. Why: of the 11 clean cross-lane rounds on
+  again: keep the round and merge while the head needs no update, and only when it is `BEHIND` update
+  it and review the new head in the same run. A conflicting branch goes back to its authoring lane: the
+  update call cannot merge a conflict, and a reviewer that writes the resolution is no longer
+  independent. Review the head that lane repairs. A finding is posted whatever the branch state. Why: of the 11 clean cross-lane rounds on
   21 and 22 December 2026, 7 were voided by a base merge or a scan retrigger with no authored
   change, and only one led to a merge at the reviewed head.
 Codex reads the repo's `AGENTS.md` `## Review guidelines` and flags P0/P1 only; when either reviewer

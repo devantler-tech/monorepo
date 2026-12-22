@@ -411,7 +411,8 @@ for phrase in \
   "A cross-lane round comes last: make the head mergeable, review it, then finish it in the same" \
   "do not review a head that still has to move" \
   "the round is clean, wait for CI, then promote and merge under the usual readiness conditions" \
-  "again: keep the round and merge while the head needs no update"; do
+  "again: keep the round and merge while the head needs no update" \
+  "A conflicting branch goes back to its authoring lane"; do
   checks=$((checks + 1))
   if grep -Fq -- "${phrase}" "${root}/.claude/guides/review-lanes.md"; then
     echo "ok   contract: the review-lanes guide orders the cross-lane round: ${phrase}"
