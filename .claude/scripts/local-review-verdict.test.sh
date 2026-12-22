@@ -405,6 +405,23 @@ else
   failures=$((failures + 1))
 fi
 
+# A clean cross-lane round on a head that still has to move is wasted (monorepo#5568), so the guide
+# must keep the order: head first, round second, merge in the same run.
+for phrase in \
+  "A cross-lane round comes last: make the head mergeable, review it, then finish it in the same" \
+  "do not review a head that still has to move" \
+  "the round is clean, wait for CI, then promote and merge under the usual readiness conditions" \
+  "again: keep the round and merge while the head needs no update" \
+  "A conflicting branch goes back to its authoring lane"; do
+  checks=$((checks + 1))
+  if grep -Fq -- "${phrase}" "${root}/.claude/guides/review-lanes.md"; then
+    echo "ok   contract: the review-lanes guide orders the cross-lane round: ${phrase}"
+  else
+    echo "FAIL contract: the review-lanes guide must say: ${phrase}" >&2
+    failures=$((failures + 1))
+  fi
+done
+
 completed=1
 echo "local-review-verdict: ${checks} checks, ${failures} failures"
 [ "${failures}" -eq 0 ]
