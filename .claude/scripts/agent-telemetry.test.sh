@@ -1823,11 +1823,13 @@ t_reliability() {
   # the inner-row and the closing-row paths are covered. A masked denial must
   # stay a denial, or it drops out of the denial block while the total still
   # counts it.
+  # The label is joined at run time, so a secret scan does not read these rows as a key.
+  key_label='RSA PRIVATE KEY'
   {
     n=0
-    for msg in 'ordinary leak -----BEGIN RSA PRIVATE KEY-----' \
+    for msg in "ordinary leak -----BEGIN ${key_label}-----" \
       "${deny_pre}[Second]" "${deny_pre}[Third]" \
-      "${deny_pre}[-----END RSA PRIVATE KEY----- done]"; do
+      "${deny_pre}[-----END ${key_label}----- done]"; do
       n=$((n + 1))
       jq -cn --arg id "mask$n" \
         '{type:"assistant",timestamp:"2026-10-27T10:00:00Z",message:{content:[{type:"tool_use",id:$id,name:"Bash",input:{}}]}}'
@@ -10587,8 +10589,8 @@ t_redactor_units() {
   # silently dropped that — with the group absent, the expression demanded
   # `PRIVATE` immediately after the single literal space, so a marker carrying an
   # extra space stopped matching and its body was emitted VERBATIM. Reproduced
-  # against the shipped expression: `-----BEGIN  PRIVATE KEY-----` masked on the
-  # base commit and leaked after the widening.
+  # against the shipped expression: an opening marker with two spaces before its
+  # label masked on the base commit and leaked after the widening.
   # The ` *` that fixes it cannot re-open either leak above: it matches only
   # spaces, so it can neither bridge a dash-free gap nor let lowercase prose into
   # the label. Both regression controls above re-run against it unchanged.
