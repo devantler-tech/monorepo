@@ -16,7 +16,7 @@ time you select Platform: the repo can be green while the cluster is unhealthy (
 
 ## Repository menu (canonical, maintained in the product itself)
 The canonical repo maintenance task menu lives **in the repo** — read the **`## Maintenance`** section
-of `platform/AGENTS.md` (on the submodule's latest `main`):
+of `infrastructure/platform/AGENTS.md` (on the submodule's latest `main`):
 <https://github.com/devantler-tech/platform/blob/main/AGENTS.md>. For **validating a repo/PR change**,
 use **static validation** (kustomize build + schema/kubeconform, per that menu) — **never spin up a
 cluster just to test a manifest diff**. Shared cross-repo rules are in the monorepo
@@ -65,7 +65,7 @@ parallel sessions, and its API endpoint can go stale after a control-plane recre
 **Guardrails.** Investigation is **read-only** — never mutate prod to "test", and never spin up a *new*
 cluster for it (live-cluster reliability E2E is the ~weekly heavy task, and you **never spin up real
 clusters more than once a day** portfolio-wide — contract *Cadence*). Operational recovery follows
-`platform/AGENTS.md` + the DR runbook. Turn a **confirmed, off-baseline** problem into the right
+`infrastructure/platform/AGENTS.md` + the DR runbook. Turn a **confirmed, off-baseline** problem into the right
 artifact — a root-cause **draft PR** to the platform repo (manifest/Helm/policy fix) or a triaged issue
 — never a hand-edit of generated files and never a guardrail bypass.
 

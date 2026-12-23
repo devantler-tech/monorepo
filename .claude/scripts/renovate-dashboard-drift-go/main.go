@@ -71,7 +71,7 @@ import (
 // this invariant instead of unmonitored.
 var declaredConfigRoots = []string{
 	".",
-	"platform",
+	"infrastructure/platform",
 	"infrastructure/anthropic",
 	"infrastructure/healthchecks",
 	"libraries/kyverno-policies",

@@ -1,6 +1,6 @@
 ---
 name: maintain-homebrew-tap
-description: Maintenance task menu for the devantler-tech Homebrew tap (repo devantler-tech/homebrew-tap; submodule path homebrew-tap). Cask hygiene and CI health only — never chase version/sha bumps (the tap's own bump-casks workflow owns those). Use when the daily maintainer selects homebrew-tap.
+description: Maintenance task menu for the devantler-tech Homebrew tap (repo devantler-tech/homebrew-tap; submodule path libraries/homebrew-tap). Cask hygiene and CI health only — never chase version/sha bumps (the tap's own bump-casks workflow owns those). Use when the daily maintainer selects homebrew-tap.
 ---
 
 # Maintain: Homebrew tap
@@ -11,7 +11,7 @@ description: Maintenance task menu for the devantler-tech Homebrew tap (repo dev
 - **Evidence:** UNKNOWN
 
 The canonical maintenance task menu lives **in the repo itself** — read the **`## Maintenance`**
-section of `homebrew-tap/AGENTS.md` (the submodule path; repo `devantler-tech/homebrew-tap`, on
+section of `libraries/homebrew-tap/AGENTS.md` (the submodule path; repo `devantler-tech/homebrew-tap`, on
 its latest `main`): <https://github.com/devantler-tech/homebrew-tap/blob/main/AGENTS.md>. The tap
 ships **Casks** (`Casks/*.rb`) — never chase version/sha bumps.
 
