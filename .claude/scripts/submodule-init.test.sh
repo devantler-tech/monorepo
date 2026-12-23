@@ -2456,6 +2456,59 @@ out="$(cd "$c103k/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: the undo rebuilds the index from the real HEAD, not a replacement" \
   "$([[ $rc -eq 2 && "$out" != *"to finish"* && -z "$(git --no-replace-objects -C "$c103k/super/sub" status --porcelain)" ]] && echo yes || echo no)" "rc=$rc $out"
 
+# 103l. Linked worktrees that cannot be listed cannot be pinned, so the shared path must not change.
+if [ "$(id -u)" -ne 0 ]; then
+  c103l="$tmp/c103l"
+  mk_moved "$c103l"
+  c103l_mdir="$c103l/super/.git/modules/sub"
+  for c103l_dir in "$c103l_mdir/worktrees" "$c103l_mdir/worktrees/live"; do
+    chmod 000 "$c103l_dir"
+    out="$(cd "$c103l/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+    chmod 700 "$c103l_dir"
+    report "moved: unreadable ${c103l_dir##*/} exits UNKNOWN (2), nothing changed" \
+      "$([[ $rc -eq 2 && "$out" == *"every linked worktree"* && ! -e "$c103l/super/moved/sub/.git" &&
+        "$(git -C "$c103l/super/sub" rev-parse --show-toplevel)" == "$(abspath "$c103l/super/sub")" ]] && echo yes || echo no)" "rc=$rc $out"
+  done
+
+  # 103m. The same as 103i, reached through a link whose target cannot be examined.
+  c103m="$tmp/c103m"
+  mk_moved "$c103m"
+  mkdir -p "$c103m/vault/parent"
+  mv "$c103m/super/sub" "$c103m/vault/parent/sub"
+  ln -s "$(abspath "$c103m/vault")/parent" "$c103m/link"
+  echo "gitdir: $(abspath "$c103m/super")/.git/modules/sub" >"$c103m/vault/parent/sub/.git"
+  git config -f "$c103m/super/.git/modules/sub/config.worktree" core.worktree "$(abspath "$c103m")/link/sub"
+  echo staged >"$c103m/vault/parent/sub/file.txt"
+  git -C "$c103m/vault/parent/sub" add file.txt
+  chmod 000 "$c103m/vault"
+  out="$(cd "$c103m/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+  chmod 700 "$c103m/vault"
+  report "moved: an old folder behind an unreadable link exits UNKNOWN (2) and keeps its staged work" \
+    "$([[ $rc -eq 2 && "$out" == *"still exists"* && "$(git -C "$c103m/vault/parent/sub" diff --cached --name-only)" == file.txt ]] && echo yes || echo no)" "rc=$rc $out"
+fi
+
+# 103n. Work staged in the old folder while git was failing is kept by the undo, not reset to HEAD.
+c103n="$tmp/c103n"
+mk_moved "$c103n"
+c103n_mdir="$c103n/super/.git/modules/sub"
+echo staged >"$c103n/super/sub/file.txt"
+git -C "$c103n/super/sub" add file.txt
+cp "$c103n_mdir/index" "$c103n/staged-index"
+git -C "$c103n/super/sub" checkout -q HEAD -- file.txt
+mkdir -p "$c103n/shim"
+cat >"$c103n/shim/git" <<SHIM
+#!/usr/bin/env bash
+"$c103_git" "\$@"
+rc=\$?
+[ "\${1:-} \${2:-}" != "submodule update" ] || cp "$c103n/staged-index" "$c103n_mdir/index"
+exit \$rc
+SHIM
+chmod +x "$c103n/shim/git"
+(cd "$c103n/super" && git update-index --cacheinfo 160000,1111111111111111111111111111111111111111,moved/sub)
+out="$(cd "$c103n/super" && PATH="$c103n/shim:$PATH" "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: the undo keeps work staged while git was failing" \
+  "$([[ $rc -eq 2 && "$(git -C "$c103n/super/sub" diff --cached --name-only)" == file.txt ]] && echo yes || echo no)" "rc=$rc $out"
+
 test_run_finished=1
 if [[ $fail -ne 0 ]]; then
   echo "submodule-init self-test: FAILURES above" >&2

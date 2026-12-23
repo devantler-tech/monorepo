@@ -132,6 +132,8 @@ provably_not_dir() {
       [ -d "$p" ] && [ -x "$p" ]
       return
     fi
+    # Nor does an ancestor link whose target cannot be examined.
+    [ ! -L "$p" ] || return 1
   done
 }
 
@@ -261,6 +263,22 @@ check_existing_worktrees() {
   done
   [ "$broken" -eq 0 ] || return 1
   [ "$unverified" -eq 0 ] || return 2
+}
+
+# Can every linked worktree of module directory $1 be found? `pin_linked_worktrees` skips what it cannot
+# read, and an unpinned worktree follows the shared `core.worktree`.
+linked_worktrees_readable() {
+  local list="$1/worktrees" wt
+  if [ ! -d "$list" ]; then
+    provably_not_dir "$list"
+    return
+  fi
+  [ -r "$list" ] && [ -x "$list" ] || return 1
+  for wt in "$list"/*/; do
+    [ -d "$wt" ] || continue
+    [ -x "${wt%/}" ] || return 1
+    [ ! -e "$wt/gitdir" ] || [ -r "$wt/gitdir" ] || return 1
+  done
 }
 
 # Pin every linked worktree of the module directory $1 to the path it actually lives at.
@@ -954,8 +972,9 @@ own_module_dir() {
 
 # After a failed populate of $1, put a moved submodule's old checkout back, but only while git has checked
 # nothing out: HEAD is unchanged and the new folder holds at most the `.git` link git wrote. Git deletes a
-# reused module directory's index before it fetches, so the index is rebuilt from HEAD, which is what it
-# held: `relocate_module` refused an old checkout with changes. The link goes too, or a re-run would take
+# reused module directory's index before it fetches, so a missing index is rebuilt from HEAD, which is what
+# it held: `relocate_module` refused an old checkout with changes. An index that is there was written by
+# someone since, so it is kept. The link goes too, or a re-run would take
 # the empty folder for a populated one.
 #
 # Fails when a step of that fails, and once the checkout has started. HEAD and the index then no longer match the old folder's files, so
@@ -971,7 +990,8 @@ restore_relocation() {
   fi
   # errexit is off under the caller's `||`, so each step reports its own failure. The old path goes back
   # last: until then the new one is recorded and its folder is empty, which a re-run completes.
-  git --no-replace-objects -C "$relocated_mdir" --git-dir=. --work-tree=. read-tree HEAD || return 1
+  [ -e "$relocated_mdir/index" ] ||
+    git --no-replace-objects -C "$relocated_mdir" --git-dir=. --work-tree=. read-tree HEAD || return 1
   git config -f "$relocated_mdir/config.worktree" core.worktree "$relocated_from" || return 1
 }
 
@@ -997,6 +1017,8 @@ relocate_module() {
   case "/$name/" in */../* | //*) return 0 ;; esac
   mdir="$gitdir/modules/$name"
   [ -f "$mdir/HEAD" ] || return 0
+  linked_worktrees_readable "$mdir" ||
+    unknown "could not read every linked worktree of '$path' in '$mdir/worktrees' — nothing was changed"
 
   recorded=$(git config -f "$mdir/config.worktree" core.worktree 2>/dev/null) ||
     recorded=$(git config -f "$mdir/config" core.worktree 2>/dev/null) || recorded=''
@@ -1108,7 +1130,7 @@ init_repair_probe() {
     if ! GIT_NO_REPLACE_OBJECTS=1 git submodule update --init --checkout \
       ${reference[@]+"${reference[@]}"} -- ":(literal)$path"; then
       restore_relocation "$path" ||
-        unknown "git stopped partway through moving '$path' here (its message is above) — do not read or edit it; re-run 'submodule-init.sh $path' to finish"
+        unknown "git stopped partway through moving '$path' here (its message is above) — do not read or edit it; re-run 'submodule-init.sh $path' to finish, restoring first any missing files it lists"
       unknown "git could not populate '$path' (its message is above), so nothing was checked out or repaired — do not read or edit it; inspect this worktree's module directory before retrying"
     fi
     # It can exit 0 having populated NOTHING — observed 2026-07-26 running from a linked superproject
