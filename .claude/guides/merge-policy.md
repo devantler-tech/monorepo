@@ -369,7 +369,7 @@ Some repos gate `main` behind a **GitHub merge queue** (a `Require merge queue` 
 `gh pr merge --auto` *enqueues* rather than merges, `autoMergeRequest` stays `null` even while queued,
 and the strategy is set by the queue, so **drop `--squash` and keep the head pin**.
 
-**This monorepo, business-site and KHoist use a merge queue** (devantler-tech/.github#1331). A PR there
+**This monorepo, business-site, KHoist and KSail use a merge queue** (devantler-tech/.github#1331). A PR there
 needs no update when `main` moves: the queue tests it on the newest `main`. Queue a PR only once it is
 `CLEAN`: before that, `gh pr merge` turns on auto-merge without saying so. If it did, turn it off with
 `gh pr merge <n> --disable-auto`.
