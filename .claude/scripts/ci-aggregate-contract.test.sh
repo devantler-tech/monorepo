@@ -226,8 +226,8 @@ printf 'exit 0\n' >"$fixture/.claude/scripts/sample.sh"
 plan "$base" || fail "populated test selection failed"
 sed -n 's/^matrix=//p' "$tmp/matrix" | jq -e '
   sort_by(.os,.shard) == [
-    {os:"macos-latest",shard:1}, {os:"macos-latest",shard:3},
-    {os:"ubuntu-24.04-arm",shard:1}, {os:"ubuntu-24.04-arm",shard:3}
+    {os:"macos-latest",shard:1}, {os:"macos-latest",shard:2},
+    {os:"ubuntu-24.04-arm",shard:1}, {os:"ubuntu-24.04-arm",shard:2}
   ]
 ' >/dev/null || fail "the matrix must run only populated shards on both OSes"
 if plan non-existent-base; then fail "test planning accepted an unavailable base"; fi
