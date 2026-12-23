@@ -613,6 +613,19 @@ else
   bad "convention shard inventory differs from the unsharded inventory"
 fi
 
+# A dedicated suite that is not selected must not keep a worker idle.
+printf 'package z\n' >.claude/scripts/z-go/idle.go
+if first="$(shadow_run --shard 1/2 --isolate .claude/scripts/x.test.sh --list-json 2>/dev/null)" &&
+  second="$(shadow_run --shard 2/2 --isolate .claude/scripts/x.test.sh --list-json 2>/dev/null)" &&
+  jq -n -e --argjson first "${first}" --argjson second "${second}" '
+    ($first | map(.path)) == ["go:.claude/scripts/z-go"] and $second == []
+  ' >/dev/null; then
+  ok "an unselected dedicated suite leaves its worker to the shared suites"
+else
+  bad "unselected dedicated suite: first=${first} second=${second}"
+fi
+rm -f .claude/scripts/z-go/idle.go
+
 if run_log="$(shadow_run --all --shard 1/3 --isolate .claude/scripts/x.test.sh 2>&1)" &&
   grep -q '^PASS .*scripts/x.test.sh$' <<<"${run_log}" &&
   ! grep -q 'go:.claude/scripts' <<<"${run_log}"; then
