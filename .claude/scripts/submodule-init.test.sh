@@ -2338,8 +2338,13 @@ c103c="$tmp/c103c"
 mk_moved "$c103c"
 (cd "$c103c/super" && git update-index --cacheinfo 160000,1111111111111111111111111111111111111111,moved/sub)
 out="$(cd "$c103c/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
-report "moved: a failed populate exits UNKNOWN (2) and leaves the old checkout working" \
-  "$([[ $rc -eq 2 && "$(git -C "$c103c/super/sub" rev-parse --show-toplevel)" == "$(abspath "$c103c/super/sub")" ]] && echo yes || echo no)" "rc=$rc $out"
+report "moved: a failed populate exits UNKNOWN (2) and leaves the old checkout working and clean" \
+  "$([[ $rc -eq 2 && "$(git -C "$c103c/super/sub" rev-parse --show-toplevel)" == "$(abspath "$c103c/super/sub")" &&
+  -z "$(git -C "$c103c/super/sub" status --porcelain)" ]] && echo yes || echo no)" "rc=$rc $out"
+(cd "$c103c/super" && git update-index --cacheinfo "160000,$(git rev-parse HEAD:moved/sub),moved/sub")
+out="$(cd "$c103c/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a re-run after a failed populate completes the move" \
+  "$([[ $rc -eq 0 && -f "$c103c/super/moved/sub/file.txt" ]] && echo yes || echo no)" "rc=$rc $out"
 
 # 103d. With the old folder already gone, the recorded path dangles; the new path is still populated.
 c103d="$tmp/c103d"
@@ -2348,6 +2353,53 @@ rm -rf "$c103d/super/sub"
 out="$(cd "$c103d/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: a missing old folder does not block the new one" \
   "$([[ $rc -eq 0 && -f "$c103d/super/moved/sub/file.txt" ]] && echo yes || echo no)" "rc=$rc $out"
+
+# 103e. A populate that fails AFTER git moved the shared HEAD and index must not aim them back at the old
+# folder, whose files no longer match. The new path stays recorded and a re-run completes the move.
+c103e="$tmp/c103e"
+mk_moved "$c103e"
+(
+  cd "$c103e/remote-sub"
+  echo second >file.txt
+  git commit -q -am second
+)
+git -C "$c103e/super/sub" fetch -q
+(cd "$c103e/super" && git update-index --cacheinfo "160000,$(git -C ../remote-sub rev-parse HEAD),moved/sub")
+printf '#!/bin/sh\nexit 1\n' >"$c103e/super/.git/modules/sub/hooks/post-checkout"
+chmod +x "$c103e/super/.git/modules/sub/hooks/post-checkout"
+out="$(cd "$c103e/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a populate that fails after the checkout exits UNKNOWN (2) and asks for a re-run" \
+  "$([[ $rc -eq 2 && "$out" == *"to finish"* ]] && echo yes || echo no)" "rc=$rc $out"
+report "moved: that failure leaves files, HEAD and index in agreement" \
+  "$([[ "$(cat "$c103e/super/moved/sub/file.txt")" == second && -z "$(git -C "$c103e/super/moved/sub" status --porcelain)" ]] && echo yes || echo no)"
+rm "$c103e/super/.git/modules/sub/hooks/post-checkout"
+out="$(cd "$c103e/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: the re-run finishes the move" "$([[ $rc -eq 0 ]] && echo yes || echo no)" "rc=$rc $out"
+
+# 103f. A run killed after the new path was recorded and before git populated it: a re-run completes.
+c103f="$tmp/c103f"
+mk_moved "$c103f"
+git config -f "$c103f/super/.git/modules/sub/config.worktree" core.worktree "$(abspath "$c103f/super")/moved/sub"
+out="$(cd "$c103f/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a re-run completes an interrupted move" \
+  "$([[ $rc -eq 0 && -f "$c103f/super/moved/sub/file.txt" ]] && echo yes || echo no)" "rc=$rc $out"
+
+# 103g. An edit hidden by assume-unchanged is invisible to `git status`; the move is refused, not waved on.
+c103g="$tmp/c103g"
+mk_moved "$c103g"
+git -C "$c103g/super/sub" update-index --assume-unchanged file.txt
+echo hidden >"$c103g/super/sub/file.txt"
+out="$(cd "$c103g/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: an edit hidden by index flags is refused (exit 1), nothing changed" \
+  "$([[ $rc -eq 1 && "$out" == *"can hide changes"* && ! -e "$c103g/super/moved/sub/.git" ]] && echo yes || echo no)" "rc=$rc $out"
+
+# 103h. An old folder whose repository cannot be read is unexamined, never "someone else's": UNKNOWN.
+c103h="$tmp/c103h"
+mk_moved "$c103h"
+echo "gitdir: $c103h/nowhere" >"$c103h/super/sub/.git"
+out="$(cd "$c103h/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: an old folder that cannot be read exits UNKNOWN (2), nothing changed" \
+  "$([[ $rc -eq 2 && "$out" == *"nothing was changed"* && ! -e "$c103h/super/moved/sub/.git" ]] && echo yes || echo no)" "rc=$rc $out"
 
 test_run_finished=1
 if [[ $fail -ne 0 ]]; then
