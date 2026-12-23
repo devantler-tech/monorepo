@@ -2385,6 +2385,35 @@ out="$(cd "$c103f/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: a re-run completes an interrupted move" \
   "$([[ $rc -eq 0 && -f "$c103f/super/moved/sub/file.txt" ]] && echo yes || echo no)" "rc=$rc $out"
 
+# Work staged in the shared index between those runs is refused, and the advised command saves it although
+# the new folder does not exist.
+c103f="$tmp/c103f2"
+mk_moved "$c103f"
+c103f_mdir="$c103f/super/.git/modules/sub"
+git -C "$c103f/super/sub" checkout -q -b work
+echo staged >"$c103f/super/sub/file.txt"
+git -C "$c103f/super/sub" add file.txt
+git config -f "$c103f_mdir/config.worktree" core.worktree "$(abspath "$c103f/super")/moved/sub"
+out="$(cd "$c103f/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a re-run refuses staged work (exit 1) and keeps it" \
+  "$([[ $rc -eq 1 && "$out" == *"(staged)"* && ! -e "$c103f/super/moved/sub/.git" && "$(git --git-dir="$c103f_mdir" --work-tree="$c103f" show :file.txt)" == staged ]] && echo yes || echo no)" "rc=$rc $out"
+c103f_fix="$(sed -n "s/.*commit them with '\(.*\)' (on a branch.*/\1/p" <<<"$out")"
+c103f_fixed="$(cd "$c103f/super" && bash -c "${c103f_fix:-false} -q -m saved" 2>&1)" && rc=0 || rc=$?
+out="$(cd "$c103f/super" && "$helper" moved/sub 2>&1)" || rc=$?
+report "moved: the advised commit saves that work and the next run completes" \
+  "$([[ $rc -eq 0 && -f "$c103f/super/moved/sub/file.txt" && "$(git -C "$c103f/super/moved/sub" show work:file.txt)" == staged ]] && echo yes || echo no)" \
+  "rc=$rc $c103f_fix: $c103f_fixed $out"
+
+# A path that cannot be recorded is UNKNOWN, not git's own status, also for a linked worktree.
+for c103f_lock in config.worktree worktrees/live/config.worktree; do
+  c103f="$tmp/c103f-${c103f_lock%%/*}"
+  mk_moved "$c103f"
+  : >"$c103f/super/.git/modules/sub/$c103f_lock.lock"
+  out="$(cd "$c103f/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+  report "moved: a locked $c103f_lock exits UNKNOWN (2), not populated" \
+    "$([[ $rc -eq 2 && "$out" == *"could not record the new path"* && ! -e "$c103f/super/moved/sub/.git" ]] && echo yes || echo no)" "rc=$rc $out"
+done
+
 # 103g. An edit hidden by assume-unchanged is invisible to `git status`; the move is refused, not waved on.
 c103g="$tmp/c103g"
 mk_moved "$c103g"
@@ -2519,10 +2548,16 @@ report "moved: staged work is refused when the old path only adds a trailing new
 
 # 103p. A run killed after git wrote the link and dropped the index, before any file: the folder is not
 # "populated with nothing missing". With some files already there, what is missing cannot be told. The path
-# has a space, so the advised command must quote it.
+# has a space, so the advised command must quote it. The module's own HEAD is not the pin, and a branch with
+# the pin's hash as its name points there too, so the command must name the pinned commit itself.
 c103p="$tmp/c103p"
 mk_moved "$c103p" "moved/my sub"
 c103p_mdir="$(abspath "$c103p/super")/.git/modules/sub"
+c103p_pin="$(git -C "$c103p/super" rev-parse ":0:moved/my sub")"
+c103p_pinned="$(git -C "$c103p/super/sub" show "$c103p_pin:file.txt")"
+echo "not pinned" >"$c103p/super/sub/file.txt"
+git -C "$c103p/super/sub" commit -q -a -m "not pinned"
+git -C "$c103p/super/sub" update-ref "refs/heads/$c103p_pin" HEAD
 git config -f "$c103p_mdir/config.worktree" core.worktree "$(abspath "$c103p/super")/moved/my sub"
 mkdir -p "$c103p/super/moved/my sub"
 echo "gitdir: $c103p_mdir" >"$c103p/super/moved/my sub/.git"
@@ -2533,7 +2568,7 @@ report "moved: a partial checkout without an index is refused (exit 1)" \
   "$([[ $rc -eq 1 && "$out" == *"no index"* ]] && echo yes || echo no)" "rc=$rc $out"
 # The advised command never overwrites a file, not even an ignored one, and completes the checkout once
 # that file is moved away, with the pinned files even where a replacement for the pin exists.
-c103p_fix="$(sed -n "s/.*pinned commit with '\([^']*\)'.*/\1/p" <<<"$out")"
+c103p_fix="$(sed -n "s/.*pinned commit with '\(.*\)', which overwrites.*/\1/p" <<<"$out")"
 c103p_fixed="$(cd "$c103p/super" && bash -c "${c103p_fix:-false}" 2>&1)" && rc=0 || rc=$?
 report "moved: the advised recovery refuses to overwrite a file and names it" \
   "$([[ $rc -ne 0 && "$c103p_fixed" == *file.txt* && "$(cat "$c103p/super/moved/my sub/file.txt")" == partial ]] && echo yes || echo no)" \
@@ -2543,14 +2578,13 @@ c103p_fixed="$(cd "$c103p/super" && bash -c "${c103p_fix:-false}" 2>&1)" && rc=0
 report "moved: the advised recovery refuses to overwrite an ignored file too" \
   "$([[ $rc -ne 0 && "$c103p_fixed" == *file.txt* && "$(cat "$c103p/super/moved/my sub/file.txt")" == partial ]] && echo yes || echo no)" \
   "rc=$rc $c103p_fix: $c103p_fixed"
-c103p_pin="$(git -C "$c103p/super" rev-parse ":0:moved/my sub")"
 c103p_other="$(git --git-dir="$c103p_mdir" --work-tree="$c103p" commit-tree -m other "$(git --git-dir="$c103p_mdir" --work-tree="$c103p" mktree </dev/null)")"
 git --git-dir="$c103p_mdir" --work-tree="$c103p" replace "$c103p_pin" "$c103p_other"
 mv "$c103p/super/moved/my sub/file.txt" "$c103p/kept.txt"
 c103p_fixed="$(cd "$c103p/super" && bash -c "${c103p_fix:-false}" 2>&1)" && rc=0 || rc=$?
 out="$(cd "$c103p/super" && "$helper" "moved/my sub" 2>&1)" || rc=$?
 report "moved: once that file is moved away, the recovery and a re-run complete" \
-  "$([[ $rc -eq 0 && -f "$c103p/super/moved/my sub/file.txt" && -z "$(git --no-replace-objects -C "$c103p/super/moved/my sub" status --porcelain)" ]] && echo yes || echo no)" \
+  "$([[ $rc -eq 0 && "$(cat "$c103p/super/moved/my sub/file.txt")" == "$c103p_pinned" && -z "$(git --no-replace-objects -C "$c103p/super/moved/my sub" status --porcelain)" ]] && echo yes || echo no)" \
   "rc=$rc $c103p_fixed $out"
 rm -f "$c103p/super/moved/my sub/file.txt" "$c103p_mdir/index"
 out="$(cd "$c103p/super" && "$helper" "moved/my sub" 2>&1)" && rc=0 || rc=$?
@@ -2568,7 +2602,7 @@ report "moved: another repository's module directory is refused (exit 1), nothin
     cmp -s "$c103q/before" "$c103q/super/.git/modules/sub/config.worktree" && echo yes || echo no)" "rc=$rc $out"
 
 # The advised command for a renamed repository runs although the new folder does not exist yet.
-c103q_fix="$(sed -n "s/.*set its new URL with '\([^']*\)'.*/\1/p" <<<"$out")"
+c103q_fix="$(sed -n "s/.*set its new URL with '\(.*\)' and re-run.*/\1/p" <<<"$out")"
 c103q_url="$(git config -f "$c103q/super/.gitmodules" submodule.sub.url)"
 printf -v c103q_url_quoted '%q' "$c103q_url"
 c103q_mdir="$c103q/super/.git/modules/sub"

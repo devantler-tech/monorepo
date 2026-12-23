@@ -292,9 +292,9 @@ pin_linked_worktrees() {
   for wt in "$mdir"/worktrees/*/; do
     [ -d "$wt" ] || continue
     [ -f "$wt/gitdir" ] || continue
-    gitdir=$(cat "$wt/gitdir")
+    gitdir=$(cat "$wt/gitdir") || return 1
     # Not `dirname`: a command substitution drops a newline that ends the folder's name.
-    git config -f "$wt/config.worktree" core.worktree "${gitdir%/*}"
+    git config -f "$wt/config.worktree" core.worktree "${gitdir%/*}" || return 1
   done
 }
 
@@ -339,13 +339,15 @@ repair() {
     "could not read which repository '$path' is — refusing to repair it" \
     origin_is_own "$path"
 
-  git config -f "$mdir/config" extensions.worktreeConfig true
   # Pin the tree this gitdir is actually checked out in — not a path we guessed.
-  git config -f "$mdir/config.worktree" core.worktree "$tree"
+  { git config -f "$mdir/config" extensions.worktreeConfig true &&
+    git config -f "$mdir/config.worktree" core.worktree "$tree"; } ||
+    unknown "could not record the path of '$path' (git's message is above) — do not read or edit it; fix that and re-run"
   git config -f "$mdir/config" --unset-all core.worktree 2>/dev/null || true
 
   # Existing linked worktrees inherited the stray value — pin each to the path it actually lives at.
-  pin_linked_worktrees "$mdir"
+  pin_linked_worktrees "$mdir" ||
+    unknown "could not record the path of every linked worktree of '$path' (git's message is above) — do not read or edit it; fix that and re-run"
 }
 
 # Fail closed: a submodule is isolated only if a throwaway worktree reports its OWN path as the
@@ -1059,13 +1061,16 @@ relocate_module() {
   require_check "the module directory '$mdir' that '$path' would reuse is not the repository .gitmodules registers — nothing was changed; if the repository was only renamed, set its new URL with 'git config -f $quoted remote.origin.url <url>' and re-run" \
     "could not read which repository the module directory '$mdir' of '$path' is — nothing was changed" \
     origin_is_own "$path" "$mdir"
+  # Always, too: populating replaces this index even when an earlier run already recorded the new path. The
+  # command works while neither folder can be used.
+  if [ -e "$mdir/index" ]; then
+    module_git "$mdir" diff-index --cached --quiet HEAD -- 2>/dev/null || staged=$?
+    [ "$staged" -le 1 ] || unknown "could not read the index of '$path' — nothing was changed"
+    printf -v quoted '%q' "$mdir"
+    [ "$staged" -eq 0 ] ||
+      die "'$path' has uncommitted changes (staged) that populating it would discard — commit them with 'git -C $quoted --git-dir=. --work-tree=. commit' (on a branch, so they stay reachable), then re-run; nothing was changed"
+  fi
   if [ "$moved" -eq 1 ]; then
-    if [ -e "$mdir/index" ]; then
-      module_git "$mdir" diff-index --cached --quiet HEAD -- 2>/dev/null || staged=$?
-      [ "$staged" -le 1 ] || unknown "could not read the index of '$path' — nothing was changed"
-      [ "$staged" -eq 0 ] ||
-        die "'$path' moved here from '$recorded', which has uncommitted changes (staged) — commit them there, then re-run; nothing was changed"
-    fi
     # A folder that resolves to another repository is no longer this submodule's checkout.
     if [ -d "$recorded" ] && same_dir "$recorded_mdir" "$mdir"; then
       changes=$(git --no-replace-objects -C "$recorded" status --porcelain --untracked-files=no 2>/dev/null) ||
@@ -1086,9 +1091,10 @@ relocate_module() {
     relocated=1
   fi
 
-  pin_linked_worktrees "$mdir"
-  git config -f "$mdir/config" extensions.worktreeConfig true
-  git config -f "$mdir/config.worktree" core.worktree "$super_root/$path"
+  { pin_linked_worktrees "$mdir" &&
+    git config -f "$mdir/config" extensions.worktreeConfig true &&
+    git config -f "$mdir/config.worktree" core.worktree "$super_root/$path"; } ||
+    unknown "could not record the new path of '$path' (git's message is above), so it was not populated — do not read or edit it; fix that and re-run"
 }
 
 init_repair_probe() {
@@ -1139,7 +1145,7 @@ init_repair_probe() {
     index_file=$(git -C "$path" rev-parse --path-format=absolute --git-path index 2>/dev/null) ||
       unknown "could not find the index of '$path' — do not read or edit it"
     [ -e "$index_file" ] ||
-      die "'$path' has files but no index (an interrupted populate?), so what is missing cannot be told — check out its pinned commit with 'git --no-replace-objects -C $quoted checkout --no-overwrite-ignore $(git rev-parse --verify --quiet ":0:$path")', which overwrites nothing: if it names files that are in the way, move them out of '$path' first and run it again; do not read or edit it until then"
+      die "'$path' has files but no index (an interrupted populate?), so what is missing cannot be told — check out its pinned commit with 'git --no-replace-objects -C $quoted checkout --no-overwrite-ignore \"$(git rev-parse --verify --quiet ":0:$path")^{commit}\"', which overwrites nothing: if it names files that are in the way, move them out of '$path' first and run it again; do not read or edit it until then"
     missing_files=$(git --no-replace-objects -C "$path" ls-files --deleted 2>/dev/null) ||
       unknown "could not list the tracked files of '$path' — do not read or edit it"
     if [ -n "$missing_files" ]; then
