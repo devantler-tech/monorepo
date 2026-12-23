@@ -110,14 +110,25 @@ same_dir() {
 
 # Is $1 PROVABLY not a directory? `[ -d ]` is also false for a directory under an ancestor this user
 # cannot search, so an absent path counts only when its nearest existing ancestor is a searchable
-# directory — the one place a failed lookup means "no such entry" rather than "could not look".
+# directory — the one place a failed lookup means "no such entry" rather than "could not look" — or is not
+# a directory at all. A dangling link counts only when its target does.
 provably_not_dir() {
-  local p=$1 parent
+  local p=$1 depth=${2:-0} parent target
   [ -d "$p" ] && return 1
   # stat succeeded on something that is not a directory.
   [ -e "$p" ] && return 0
-  # A link whose target cannot be examined proves nothing.
-  [ -L "$p" ] && return 1
+  if [ -L "$p" ]; then
+    [ "$depth" -lt 40 ] || return 1
+    # The `x` keeps a newline that ends the target.
+    target=$(readlink -n "$p" && printf x) || return 1
+    target=${target%x}
+    case "$target" in
+    /*) ;;
+    *) case "$p" in */*) target="${p%/*}/$target" ;; esac ;;
+    esac
+    provably_not_dir "$target" "$((depth + 1))"
+    return
+  fi
   while :; do
     case "$p" in
     */*)
@@ -129,11 +140,13 @@ provably_not_dir() {
     [ "$parent" != "$p" ] || return 1
     p=$parent
     if [ -e "$p" ]; then
-      [ -d "$p" ] && [ -x "$p" ]
+      [ ! -d "$p" ] || [ -x "$p" ]
       return
     fi
-    # Nor does an ancestor link whose target cannot be examined.
-    [ ! -L "$p" ] || return 1
+    if [ -L "$p" ]; then
+      provably_not_dir "$p" "$depth"
+      return
+    fi
   done
 }
 
@@ -329,6 +342,18 @@ repair() {
   [ -n "$super_mdir" ] ||
     unknown "cannot resolve the superproject's gitdir — refusing to repair '$path' rather than skip the parent-escape check"
   if same_dir "$mdir" "$super_mdir"; then
+    # A submodule that moved up a level leaves its old checkout inside the new folder.
+    local own parent
+    own=$(expected_module_dir "$path")
+    [ -z "$own" ] || read_recorded_tree "$own"
+    if [ -n "$own" ] && [ -d "$recorded_tree" ]; then
+      parent=$recorded_tree
+      while [ -n "${parent%/*}" ] && [ "$parent" != "${parent%/*}" ]; do
+        parent=${parent%/*}
+        ! same_dir "$parent" "$path" ||
+          die "'$path' still holds its old checkout '$recorded_tree' — move that folder out of '$path' and keep it, because it can hold uncommitted changes, then re-run 'submodule-init.sh $(printf '%q' "$path")'; nothing was changed"
+      done
+    fi
     die "'$path' resolves to the SUPERPROJECT's gitdir ('$mdir'), not its own — refusing to repair, because that would redirect the parent repository's checkout at '$path'. The directory has content but no usable '.git', so nothing here is a real submodule checkout: remove its stray contents, then re-run 'submodule-init.sh $(printf '%q' "$path")' to populate it at the pinned commit"
   fi
 
@@ -893,7 +918,10 @@ origin_is_own() {
     return 1
   fi
   if [ "$(normalize_url "$got")" != "$(normalize_url "$want")" ]; then
-    warn "$shown — WRONG REPOSITORY: its origin is '$(redact_url "$got")', but .gitmodules registers '$(redact_url "$want")' for this path. Do not read or edit it. If the repository was only renamed, 'git submodule sync -- $(printf '%q' "$path")' updates the origin."
+    local renamed=''
+    # `submodule sync` does nothing for a path that is not populated, which is when $2 is given.
+    [ -n "${2:-}" ] || renamed=" If the repository was only renamed, 'git submodule sync -- $(printf '%q' "$path")' updates the origin."
+    warn "$shown — WRONG REPOSITORY: its origin is '$(redact_url "$got")', but .gitmodules registers '$(redact_url "$want")' for this path. Do not read or edit it.$renamed"
     return 1
   fi
 }
@@ -983,6 +1011,18 @@ own_module_dir() {
   printf '%s/modules/%s' "$gitdir" "$name"
 }
 
+# Set `recorded_tree` to the main checkout path recorded for module directory $1, or to '' when there is none.
+# NUL-delimited, because `$(...)` drops trailing newlines and could make two different paths compare equal.
+recorded_tree=''
+read_recorded_tree() {
+  IFS= read -r -d '' recorded_tree < <(git config -z -f "$1/config.worktree" core.worktree 2>/dev/null) ||
+    IFS= read -r -d '' recorded_tree < <(git config -z -f "$1/config" core.worktree 2>/dev/null) || recorded_tree=''
+  case "$recorded_tree" in
+  '' | /*) ;;
+  *) recorded_tree="$1/$recorded_tree" ;;
+  esac
+}
+
 # Run git on module directory $1 itself, whatever checkout its `core.worktree` names.
 module_git() {
   local mdir=$1
@@ -1029,29 +1069,26 @@ expected_module_dir() {
 # write; a failure after it leaves the new path recorded, which a re-run completes. Sets `relocated`.
 relocated=0
 relocate_module() {
-  local path=$1 mdir recorded recorded_mdir changes pin staged=0 moved=0 quoted
+  local path=$1 mdir recorded recorded_gitdir='' changes pin head count staged=0 moved=0 old_checkout=0 quoted
   relocated=0
   mdir=$(expected_module_dir "$path")
-  [ -n "$mdir" ] && [ -f "$mdir/HEAD" ] || return 0
+  [ -n "$mdir" ] ||
+    unknown "could not tell which module directory '$path' uses (does .gitmodules register it more than once?) — nothing was changed"
+  [ -f "$mdir/HEAD" ] || return 0
   linked_worktrees_readable "$mdir" ||
     unknown "could not read every linked worktree of '$path' in '$mdir/worktrees' — nothing was changed"
 
-  # NUL-delimited, because `$(...)` drops trailing newlines and could make two different paths compare equal.
-  IFS= read -r -d '' recorded < <(git config -z -f "$mdir/config.worktree" core.worktree 2>/dev/null) ||
-    IFS= read -r -d '' recorded < <(git config -z -f "$mdir/config" core.worktree 2>/dev/null) || recorded=''
-  case "$recorded" in
-  '' | /*) ;;
-  *) recorded="$mdir/$recorded" ;;
-  esac
+  read_recorded_tree "$mdir"
+  recorded=$recorded_tree
   if [ -n "$recorded" ] && ! same_dir "$recorded" "$super_root/$path"; then
     moved=1
-    recorded_mdir=$mdir
-    if [ -e "$recorded" ]; then
-      recorded_mdir=$(module_dir "$recorded") || recorded_mdir=''
-      [ -n "$recorded_mdir" ] ||
+    if [ -d "$recorded" ]; then
+      # `GIT_WORK_TREE` overrides a stray relative `core.worktree`, which stops git in a linked worktree.
+      recorded_gitdir=$(GIT_WORK_TREE=. git -C "$recorded" rev-parse --absolute-git-dir 2>/dev/null) || recorded_gitdir=''
+      [ -n "$recorded_gitdir" ] ||
         unknown "could not read which repository the old checkout '$recorded' of '$path' is — nothing was changed"
     elif ! provably_not_dir "$recorded"; then
-      # `-e` is also false when a parent folder cannot be searched, which says nothing about the checkout.
+      # `-d` is also false when a parent folder cannot be searched, which says nothing about the checkout.
       unknown "could not tell whether the old checkout '$recorded' of '$path' still exists — nothing was changed"
     fi
   fi
@@ -1070,26 +1107,40 @@ relocate_module() {
     [ "$staged" -eq 0 ] ||
       die "'$path' has uncommitted changes (staged) that populating it would discard — commit them with 'git -C $quoted --git-dir=. --work-tree=. commit' (on a branch, so they stay reachable), then re-run; nothing was changed"
   fi
+  pin=$(git rev-parse --verify --quiet ":0:$path") || pin=''
   if [ "$moved" -eq 1 ]; then
-    # A folder that resolves to another repository is no longer this submodule's checkout.
-    if [ -d "$recorded" ] && same_dir "$recorded_mdir" "$mdir"; then
+    # A folder of another repository, or a linked worktree of this one, is not the old checkout.
+    if same_dir "$recorded_gitdir" "$mdir"; then
+      old_checkout=1
       changes=$(git --no-replace-objects -C "$recorded" status --porcelain --untracked-files=no 2>/dev/null) ||
         unknown "could not read the status of the old checkout '$recorded' of '$path' — nothing was changed"
       [ -z "$changes" ] ||
-        die "'$path' moved here from '$recorded', which has uncommitted changes — commit them there, then re-run; nothing was changed"
+        die "'$path' moved here from '$recorded', which has uncommitted changes — commit them there on a branch, then re-run; nothing was changed"
       # `status` cannot see an edit to a file marked skip-worktree or assume-unchanged.
       changes=$(git --no-replace-objects -C "$recorded" ls-files -v 2>/dev/null) ||
         unknown "could not read the index flags of the old checkout '$recorded' of '$path' — nothing was changed"
       ! grep -q '^[a-zS]' <<<"$changes" ||
         die "'$path' moved here from '$recorded', where skip-worktree or assume-unchanged can hide changes — clear those flags there, then re-run; nothing was changed"
-      warn "$path — moving from '$recorded'. That folder keeps its files, but git commands in it will act on '$path' from now on"
     fi
-    pin=$(git rev-parse --verify --quiet ":0:$path") ||
-      unknown "could not read the commit '$path' is pinned at — nothing was changed"
+    [ -n "$pin" ] || unknown "could not read the commit '$path' is pinned at — nothing was changed"
     fetch_commit "$mdir" "$pin" ||
       unknown "could not fetch commit $pin of '$path' (git's message is above) — nothing was changed"
     relocated=1
   fi
+  # Populating moves a detached HEAD to the pin, which would leave commits that nothing else names to be
+  # collected.
+  if head=$(module_git "$mdir" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null) &&
+    ! module_git "$mdir" symbolic-ref --quiet HEAD >/dev/null 2>&1; then
+    local known=('--glob=refs/*')
+    [ -z "$pin" ] || ! module_git "$mdir" cat-file -e "$pin^{commit}" 2>/dev/null || known+=("$pin^{commit}")
+    count=$(module_git "$mdir" rev-list --count "$head" --not "${known[@]}" 2>/dev/null) ||
+      unknown "could not tell whether '$path' has commits on no branch — nothing was changed"
+    printf -v quoted '%q' "$mdir"
+    [ "$count" -eq 0 ] ||
+      die "'$path' has $count commit(s) on no branch, which populating it would leave unreachable — keep them with 'git -C $quoted --git-dir=. --work-tree=. branch kept-${head:0:12} $head', then re-run; nothing was changed"
+  fi
+  [ "$old_checkout" -eq 0 ] ||
+    warn "$path — moving from '$recorded'. That folder keeps its files, but git commands in it will act on '$path' from now on"
 
   { pin_linked_worktrees "$mdir" &&
     git config -f "$mdir/config" extensions.worktreeConfig true &&
@@ -1146,6 +1197,21 @@ init_repair_probe() {
       unknown "could not find the index of '$path' — do not read or edit it"
     [ -e "$index_file" ] ||
       die "'$path' has files but no index (an interrupted populate?), so what is missing cannot be told — check out its pinned commit with 'git --no-replace-objects -C $quoted checkout --no-overwrite-ignore \"$(git rev-parse --verify --quiet ":0:$path")^{commit}\"', which overwrites nothing: if it names files that are in the way, move them out of '$path' first and run it again; do not read or edit it until then"
+    # Git writes the index before HEAD, so a run stopped between the two leaves the pinned files with the old
+    # HEAD: nothing is missing, but the difference would look like staged work.
+    local pin head from_pin=0 from_head=0
+    pin=$(git rev-parse --verify --quiet ":0:$path") || pin=''
+    head=$(git -C "$path" rev-parse --verify --quiet HEAD 2>/dev/null) || head=''
+    if [ -n "$pin" ] && [ -n "$head" ] && [ "$pin" != "$head" ] &&
+      git --no-replace-objects -C "$path" cat-file -e "$pin^{commit}" 2>/dev/null; then
+      git --no-replace-objects -C "$path" diff-index --cached --quiet "$pin^{commit}" -- 2>/dev/null || from_pin=$?
+      git --no-replace-objects -C "$path" diff-index --cached --quiet "$head^{commit}" -- 2>/dev/null || from_head=$?
+      { [ "$from_pin" -le 1 ] && [ "$from_head" -le 1 ]; } ||
+        unknown "could not compare the index of '$path' with its commits — do not read or edit it"
+      if [ "$from_pin" -eq 0 ] && [ "$from_head" -eq 1 ]; then
+        die "'$path' has the files of its pinned commit staged, but is still at commit $head (an interrupted populate?) — finish it with 'git --no-replace-objects -C $quoted checkout --no-overwrite-ignore \"$pin^{commit}\"', which overwrites nothing, then re-run; do not read or edit it until then"
+      fi
+    fi
     missing_files=$(git --no-replace-objects -C "$path" ls-files --deleted 2>/dev/null) ||
       unknown "could not list the tracked files of '$path' — do not read or edit it"
     if [ -n "$missing_files" ]; then
@@ -1181,7 +1247,8 @@ init_repair_probe() {
     fi
     relocate_module "$path"
     # With the link in place git would take the folder for a finished checkout and write no files.
-    [ "$stale_link" -eq 0 ] || rm -f -- "$path/.git"
+    [ "$stale_link" -eq 0 ] || rm -f -- "$path/.git" ||
+      unknown "could not remove the unfinished '$path/.git' (the message is above), so '$path' was not populated — do not read or edit it; fix that and re-run"
     # A git failure here is UNKNOWN with this script's own line, not git's raw status (128) ending the run
     # silently under errexit: nothing was checked out, so there is nothing to repair or conclude.
     # Git clears `GIT_NO_REPLACE_OBJECTS` on the way into the submodule but passes configuration on.

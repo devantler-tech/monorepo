@@ -2598,7 +2598,7 @@ git -C "$c103q/super/sub" remote set-url origin "$c103q/elsewhere"
 cp "$c103q/super/.git/modules/sub/config.worktree" "$c103q/before"
 out="$(cd "$c103q/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: another repository's module directory is refused (exit 1), nothing changed" \
-  "$([[ $rc -eq 1 && ! -e "$c103q/super/moved/sub/.git" && ! -e "$c103q/super/.git/modules/sub/worktrees/live/config.worktree" ]] &&
+  "$([[ $rc -eq 1 && "$out" != *"submodule sync"* && ! -e "$c103q/super/moved/sub/.git" && ! -e "$c103q/super/.git/modules/sub/worktrees/live/config.worktree" ]] &&
     cmp -s "$c103q/before" "$c103q/super/.git/modules/sub/config.worktree" && echo yes || echo no)" "rc=$rc $out"
 
 # The advised command for a renamed repository runs although the new folder does not exist yet.
@@ -2680,6 +2680,152 @@ git config -f "$c103s/super/.git/modules/sub/worktrees/live/config.worktree" cor
 out="$(cd "$c103s/super" && "$helper" --check moved/sub 2>&1)" && rc=0 || rc=$?
 report "check: a linked worktree that resolves to a folder without its trailing newline is refused (exit 1)" \
   "$([[ $rc -eq 1 && "$out" == *"ISOLATION BROKEN"* ]] && echo yes || echo no)" "rc=$rc $out"
+
+# Pin the moved submodule of $1 to a newer commit than the one its old folder has.
+pin_newer() {
+  (cd "$1/remote-sub" && echo newer >file.txt && git commit -q -a -m newer)
+  (cd "$1/super" && git update-index --cacheinfo "160000,$(git -C "$1/remote-sub" rev-parse HEAD),${2:-moved/sub}")
+}
+# The command that $2 introduces and $3 follows in the message $1.
+advised() { sed -n "s/.*$2 '\(.*\)'$3.*/\1/p" <<<"$1"; }
+
+# 103t. Git writes the index before HEAD. A run stopped between the two has every file, but is not done.
+c103t="$tmp/c103t"
+mk_moved "$c103t"
+pin_newer "$c103t"
+c103t_mdir="$c103t/super/.git/modules/sub"
+: >"$c103t_mdir/HEAD.lock"
+out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+rm -f "$c103t_mdir/HEAD.lock"
+report "moved: a populate that cannot write HEAD exits UNKNOWN (2)" "$([[ $rc -eq 2 ]] && echo yes || echo no)" "rc=$rc $out"
+out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a re-run does not accept the pinned files on the old commit (exit 1)" \
+  "$([[ $rc -eq 1 && "$out" == *"still at commit"* ]] && echo yes || echo no)" "rc=$rc $out"
+c103t_fix="$(advised "$out" "finish it with" ", which overwrites")"
+c103t_fixed="$(cd "$c103t/super" && bash -c "${c103t_fix:-false}" 2>&1)" && rc=0 || rc=$?
+out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" || rc=$?
+report "moved: the advised checkout and a re-run finish that move at the pin" \
+  "$([[ $rc -eq 0 && "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$(git -C "$c103t/super" rev-parse :moved/sub)" &&
+  -z "$(git -C "$c103t/super/moved/sub" status --porcelain)" ]] && echo yes || echo no)" "rc=$rc $c103t_fix: $c103t_fixed $out"
+
+# 103u. A commit on a detached HEAD, which no branch names, is refused until the advised branch keeps it.
+c103u="$tmp/c103u"
+mk_moved "$c103u"
+git -C "$c103u/super/sub" checkout -q --detach
+echo mine >"$c103u/super/sub/file.txt"
+git -C "$c103u/super/sub" commit -q -a -m mine
+c103u_mine="$(git -C "$c103u/super/sub" rev-parse HEAD)"
+out="$(cd "$c103u/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: commits on no branch are refused (exit 1), nothing changed" \
+  "$([[ $rc -eq 1 && "$out" == *"1 commit(s) on no branch"* && ! -e "$c103u/super/moved/sub/.git" ]] && echo yes || echo no)" "rc=$rc $out"
+c103u_fix="$(advised "$out" "keep them with" ", then re-run")"
+c103u_fixed="$(cd "$c103u/super" && bash -c "${c103u_fix:-false}" 2>&1)" && rc=0 || rc=$?
+out="$(cd "$c103u/super" && "$helper" moved/sub 2>&1)" || rc=$?
+report "moved: the advised branch keeps those commits and the next run completes" \
+  "$([[ $rc -eq 0 && -f "$c103u/super/moved/sub/file.txt" && -n "$(git -C "$c103u/super/moved/sub" branch --contains "$c103u_mine")" ]] && echo yes || echo no)" \
+  "rc=$rc $c103u_fix: $c103u_fixed $out"
+
+# 103v. Something else at the old path is not the old checkout and does not block the move: a file, a file in
+# place of its parent, a link to the new folder, a plain folder, another repository.
+for c103v_case in file parent link folder repo; do
+  c103v="$tmp/c103v-$c103v_case"
+  mk_moved "$c103v"
+  rm -rf "$c103v/super/sub"
+  case "$c103v_case" in
+  file) echo file >"$c103v/super/sub" ;;
+  parent)
+    echo file >"$c103v/super/dir"
+    git config -f "$c103v/super/.git/modules/sub/config.worktree" core.worktree "$(abspath "$c103v/super")/dir/sub"
+    ;;
+  link) ln -s moved/sub "$c103v/super/sub" ;;
+  folder)
+    mkdir "$c103v/super/sub"
+    echo changed >"$c103v/super/root.txt"
+    ;;
+  repo)
+    git clone -q "$c103v/remote-sub" "$c103v/super/sub"
+    echo changed >"$c103v/super/sub/file.txt"
+    ;;
+  esac
+  out="$(cd "$c103v/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+  report "moved: a $c103v_case at the old path does not block the move" \
+    "$([[ $rc -eq 0 && -f "$c103v/super/moved/sub/file.txt" ]] && echo yes || echo no)" "rc=$rc $out"
+done
+
+# 103w. A stray shared path that names a dirty linked worktree is not an old checkout: populate, do not ask one
+# session to commit the work of another. The stray value sits in the shared config, relative to it, as git leaves it.
+c103w="$tmp/c103w"
+mk_moved "$c103w"
+rm -rf "$c103w/super/sub"
+echo dirty >"$c103w/live/file.txt"
+rm -f "$c103w/super/.git/modules/sub/config.worktree"
+git config -f "$c103w/super/.git/modules/sub/config" core.worktree ../../../../live
+out="$(cd "$c103w/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a dirty linked worktree named by a stray shared path does not block populating" \
+  "$([[ $rc -eq 0 && -f "$c103w/super/moved/sub/file.txt" && "$(cat "$c103w/live/file.txt")" == dirty ]] && echo yes || echo no)" "rc=$rc $out"
+
+# The same relative shared value naming the real old checkout is still found, and its unstaged edit refused.
+c103w="$tmp/c103w2"
+mk_moved "$c103w"
+rm -f "$c103w/super/.git/modules/sub/config.worktree"
+git config -f "$c103w/super/.git/modules/sub/config" core.worktree ../../../sub
+echo unstaged >"$c103w/super/sub/file.txt"
+out="$(cd "$c103w/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: an unstaged edit in the old folder is refused (exit 1), nothing changed" \
+  "$([[ $rc -eq 1 && "$out" == *"commit them there on a branch"* && ! -e "$c103w/super/moved/sub/.git" ]] && echo yes || echo no)" "rc=$rc $out"
+
+# 103x. A submodule that moves up a level finds its old checkout inside the new folder. That is work to keep,
+# never stray contents to remove.
+c103x="$tmp/c103x"
+mk_super "$c103x"
+(
+  cd "$c103x/super" && git mv sub tmp-sub && mkdir d && git mv tmp-sub d/s && git commit -q -m "nest sub" && "$helper" d/s >/dev/null 2>&1
+  pin=$(git rev-parse :d/s)
+  git config -f .gitmodules submodule.sub.path d
+  git update-index --force-remove d/s
+  git update-index --add --cacheinfo "160000,$pin,d"
+  git add .gitmodules
+)
+echo edit >"$c103x/super/d/s/file.txt"
+out="$(cd "$c103x/super" && "$helper" d 2>&1)" && rc=0 || rc=$?
+report "moved: an old checkout inside the new folder is to be kept, not removed (exit 1)" \
+  "$([[ $rc -eq 1 && "$out" == *"still holds its old checkout"* && "$out" != *"stray contents"* ]] && echo yes || echo no)" "rc=$rc $out"
+mv "$c103x/super/d/s" "$c103x/kept"
+out="$(cd "$c103x/super" && "$helper" d 2>&1)" && rc=0 || rc=$?
+report "moved: once it is moved away, the new folder is populated and the edit survives" \
+  "$([[ $rc -eq 0 && -f "$c103x/super/d/file.txt" && "$(cat "$c103x/kept/file.txt")" == edit ]] && echo yes || echo no)" "rc=$rc $out"
+
+# 103y. A link that cannot be removed is UNKNOWN with a message. Root can remove anything.
+if [ "$(id -u)" -ne 0 ]; then
+  c103y="$tmp/c103y"
+  mk_moved "$c103y"
+  mkdir -p "$c103y/super/moved/sub"
+  echo "gitdir: $(abspath "$c103y/super")/.git/modules/sub" >"$c103y/super/moved/sub/.git"
+  git config -f "$c103y/super/.git/modules/sub/config.worktree" core.worktree "$(abspath "$c103y/super")/moved/sub"
+  rm -f "$c103y/super/.git/modules/sub/index"
+  chmod 555 "$c103y/super/moved/sub"
+  out="$(cd "$c103y/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+  chmod 755 "$c103y/super/moved/sub"
+  report "moved: a git link that cannot be removed exits UNKNOWN (2)" \
+    "$([[ $rc -eq 2 && "$out" == *"could not remove the unfinished"* ]] && echo yes || echo no)" "rc=$rc $out"
+fi
+
+# 103z. Populating uses the pinned commit itself where a replacement for it exists, and a path that
+# .gitmodules registers twice stops before anything changes.
+c103z="$tmp/c103z"
+mk_moved "$c103z"
+c103z_empty="$(git -C "$c103z/super/sub" commit-tree -m other "$(git -C "$c103z/super/sub" mktree </dev/null)")"
+git -C "$c103z/super/sub" replace HEAD "$c103z_empty"
+git config -f "$c103z/super/.gitmodules" submodule.twin.path moved/sub
+echo unstaged >"$c103z/super/sub/file.txt"
+out="$(cd "$c103z/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a path registered twice is not populated and keeps the old folder's edit" \
+  "$([[ $rc -ne 0 && "$(cat "$c103z/super/sub/file.txt")" == unstaged && ! -e "$c103z/super/moved/sub/.git" ]] && echo yes || echo no)" "rc=$rc $out"
+git config -f "$c103z/super/.gitmodules" --remove-section submodule.twin
+git --no-replace-objects -C "$c103z/super/sub" checkout -q -- file.txt
+out="$(cd "$c103z/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a replacement for the pin is not what gets checked out" \
+  "$([[ $rc -eq 0 && -f "$c103z/super/moved/sub/file.txt" ]] && echo yes || echo no)" "rc=$rc $out"
 
 test_run_finished=1
 if [[ $fail -ne 0 ]]; then
