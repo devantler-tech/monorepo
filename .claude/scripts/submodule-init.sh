@@ -871,7 +871,12 @@ origin_is_own() {
     *) want=$(git -C "$super" ls-remote --get-url "$want" 2>/dev/null || printf '%s' "$want") ;;
     esac
   fi
-  got=$(single_origin_url "${2:-$super/$path}") || got_rc=$?
+  if [ -n "${2:-}" ]; then
+    # Its `core.worktree` can name a folder that does not exist yet, which git refuses to work from.
+    got=$(GIT_DIR=$2 GIT_WORK_TREE=$2 single_origin_url "$2") || got_rc=$?
+  else
+    got=$(single_origin_url "$super/$path") || got_rc=$?
+  fi
   if [ "$want_rc" -ne 0 ] || [ "$got_rc" -ne 0 ]; then
     warn "$shown — UNKNOWN: a git read failed while checking which repository it is (its origin, or the URL .gitmodules registers), so nothing was concluded. Do not read or edit it."
     return 2
@@ -1017,7 +1022,7 @@ expected_module_dir() {
 # write; a failure after it leaves the new path recorded, which a re-run completes. Sets `relocated`.
 relocated=0
 relocate_module() {
-  local path=$1 mdir recorded recorded_mdir changes pin staged=0
+  local path=$1 mdir recorded recorded_mdir changes pin staged=0 moved=0
   relocated=0
   mdir=$(expected_module_dir "$path")
   [ -n "$mdir" ] && [ -f "$mdir/HEAD" ] || return 0
@@ -1032,6 +1037,7 @@ relocate_module() {
   *) recorded="$mdir/$recorded" ;;
   esac
   if [ -n "$recorded" ] && ! same_dir "$recorded" "$super_root/$path"; then
+    moved=1
     recorded_mdir=$mdir
     if [ -e "$recorded" ]; then
       recorded_mdir=$(module_dir "$recorded") || recorded_mdir=''
@@ -1041,9 +1047,12 @@ relocate_module() {
       # `-e` is also false when a parent folder cannot be searched, which says nothing about the checkout.
       unknown "could not tell whether the old checkout '$recorded' of '$path' still exists — nothing was changed"
     fi
-    require_check "the module directory '$mdir' that '$path' would reuse is not the repository .gitmodules registers — nothing was changed; if the repository was only renamed, set its new URL with 'git --git-dir=$mdir remote set-url origin <url>' and re-run" \
-      "could not read which repository the module directory '$mdir' of '$path' is — nothing was changed" \
-      origin_is_own "$path" "$mdir"
+  fi
+  # Always, also on a re-run or when no old path is recorded: everything below writes to that directory.
+  require_check "the module directory '$mdir' that '$path' would reuse is not the repository .gitmodules registers — nothing was changed; if the repository was only renamed, set its new URL with 'git --git-dir=$mdir remote set-url origin <url>' and re-run" \
+    "could not read which repository the module directory '$mdir' of '$path' is — nothing was changed" \
+    origin_is_own "$path" "$mdir"
+  if [ "$moved" -eq 1 ]; then
     if [ -e "$mdir/index" ]; then
       module_git "$mdir" diff-index --cached --quiet HEAD -- 2>/dev/null || staged=$?
       [ "$staged" -le 1 ] || unknown "could not read the index of '$path' — nothing was changed"

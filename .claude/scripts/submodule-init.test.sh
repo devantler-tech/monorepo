@@ -2544,6 +2544,21 @@ report "moved: another repository's module directory is refused (exit 1), nothin
   "$([[ $rc -eq 1 && ! -e "$c103q/super/moved/sub/.git" && ! -e "$c103q/super/.git/modules/sub/worktrees/live/config.worktree" ]] &&
     cmp -s "$c103q/before" "$c103q/super/.git/modules/sub/config.worktree" && echo yes || echo no)" "rc=$rc $out"
 
+# The same when the new path is already recorded, as on a re-run, and when none is recorded.
+c103q_mdir="$c103q/super/.git/modules/sub"
+for c103q_case in recorded unrecorded; do
+  if [ "$c103q_case" = recorded ]; then
+    git config -f "$c103q_mdir/config.worktree" core.worktree "$(abspath "$c103q/super")/moved/sub"
+  else
+    git config -f "$c103q_mdir/config.worktree" --unset core.worktree
+  fi
+  cp "$c103q_mdir/config.worktree" "$c103q/before"
+  out="$(cd "$c103q/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+  report "moved: another repository's module directory is refused with the new path $c103q_case" \
+    "$([[ $rc -eq 1 && ! -e "$c103q/super/moved/sub/.git" && ! -e "$c103q_mdir/worktrees/live/config.worktree" ]] &&
+      cmp -s "$c103q/before" "$c103q_mdir/config.worktree" && echo yes || echo no)" "rc=$rc $out"
+done
+
 # 103r. A new path that reads like an index stage (`1:sub`), and a pin only the tracking remote can supply,
 # on a branch that shares its name with a tag.
 c103r="$tmp/c103r"
