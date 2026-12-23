@@ -81,3 +81,8 @@ Start with [CONTRIBUTING.md](CONTRIBUTING.md) for a small aggregator documentati
 needs no project checkout. Product changes belong in their owning repository. Maintainer changes
 to the project catalogue, Gitlinks or agent deployment should follow the relevant
 [repository contract](AGENTS.md#agent-guides), rather than the first-contribution path.
+
+## License
+
+All rights reserved: you can read this repository, but it is not open source. See the
+[copyright notice](LICENSE.md). Each linked project has its own terms.
