@@ -2531,17 +2531,26 @@ echo partial >"$c103p/super/moved/my sub/file.txt"
 out="$(cd "$c103p/super" && "$helper" "moved/my sub" 2>&1)" && rc=0 || rc=$?
 report "moved: a partial checkout without an index is refused (exit 1)" \
   "$([[ $rc -eq 1 && "$out" == *"no index"* ]] && echo yes || echo no)" "rc=$rc $out"
-# The advised command never overwrites a file, and completes the checkout once that file is moved away.
+# The advised command never overwrites a file, not even an ignored one, and completes the checkout once
+# that file is moved away, with the pinned files even where a replacement for the pin exists.
 c103p_fix="$(sed -n "s/.*pinned commit with '\([^']*\)'.*/\1/p" <<<"$out")"
 c103p_fixed="$(cd "$c103p/super" && bash -c "${c103p_fix:-false}" 2>&1)" && rc=0 || rc=$?
 report "moved: the advised recovery refuses to overwrite a file and names it" \
   "$([[ $rc -ne 0 && "$c103p_fixed" == *file.txt* && "$(cat "$c103p/super/moved/my sub/file.txt")" == partial ]] && echo yes || echo no)" \
   "rc=$rc $c103p_fix: $c103p_fixed"
+echo file.txt >>"$c103p_mdir/info/exclude"
+c103p_fixed="$(cd "$c103p/super" && bash -c "${c103p_fix:-false}" 2>&1)" && rc=0 || rc=$?
+report "moved: the advised recovery refuses to overwrite an ignored file too" \
+  "$([[ $rc -ne 0 && "$c103p_fixed" == *file.txt* && "$(cat "$c103p/super/moved/my sub/file.txt")" == partial ]] && echo yes || echo no)" \
+  "rc=$rc $c103p_fix: $c103p_fixed"
+c103p_pin="$(git -C "$c103p/super" rev-parse ":0:moved/my sub")"
+c103p_other="$(git --git-dir="$c103p_mdir" --work-tree="$c103p" commit-tree -m other "$(git --git-dir="$c103p_mdir" --work-tree="$c103p" mktree </dev/null)")"
+git --git-dir="$c103p_mdir" --work-tree="$c103p" replace "$c103p_pin" "$c103p_other"
 mv "$c103p/super/moved/my sub/file.txt" "$c103p/kept.txt"
 c103p_fixed="$(cd "$c103p/super" && bash -c "${c103p_fix:-false}" 2>&1)" && rc=0 || rc=$?
 out="$(cd "$c103p/super" && "$helper" "moved/my sub" 2>&1)" || rc=$?
 report "moved: once that file is moved away, the recovery and a re-run complete" \
-  "$([[ $rc -eq 0 && -f "$c103p/super/moved/my sub/file.txt" && -z "$(git -C "$c103p/super/moved/my sub" status --porcelain)" ]] && echo yes || echo no)" \
+  "$([[ $rc -eq 0 && -f "$c103p/super/moved/my sub/file.txt" && -z "$(git --no-replace-objects -C "$c103p/super/moved/my sub" status --porcelain)" ]] && echo yes || echo no)" \
   "rc=$rc $c103p_fixed $out"
 rm -f "$c103p/super/moved/my sub/file.txt" "$c103p_mdir/index"
 out="$(cd "$c103p/super" && "$helper" "moved/my sub" 2>&1)" && rc=0 || rc=$?
@@ -2558,8 +2567,19 @@ report "moved: another repository's module directory is refused (exit 1), nothin
   "$([[ $rc -eq 1 && ! -e "$c103q/super/moved/sub/.git" && ! -e "$c103q/super/.git/modules/sub/worktrees/live/config.worktree" ]] &&
     cmp -s "$c103q/before" "$c103q/super/.git/modules/sub/config.worktree" && echo yes || echo no)" "rc=$rc $out"
 
-# The same when the new path is already recorded, as on a re-run, and when none is recorded.
+# The advised command for a renamed repository runs although the new folder does not exist yet.
+c103q_fix="$(sed -n "s/.*set its new URL with '\([^']*\)'.*/\1/p" <<<"$out")"
+c103q_url="$(git config -f "$c103q/super/.gitmodules" submodule.sub.url)"
+printf -v c103q_url_quoted '%q' "$c103q_url"
 c103q_mdir="$c103q/super/.git/modules/sub"
+git config -f "$c103q_mdir/config.worktree" core.worktree "$(abspath "$c103q/super")/moved/sub"
+c103q_fixed="$(cd "$c103q/super" && bash -c "${c103q_fix/<url>/$c103q_url_quoted}" 2>&1)" && rc=0 || rc=$?
+report "moved: the advised URL change works before the new folder exists" \
+  "$([[ -n "$c103q_fix" && $rc -eq 0 && "$(git config -f "$c103q_mdir/config" remote.origin.url)" == "$c103q_url" ]] && echo yes || echo no)" \
+  "rc=$rc $c103q_fix: $c103q_fixed"
+git config -f "$c103q_mdir/config" remote.origin.url "$c103q/elsewhere"
+
+# The same when the new path is already recorded, as on a re-run, and when none is recorded.
 for c103q_case in recorded unrecorded; do
   if [ "$c103q_case" = recorded ]; then
     git config -f "$c103q_mdir/config.worktree" core.worktree "$(abspath "$c103q/super")/moved/sub"

@@ -329,7 +329,7 @@ repair() {
   [ -n "$super_mdir" ] ||
     unknown "cannot resolve the superproject's gitdir — refusing to repair '$path' rather than skip the parent-escape check"
   if same_dir "$mdir" "$super_mdir"; then
-    die "'$path' resolves to the SUPERPROJECT's gitdir ('$mdir'), not its own — refusing to repair, because that would redirect the parent repository's checkout at '$path'. The directory has content but no usable '.git', so nothing here is a real submodule checkout: remove its stray contents, then re-run 'submodule-init.sh $path' to populate it at the pinned commit"
+    die "'$path' resolves to the SUPERPROJECT's gitdir ('$mdir'), not its own — refusing to repair, because that would redirect the parent repository's checkout at '$path'. The directory has content but no usable '.git', so nothing here is a real submodule checkout: remove its stray contents, then re-run 'submodule-init.sh $(printf '%q' "$path")' to populate it at the pinned commit"
   fi
 
   # Verify WHICH repository this is before rewriting any of its configuration: a foreign checkout must
@@ -891,7 +891,7 @@ origin_is_own() {
     return 1
   fi
   if [ "$(normalize_url "$got")" != "$(normalize_url "$want")" ]; then
-    warn "$shown — WRONG REPOSITORY: its origin is '$(redact_url "$got")', but .gitmodules registers '$(redact_url "$want")' for this path. Do not read or edit it. If the repository was only renamed, 'git submodule sync -- $path' updates the origin."
+    warn "$shown — WRONG REPOSITORY: its origin is '$(redact_url "$got")', but .gitmodules registers '$(redact_url "$want")' for this path. Do not read or edit it. If the repository was only renamed, 'git submodule sync -- $(printf '%q' "$path")' updates the origin."
     return 1
   fi
 }
@@ -1054,8 +1054,9 @@ relocate_module() {
     fi
   fi
   # Always, also on a re-run or when no old path is recorded: everything below writes to that directory.
-  printf -v quoted '%q' "$mdir"
-  require_check "the module directory '$mdir' that '$path' would reuse is not the repository .gitmodules registers — nothing was changed; if the repository was only renamed, set its new URL with 'git --git-dir=$quoted remote set-url origin <url>' and re-run" \
+  # `config -f`, not `remote set-url`: git refuses to work in a module directory whose folder is missing.
+  printf -v quoted '%q' "$mdir/config"
+  require_check "the module directory '$mdir' that '$path' would reuse is not the repository .gitmodules registers — nothing was changed; if the repository was only renamed, set its new URL with 'git config -f $quoted remote.origin.url <url>' and re-run" \
     "could not read which repository the module directory '$mdir' of '$path' is — nothing was changed" \
     origin_is_own "$path" "$mdir"
   if [ "$moved" -eq 1 ]; then
@@ -1133,16 +1134,16 @@ init_repair_probe() {
     # checkout as populated (measured 2026-10-17: 137 tracked files missing, exit 0). Refuse it and name
     # the restore, which touches only the missing files.
     # Without an index git lists nothing as missing, so that is refused first. The advice leaves out
-    # `--force`: git then overwrites nothing, and names the files that are in the way.
+    # `--force` and protects ignored files too, so git overwrites nothing and names the files in the way.
     local missing_files index_file
     index_file=$(git -C "$path" rev-parse --path-format=absolute --git-path index 2>/dev/null) ||
       unknown "could not find the index of '$path' — do not read or edit it"
     [ -e "$index_file" ] ||
-      die "'$path' has files but no index (an interrupted populate?), so what is missing cannot be told — check out its pinned commit with 'git -C $quoted checkout $(git rev-parse --verify --quiet ":0:$path")', which overwrites nothing: if it names files that are in the way, move them out of '$path' first and run it again; do not read or edit it until then"
+      die "'$path' has files but no index (an interrupted populate?), so what is missing cannot be told — check out its pinned commit with 'git --no-replace-objects -C $quoted checkout --no-overwrite-ignore $(git rev-parse --verify --quiet ":0:$path")', which overwrites nothing: if it names files that are in the way, move them out of '$path' first and run it again; do not read or edit it until then"
     missing_files=$(git --no-replace-objects -C "$path" ls-files --deleted 2>/dev/null) ||
       unknown "could not list the tracked files of '$path' — do not read or edit it"
     if [ -n "$missing_files" ]; then
-      die "'$path' is populated but $(printf '%s\n' "$missing_files" | grep -c .) tracked file(s) are missing from its checkout (an interrupted populate?) — list them with 'git -C $quoted ls-files --deleted' and restore each with 'git -C $quoted checkout -- <file>'; do not read or edit it until then"
+      die "'$path' is populated but $(printf '%s\n' "$missing_files" | grep -c .) tracked file(s) are missing from its checkout (an interrupted populate?) — list them with 'git -C $quoted ls-files --deleted' and restore each with 'git --no-replace-objects -C $quoted checkout -- <file>'; do not read or edit it until then"
     fi
   else
     # Fresh (empty) submodule: populate it at its pinned commit, then relocate the `core.worktree`
@@ -1177,10 +1178,13 @@ init_repair_probe() {
     [ "$stale_link" -eq 0 ] || rm -f -- "$path/.git"
     # A git failure here is UNKNOWN with this script's own line, not git's raw status (128) ending the run
     # silently under errexit: nothing was checked out, so there is nothing to repair or conclude.
-    if ! GIT_NO_REPLACE_OBJECTS=1 git submodule update --init --checkout \
+    # Git clears `GIT_NO_REPLACE_OBJECTS` on the way into the submodule but passes configuration on.
+    if ! GIT_NO_REPLACE_OBJECTS=1 \
+      GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }'core.useReplaceRefs=false'" \
+      git submodule update --init --checkout \
       ${reference[@]+"${reference[@]}"} -- ":(literal)$path"; then
       if [ "$relocated" -eq 1 ]; then
-        unknown "git stopped partway through moving '$path' here (its message is above) — do not read or edit it; re-run 'submodule-init.sh $path' to finish; if files are already there, it says how to recover them first"
+        unknown "git stopped partway through moving '$path' here (its message is above) — do not read or edit it; re-run 'submodule-init.sh $quoted' to finish; if files are already there, it says how to recover them first"
       fi
       unknown "git could not populate '$path' (its message is above), so nothing was checked out or repaired — do not read or edit it; inspect this worktree's module directory before retrying"
     fi
