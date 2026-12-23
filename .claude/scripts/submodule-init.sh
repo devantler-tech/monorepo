@@ -239,7 +239,8 @@ check_existing_worktrees() {
       unverified=1
       continue
     fi
-    wt=$(dirname "$gitfile")
+    # Not `dirname`: a command substitution drops a newline that ends the folder's name.
+    wt=${gitfile%/*}
     # A pruned/missing worktree dir cannot host a live colliding session — skip it, but only when it is
     # provably gone: under an ancestor this user cannot search, `-d` is false for a live one too.
     if [ ! -d "$wt" ]; then
@@ -250,9 +251,13 @@ check_existing_worktrees() {
     fi
     # An UNSEARCHABLE worktree dir passes `-d` but cannot be entered, so neither read may abort or leak
     # to stderr: each resolves to empty, and an empty side means nothing was compared.
-    want=$(cd "$wt" 2>/dev/null && pwd -P) || want=''
-    got=$(git -C "$wt" rev-parse --show-toplevel 2>/dev/null) || got=''
-    [ -z "$got" ] || got=$(cd "$got" 2>/dev/null && pwd -P) || got=''
+    # The `x` keeps a newline that ends the folder's name: without it, two different folders compare equal.
+    want=$(cd "$wt" 2>/dev/null && pwd -P && printf x) || want=''
+    want=${want%$'\nx'}
+    got=$(git -C "$wt" rev-parse --show-toplevel 2>/dev/null && printf x) || got=''
+    got=${got%$'\nx'}
+    [ -z "$got" ] || got=$(cd "$got" 2>/dev/null && pwd -P && printf x) || got=''
+    got=${got%$'\nx'}
     if [ -z "$want" ] || [ -z "$got" ]; then
       warn "$path — ISOLATION UNKNOWN: existing linked worktree '$wt' cannot be read (git resolves it to '${got:-<unresolvable>}'), so it was not verified. A parallel session may be using it — do not edit it."
       unverified=1
@@ -283,13 +288,13 @@ linked_worktrees_readable() {
 
 # Pin every linked worktree of the module directory $1 to the path it actually lives at.
 pin_linked_worktrees() {
-  local mdir=$1 wt gitdir tree
+  local mdir=$1 wt gitdir
   for wt in "$mdir"/worktrees/*/; do
     [ -d "$wt" ] || continue
     [ -f "$wt/gitdir" ] || continue
     gitdir=$(cat "$wt/gitdir")
-    tree=$(dirname "$gitdir")
-    git config -f "$wt/config.worktree" core.worktree "$tree"
+    # Not `dirname`: a command substitution drops a newline that ends the folder's name.
+    git config -f "$wt/config.worktree" core.worktree "${gitdir%/*}"
   done
 }
 
@@ -1022,7 +1027,7 @@ expected_module_dir() {
 # write; a failure after it leaves the new path recorded, which a re-run completes. Sets `relocated`.
 relocated=0
 relocate_module() {
-  local path=$1 mdir recorded recorded_mdir changes pin staged=0 moved=0
+  local path=$1 mdir recorded recorded_mdir changes pin staged=0 moved=0 quoted
   relocated=0
   mdir=$(expected_module_dir "$path")
   [ -n "$mdir" ] && [ -f "$mdir/HEAD" ] || return 0
@@ -1049,7 +1054,8 @@ relocate_module() {
     fi
   fi
   # Always, also on a re-run or when no old path is recorded: everything below writes to that directory.
-  require_check "the module directory '$mdir' that '$path' would reuse is not the repository .gitmodules registers — nothing was changed; if the repository was only renamed, set its new URL with 'git --git-dir=$mdir remote set-url origin <url>' and re-run" \
+  printf -v quoted '%q' "$mdir"
+  require_check "the module directory '$mdir' that '$path' would reuse is not the repository .gitmodules registers — nothing was changed; if the repository was only renamed, set its new URL with 'git --git-dir=$quoted remote set-url origin <url>' and re-run" \
     "could not read which repository the module directory '$mdir' of '$path' is — nothing was changed" \
     origin_is_own "$path" "$mdir"
   if [ "$moved" -eq 1 ]; then
@@ -1104,13 +1110,14 @@ init_repair_probe() {
   is_populated "$path" || populated=$?
   [ "$populated" -ne 2 ] ||
     unknown "cannot list '$path' — refusing to repair or populate what cannot be seen"
-  # A populate that stopped before git checked anything out leaves only the `.git` link and no index. Drop
-  # that link so the folder is populated below, rather than taken for a checkout with nothing missing.
-  local link_dir
+  # A populate that stopped before git checked anything out leaves only the `.git` link and no index. That
+  # is populated below, once every check has passed, not taken for a checkout with nothing missing.
+  local link_dir stale_link=0 quoted
+  printf -v quoted '%q' "$path"
   if [ "$populated" -eq 0 ] && [ -f "$path/.git" ] && [ "$(ls -A "$path")" = .git ]; then
     link_dir=$(git -C "$path" rev-parse --absolute-git-dir 2>/dev/null) || link_dir=''
     if same_dir "$link_dir" "$(expected_module_dir "$path")" && [ ! -e "$link_dir/index" ]; then
-      rm -f -- "$path/.git"
+      stale_link=1
       populated=1
     fi
   fi
@@ -1125,16 +1132,17 @@ init_repair_probe() {
     # tree is non-empty, so the checks below never run for it, and isolation alone would report a partial
     # checkout as populated (measured 2026-10-17: 137 tracked files missing, exit 0). Refuse it and name
     # the restore, which touches only the missing files.
-    # Without an index git lists nothing as missing, so that is refused first.
+    # Without an index git lists nothing as missing, so that is refused first. The advice leaves out
+    # `--force`: git then overwrites nothing, and names the files that are in the way.
     local missing_files index_file
     index_file=$(git -C "$path" rev-parse --path-format=absolute --git-path index 2>/dev/null) ||
       unknown "could not find the index of '$path' — do not read or edit it"
     [ -e "$index_file" ] ||
-      die "'$path' has files but no index (an interrupted populate?), so what is missing cannot be told — check out its pinned commit with 'git -C $path checkout --force $(git rev-parse --verify --quiet ":0:$path")', which overwrites tracked files; do not read or edit it until then"
+      die "'$path' has files but no index (an interrupted populate?), so what is missing cannot be told — check out its pinned commit with 'git -C $quoted checkout $(git rev-parse --verify --quiet ":0:$path")', which overwrites nothing: if it names files that are in the way, move them out of '$path' first and run it again; do not read or edit it until then"
     missing_files=$(git --no-replace-objects -C "$path" ls-files --deleted 2>/dev/null) ||
       unknown "could not list the tracked files of '$path' — do not read or edit it"
     if [ -n "$missing_files" ]; then
-      die "'$path' is populated but $(printf '%s\n' "$missing_files" | grep -c .) tracked file(s) are missing from its checkout (an interrupted populate?) — list them with 'git -C $path ls-files --deleted' and restore each with 'git -C $path checkout -- <file>'; do not read or edit it until then"
+      die "'$path' is populated but $(printf '%s\n' "$missing_files" | grep -c .) tracked file(s) are missing from its checkout (an interrupted populate?) — list them with 'git -C $quoted ls-files --deleted' and restore each with 'git -C $quoted checkout -- <file>'; do not read or edit it until then"
     fi
   else
     # Fresh (empty) submodule: populate it at its pinned commit, then relocate the `core.worktree`
@@ -1165,12 +1173,14 @@ init_repair_probe() {
       reference=(--reference "$store")
     fi
     relocate_module "$path"
+    # With the link in place git would take the folder for a finished checkout and write no files.
+    [ "$stale_link" -eq 0 ] || rm -f -- "$path/.git"
     # A git failure here is UNKNOWN with this script's own line, not git's raw status (128) ending the run
     # silently under errexit: nothing was checked out, so there is nothing to repair or conclude.
     if ! GIT_NO_REPLACE_OBJECTS=1 git submodule update --init --checkout \
       ${reference[@]+"${reference[@]}"} -- ":(literal)$path"; then
       if [ "$relocated" -eq 1 ]; then
-        unknown "git stopped partway through moving '$path' here (its message is above) — do not read or edit it; re-run 'submodule-init.sh $path' to finish, restoring first any missing files it lists"
+        unknown "git stopped partway through moving '$path' here (its message is above) — do not read or edit it; re-run 'submodule-init.sh $path' to finish; if files are already there, it says how to recover them first"
       fi
       unknown "git could not populate '$path' (its message is above), so nothing was checked out or repaired — do not read or edit it; inspect this worktree's module directory before retrying"
     fi

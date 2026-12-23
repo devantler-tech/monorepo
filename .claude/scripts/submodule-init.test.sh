@@ -2282,6 +2282,7 @@ c102_case "--advance: the origin read that returns nothing" 2 "$c102_unknown" 3 
 # resolve to itself at every point, including while git populates: the shim records that from inside
 # `git submodule update`, straight after git has written its shared core.worktree.
 mk_moved() {
+  local to=${2:-moved/sub}
   mk_super "$1"
   (cd "$1/super" && "$helper" sub >/dev/null 2>&1)
   git -C "$1/super/sub" worktree add -q -b live "$1/live"
@@ -2289,9 +2290,9 @@ mk_moved() {
   (
     cd "$1/super"
     pin=$(git rev-parse :sub)
-    git config -f .gitmodules submodule.sub.path moved/sub
+    git config -f .gitmodules submodule.sub.path "$to"
     git update-index --force-remove sub
-    git update-index --add --cacheinfo "160000,$pin,moved/sub"
+    git update-index --add --cacheinfo "160000,$pin,$to"
     git add .gitmodules
     git commit -q -m "move sub"
   )
@@ -2517,22 +2518,35 @@ report "moved: staged work is refused when the old path only adds a trailing new
     "$(git -C "$c103o/super/.git/modules/sub" --git-dir=. --work-tree=. diff-index --cached --name-only HEAD --)" == file.txt ]] && echo yes || echo no)" "rc=$rc $out"
 
 # 103p. A run killed after git wrote the link and dropped the index, before any file: the folder is not
-# "populated with nothing missing". With some files already there, what is missing cannot be told.
+# "populated with nothing missing". With some files already there, what is missing cannot be told. The path
+# has a space, so the advised command must quote it.
 c103p="$tmp/c103p"
-mk_moved "$c103p"
+mk_moved "$c103p" "moved/my sub"
 c103p_mdir="$(abspath "$c103p/super")/.git/modules/sub"
-git config -f "$c103p_mdir/config.worktree" core.worktree "$(abspath "$c103p/super")/moved/sub"
-mkdir -p "$c103p/super/moved/sub"
-echo "gitdir: $c103p_mdir" >"$c103p/super/moved/sub/.git"
+git config -f "$c103p_mdir/config.worktree" core.worktree "$(abspath "$c103p/super")/moved/my sub"
+mkdir -p "$c103p/super/moved/my sub"
+echo "gitdir: $c103p_mdir" >"$c103p/super/moved/my sub/.git"
 rm -f "$c103p_mdir/index"
-echo partial >"$c103p/super/moved/sub/other.txt"
-out="$(cd "$c103p/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+echo partial >"$c103p/super/moved/my sub/file.txt"
+out="$(cd "$c103p/super" && "$helper" "moved/my sub" 2>&1)" && rc=0 || rc=$?
 report "moved: a partial checkout without an index is refused (exit 1)" \
   "$([[ $rc -eq 1 && "$out" == *"no index"* ]] && echo yes || echo no)" "rc=$rc $out"
-rm "$c103p/super/moved/sub/other.txt"
-out="$(cd "$c103p/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+# The advised command never overwrites a file, and completes the checkout once that file is moved away.
+c103p_fix="$(sed -n "s/.*pinned commit with '\([^']*\)'.*/\1/p" <<<"$out")"
+c103p_fixed="$(cd "$c103p/super" && bash -c "${c103p_fix:-false}" 2>&1)" && rc=0 || rc=$?
+report "moved: the advised recovery refuses to overwrite a file and names it" \
+  "$([[ $rc -ne 0 && "$c103p_fixed" == *file.txt* && "$(cat "$c103p/super/moved/my sub/file.txt")" == partial ]] && echo yes || echo no)" \
+  "rc=$rc $c103p_fix: $c103p_fixed"
+mv "$c103p/super/moved/my sub/file.txt" "$c103p/kept.txt"
+c103p_fixed="$(cd "$c103p/super" && bash -c "${c103p_fix:-false}" 2>&1)" && rc=0 || rc=$?
+out="$(cd "$c103p/super" && "$helper" "moved/my sub" 2>&1)" || rc=$?
+report "moved: once that file is moved away, the recovery and a re-run complete" \
+  "$([[ $rc -eq 0 && -f "$c103p/super/moved/my sub/file.txt" && -z "$(git -C "$c103p/super/moved/my sub" status --porcelain)" ]] && echo yes || echo no)" \
+  "rc=$rc $c103p_fixed $out"
+rm -f "$c103p/super/moved/my sub/file.txt" "$c103p_mdir/index"
+out="$(cd "$c103p/super" && "$helper" "moved/my sub" 2>&1)" && rc=0 || rc=$?
 report "moved: a folder holding only the git link is populated by the re-run" \
-  "$([[ $rc -eq 0 && -f "$c103p/super/moved/sub/file.txt" ]] && echo yes || echo no)" "rc=$rc $out"
+  "$([[ $rc -eq 0 && -f "$c103p/super/moved/my sub/file.txt" ]] && echo yes || echo no)" "rc=$rc $out"
 
 # 103q. A module directory of another repository is refused before its configuration is rewritten.
 c103q="$tmp/c103q"
@@ -2558,6 +2572,15 @@ for c103q_case in recorded unrecorded; do
     "$([[ $rc -eq 1 && ! -e "$c103q/super/moved/sub/.git" && ! -e "$c103q_mdir/worktrees/live/config.worktree" ]] &&
       cmp -s "$c103q/before" "$c103q_mdir/config.worktree" && echo yes || echo no)" "rc=$rc $out"
 done
+
+# Nor is the link of an interrupted populate removed: git commands there would act on the superproject.
+git config -f "$c103q_mdir/config.worktree" core.worktree "$(abspath "$c103q/super")/moved/sub"
+mkdir -p "$c103q/super/moved/sub"
+echo "gitdir: $(abspath "$c103q/super")/.git/modules/sub" >"$c103q/super/moved/sub/.git"
+mv "$c103q_mdir/index" "$c103q/index"
+out="$(cd "$c103q/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a refused folder keeps its git link" \
+  "$([[ $rc -eq 1 && "$out" == *"WRONG REPOSITORY"* && -f "$c103q/super/moved/sub/.git" ]] && echo yes || echo no)" "rc=$rc $out"
 
 # 103r. A new path that reads like an index stage (`1:sub`), and a pin only the tracking remote can supply,
 # on a branch that shares its name with a tag.
@@ -2586,6 +2609,23 @@ c103r_branch="$(git -C "$c103r/upstream" branch --show-current)"
 out="$(cd "$c103r/super" && "$helper" 1:sub 2>&1)" && rc=0 || rc=$?
 report "moved: the pin of a stage-like path is read and fetched from the tracking remote" \
   "$([[ $rc -eq 0 && "$(cat "$c103r/super/1:sub/file.txt" 2>/dev/null)" == second ]] && echo yes || echo no)" "rc=$rc $out"
+
+# 103s. A linked worktree whose folder name ends in a newline, beside one without it: the move pins the
+# right folder, and a worktree that resolves to its neighbour is reported.
+c103s="$tmp/c103s"
+mk_moved "$c103s"
+c103s_live="$(abspath "$c103s")/live"$'\n'
+mv "$c103s/live" "$c103s_live"
+printf '%s/.git\n' "$c103s_live" >"$c103s/super/.git/modules/sub/worktrees/live/gitdir"
+mkdir "$c103s/live"
+out="$(cd "$c103s/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+c103s_got="$(git config -z -f "$c103s/super/.git/modules/sub/worktrees/live/config.worktree" core.worktree | tr '\0' x)"
+report "moved: a linked worktree whose folder name ends in a newline keeps its own path" \
+  "$([[ $rc -eq 0 && "$c103s_got" == "${c103s_live}x" ]] && echo yes || echo no)" "rc=$rc $c103s_got $out"
+git config -f "$c103s/super/.git/modules/sub/worktrees/live/config.worktree" core.worktree "$(abspath "$c103s")/live"
+out="$(cd "$c103s/super" && "$helper" --check moved/sub 2>&1)" && rc=0 || rc=$?
+report "check: a linked worktree that resolves to a folder without its trailing newline is refused (exit 1)" \
+  "$([[ $rc -eq 1 && "$out" == *"ISOLATION BROKEN"* ]] && echo yes || echo no)" "rc=$rc $out"
 
 test_run_finished=1
 if [[ $fail -ne 0 ]]; then
