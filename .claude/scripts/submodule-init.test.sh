@@ -2401,6 +2401,61 @@ out="$(cd "$c103h/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: an old folder that cannot be read exits UNKNOWN (2), nothing changed" \
   "$([[ $rc -eq 2 && "$out" == *"nothing was changed"* && ! -e "$c103h/super/moved/sub/.git" ]] && echo yes || echo no)" "rc=$rc $out"
 
+# 103i. An old folder under a parent that cannot be searched looks missing to `[ -e ]`. It may hold staged
+# work, so it is UNKNOWN, not gone. Root can search anything, so this proves nothing there.
+if [ "$(id -u)" -ne 0 ]; then
+  c103i="$tmp/c103i"
+  mk_moved "$c103i"
+  mkdir "$c103i/vault"
+  mv "$c103i/super/sub" "$c103i/vault/sub"
+  echo "gitdir: $(abspath "$c103i/super")/.git/modules/sub" >"$c103i/vault/sub/.git"
+  git config -f "$c103i/super/.git/modules/sub/config.worktree" core.worktree "$(abspath "$c103i/vault/sub")"
+  echo staged >"$c103i/vault/sub/file.txt"
+  git -C "$c103i/vault/sub" add file.txt
+  chmod 000 "$c103i/vault"
+  out="$(cd "$c103i/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+  chmod 700 "$c103i/vault"
+  report "moved: an old folder that cannot be reached exits UNKNOWN (2) and keeps its staged work" \
+    "$([[ $rc -eq 2 && "$out" == *"still exists"* && "$(git -C "$c103i/vault/sub" diff --cached --name-only)" == file.txt ]] && echo yes || echo no)" "rc=$rc $out"
+fi
+
+# 103j. An undo that cannot write the old path back must say so, and leave a state a re-run completes.
+c103j="$tmp/c103j"
+mk_moved "$c103j"
+c103j_lock="$c103j/super/.git/modules/sub/config.worktree.lock"
+mkdir -p "$c103j/shim"
+cat >"$c103j/shim/git" <<SHIM
+#!/usr/bin/env bash
+"$c103_git" "\$@"
+rc=\$?
+[ "\${1:-} \${2:-}" != "submodule update" ] || : >"$c103j_lock"
+exit \$rc
+SHIM
+chmod +x "$c103j/shim/git"
+(cd "$c103j/super" && git update-index --cacheinfo 160000,1111111111111111111111111111111111111111,moved/sub)
+out="$(cd "$c103j/super" && PATH="$c103j/shim:$PATH" "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: an undo that fails exits UNKNOWN (2) and asks for a re-run" \
+  "$([[ $rc -eq 2 && -e "$c103j_lock" && "$out" == *"to finish"* ]] && echo yes || echo no)" "rc=$rc $out"
+rm -f "$c103j_lock"
+(cd "$c103j/super" && git update-index --cacheinfo "160000,$(git rev-parse HEAD:moved/sub),moved/sub")
+out="$(cd "$c103j/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a re-run after a failed undo completes the move" \
+  "$([[ $rc -eq 0 && -f "$c103j/super/moved/sub/file.txt" ]] && echo yes || echo no)" "rc=$rc $out"
+
+# 103k. A replacement ref on HEAD must not leak into the rebuilt index.
+c103k="$tmp/c103k"
+mk_moved "$c103k"
+(
+  cd "$c103k/live"
+  echo replaced >file.txt
+  git commit -q -am replacement
+  git replace "$(git -C "$c103k/super/sub" rev-parse HEAD)" "$(git rev-parse HEAD)"
+)
+(cd "$c103k/super" && git update-index --cacheinfo 160000,1111111111111111111111111111111111111111,moved/sub)
+out="$(cd "$c103k/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: the undo rebuilds the index from the real HEAD, not a replacement" \
+  "$([[ $rc -eq 2 && "$out" != *"to finish"* && -z "$(git --no-replace-objects -C "$c103k/super/sub" status --porcelain)" ]] && echo yes || echo no)" "rc=$rc $out"
+
 test_run_finished=1
 if [[ $fail -ne 0 ]]; then
   echo "submodule-init self-test: FAILURES above" >&2

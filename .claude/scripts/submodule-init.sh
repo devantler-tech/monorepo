@@ -958,7 +958,7 @@ own_module_dir() {
 # held: `relocate_module` refused an old checkout with changes. The link goes too, or a re-run would take
 # the empty folder for a populated one.
 #
-# Fails once the checkout has started. HEAD and the index then no longer match the old folder's files, so
+# Fails when a step of that fails, and once the checkout has started. HEAD and the index then no longer match the old folder's files, so
 # the new path stays recorded and a re-run completes the move.
 restore_relocation() {
   local path=$1 head entries
@@ -967,10 +967,12 @@ restore_relocation() {
   if [ -e "$path" ]; then
     entries=$(ls -A "$path" 2>/dev/null) || return 1
     case "$entries" in '' | .git) ;; *) return 1 ;; esac
-    [ ! -f "$path/.git" ] || rm -f -- "$path/.git"
+    [ ! -f "$path/.git" ] || rm -f -- "$path/.git" || return 1
   fi
-  git config -f "$relocated_mdir/config.worktree" core.worktree "$relocated_from"
-  git -C "$relocated_mdir" --git-dir=. --work-tree=. read-tree HEAD
+  # errexit is off under the caller's `||`, so each step reports its own failure. The old path goes back
+  # last: until then the new one is recorded and its folder is empty, which a re-run completes.
+  git --no-replace-objects -C "$relocated_mdir" --git-dir=. --work-tree=. read-tree HEAD || return 1
+  git config -f "$relocated_mdir/config.worktree" core.worktree "$relocated_from" || return 1
 }
 
 # A submodule that MOVED keeps its name, so populating its new path reuses the module directory it already
@@ -1008,6 +1010,9 @@ relocate_module() {
       recorded_mdir=$(module_dir "$recorded") || recorded_mdir=''
       [ -n "$recorded_mdir" ] ||
         unknown "could not read which repository the old checkout '$recorded' of '$path' is — nothing was changed"
+    elif ! provably_not_dir "$recorded"; then
+      # `-e` is also false when a parent folder cannot be searched, which says nothing about the checkout.
+      unknown "could not tell whether the old checkout '$recorded' of '$path' still exists — nothing was changed"
     fi
     # A folder that resolves to another repository is no longer this submodule's checkout.
     if [ -d "$recorded" ] && same_dir "$recorded_mdir" "$mdir"; then
