@@ -72,6 +72,8 @@ Three rules apply to every row:
   Plugins records the licence of every skill it bundles.
 - **Game and website images.** World at Ruin records the origin of its character models. The website
   records its illustrations and some screenshots, but not who took its portrait photos.
+- **Client sites.** The maintainer confirmed on 2026-12-23 that written permission exists to publish the
+  text, photos and code of both client sites. The evidence stays private. The sites still grant no reuse.
 
 ## Still to do
 
@@ -79,11 +81,6 @@ Three rules apply to every row:
   the notices their licences ask for. KHoist, Bookkeeper, the Crossplane providers and World at Ruin
   publish programs without a list of the open-source code inside. Tracked in
   [#5578](https://github.com/devantler-tech/monorepo/issues/5578).
-- **Confirm the client sites.** Written permission to publish the text, photos and code of the two
-  client sites is tracked in
-  [business-site#177](https://github.com/devantler-tech/business-site/issues/177) and
-  [business-site#178](https://github.com/devantler-tech/business-site/issues/178). They grant no reuse
-  until then.
 
 ## Consequences
 
