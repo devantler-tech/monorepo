@@ -263,6 +263,18 @@ check_existing_worktrees() {
   [ "$unverified" -eq 0 ] || return 2
 }
 
+# Pin every linked worktree of the module directory $1 to the path it actually lives at.
+pin_linked_worktrees() {
+  local mdir=$1 wt gitdir tree
+  for wt in "$mdir"/worktrees/*/; do
+    [ -d "$wt" ] || continue
+    [ -f "$wt/gitdir" ] || continue
+    gitdir=$(cat "$wt/gitdir")
+    tree=$(dirname "$gitdir")
+    git config -f "$wt/config.worktree" core.worktree "$tree"
+  done
+}
+
 # Move the stray shared core.worktree into each worktree's own per-worktree config. Idempotent.
 repair() {
   local path=$1
@@ -310,14 +322,7 @@ repair() {
   git config -f "$mdir/config" --unset-all core.worktree 2>/dev/null || true
 
   # Existing linked worktrees inherited the stray value — pin each to the path it actually lives at.
-  local wt gitdir tree
-  for wt in "$mdir"/worktrees/*/; do
-    [ -d "$wt" ] || continue
-    [ -f "$wt/gitdir" ] || continue
-    gitdir=$(cat "$wt/gitdir")
-    tree=$(dirname "$gitdir")
-    git config -f "$wt/config.worktree" core.worktree "$tree"
-  done
+  pin_linked_worktrees "$mdir"
 }
 
 # Fail closed: a submodule is isolated only if a throwaway worktree reports its OWN path as the
@@ -947,6 +952,50 @@ own_module_dir() {
   printf '%s/modules/%s' "$gitdir" "$name"
 }
 
+# A submodule that MOVED keeps its name, so populating its new path reuses the module directory it already
+# has. That directory's `config.worktree` still names the OLD path, and git reads it before the shared
+# value `git submodule update` writes: git then checked every file out into the old folder, left the new
+# one with only its `.git`, and exited 0 (monorepo#5575). So before git populates a reused module
+# directory, record the new path there. Pin the linked worktrees first: an unpinned one resolves to
+# whatever shared value git writes until `repair` runs, which would aim a live session at the new folder.
+#
+# The old checkout and the new one share an index, so changes in the old one would be lost from it.
+# Refuse those. Commits stay on their branches; the old folder's files are never touched.
+#
+# Sets relocated_config and relocated_from, so a populate that fails can put the old path back.
+relocated_config='' relocated_from=''
+relocate_module() {
+  local path=$1 gitdir name mdir recorded changes
+  relocated_config='' relocated_from=''
+  gitdir=$(git rev-parse --path-format=absolute --git-dir 2>/dev/null) || return 0
+  name=$(registered_name "$path") || return 0
+  case "/$name/" in */../* | //*) return 0 ;; esac
+  mdir="$gitdir/modules/$name"
+  [ -f "$mdir/HEAD" ] || return 0
+
+  recorded=$(git config -f "$mdir/config.worktree" core.worktree 2>/dev/null) ||
+    recorded=$(git config -f "$mdir/config" core.worktree 2>/dev/null) || recorded=''
+  case "$recorded" in
+  '' | /*) ;;
+  *) recorded="$mdir/$recorded" ;;
+  esac
+  if [ -n "$recorded" ] && ! same_dir "$recorded" "$super_root/$path"; then
+    if [ -d "$recorded" ] && same_dir "$(module_dir "$recorded")" "$mdir"; then
+      changes=$(git --no-replace-objects -C "$recorded" status --porcelain --untracked-files=no 2>/dev/null) ||
+        unknown "could not read the status of the old checkout '$recorded' of '$path' — nothing was changed"
+      [ -z "$changes" ] ||
+        die "'$path' moved here from '$recorded', which has uncommitted changes — commit them there, then re-run; nothing was changed"
+      warn "$path — moved from '$recorded'. That folder keeps its files, but git commands in it now act on '$path'"
+    fi
+    relocated_config="$mdir/config.worktree"
+    relocated_from=$recorded
+  fi
+
+  pin_linked_worktrees "$mdir"
+  git config -f "$mdir/config" extensions.worktreeConfig true
+  git config -f "$mdir/config.worktree" core.worktree "$super_root/$path"
+}
+
 init_repair_probe() {
   local path=${1%/}
   # Only ever mutate config for a path git actually registers as a submodule. Handed a linked
@@ -1012,10 +1061,12 @@ init_repair_probe() {
       [ "$(git --git-dir="$store" config --get gc.pruneExpire 2>/dev/null)" = never ]; then
       reference=(--reference "$store")
     fi
+    relocate_module "$path"
     # A git failure here is UNKNOWN with this script's own line, not git's raw status (128) ending the run
     # silently under errexit: nothing was checked out, so there is nothing to repair or conclude.
     if ! GIT_NO_REPLACE_OBJECTS=1 git submodule update --init --checkout \
       ${reference[@]+"${reference[@]}"} -- ":(literal)$path"; then
+      [ -z "$relocated_config" ] || git config -f "$relocated_config" core.worktree "$relocated_from"
       unknown "git could not populate '$path' (its message is above), so nothing was checked out or repaired — do not read or edit it; inspect this worktree's module directory before retrying"
     fi
     # It can exit 0 having populated NOTHING — observed 2026-07-26 running from a linked superproject

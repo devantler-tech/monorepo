@@ -2276,6 +2276,79 @@ c102_case "--check: an origin read cut before git's exit status" 2 \
 c102_case "init: repair's origin read that returns nothing" 2 "$c102_unknown" 3 "$c100_lost" sub
 c102_case "--advance: the origin read that returns nothing" 2 "$c102_unknown" 3 "$c100_lost" --advance sub
 
+# 103. A submodule that MOVED (same name, new path) reuses its module directory, whose config.worktree still
+# names the old path. Git then checked the files out into the OLD folder and left the new one empty
+# (monorepo#5575). The new path must be populated, the old folder left alone, and a linked worktree must
+# resolve to itself at every point, including while git populates: the shim records that from inside
+# `git submodule update`, straight after git has written its shared core.worktree.
+mk_moved() {
+  mk_super "$1"
+  (cd "$1/super" && "$helper" sub >/dev/null 2>&1)
+  git -C "$1/super/sub" worktree add -q -b live "$1/live"
+  rm -f "$1/super/.git/modules/sub/worktrees/live/config.worktree"
+  (
+    cd "$1/super"
+    pin=$(git rev-parse :sub)
+    git config -f .gitmodules submodule.sub.path moved/sub
+    git update-index --force-remove sub
+    git update-index --add --cacheinfo "160000,$pin,moved/sub"
+    git add .gitmodules
+    git commit -q -m "move sub"
+  )
+}
+c103="$tmp/c103"
+mk_moved "$c103"
+echo "old folder" >"$c103/super/sub/untracked.txt"
+c103_git="$(command -v git)"
+mkdir -p "$c103/shim"
+cat >"$c103/shim/git" <<SHIM
+#!/usr/bin/env bash
+"$c103_git" "\$@"
+rc=\$?
+if [ "\${1:-} \${2:-}" = "submodule update" ]; then
+  "$c103_git" -C "$c103/live" rev-parse --show-toplevel >"$c103/during" 2>&1
+fi
+exit \$rc
+SHIM
+chmod +x "$c103/shim/git"
+out="$(cd "$c103/super" && PATH="$c103/shim:$PATH" "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: the new path is populated and isolated" \
+  "$([[ $rc -eq 0 && -f "$c103/super/moved/sub/file.txt" && "$out" == *"moved/sub — isolated"* ]] && echo yes || echo no)" "rc=$rc $out"
+report "moved: the new path resolves to itself" \
+  "$([[ "$(git -C "$c103/super/moved/sub" rev-parse --show-toplevel)" == "$(abspath "$c103/super/moved/sub")" ]] && echo yes || echo no)"
+report "moved: the old folder keeps its files" \
+  "$([[ -f "$c103/super/sub/file.txt" && -f "$c103/super/sub/untracked.txt" ]] && echo yes || echo no)"
+report "moved: a linked worktree resolves to itself while git populates" \
+  "$([[ "$(cat "$c103/during")" == "$(abspath "$c103/live")" ]] && echo yes || echo no)" "$(cat "$c103/during")"
+report "moved: a linked worktree keeps its branch and stays clean" \
+  "$([[ "$(git -C "$c103/live" branch --show-current)" == live && -z "$(git -C "$c103/live" status --porcelain)" ]] && echo yes || echo no)"
+
+# 103b. The old checkout shares its index with the new one, so uncommitted work there is refused, untouched.
+c103b="$tmp/c103b"
+mk_moved "$c103b"
+echo staged >"$c103b/super/sub/file.txt"
+git -C "$c103b/super/sub" add file.txt
+out="$(cd "$c103b/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: uncommitted changes in the old folder are refused (exit 1) and stay staged" \
+  "$([[ $rc -eq 1 && "$out" == *"uncommitted changes"* && ! -e "$c103b/super/moved/sub/.git" &&
+    "$(git -C "$c103b/super/sub" diff --cached --name-only)" == file.txt ]] && echo yes || echo no)" "rc=$rc $out"
+
+# 103c. A populate git cannot complete puts the old path back, so the old checkout keeps working.
+c103c="$tmp/c103c"
+mk_moved "$c103c"
+(cd "$c103c/super" && git update-index --cacheinfo 160000,1111111111111111111111111111111111111111,moved/sub)
+out="$(cd "$c103c/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a failed populate exits UNKNOWN (2) and leaves the old checkout working" \
+  "$([[ $rc -eq 2 && "$(git -C "$c103c/super/sub" rev-parse --show-toplevel)" == "$(abspath "$c103c/super/sub")" ]] && echo yes || echo no)" "rc=$rc $out"
+
+# 103d. With the old folder already gone, the recorded path dangles; the new path is still populated.
+c103d="$tmp/c103d"
+mk_moved "$c103d"
+rm -rf "$c103d/super/sub"
+out="$(cd "$c103d/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a missing old folder does not block the new one" \
+  "$([[ $rc -eq 0 && -f "$c103d/super/moved/sub/file.txt" ]] && echo yes || echo no)" "rc=$rc $out"
+
 test_run_finished=1
 if [[ $fail -ne 0 ]]; then
   echo "submodule-init self-test: FAILURES above" >&2
