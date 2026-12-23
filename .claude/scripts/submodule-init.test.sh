@@ -2333,17 +2333,17 @@ report "moved: uncommitted changes in the old folder are refused (exit 1) and st
   "$([[ $rc -eq 1 && "$out" == *"uncommitted changes"* && ! -e "$c103b/super/moved/sub/.git" &&
     "$(git -C "$c103b/super/sub" diff --cached --name-only)" == file.txt ]] && echo yes || echo no)" "rc=$rc $out"
 
-# 103c. A populate git cannot complete puts the old path back, so the old checkout keeps working.
+# 103c. A pinned commit that cannot be fetched stops the move before anything changes.
 c103c="$tmp/c103c"
 mk_moved "$c103c"
 (cd "$c103c/super" && git update-index --cacheinfo 160000,1111111111111111111111111111111111111111,moved/sub)
 out="$(cd "$c103c/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
-report "moved: a failed populate exits UNKNOWN (2) and leaves the old checkout working and clean" \
+report "moved: a pin that cannot be fetched exits UNKNOWN (2) and leaves the old checkout working and clean" \
   "$([[ $rc -eq 2 && "$(git -C "$c103c/super/sub" rev-parse --show-toplevel)" == "$(abspath "$c103c/super/sub")" &&
   -z "$(git -C "$c103c/super/sub" status --porcelain)" ]] && echo yes || echo no)" "rc=$rc $out"
 (cd "$c103c/super" && git update-index --cacheinfo "160000,$(git rev-parse HEAD:moved/sub),moved/sub")
 out="$(cd "$c103c/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
-report "moved: a re-run after a failed populate completes the move" \
+report "moved: a re-run with a good pin completes the move" \
   "$([[ $rc -eq 0 && -f "$c103c/super/moved/sub/file.txt" ]] && echo yes || echo no)" "rc=$rc $out"
 
 # 103d. With the old folder already gone, the recorded path dangles; the new path is still populated.
@@ -2419,42 +2419,42 @@ if [ "$(id -u)" -ne 0 ]; then
     "$([[ $rc -eq 2 && "$out" == *"still exists"* && "$(git -C "$c103i/vault/sub" diff --cached --name-only)" == file.txt ]] && echo yes || echo no)" "rc=$rc $out"
 fi
 
-# 103j. An undo that cannot write the old path back must say so, and leave a state a re-run completes.
+# 103j. There is no undo: a populate that fails after the new path is recorded, before git checks anything
+# out, must leave a folder the re-run fills rather than one it takes for populated.
 c103j="$tmp/c103j"
 mk_moved "$c103j"
-c103j_lock="$c103j/super/.git/modules/sub/config.worktree.lock"
 mkdir -p "$c103j/shim"
 cat >"$c103j/shim/git" <<SHIM
 #!/usr/bin/env bash
-"$c103_git" "\$@"
-rc=\$?
-[ "\${1:-} \${2:-}" != "submodule update" ] || : >"$c103j_lock"
-exit \$rc
+if [ "\${1:-} \${2:-}" = "submodule update" ]; then
+  mkdir -p "$c103j/super/moved/sub"
+  echo "gitdir: ../../.git/modules/sub" >"$c103j/super/moved/sub/.git"
+  rm -f "$c103j/super/.git/modules/sub/index"
+  exit 1
+fi
+exec "$c103_git" "\$@"
 SHIM
 chmod +x "$c103j/shim/git"
-(cd "$c103j/super" && git update-index --cacheinfo 160000,1111111111111111111111111111111111111111,moved/sub)
 out="$(cd "$c103j/super" && PATH="$c103j/shim:$PATH" "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
-report "moved: an undo that fails exits UNKNOWN (2) and asks for a re-run" \
-  "$([[ $rc -eq 2 && -e "$c103j_lock" && "$out" == *"to finish"* ]] && echo yes || echo no)" "rc=$rc $out"
-rm -f "$c103j_lock"
-(cd "$c103j/super" && git update-index --cacheinfo "160000,$(git rev-parse HEAD:moved/sub),moved/sub")
+report "moved: a populate that fails before the checkout exits UNKNOWN (2) and asks for a re-run" \
+  "$([[ $rc -eq 2 && "$out" == *"to finish"* ]] && echo yes || echo no)" "rc=$rc $out"
 out="$(cd "$c103j/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
-report "moved: a re-run after a failed undo completes the move" \
+report "moved: a re-run after that failure completes the move" \
   "$([[ $rc -eq 0 && -f "$c103j/super/moved/sub/file.txt" ]] && echo yes || echo no)" "rc=$rc $out"
 
-# 103k. A replacement ref on HEAD must not leak into the rebuilt index.
+# 103k. The index at stake is the module directory's own. When the recorded path names a clean linked
+# worktree instead of the old checkout, staged work in that index must still be refused.
 c103k="$tmp/c103k"
 mk_moved "$c103k"
-(
-  cd "$c103k/live"
-  echo replaced >file.txt
-  git commit -q -am replacement
-  git replace "$(git -C "$c103k/super/sub" rev-parse HEAD)" "$(git rev-parse HEAD)"
-)
-(cd "$c103k/super" && git update-index --cacheinfo 160000,1111111111111111111111111111111111111111,moved/sub)
+echo staged >"$c103k/super/sub/file.txt"
+git -C "$c103k/super/sub" add file.txt
+git config -f "$c103k/super/.git/modules/sub/worktrees/live/config.worktree" core.worktree "$(abspath "$c103k/live")"
+git config -f "$c103k/super/.git/modules/sub/config.worktree" core.worktree "$(abspath "$c103k/live")"
 out="$(cd "$c103k/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
-report "moved: the undo rebuilds the index from the real HEAD, not a replacement" \
-  "$([[ $rc -eq 2 && "$out" != *"to finish"* && -z "$(git --no-replace-objects -C "$c103k/super/sub" status --porcelain)" ]] && echo yes || echo no)" "rc=$rc $out"
+report "moved: staged work is refused even when the recorded path is another worktree" \
+  "$([[ $rc -eq 1 && "$out" == *"(staged)"* && ! -e "$c103k/super/moved/sub/.git" ]] && echo yes || echo no)" "rc=$rc $out"
+report "moved: that refusal keeps the staged work" \
+  "$([[ "$(git -C "$c103k/super/.git/modules/sub" --git-dir=. --work-tree=. diff-index --cached --name-only HEAD --)" == file.txt ]] && echo yes || echo no)"
 
 # 103l. Linked worktrees that cannot be listed cannot be pinned, so the shared path must not change.
 if [ "$(id -u)" -ne 0 ]; then
@@ -2487,27 +2487,20 @@ if [ "$(id -u)" -ne 0 ]; then
     "$([[ $rc -eq 2 && "$out" == *"still exists"* && "$(git -C "$c103m/vault/parent/sub" diff --cached --name-only)" == file.txt ]] && echo yes || echo no)" "rc=$rc $out"
 fi
 
-# 103n. Work staged in the old folder while git was failing is kept by the undo, not reset to HEAD.
+# 103n. A pinned commit the module directory lacks is fetched before anything changes, also when the
+# recorded old folder is gone.
 c103n="$tmp/c103n"
 mk_moved "$c103n"
-c103n_mdir="$c103n/super/.git/modules/sub"
-echo staged >"$c103n/super/sub/file.txt"
-git -C "$c103n/super/sub" add file.txt
-cp "$c103n_mdir/index" "$c103n/staged-index"
-git -C "$c103n/super/sub" checkout -q HEAD -- file.txt
-mkdir -p "$c103n/shim"
-cat >"$c103n/shim/git" <<SHIM
-#!/usr/bin/env bash
-"$c103_git" "\$@"
-rc=\$?
-[ "\${1:-} \${2:-}" != "submodule update" ] || cp "$c103n/staged-index" "$c103n_mdir/index"
-exit \$rc
-SHIM
-chmod +x "$c103n/shim/git"
-(cd "$c103n/super" && git update-index --cacheinfo 160000,1111111111111111111111111111111111111111,moved/sub)
-out="$(cd "$c103n/super" && PATH="$c103n/shim:$PATH" "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
-report "moved: the undo keeps work staged while git was failing" \
-  "$([[ $rc -eq 2 && "$(git -C "$c103n/super/sub" diff --cached --name-only)" == file.txt ]] && echo yes || echo no)" "rc=$rc $out"
+rm -rf "$c103n/super/sub"
+(
+  cd "$c103n/remote-sub"
+  echo second >file.txt
+  git commit -q -am second
+)
+(cd "$c103n/super" && git update-index --cacheinfo "160000,$(git -C ../remote-sub rev-parse HEAD),moved/sub")
+out="$(cd "$c103n/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a pinned commit not fetched yet is fetched and checked out" \
+  "$([[ $rc -eq 0 && "$(cat "$c103n/super/moved/sub/file.txt" 2>/dev/null)" == second ]] && echo yes || echo no)" "rc=$rc $out"
 
 test_run_finished=1
 if [[ $fail -ne 0 ]]; then

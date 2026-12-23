@@ -970,30 +970,8 @@ own_module_dir() {
   printf '%s/modules/%s' "$gitdir" "$name"
 }
 
-# After a failed populate of $1, put a moved submodule's old checkout back, but only while git has checked
-# nothing out: HEAD is unchanged and the new folder holds at most the `.git` link git wrote. Git deletes a
-# reused module directory's index before it fetches, so a missing index is rebuilt from HEAD, which is what
-# it held: `relocate_module` refused an old checkout with changes. An index that is there was written by
-# someone since, so it is kept. The link goes too, or a re-run would take
-# the empty folder for a populated one.
-#
-# Fails when a step of that fails, and once the checkout has started. HEAD and the index then no longer match the old folder's files, so
-# the new path stays recorded and a re-run completes the move.
-restore_relocation() {
-  local path=$1 head entries
-  [ -n "$relocated_mdir" ] || return 0
-  head=$(cat "$relocated_mdir/HEAD" 2>/dev/null) && [ "$head" = "$relocated_head" ] || return 1
-  if [ -e "$path" ]; then
-    entries=$(ls -A "$path" 2>/dev/null) || return 1
-    case "$entries" in '' | .git) ;; *) return 1 ;; esac
-    [ ! -f "$path/.git" ] || rm -f -- "$path/.git" || return 1
-  fi
-  # errexit is off under the caller's `||`, so each step reports its own failure. The old path goes back
-  # last: until then the new one is recorded and its folder is empty, which a re-run completes.
-  [ -e "$relocated_mdir/index" ] ||
-    git --no-replace-objects -C "$relocated_mdir" --git-dir=. --work-tree=. read-tree HEAD || return 1
-  git config -f "$relocated_mdir/config.worktree" core.worktree "$relocated_from" || return 1
-}
+# Does module directory $1 hold commit $2?
+has_commit() { git -C "$1" --git-dir=. --work-tree=. cat-file -e "$2^{commit}" 2>/dev/null; }
 
 # A submodule that MOVED keeps its name, so populating its new path reuses the module directory it already
 # has. That directory's `config.worktree` still names the OLD path, and git reads it before the shared
@@ -1002,16 +980,17 @@ restore_relocation() {
 # directory, record the new path there. Pin the linked worktrees first: an unpinned one resolves to
 # whatever shared value git writes until `repair` runs, which would aim a live session at the new folder.
 #
-# The old checkout and the new one share an index, so changes in the old one would be lost from it.
-# Refuse those. Commits stay on their branches; the old folder's files are never touched. Its `.git` link
-# stays too, so git commands there act on the new checkout: without the link they would walk up and act on
-# the superproject instead.
+# The old checkout and the new one share an index, which git replaces, so staged work there would be lost.
+# Read that index itself: it is the one at stake whatever the recorded path says. Changes in the old folder
+# are refused too. Its files are never touched. Its `.git` link stays, so git commands there act on the new
+# checkout: without the link they would walk up and act on the superproject instead.
 #
-# Sets relocated_mdir, relocated_from and relocated_head for restore_relocation.
-relocated_mdir='' relocated_from='' relocated_head=''
+# There is no undo. Everything likely to fail, fetching the pinned commit included, happens before the first
+# write; a failure after it leaves the new path recorded, which a re-run completes. Sets `relocated`.
+relocated=0
 relocate_module() {
-  local path=$1 gitdir name mdir recorded recorded_mdir changes
-  relocated_mdir='' relocated_from='' relocated_head=''
+  local path=$1 gitdir name mdir recorded recorded_mdir changes pin staged=0
+  relocated=0
   gitdir=$(git rev-parse --path-format=absolute --git-dir 2>/dev/null) || return 0
   name=$(registered_name "$path") || return 0
   case "/$name/" in */../* | //*) return 0 ;; esac
@@ -1036,6 +1015,12 @@ relocate_module() {
       # `-e` is also false when a parent folder cannot be searched, which says nothing about the checkout.
       unknown "could not tell whether the old checkout '$recorded' of '$path' still exists — nothing was changed"
     fi
+    if [ -e "$mdir/index" ]; then
+      git --no-replace-objects -C "$mdir" --git-dir=. --work-tree=. diff-index --cached --quiet HEAD -- 2>/dev/null || staged=$?
+      [ "$staged" -le 1 ] || unknown "could not read the index of '$path' — nothing was changed"
+      [ "$staged" -eq 0 ] ||
+        die "'$path' moved here from '$recorded', which has uncommitted changes (staged) — commit them there, then re-run; nothing was changed"
+    fi
     # A folder that resolves to another repository is no longer this submodule's checkout.
     if [ -d "$recorded" ] && same_dir "$recorded_mdir" "$mdir"; then
       changes=$(git --no-replace-objects -C "$recorded" status --porcelain --untracked-files=no 2>/dev/null) ||
@@ -1047,11 +1032,17 @@ relocate_module() {
         unknown "could not read the index flags of the old checkout '$recorded' of '$path' — nothing was changed"
       ! grep -q '^[a-zS]' <<<"$changes" ||
         die "'$path' moved here from '$recorded', where skip-worktree or assume-unchanged can hide changes — clear those flags there, then re-run; nothing was changed"
-      warn "$path — moved from '$recorded'. That folder keeps its files, but git commands in it will act on '$path' from now on"
+      warn "$path — moving from '$recorded'. That folder keeps its files, but git commands in it will act on '$path' from now on"
     fi
-    relocated_mdir=$mdir
-    relocated_from=$recorded
-    relocated_head=$(cat "$mdir/HEAD" 2>/dev/null) || unknown "could not read the HEAD of '$path' — nothing was changed"
+    pin=$(git rev-parse --verify --quiet ":$path") ||
+      unknown "could not read the commit '$path' is pinned at — nothing was changed"
+    if ! has_commit "$mdir" "$pin"; then
+      # Not every server hands out a commit by its ID, so ask for the branches first, as git does.
+      git -C "$mdir" --git-dir=. --work-tree=. fetch --quiet --no-recurse-submodules origin &&
+        { has_commit "$mdir" "$pin" || git -C "$mdir" --git-dir=. --work-tree=. fetch --quiet --no-recurse-submodules origin "$pin"; } ||
+        unknown "could not fetch commit $pin of '$path' (git's message is above) — nothing was changed"
+    fi
+    relocated=1
   fi
 
   pin_linked_worktrees "$mdir"
@@ -1129,8 +1120,11 @@ init_repair_probe() {
     # silently under errexit: nothing was checked out, so there is nothing to repair or conclude.
     if ! GIT_NO_REPLACE_OBJECTS=1 git submodule update --init --checkout \
       ${reference[@]+"${reference[@]}"} -- ":(literal)$path"; then
-      restore_relocation "$path" ||
+      if [ "$relocated" -eq 1 ]; then
+        # A folder holding only the link git wrote would pass for a populated one on the re-run.
+        [ "$(ls -A "$path" 2>/dev/null)" != .git ] || [ ! -f "$path/.git" ] || rm -f -- "$path/.git"
         unknown "git stopped partway through moving '$path' here (its message is above) — do not read or edit it; re-run 'submodule-init.sh $path' to finish, restoring first any missing files it lists"
+      fi
       unknown "git could not populate '$path' (its message is above), so nothing was checked out or repaired — do not read or edit it; inspect this worktree's module directory before retrying"
     fi
     # It can exit 0 having populated NOTHING — observed 2026-07-26 running from a linked superproject
