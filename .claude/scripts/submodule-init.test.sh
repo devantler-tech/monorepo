@@ -2544,7 +2544,8 @@ report "moved: another repository's module directory is refused (exit 1), nothin
   "$([[ $rc -eq 1 && ! -e "$c103q/super/moved/sub/.git" && ! -e "$c103q/super/.git/modules/sub/worktrees/live/config.worktree" ]] &&
     cmp -s "$c103q/before" "$c103q/super/.git/modules/sub/config.worktree" && echo yes || echo no)" "rc=$rc $out"
 
-# 103r. A new path that reads like an index stage (`1:sub`), and a pin only the tracking remote can supply.
+# 103r. A new path that reads like an index stage (`1:sub`), and a pin only the tracking remote can supply,
+# on a branch that shares its name with a tag.
 c103r="$tmp/c103r"
 mk_moved "$c103r"
 git clone -q "$c103r/remote-sub" "$c103r/upstream"
@@ -2559,6 +2560,7 @@ c103r_branch="$(git -C "$c103r/upstream" branch --show-current)"
   git checkout -q -B "$c103r_branch"
   git remote add upstream "$c103r/upstream"
   git config "branch.$c103r_branch.remote" upstream
+  git tag "$c103r_branch"
 )
 (
   cd "$c103r/super"

@@ -982,8 +982,9 @@ module_git() {
 fetch_commit() {
   local mdir=$1 commit=$2 branch remote=origin
   module_git "$mdir" cat-file -e "$commit^{commit}" 2>/dev/null && return 0
-  if branch=$(module_git "$mdir" symbolic-ref --quiet --short HEAD 2>/dev/null); then
-    remote=$(module_git "$mdir" config --get "branch.$branch.remote" 2>/dev/null) || remote=origin
+  # The full ref: `--short` prints `heads/<name>` when a tag has the branch's name.
+  if branch=$(module_git "$mdir" symbolic-ref --quiet HEAD 2>/dev/null); then
+    remote=$(module_git "$mdir" config --get "branch.${branch#refs/heads/}.remote" 2>/dev/null) || remote=origin
   fi
   # Not every server hands out a commit by its ID, so ask for the branches first, as git does.
   module_git "$mdir" fetch --quiet --no-recurse-submodules "$remote" || return 1
