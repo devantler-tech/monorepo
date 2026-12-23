@@ -368,6 +368,11 @@ green-review gate are unchanged — this widens **who may drive a PR**, never **
 Some repos gate `main` behind a **GitHub merge queue** (a `Require merge queue` ruleset). On these,
 `gh pr merge --auto` *enqueues* rather than merges, `autoMergeRequest` stays `null` even while queued,
 and the strategy is set by the queue, so **drop `--squash` and keep the head pin**.
+
+**This monorepo uses a merge queue as a pilot** (devantler-tech/.github#1331). Queue a PR only once it is
+`CLEAN`: before that, `gh pr merge` turns on auto-merge without saying so. If it did, turn it off with
+`gh pr merge <n> --disable-auto`.
+
 🔴 **A merge queue does NOT widen who may use `--auto`.** The author matrix above is a closed list of
 three — `github-actions`, `botantler-1` and `botantler-2` — and prescribing `--auto` here unconditionally
 would put `devantler`, an external contributor and the classifier-conditioned updater through exactly
