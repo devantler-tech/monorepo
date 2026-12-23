@@ -794,7 +794,8 @@ resolve_relative_url() {
 }
 
 # Does the submodule at path $1 — relative to the superproject at `-C <dir>` (default: here) — have,
-# as its origin, the repository that superproject's `.gitmodules` registers for that path?
+# as its origin, the repository that superproject's `.gitmodules` registers for that path? A second
+# argument names the git directory to read the origin from, for a path that is not populated yet.
 # Directory content and a self-resolving toplevel say where a checkout IS, not WHICH repository it
 # is: a stray or misplaced clone passes both (monorepo#2941). The expectation comes only from the
 # superproject's `.gitmodules` (a relative URL resolved as git resolves it), never from the
@@ -870,7 +871,7 @@ origin_is_own() {
     *) want=$(git -C "$super" ls-remote --get-url "$want" 2>/dev/null || printf '%s' "$want") ;;
     esac
   fi
-  got=$(single_origin_url "$super/$path") || got_rc=$?
+  got=$(single_origin_url "${2:-$super/$path}") || got_rc=$?
   if [ "$want_rc" -ne 0 ] || [ "$got_rc" -ne 0 ]; then
     warn "$shown — UNKNOWN: a git read failed while checking which repository it is (its origin, or the URL .gitmodules registers), so nothing was concluded. Do not read or edit it."
     return 2
@@ -970,8 +971,34 @@ own_module_dir() {
   printf '%s/modules/%s' "$gitdir" "$name"
 }
 
-# Does module directory $1 hold commit $2?
-has_commit() { git -C "$1" --git-dir=. --work-tree=. cat-file -e "$2^{commit}" 2>/dev/null; }
+# Run git on module directory $1 itself, whatever checkout its `core.worktree` names.
+module_git() {
+  local mdir=$1
+  shift
+  git --no-replace-objects -C "$mdir" --git-dir=. --work-tree=. "$@"
+}
+
+# Make sure module directory $1 holds commit $2, fetching it the way `git submodule update` would.
+fetch_commit() {
+  local mdir=$1 commit=$2 branch remote=origin
+  module_git "$mdir" cat-file -e "$commit^{commit}" 2>/dev/null && return 0
+  if branch=$(module_git "$mdir" symbolic-ref --quiet --short HEAD 2>/dev/null); then
+    remote=$(module_git "$mdir" config --get "branch.$branch.remote" 2>/dev/null) || remote=origin
+  fi
+  # Not every server hands out a commit by its ID, so ask for the branches first, as git does.
+  module_git "$mdir" fetch --quiet --no-recurse-submodules "$remote" || return 1
+  module_git "$mdir" cat-file -e "$commit^{commit}" 2>/dev/null ||
+    module_git "$mdir" fetch --quiet --no-recurse-submodules "$remote" "$commit"
+}
+
+# The main module directory this worktree uses for path $1. Prints nothing when it cannot be named.
+expected_module_dir() {
+  local gitdir name
+  gitdir=$(git rev-parse --path-format=absolute --git-dir 2>/dev/null) || return 0
+  name=$(registered_name "$1") || return 0
+  case "/$name/" in */../* | //*) return 0 ;; esac
+  printf '%s/modules/%s' "$gitdir" "$name"
+}
 
 # A submodule that MOVED keeps its name, so populating its new path reuses the module directory it already
 # has. That directory's `config.worktree` still names the OLD path, and git reads it before the shared
@@ -989,13 +1016,10 @@ has_commit() { git -C "$1" --git-dir=. --work-tree=. cat-file -e "$2^{commit}" 2
 # write; a failure after it leaves the new path recorded, which a re-run completes. Sets `relocated`.
 relocated=0
 relocate_module() {
-  local path=$1 gitdir name mdir recorded recorded_mdir changes pin staged=0
+  local path=$1 mdir recorded recorded_mdir changes pin staged=0
   relocated=0
-  gitdir=$(git rev-parse --path-format=absolute --git-dir 2>/dev/null) || return 0
-  name=$(registered_name "$path") || return 0
-  case "/$name/" in */../* | //*) return 0 ;; esac
-  mdir="$gitdir/modules/$name"
-  [ -f "$mdir/HEAD" ] || return 0
+  mdir=$(expected_module_dir "$path")
+  [ -n "$mdir" ] && [ -f "$mdir/HEAD" ] || return 0
   linked_worktrees_readable "$mdir" ||
     unknown "could not read every linked worktree of '$path' in '$mdir/worktrees' — nothing was changed"
 
@@ -1016,8 +1040,11 @@ relocate_module() {
       # `-e` is also false when a parent folder cannot be searched, which says nothing about the checkout.
       unknown "could not tell whether the old checkout '$recorded' of '$path' still exists — nothing was changed"
     fi
+    require_check "the module directory '$mdir' that '$path' would reuse is not the repository .gitmodules registers — nothing was changed; if the repository was only renamed, set its new URL with 'git --git-dir=$mdir remote set-url origin <url>' and re-run" \
+      "could not read which repository the module directory '$mdir' of '$path' is — nothing was changed" \
+      origin_is_own "$path" "$mdir"
     if [ -e "$mdir/index" ]; then
-      git --no-replace-objects -C "$mdir" --git-dir=. --work-tree=. diff-index --cached --quiet HEAD -- 2>/dev/null || staged=$?
+      module_git "$mdir" diff-index --cached --quiet HEAD -- 2>/dev/null || staged=$?
       [ "$staged" -le 1 ] || unknown "could not read the index of '$path' — nothing was changed"
       [ "$staged" -eq 0 ] ||
         die "'$path' moved here from '$recorded', which has uncommitted changes (staged) — commit them there, then re-run; nothing was changed"
@@ -1035,14 +1062,10 @@ relocate_module() {
         die "'$path' moved here from '$recorded', where skip-worktree or assume-unchanged can hide changes — clear those flags there, then re-run; nothing was changed"
       warn "$path — moving from '$recorded'. That folder keeps its files, but git commands in it will act on '$path' from now on"
     fi
-    pin=$(git rev-parse --verify --quiet ":$path") ||
+    pin=$(git rev-parse --verify --quiet ":0:$path") ||
       unknown "could not read the commit '$path' is pinned at — nothing was changed"
-    if ! has_commit "$mdir" "$pin"; then
-      # Not every server hands out a commit by its ID, so ask for the branches first, as git does.
-      git -C "$mdir" --git-dir=. --work-tree=. fetch --quiet --no-recurse-submodules origin &&
-        { has_commit "$mdir" "$pin" || git -C "$mdir" --git-dir=. --work-tree=. fetch --quiet --no-recurse-submodules origin "$pin"; } ||
-        unknown "could not fetch commit $pin of '$path' (git's message is above) — nothing was changed"
-    fi
+    fetch_commit "$mdir" "$pin" ||
+      unknown "could not fetch commit $pin of '$path' (git's message is above) — nothing was changed"
     relocated=1
   fi
 
@@ -1071,6 +1094,16 @@ init_repair_probe() {
   is_populated "$path" || populated=$?
   [ "$populated" -ne 2 ] ||
     unknown "cannot list '$path' — refusing to repair or populate what cannot be seen"
+  # A populate that stopped before git checked anything out leaves only the `.git` link and no index. Drop
+  # that link so the folder is populated below, rather than taken for a checkout with nothing missing.
+  local link_dir
+  if [ "$populated" -eq 0 ] && [ -f "$path/.git" ] && [ "$(ls -A "$path")" = .git ]; then
+    link_dir=$(git -C "$path" rev-parse --absolute-git-dir 2>/dev/null) || link_dir=''
+    if same_dir "$link_dir" "$(expected_module_dir "$path")" && [ ! -e "$link_dir/index" ]; then
+      rm -f -- "$path/.git"
+      populated=1
+    fi
+  fi
   if [ "$populated" -eq 0 ]; then
     # Already checked out here: only its isolation can be stale, so repair the stray `core.worktree`
     # IN PLACE and stop. Do NOT run `git submodule update` — its checkout update strategy would
@@ -1082,7 +1115,12 @@ init_repair_probe() {
     # tree is non-empty, so the checks below never run for it, and isolation alone would report a partial
     # checkout as populated (measured 2026-10-17: 137 tracked files missing, exit 0). Refuse it and name
     # the restore, which touches only the missing files.
-    local missing_files
+    # Without an index git lists nothing as missing, so that is refused first.
+    local missing_files index_file
+    index_file=$(git -C "$path" rev-parse --path-format=absolute --git-path index 2>/dev/null) ||
+      unknown "could not find the index of '$path' — do not read or edit it"
+    [ -e "$index_file" ] ||
+      die "'$path' has files but no index (an interrupted populate?), so what is missing cannot be told — check out its pinned commit with 'git -C $path checkout --force $(git rev-parse --verify --quiet ":0:$path")', which overwrites tracked files; do not read or edit it until then"
     missing_files=$(git --no-replace-objects -C "$path" ls-files --deleted 2>/dev/null) ||
       unknown "could not list the tracked files of '$path' — do not read or edit it"
     if [ -n "$missing_files" ]; then
@@ -1122,8 +1160,6 @@ init_repair_probe() {
     if ! GIT_NO_REPLACE_OBJECTS=1 git submodule update --init --checkout \
       ${reference[@]+"${reference[@]}"} -- ":(literal)$path"; then
       if [ "$relocated" -eq 1 ]; then
-        # A folder holding only the link git wrote would pass for a populated one on the re-run.
-        [ "$(ls -A "$path" 2>/dev/null)" != .git ] || [ ! -f "$path/.git" ] || rm -f -- "$path/.git"
         unknown "git stopped partway through moving '$path' here (its message is above) — do not read or edit it; re-run 'submodule-init.sh $path' to finish, restoring first any missing files it lists"
       fi
       unknown "git could not populate '$path' (its message is above), so nothing was checked out or repaired — do not read or edit it; inspect this worktree's module directory before retrying"

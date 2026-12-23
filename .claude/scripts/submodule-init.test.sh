@@ -2516,6 +2516,60 @@ report "moved: staged work is refused when the old path only adds a trailing new
   "$([[ $rc -eq 1 && "$out" == *"uncommitted changes"* &&
     "$(git -C "$c103o/super/.git/modules/sub" --git-dir=. --work-tree=. diff-index --cached --name-only HEAD --)" == file.txt ]] && echo yes || echo no)" "rc=$rc $out"
 
+# 103p. A run killed after git wrote the link and dropped the index, before any file: the folder is not
+# "populated with nothing missing". With some files already there, what is missing cannot be told.
+c103p="$tmp/c103p"
+mk_moved "$c103p"
+c103p_mdir="$(abspath "$c103p/super")/.git/modules/sub"
+git config -f "$c103p_mdir/config.worktree" core.worktree "$(abspath "$c103p/super")/moved/sub"
+mkdir -p "$c103p/super/moved/sub"
+echo "gitdir: $c103p_mdir" >"$c103p/super/moved/sub/.git"
+rm -f "$c103p_mdir/index"
+echo partial >"$c103p/super/moved/sub/other.txt"
+out="$(cd "$c103p/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a partial checkout without an index is refused (exit 1)" \
+  "$([[ $rc -eq 1 && "$out" == *"no index"* ]] && echo yes || echo no)" "rc=$rc $out"
+rm "$c103p/super/moved/sub/other.txt"
+out="$(cd "$c103p/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a folder holding only the git link is populated by the re-run" \
+  "$([[ $rc -eq 0 && -f "$c103p/super/moved/sub/file.txt" ]] && echo yes || echo no)" "rc=$rc $out"
+
+# 103q. A module directory of another repository is refused before its configuration is rewritten.
+c103q="$tmp/c103q"
+mk_moved "$c103q"
+git -C "$c103q/super/sub" remote set-url origin "$c103q/elsewhere"
+cp "$c103q/super/.git/modules/sub/config.worktree" "$c103q/before"
+out="$(cd "$c103q/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: another repository's module directory is refused (exit 1), nothing changed" \
+  "$([[ $rc -eq 1 && ! -e "$c103q/super/moved/sub/.git" && ! -e "$c103q/super/.git/modules/sub/worktrees/live/config.worktree" ]] &&
+    cmp -s "$c103q/before" "$c103q/super/.git/modules/sub/config.worktree" && echo yes || echo no)" "rc=$rc $out"
+
+# 103r. A new path that reads like an index stage (`1:sub`), and a pin only the tracking remote can supply.
+c103r="$tmp/c103r"
+mk_moved "$c103r"
+git clone -q "$c103r/remote-sub" "$c103r/upstream"
+(
+  cd "$c103r/upstream"
+  echo second >file.txt
+  git commit -q -am second
+)
+c103r_branch="$(git -C "$c103r/upstream" branch --show-current)"
+(
+  cd "$c103r/super/sub"
+  git checkout -q -B "$c103r_branch"
+  git remote add upstream "$c103r/upstream"
+  git config "branch.$c103r_branch.remote" upstream
+)
+(
+  cd "$c103r/super"
+  git config -f .gitmodules submodule.sub.path 1:sub
+  git update-index --force-remove moved/sub
+  git update-index --add --cacheinfo "160000,$(git -C ../upstream rev-parse HEAD),1:sub"
+)
+out="$(cd "$c103r/super" && "$helper" 1:sub 2>&1)" && rc=0 || rc=$?
+report "moved: the pin of a stage-like path is read and fetched from the tracking remote" \
+  "$([[ $rc -eq 0 && "$(cat "$c103r/super/1:sub/file.txt" 2>/dev/null)" == second ]] && echo yes || echo no)" "rc=$rc $out"
+
 test_run_finished=1
 if [[ $fail -ne 0 ]]; then
   echo "submodule-init self-test: FAILURES above" >&2
