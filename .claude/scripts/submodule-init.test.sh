@@ -2502,6 +2502,20 @@ out="$(cd "$c103n/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: a pinned commit not fetched yet is fetched and checked out" \
   "$([[ $rc -eq 0 && "$(cat "$c103n/super/moved/sub/file.txt" 2>/dev/null)" == second ]] && echo yes || echo no)" "rc=$rc $out"
 
+# 103o. An old path that differs from the new one only by a trailing newline is still a move.
+c103o="$tmp/c103o"
+mk_moved "$c103o"
+mkdir -p "$c103o/super/moved"
+mv "$c103o/super/sub" "$c103o/super/moved/sub"$'\n'
+echo "gitdir: $(abspath "$c103o/super")/.git/modules/sub" >"$c103o/super/moved/sub"$'\n'"/.git"
+git config -f "$c103o/super/.git/modules/sub/config.worktree" core.worktree "$(abspath "$c103o/super")/moved/sub"$'\n'
+echo staged >"$c103o/super/moved/sub"$'\n'"/file.txt"
+git -C "$c103o/super/moved/sub"$'\n' add file.txt
+out="$(cd "$c103o/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: staged work is refused when the old path only adds a trailing newline" \
+  "$([[ $rc -eq 1 && "$out" == *"uncommitted changes"* &&
+    "$(git -C "$c103o/super/.git/modules/sub" --git-dir=. --work-tree=. diff-index --cached --name-only HEAD --)" == file.txt ]] && echo yes || echo no)" "rc=$rc $out"
+
 test_run_finished=1
 if [[ $fail -ne 0 ]]; then
   echo "submodule-init self-test: FAILURES above" >&2

@@ -999,8 +999,9 @@ relocate_module() {
   linked_worktrees_readable "$mdir" ||
     unknown "could not read every linked worktree of '$path' in '$mdir/worktrees' — nothing was changed"
 
-  recorded=$(git config -f "$mdir/config.worktree" core.worktree 2>/dev/null) ||
-    recorded=$(git config -f "$mdir/config" core.worktree 2>/dev/null) || recorded=''
+  # NUL-delimited, because `$(...)` drops trailing newlines and could make two different paths compare equal.
+  IFS= read -r -d '' recorded < <(git config -z -f "$mdir/config.worktree" core.worktree 2>/dev/null) ||
+    IFS= read -r -d '' recorded < <(git config -z -f "$mdir/config" core.worktree 2>/dev/null) || recorded=''
   case "$recorded" in
   '' | /*) ;;
   *) recorded="$mdir/$recorded" ;;
