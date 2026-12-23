@@ -2500,6 +2500,16 @@ if [ "$(id -u)" -ne 0 ]; then
         "$(git -C "$c103l/super/sub" rev-parse --show-toplevel)" == "$(abspath "$c103l/super/sub")" ]] && echo yes || echo no)" "rc=$rc $out"
   done
 
+  # An empty record of where a linked worktree lives cannot be pinned either.
+  c103l="$tmp/c103l2"
+  mk_moved "$c103l"
+  : >"$c103l/super/.git/modules/sub/worktrees/live/gitdir"
+  cp "$c103l/super/.git/modules/sub/config.worktree" "$c103l/before"
+  out="$(cd "$c103l/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+  report "moved: an empty linked worktree record exits UNKNOWN (2), nothing changed" \
+    "$([[ $rc -eq 2 && "$out" == *"nothing was changed"* && ! -e "$c103l/super/.git/modules/sub/worktrees/live/config.worktree" ]] &&
+      cmp -s "$c103l/before" "$c103l/super/.git/modules/sub/config.worktree" && echo yes || echo no)" "rc=$rc $out"
+
   # 103m. The same as 103i, reached through a link whose target cannot be examined.
   c103m="$tmp/c103m"
   mk_moved "$c103m"
@@ -2708,6 +2718,26 @@ report "moved: the advised checkout and a re-run finish that move at the pin" \
   "$([[ $rc -eq 0 && "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$(git -C "$c103t/super" rev-parse :moved/sub)" &&
   -z "$(git -C "$c103t/super/moved/sub" status --porcelain)" ]] && echo yes || echo no)" "rc=$rc $c103t_fix: $c103t_fixed $out"
 
+# The same state with a detached commit that no branch names: the advice must keep that commit first.
+c103t="$tmp/c103t2"
+mk_moved "$c103t"
+(cd "$c103t/super" && "$helper" moved/sub >/dev/null 2>&1)
+c103t_pin="$(git -C "$c103t/super" rev-parse :moved/sub)"
+echo mine >"$c103t/super/moved/sub/file.txt"
+git -C "$c103t/super/moved/sub" checkout -q --detach
+git -C "$c103t/super/moved/sub" commit -q -a -m mine
+c103t_mine="$(git -C "$c103t/super/moved/sub" rev-parse HEAD)"
+git -C "$c103t/super/moved/sub" checkout -q "$c103t_pin" -- file.txt
+out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+c103t_fix="$(advised "$out" "keep them with" ", then re-run")"
+report "moved: commits on no branch are kept before the pinned commit is advised" \
+  "$([[ $rc -eq 1 && "$out" == *"1 commit(s) on no branch"* && "$out" != *"finish it with"* ]] && echo yes || echo no)" "rc=$rc $out"
+c103t_fixed="$(cd "$c103t/super" && bash -c "${c103t_fix:-false}" 2>&1)" && rc=0 || rc=$?
+out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" || true
+report "moved: once a branch keeps them, the re-run advises the pinned commit" \
+  "$([[ $rc -eq 0 && "$out" == *"finish it with"* && -n "$(git -C "$c103t/super/moved/sub" for-each-ref --contains "$c103t_mine")" ]] && echo yes || echo no)" \
+  "rc=$rc $c103t_fix: $c103t_fixed $out"
+
 # 103u. A commit on a detached HEAD, which no branch names, is refused until the advised branch keeps it.
 c103u="$tmp/c103u"
 mk_moved "$c103u"
@@ -2820,7 +2850,7 @@ git config -f "$c103z/super/.gitmodules" submodule.twin.path moved/sub
 echo unstaged >"$c103z/super/sub/file.txt"
 out="$(cd "$c103z/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: a path registered twice is not populated and keeps the old folder's edit" \
-  "$([[ $rc -ne 0 && "$(cat "$c103z/super/sub/file.txt")" == unstaged && ! -e "$c103z/super/moved/sub/.git" ]] && echo yes || echo no)" "rc=$rc $out"
+  "$([[ $rc -eq 2 && "$out" == *"register it more than once"* && "$(cat "$c103z/super/sub/file.txt")" == unstaged && ! -e "$c103z/super/moved/sub/.git" ]] && echo yes || echo no)" "rc=$rc $out"
 git config -f "$c103z/super/.gitmodules" --remove-section submodule.twin
 git --no-replace-objects -C "$c103z/super/sub" checkout -q -- file.txt
 out="$(cd "$c103z/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?

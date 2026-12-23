@@ -295,7 +295,8 @@ linked_worktrees_readable() {
   for wt in "$list"/*/; do
     [ -d "$wt" ] || continue
     [ -x "${wt%/}" ] || return 1
-    [ ! -e "$wt/gitdir" ] || [ -r "$wt/gitdir" ] || return 1
+    # An empty record names no folder, so there is no path to pin.
+    [ ! -e "$wt/gitdir" ] || [ -n "$(cat "$wt/gitdir" 2>/dev/null)" ] || return 1
   done
 }
 
@@ -305,7 +306,7 @@ pin_linked_worktrees() {
   for wt in "$mdir"/worktrees/*/; do
     [ -d "$wt" ] || continue
     [ -f "$wt/gitdir" ] || continue
-    gitdir=$(cat "$wt/gitdir") || return 1
+    { gitdir=$(cat "$wt/gitdir") && [ -n "$gitdir" ]; } || return 1
     # Not `dirname`: a command substitution drops a newline that ends the folder's name.
     git config -f "$wt/config.worktree" core.worktree "${gitdir%/*}" || return 1
   done
@@ -1011,6 +1012,20 @@ own_module_dir() {
   printf '%s/modules/%s' "$gitdir" "$name"
 }
 
+# Refuse while the detached HEAD of git directory $2 has commits that nothing else names, not even pinned
+# commit $3: checking out the pin for submodule $1 would leave them to be collected.
+require_named_commits() {
+  local path=$1 mdir=$2 pin=$3 head count quoted known=('--glob=refs/*')
+  head=$(module_git "$mdir" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null) || return 0
+  ! module_git "$mdir" symbolic-ref --quiet HEAD >/dev/null 2>&1 || return 0
+  [ -z "$pin" ] || ! module_git "$mdir" cat-file -e "$pin^{commit}" 2>/dev/null || known+=("$pin^{commit}")
+  count=$(module_git "$mdir" rev-list --count "$head" --not "${known[@]}" 2>/dev/null) ||
+    unknown "could not tell whether '$path' has commits on no branch — do not read or edit it"
+  printf -v quoted '%q' "$mdir"
+  [ "$count" -eq 0 ] ||
+    die "'$path' has $count commit(s) on no branch, which checking out its pinned commit would leave unreachable — keep them with 'git -C $quoted --git-dir=. --work-tree=. branch kept-${head:0:12} $head', then re-run"
+}
+
 # Set `recorded_tree` to the main checkout path recorded for module directory $1, or to '' when there is none.
 # NUL-delimited, because `$(...)` drops trailing newlines and could make two different paths compare equal.
 recorded_tree=''
@@ -1069,7 +1084,7 @@ expected_module_dir() {
 # write; a failure after it leaves the new path recorded, which a re-run completes. Sets `relocated`.
 relocated=0
 relocate_module() {
-  local path=$1 mdir recorded recorded_gitdir='' changes pin head count staged=0 moved=0 old_checkout=0 quoted
+  local path=$1 mdir recorded recorded_gitdir='' changes pin staged=0 moved=0 old_checkout=0 quoted
   relocated=0
   mdir=$(expected_module_dir "$path")
   [ -n "$mdir" ] ||
@@ -1127,18 +1142,7 @@ relocate_module() {
       unknown "could not fetch commit $pin of '$path' (git's message is above) — nothing was changed"
     relocated=1
   fi
-  # Populating moves a detached HEAD to the pin, which would leave commits that nothing else names to be
-  # collected.
-  if head=$(module_git "$mdir" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null) &&
-    ! module_git "$mdir" symbolic-ref --quiet HEAD >/dev/null 2>&1; then
-    local known=('--glob=refs/*')
-    [ -z "$pin" ] || ! module_git "$mdir" cat-file -e "$pin^{commit}" 2>/dev/null || known+=("$pin^{commit}")
-    count=$(module_git "$mdir" rev-list --count "$head" --not "${known[@]}" 2>/dev/null) ||
-      unknown "could not tell whether '$path' has commits on no branch — nothing was changed"
-    printf -v quoted '%q' "$mdir"
-    [ "$count" -eq 0 ] ||
-      die "'$path' has $count commit(s) on no branch, which populating it would leave unreachable — keep them with 'git -C $quoted --git-dir=. --work-tree=. branch kept-${head:0:12} $head', then re-run; nothing was changed"
-  fi
+  require_named_commits "$path" "$mdir" "$pin"
   [ "$old_checkout" -eq 0 ] ||
     warn "$path — moving from '$recorded'. That folder keeps its files, but git commands in it will act on '$path' from now on"
 
@@ -1209,7 +1213,8 @@ init_repair_probe() {
       { [ "$from_pin" -le 1 ] && [ "$from_head" -le 1 ]; } ||
         unknown "could not compare the index of '$path' with its commits — do not read or edit it"
       if [ "$from_pin" -eq 0 ] && [ "$from_head" -eq 1 ]; then
-        die "'$path' has the files of its pinned commit staged, but is still at commit $head (an interrupted populate?) — finish it with 'git --no-replace-objects -C $quoted checkout --no-overwrite-ignore \"$pin^{commit}\"', which overwrites nothing, then re-run; do not read or edit it until then"
+        require_named_commits "$path" "${index_file%/index}" "$pin"
+        die "'$path' has the files of its pinned commit staged, but is still at commit $head (an interrupted populate, or staged by hand) — finish it with 'git --no-replace-objects -C $quoted checkout --no-overwrite-ignore \"$pin^{commit}\"', which overwrites nothing, then re-run; do not read or edit it until then"
       fi
     fi
     missing_files=$(git --no-replace-objects -C "$path" ls-files --deleted 2>/dev/null) ||
