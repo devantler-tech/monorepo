@@ -22,13 +22,13 @@ Populate a submodule with `.claude/scripts/submodule-init.sh <path>` — never a
 |------------------------|-----------------------------------------------------|----------------------------------------|--------------|
 | KSail (Go CLI)         | `devantler-tech/ksail`                              | `applications/ksail`                   | `AGENTS.md`  |
 | KHoist (data products) | `devantler-tech/khoist`                             | `applications/khoist`                  | `AGENTS.md`  |
-| Platform (GitOps)      | `devantler-tech/platform`                           | `platform`                             | `AGENTS.md`  |
+| Platform (GitOps)      | `devantler-tech/platform`                           | `infrastructure/platform`              | `AGENTS.md`  |
 | AWS tenant             | `devantler-tech/aws`                                | `infrastructure/aws`                   | `AGENTS.md`  |
 | Portfolio aggregator   | `devantler-tech/monorepo`                           | repo root                              | this file    |
 | Shared CI and defaults | `devantler-tech/.github`             | `infrastructure/github/devantler-tech/.github-public` | `AGENTS.md`  |
 | Application template   | `devantler-tech/application-template`               | `templates/platform-tenant-template`   | `AGENTS.md`  |
 | Platform template      | `devantler-tech/platform-template`                  | `templates/platform-template`          | `AGENTS.md`  |
-| Homebrew tap           | `devantler-tech/homebrew-tap`                       | `homebrew-tap`                         | `AGENTS.md`  |
+| Homebrew tap           | `devantler-tech/homebrew-tap`                       | `libraries/homebrew-tap`               | `AGENTS.md`  |
 | Agent plugins          | `devantler-tech/agent-plugins`                      | `libraries/agent-plugins`              | `AGENTS.md`  |
 | UniFi provider         | `devantler-tech/provider-upjet-unifi`               | `libraries/provider-upjet-unifi`       | `AGENTS.md`  |
 | Umami provider         | `devantler-tech/provider-umami`                     | `libraries/provider-umami`             | `AGENTS.md`  |

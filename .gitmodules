@@ -11,11 +11,11 @@
 	url = git@github.com:devantler/devantler.git
 	branch = main
 [submodule "platform"]
-	path = platform
+	path = infrastructure/platform
 	url = git@github.com:devantler-tech/platform.git
 	branch = main
 [submodule "homebrew-tap"]
-	path = homebrew-tap
+	path = libraries/homebrew-tap
 	url = git@github.com:devantler-tech/homebrew-tap.git
 	branch = main
 [submodule "applications/ksail"]

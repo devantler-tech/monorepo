@@ -18,7 +18,7 @@
 #      while reading the cluster through whichever credential happened to be listed first. An
 #      unresolvable kubeconfig is an UNKNOWN the caller must see, not a default to fall back on.
 #
-#   The CI copies under platform/scripts/** are deliberately NOT in scope: they run where the
+#   The CI copies under infrastructure/platform/scripts/** are deliberately NOT in scope: they run where the
 #   KUBE_CONFIG secret supplies exactly `admin@prod`, and that is correct there.
 #
 # USAGE

@@ -22,8 +22,8 @@ READ	applications/world-at-ruin	da5d298635980ecaab83c45aa2d2820d0acfd952	abandon
 READ	applications/world-at-ruin	b1293b618a727fcda09c5e2255ab0dece28e5ed9	superseded: its code is on the default branch and its changelog entry merged with devantler-tech/world-at-ruin#460
 READ	libraries/agent-plugins	b6e1f8bb2aabc1c9c011f318557bf2fbec746c19	on the default branch; only a version number and two checksums differ
 READ	infrastructure/github/devantler-tech/.github-public	35fd47671086583ef429d4c93e3db1b9f2f22619	on the default branch in a revised form; comment and README wording differ
-READ	platform	ad67bbf63b3c67c882c8f2063075515ef593b647	on the default branch in a revised form; the file permission was changed in review
-READ	platform	70892efc0a23cc6434f0a1238bb029b2526a42a5	on the default branch in a revised form; message wording and test counts differ
-READ	platform	a23eba17ed0eeec4e1327934115a2b21180a5f8c	an earlier version of 70892efc, on the default branch in a revised form
-READ	platform	b662afee80ef7e8f1848dea4dce6b0b7ec0d389f	an earlier version of 70892efc, on the default branch in a revised form
-READ	platform	00c74e4a9f1d3a003eb07faa9fdf9dbb34ef3ad8	an earlier version of 70892efc, on the default branch in a revised form
+READ	infrastructure/platform	ad67bbf63b3c67c882c8f2063075515ef593b647	on the default branch in a revised form; the file permission was changed in review
+READ	infrastructure/platform	70892efc0a23cc6434f0a1238bb029b2526a42a5	on the default branch in a revised form; message wording and test counts differ
+READ	infrastructure/platform	a23eba17ed0eeec4e1327934115a2b21180a5f8c	an earlier version of 70892efc, on the default branch in a revised form
+READ	infrastructure/platform	b662afee80ef7e8f1848dea4dce6b0b7ec0d389f	an earlier version of 70892efc, on the default branch in a revised form
+READ	infrastructure/platform	00c74e4a9f1d3a003eb07faa9fdf9dbb34ef3ad8	an earlier version of 70892efc, on the default branch in a revised form
