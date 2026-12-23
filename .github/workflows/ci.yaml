@@ -12,7 +12,8 @@ concurrency:
 permissions: {}
 
 env:
-  AFFECTED_SHARDS: "5"
+  # Two shards belong to the isolated suites below; the rest share the other tests.
+  AFFECTED_SHARDS: "7"
   TELEMETRY_SUITE: .claude/scripts/agent-telemetry.test.sh
   CLEANUP_SUITE: .claude/scripts/worktree-cleanup.test.sh
 
