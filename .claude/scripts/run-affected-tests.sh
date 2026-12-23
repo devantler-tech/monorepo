@@ -17,9 +17,9 @@
 #   --all       select every repository test and Go test module.
 #   --ci-file   read an explicit workflow's legacy path filters and steps.
 #   --shard     take one 1-based partition of the convention selection, in path order
-#   --isolate   reserve one partition for an exact, repository-relative shell test.
-#               Repeat for each dedicated test, in partition order. Shared tests fill
-#               the remaining partitions round-robin, even when a dedicated test is absent.
+#   --isolate   reserve one partition for an exact, repository-relative shell test when it
+#               is selected. Repeat for each dedicated test, in partition order. Shared
+#               tests fill every remaining partition round-robin.
 #   --timeout   override every per-script deadline in seconds. The default is 300 unless a
 #               suite declares "# test-timeout-seconds: N" in its opening comment header
 #               (1–3600 seconds). A script past its deadline receives TERM, then KILL five
@@ -423,12 +423,17 @@ if [ "${shard_total}" -gt 0 ]; then
     ISOLATED_TESTS="${isolated_tests}" awk -F '\t' -v wanted="${shard_index}" -v total="${shard_total}" '
       BEGIN {
         count = split(ENVIRON["ISOLATED_TESTS"], paths, "\n")
-        for (i = 1; i <= count; i++) {
-          if (paths[i] != "") dedicated[paths[i]] = ++reserved
+        for (i = 1; i <= count; i++) if (paths[i] != "") isolate[paths[i]] = 1
+      }
+      { row[NR] = $0; path[NR] = $3; if ($3 in isolate) selected[$3] = 1 }
+      END {
+        for (i = 1; i <= count; i++) if (paths[i] in selected) dedicated[paths[i]] = ++reserved
+        for (i = 1; i <= NR; i++) {
+          if (path[i] in dedicated) slot = dedicated[path[i]]
+          else slot = reserved + 1 + shared++ % (total - reserved)
+          if (slot == wanted) print row[i]
         }
       }
-      $3 in dedicated { if (dedicated[$3] == wanted) print; next }
-      (reserved + 1 + shared++ % (total - reserved)) == wanted { print }
     ')" || die "cannot partition the test selection"
   scripts="$(printf '%s\n' "${runs}" | cut -f 3)" || die "cannot list the shard's tests"
 fi
