@@ -1029,22 +1029,48 @@ require_nothing_staged() {
     die "'$path' has uncommitted changes (staged) that populating it would discard — commit them with 'git -C $quoted --git-dir=. --work-tree=. commit' (on a branch, so they stay reachable), then re-run; $state"
 }
 
-# Ends the name of a file written beside a module directory, which may not exist yet, before a populate changes
-# anything. It is removed once the pinned files are verified.
+# Where this script keeps its own files about the submodule being initialised: `<this>.unfinished` and
+# `<this>.lock`. The submodule's name is hashed, so no other name can lead to the same files.
+#
+# `.unfinished` is written before a populate changes anything, and removed once the pinned files are verified.
 # An unfinished populate and an ordinary checkout can look exactly alike on disk, so only this tells them apart:
 # without it a populated checkout is the user's, whatever commit it is at and whatever files it lacks.
-unfinished_suffix=.submodule-init-unfinished
+state_file=''
 
-# Record that the module directory $2 of submodule $1 is about to be populated.
-start_populate() {
-  { mkdir -p -- "${2%/*}" && : >"$2$unfinished_suffix"; } 2>/dev/null ||
-    unknown "could not write '$2$unfinished_suffix' — nothing was changed"
+# Set `state_file` for submodule $1 and take its lock, so that no other run changes what this one decides on.
+# The lock belongs to the open file, so it ends with this run however that stops.
+lock_submodule() {
+  local path=$1 mdir gitdir key wait=${SUBMODULE_INIT_LOCK_WAIT:-300}
+  state_file=''
+  mdir=$(expected_module_dir "$path")
+  [ -n "$mdir" ] ||
+    unknown "could not tell which module directory '$path' uses (does .gitmodules register it more than once?) — nothing was changed"
+  gitdir=$(git rev-parse --path-format=absolute --git-dir) &&
+    key=$(printf '%s' "${mdir#"$gitdir"/modules/}" | git hash-object --stdin) ||
+    unknown "could not name the lock of '$path' — nothing was changed"
+  state_file="$gitdir/submodule-init/$key"
+  { mkdir -p -- "$gitdir/submodule-init" && : >>"$state_file.lock"; } 2>/dev/null ||
+    unknown "could not write '$state_file.lock' — nothing was changed"
+  exec 9>>"$state_file.lock"
+  if command -v flock >/dev/null 2>&1; then
+    flock -w "$wait" 9
+  elif command -v lockf >/dev/null 2>&1; then
+    lockf -s -t "$wait" 9
+  else
+    unknown "found neither 'flock' nor 'lockf' to lock '$path' with — nothing was changed"
+  fi || unknown "could not lock '$path': another run of this script is probably still working on it — nothing was changed; wait for that run, then re-run"
 }
 
-# Record that submodule $1 with module directory $2 has all of its pinned files.
+# Record that submodule $1 is about to be populated.
+start_populate() {
+  { : >"$state_file.unfinished"; } 2>/dev/null ||
+    unknown "could not write '$state_file.unfinished' for '$1' — nothing was changed"
+}
+
+# Record that submodule $1 has all of its pinned files.
 finish_populate() {
-  rm -f -- "$2$unfinished_suffix" ||
-    unknown "'$1' is populated, but '$2$unfinished_suffix' could not be removed (the message is above) — remove it, then re-run"
+  rm -f -- "$state_file.unfinished" ||
+    unknown "'$1' is populated, but '$state_file.unfinished' could not be removed (the message is above) — remove it, then re-run"
 }
 
 # Whether the folder with only its `.git` link to git directory $1 was never checked out: there is no index, or
@@ -1052,7 +1078,7 @@ finish_populate() {
 # at the wrong commit.
 never_checked_out() {
   [ -e "$1/index" ] || return 0
-  [ -e "$1$unfinished_suffix" ] && module_git "$1" diff-index --cached --quiet HEAD -- 2>/dev/null
+  [ -e "$state_file.unfinished" ] && module_git "$1" diff-index --cached --quiet HEAD -- 2>/dev/null
 }
 
 # Refuse while the detached HEAD of git directory $2 has commits that nothing else names, not even pinned
@@ -1133,7 +1159,7 @@ relocate_module() {
   [ -n "$mdir" ] ||
     unknown "could not tell which module directory '$path' uses (does .gitmodules register it more than once?) — nothing was changed"
   if [ ! -f "$mdir/HEAD" ]; then
-    start_populate "$path" "$mdir"
+    start_populate "$path"
     return 0
   fi
   linked_worktrees_readable "$mdir" ||
@@ -1189,7 +1215,7 @@ relocate_module() {
   [ "$old_checkout" -eq 0 ] ||
     warn "$path — moving from '$recorded'. That folder keeps its files, but git commands in it will act on '$path' from now on"
 
-  start_populate "$path" "$mdir"
+  start_populate "$path"
   { pin_linked_worktrees "$mdir" &&
     git config -f "$mdir/config" extensions.worktreeConfig true &&
     git config -f "$mdir/config.worktree" core.worktree "$super_root/$path"; } ||
@@ -1219,6 +1245,11 @@ init_repair_probe() {
   case "/$path/" in
   */../* | //*) die "'$path' is registered with an absolute path or a '..' component — refusing to repair or populate it" ;;
   esac
+
+  # Before anything is looked at: a decision made earlier could be about what another run has since replaced.
+  # Git processes that stay in the background would keep the lock, so start none.
+  export GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }'core.fsmonitor=false' 'gc.auto=0' 'maintenance.auto=false'"
+  lock_submodule "$path"
 
   # A directory that cannot be listed is neither "populated" nor "empty": refuse it rather than
   # repair or clone into what could not be seen.
@@ -1259,7 +1290,9 @@ init_repair_probe() {
       die "'$path' has files but no index (an interrupted populate?), so what is missing cannot be told — check out its pinned commit with 'git --no-replace-objects -C $quoted checkout --no-overwrite-ignore \"$(git rev-parse --verify --quiet ":0:$path")^{commit}\"', which overwrites nothing: if it names files that are in the way, move them out of '$path' first and run it again; do not read or edit it until then"
     # An earlier run did not finish. Git writes files, then the index, then HEAD, so it is done only at the
     # pinned commit with every file in place.
-    [ ! -e "${index_file%/index}$unfinished_suffix" ] || unfinished=1
+    if [ -e "$state_file.unfinished" ] && same_dir "${index_file%/index}" "$(expected_module_dir "$path")"; then
+      unfinished=1
+    fi
     if [ "$unfinished" -eq 1 ]; then
       [ -n "$pin" ] || unknown "could not read the commit '$path' is pinned at — do not read or edit it"
       head=$(git -C "$path" rev-parse --verify --quiet HEAD 2>/dev/null) ||
@@ -1280,7 +1313,7 @@ init_repair_probe() {
       [ -z "$changes" ] ||
         die "'$path' was not completely populated by an earlier run: some files differ from its pinned commit — list them with 'git -C $quoted status', move any you need out of '$path', restore each with 'git --no-replace-objects -C $quoted checkout HEAD -- <file>', then re-run; do not read or edit it until then"
       require_no_hidden_files "$path"
-      finish_populate "$path" "${index_file%/index}"
+      finish_populate "$path"
     fi
   else
     # Fresh (empty) submodule: populate it at its pinned commit, then relocate the `core.worktree`
@@ -1328,7 +1361,7 @@ init_repair_probe() {
         unknown "git stopped partway through moving '$path' here (its message is above) — do not read or edit it; re-run 'submodule-init.sh $quoted' to finish; if files are already there, it says how to recover them first"
       fi
       # Git got no repository, so there is nothing a later run would have to finish.
-      [ -f "$(expected_module_dir "$path")/HEAD" ] || finish_populate "$path" "$(expected_module_dir "$path")"
+      [ -f "$(expected_module_dir "$path")/HEAD" ] || finish_populate "$path"
       unknown "git could not populate '$path' (its message is above), so nothing was checked out or repaired — do not read or edit it; inspect this worktree's module directory before retrying"
     fi
     # It can exit 0 having populated NOTHING — observed 2026-07-26 running from a linked superproject
@@ -1357,11 +1390,12 @@ init_repair_probe() {
     [ -z "$fresh_status" ] ||
       die "'$path' is INCOMPLETE after 'git submodule update --init': its tracked files do not match the pinned commit — do not read or edit it"
     require_no_hidden_files "$path"
-    finish_populate "$path" "$(expected_module_dir "$path")"
+    finish_populate "$path"
   fi
   require_check "repair did not restore isolation for '$path' — do not edit it" \
     "could not verify that '$path' is isolated after repair — do not edit it" \
     probe "$path"
+  exec 9>&-
 }
 
 # Move an already-populated submodule checkout to the gitlink recorded at the superproject's HEAD.

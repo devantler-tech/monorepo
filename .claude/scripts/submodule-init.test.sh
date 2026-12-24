@@ -2265,7 +2265,7 @@ EOF
 c102_unknown="sub — UNKNOWN: could not read which repository .gitmodules registers for it"
 c102_case "--check: the counting shim alone changes nothing (control)" 0 "sub — isolated" 99 "$c100_lost" --check
 # --check: the startup check (1st), the list (2nd), the probe's registration read (3rd), then the origin
-# check (4th). Repair and --advance reach the origin check at the 3rd read.
+# check (4th). --advance reaches the origin check at the 3rd read; repair reads the name to lock first.
 c102_case "--check: an origin read that returns nothing, silently" 2 \
   "$c102_unknown (git config exited 0 with 0 path(s)" 4 "$c100_lost" --check
 c102_case "--check: an origin read git fails reports git's error" 2 "fatal: injected .gitmodules read failure" 4 "$c100_fatal" --check
@@ -2273,7 +2273,8 @@ c102_case "--check: an origin read git fails names its status" 2 "$c102_unknown 
 c102_case "--check: an origin read that matches nothing" 2 "$c102_unknown (git config exited 1 with 0 path(s)" 4 "$c100_nomatch" --check
 c102_case "--check: an origin read cut before git's exit status" 2 \
   "$c102_unknown (the read ended before git's exit status arrived" 4 "$c100_cut" --check
-c102_case "init: repair's origin read that returns nothing" 2 "$c102_unknown" 3 "$c100_lost" sub
+c102_case "init: the read for the lock that returns nothing" 2 "could not tell which module directory 'sub' uses" 3 "$c100_lost" sub
+c102_case "init: repair's origin read that returns nothing" 2 "$c102_unknown" 4 "$c100_lost" sub
 c102_case "--advance: the origin read that returns nothing" 2 "$c102_unknown" 3 "$c100_lost" --advance sub
 
 # 103. A submodule that MOVED (same name, new path) reuses its module directory, whose config.worktree still
@@ -2281,6 +2282,11 @@ c102_case "--advance: the origin read that returns nothing" 2 "$c102_unknown" 3 
 # (monorepo#5575). The new path must be populated, the old folder left alone, and a linked worktree must
 # resolve to itself at every point, including while git populates: the shim records that from inside
 # `git submodule update`, straight after git has written its shared core.worktree.
+c103_mark="submodule-init/$(printf sub | git hash-object --stdin).unfinished"
+mark_unfinished() {
+  mkdir -p "$1/.git/submodule-init"
+  : >"$1/.git/$c103_mark"
+}
 mk_moved() {
   local to=${2:-moved/sub}
   mk_super "$1"
@@ -2316,7 +2322,7 @@ out="$(cd "$c103/super" && PATH="$c103/shim:$PATH" "$helper" moved/sub 2>&1)" &&
 report "moved: the new path is populated and isolated" \
   "$([[ $rc -eq 0 && -f "$c103/super/moved/sub/file.txt" && "$out" == *"moved/sub — isolated"* ]] && echo yes || echo no)" "rc=$rc $out"
 report "moved: a finished move leaves no unfinished marker" \
-  "$([[ ! -e "$c103/super/.git/modules/sub.submodule-init-unfinished" ]] && echo yes || echo no)"
+  "$([[ ! -e "$c103/super/.git/$c103_mark" ]] && echo yes || echo no)"
 report "moved: the new path resolves to itself" \
   "$([[ "$(git -C "$c103/super/moved/sub" rev-parse --show-toplevel)" == "$(abspath "$c103/super/moved/sub")" ]] && echo yes || echo no)"
 report "moved: the old folder keeps its files" \
@@ -2744,7 +2750,7 @@ git -C "$c103t/super/moved/sub" checkout -q --detach
 git -C "$c103t/super/moved/sub" commit -q -a -m mine
 c103t_mine="$(git -C "$c103t/super/moved/sub" rev-parse HEAD)"
 git -C "$c103t/super/moved/sub" checkout -q "$c103t_pin" -- file.txt
-: >"$c103t/super/.git/modules/sub.submodule-init-unfinished"
+mark_unfinished "$c103t/super"
 out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 c103t_fix="$(advised "$out" "keep them with" ", then re-run")"
 report "moved: commits on no branch are kept before the pinned commit is advised" \
@@ -2819,7 +2825,7 @@ pin_newer "$c103t"
 git config -f "$c103t/super/.git/modules/sub/config.worktree" core.worktree "$(abspath "$c103t/super")/moved/sub"
 mkdir -p "$c103t/super/moved/sub"
 echo "gitdir: $(abspath "$c103t/super")/.git/modules/sub" >"$c103t/super/moved/sub/.git"
-: >"$c103t/super/.git/modules/sub.submodule-init-unfinished"
+mark_unfinished "$c103t/super"
 c103t_pin="$(git -C "$c103t/super" rev-parse :moved/sub)"
 c103t_old="$(git -C "$c103t/super/moved/sub" rev-parse HEAD)"
 out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
@@ -2846,7 +2852,7 @@ echo "gitdir: $(abspath "$c103t/super")/.git/modules/sub" >"$c103t/super/moved/s
 out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "a checkout of a commit without files stays on its branch" \
   "$([[ $rc -eq 0 && "$(git -C "$c103t/super/moved/sub" branch --show-current)" == bare ]] && echo yes || echo no)" "rc=$rc $out"
-: >"$c103t/super/.git/modules/sub.submodule-init-unfinished"
+mark_unfinished "$c103t/super"
 out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: a stopped run whose old commit has no files is populated at the pinned commit" \
   "$([[ $rc -eq 0 && -f "$c103t/super/moved/sub/file.txt" &&
@@ -2859,7 +2865,7 @@ echo "added by the pin" >"$c103t/remote-sub/added.txt"
 git -C "$c103t/remote-sub" add added.txt
 pin_newer "$c103t"
 git -C "$c103t/super/sub" fetch -q origin
-: >"$c103t/super/.git/modules/sub.submodule-init-unfinished"
+mark_unfinished "$c103t/super"
 git config -f "$c103t/super/.git/modules/sub/config.worktree" core.worktree "$(abspath "$c103t/super")/moved/sub"
 mkdir -p "$c103t/super/moved/sub"
 echo "gitdir: $(abspath "$c103t/super")/.git/modules/sub" >"$c103t/super/moved/sub/.git"
@@ -2875,20 +2881,20 @@ report "moved: the checkout advised for a partial one succeeds by itself" \
 out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: the advised checkout and a re-run complete that one too" \
   "$([[ $rc -eq 0 && -f "$c103t/super/moved/sub/added.txt" && "$(cat "$c103t/super/moved/sub/file.txt")" == newer &&
-  ! -e "$c103t/super/.git/modules/sub.submodule-init-unfinished" ]] && echo yes || echo no)" "rc=$rc $c103t_fix: $c103t_fixed $out"
+  ! -e "$c103t/super/.git/$c103_mark" ]] && echo yes || echo no)" "rc=$rc $c103t_fix: $c103t_fixed $out"
 
 # A file that the index hides is missing without `status` or a list of deleted files showing it.
-: >"$c103t/super/.git/modules/sub.submodule-init-unfinished"
+mark_unfinished "$c103t/super"
 git -C "$c103t/super/moved/sub" update-index --skip-worktree added.txt
 rm -f "$c103t/super/moved/sub/added.txt"
 out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: a file hidden by skip-worktree keeps an unfinished run refused (exit 1)" \
-  "$([[ $rc -eq 1 && "$out" == *"hidden by skip-worktree"* && -e "$c103t/super/.git/modules/sub.submodule-init-unfinished" ]] && echo yes || echo no)" "rc=$rc $out"
+  "$([[ $rc -eq 1 && "$out" == *"hidden by skip-worktree"* && -e "$c103t/super/.git/$c103_mark" ]] && echo yes || echo no)" "rc=$rc $out"
 git -C "$c103t/super/moved/sub" update-index --no-skip-worktree added.txt
 git -C "$c103t/super/moved/sub" checkout -q -- added.txt
 
 # At the pinned commit with a file that differs, an unfinished run is still not done.
-: >"$c103t/super/.git/modules/sub.submodule-init-unfinished"
+mark_unfinished "$c103t/super"
 echo partial >"$c103t/super/moved/sub/file.txt"
 out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: a partly written file at the pinned commit is refused (exit 1) and kept" \
@@ -2897,7 +2903,7 @@ report "moved: a partly written file at the pinned commit is refused (exit 1) an
 # A marker that cannot be written stops the move before anything changes.
 c103t="$tmp/c103t12"
 mk_moved "$c103t"
-mkdir "$c103t/super/.git/modules/sub.submodule-init-unfinished"
+mkdir -p "$c103t/super/.git/$c103_mark"
 cp "$c103t/super/.git/modules/sub/config.worktree" "$c103t/before"
 out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: an unfinished marker that cannot be written exits UNKNOWN (2), nothing changed" \
@@ -2911,7 +2917,7 @@ c103t_mdir="$(abspath "$c103t/super")/.git/modules/sub"
 git config -f "$c103t_mdir/config.worktree" core.worktree "$(abspath "$c103t/super")/moved/sub"
 mkdir -p "$c103t/super/moved/sub" "$c103t/shim"
 echo "gitdir: $c103t_mdir" >"$c103t/super/moved/sub/.git"
-: >"$c103t_mdir.submodule-init-unfinished"
+mark_unfinished "$c103t/super"
 sed "s|c103t5|c103t8|g" "$tmp/c103t5/shim/git" >"$c103t/shim/git"
 chmod +x "$c103t/shim/git"
 out="$(cd "$c103t/super" && PATH="$c103t/shim:$PATH" "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
@@ -2930,7 +2936,7 @@ git -C "$c103t/super/moved/sub" fetch -q origin
 out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "a checkout at another commit with the same files is left there" \
   "$([[ $rc -eq 0 && "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$c103t_old" ]] && echo yes || echo no)" "rc=$rc $out"
-: >"$c103t/super/.git/modules/sub.submodule-init-unfinished"
+mark_unfinished "$c103t/super"
 out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: a stopped run at another commit with the same files is refused (exit 1)" \
   "$([[ $rc -eq 1 && "$out" == *"still at commit"* ]] && echo yes || echo no)" "rc=$rc $out"
@@ -2963,7 +2969,57 @@ git clone -q "$c103t/super" "$c103t/fresh"
 mv "$c103t/remote-sub" "$c103t/gone"
 out="$(cd "$c103t/fresh" && "$helper" sub 2>&1)" && rc=0 || rc=$?
 report "a first clone that cannot start leaves no unfinished marker" \
-  "$([[ $rc -eq 2 && ! -e "$c103t/fresh/.git/modules/sub.submodule-init-unfinished" ]] && echo yes || echo no)" "rc=$rc $out"
+  "$([[ $rc -eq 2 && ! -e "$c103t/fresh/.git/$c103_mark" ]] && echo yes || echo no)" "rc=$rc $out"
+
+# Two re-runs that find the same unfinished folder must not both act on it: the second would remove the link
+# that the first has just finished with. The first is held right before git populates.
+c103t="$tmp/c103t16"
+mk_moved "$c103t"
+git config -f "$c103t/super/.git/modules/sub/config.worktree" core.worktree "$(abspath "$c103t/super")/moved/sub"
+mkdir -p "$c103t/super/moved/sub" "$c103t/shim"
+echo "gitdir: $(abspath "$c103t/super")/.git/modules/sub" >"$c103t/super/moved/sub/.git"
+mark_unfinished "$c103t/super"
+cat >"$c103t/shim/git" <<SHIM
+#!/usr/bin/env bash
+if [ "\${1:-} \${2:-}" = "submodule update" ]; then
+  : >"$c103t/held"
+  for _ in \$(seq 1 300); do
+    [ ! -e "$c103t/go" ] || break
+    sleep 0.1
+  done
+fi
+exec "$c103_git" "\$@"
+SHIM
+chmod +x "$c103t/shim/git"
+(cd "$c103t/super" && PATH="$c103t/shim:$PATH" "$helper" moved/sub) >"$c103t/first" 2>&1 &
+c103t_pid=$!
+for _ in $(seq 1 200); do
+  [ ! -e "$c103t/held" ] || break
+  sleep 0.1
+done
+out="$(cd "$c103t/super" && SUBMODULE_INIT_LOCK_WAIT=1 "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a second run exits UNKNOWN (2) while the first is still working" \
+  "$([[ -e "$c103t/held" && $rc -eq 2 && "$out" == *"another run"* && ! -e "$c103t/super/moved/sub/file.txt" ]] && echo yes || echo no)" "rc=$rc $out"
+(cd "$c103t/super" && "$helper" moved/sub) >"$c103t/second" 2>&1 &
+c103t_pid2=$!
+: >"$c103t/go"
+wait "$c103t_pid" && rc=0 || rc=$?
+wait "$c103t_pid2" && rc2=0 || rc2=$?
+report "moved: a second run that waits for the first leaves the finished checkout alone" \
+  "$([[ $rc -eq 0 && $rc2 -eq 0 && -f "$c103t/super/moved/sub/file.txt" && -f "$c103t/super/moved/sub/.git" &&
+    "$(cat "$c103t/second")" != *"checked out"* ]] && echo yes || echo no)" "rc=$rc rc2=$rc2 $(cat "$c103t/first" "$c103t/second")"
+
+# Git also accepts a submodule name that ends like one of this script's own files.
+c103t="$tmp/c103t17"
+mk_moved "$c103t"
+(
+  cd "$c103t/super"
+  git submodule add -q --name sub.submodule-init-unfinished ../remote-sub other
+  git submodule add -q --name sub.unfinished ../remote-sub another
+)
+out="$(cd "$c103t/super" && "$helper" moved/sub other another 2>&1)" && rc=0 || rc=$?
+report "moved: other submodule names cannot stand in for the unfinished marker" \
+  "$([[ $rc -eq 0 && -f "$c103t/super/moved/sub/file.txt" && ! -e "$c103t/super/.git/$c103_mark" ]] && echo yes || echo no)" "rc=$rc $out"
 
 # With relative worktree records, a linked worktree is found, pinned and checked at its own path.
 c103t="$tmp/c103t15"
