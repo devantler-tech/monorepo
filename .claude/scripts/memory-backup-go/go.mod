@@ -4,7 +4,7 @@ go 1.26.12
 
 require golang.org/x/sys v0.44.0
 
-require github.com/yuin/goldmark v1.8.7
+require github.com/yuin/goldmark v1.8.8
 
 // test-inputs: .claude/scripts/go-helper-build.sh .claude/scripts/memory-archive.sh
 // test-inputs: .claude/scripts/memory-archive.test.sh .claude/scripts/memory-backup.sh
