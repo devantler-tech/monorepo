@@ -1110,6 +1110,17 @@ start_populate() {
     unknown "could not keep commit $commit of '$1' (git's message is above), so it was not populated — fix that and re-run"
 }
 
+# Refuse unless submodule $1 is at its pinned commit. Git takes a branch that is named exactly like that commit
+# for it, and the pin is read again because it can have changed since the earlier checks.
+require_at_pin() {
+  local pin head
+  pin=$(git rev-parse --verify --quiet ":0:$1") &&
+    head=$(git -C "$1" rev-parse --verify --quiet HEAD 2>/dev/null) ||
+    unknown "could not compare '$1' with its pinned commit — do not read or edit it"
+  [ "$pin" = "$head" ] ||
+    die "'$1' was populated at commit $head, not at its pinned commit $pin (a newer pin, or a branch with that name?) — do not read or edit it; re-run, which says how to finish it"
+}
+
 # Record that submodule $1 has all of its pinned files. Refuse while a commit that populating left is on no
 # branch: git reads the pin itself, so it can differ from the one that was checked before.
 finish_populate() {
@@ -1377,7 +1388,9 @@ init_repair_probe() {
       unfinished=1
     fi
     # The pin can be newer than the one an earlier run fetched, and the advice below checks it out.
-    { [ "$unfinished" -eq 0 ] && [ -e "$index_file" ]; } || [ -z "$pin" ] || fetch_commit "${index_file%/index}" "$pin" ||
+    { [ "$unfinished" -eq 0 ] && [ -e "$index_file" ]; } || [ -n "$pin" ] ||
+      unknown "could not read the commit '$path' is pinned at (an unresolved merge?), so how to finish it cannot be told — do not read or edit it; fix that and re-run"
+    { [ "$unfinished" -eq 0 ] && [ -e "$index_file" ]; } || fetch_commit "${index_file%/index}" "$pin" ||
       unknown "could not fetch commit $pin that '$path' is pinned at (git's message is above) — fix that and re-run; do not read or edit it until then"
     [ -e "$index_file" ] || require_named_commits "$path" "${index_file%/index}" "$pin"
     [ -e "$index_file" ] ||
@@ -1385,7 +1398,6 @@ init_repair_probe() {
     # An earlier run did not finish. Git writes files, then the index, then HEAD, so it is done only at the
     # pinned commit with every file in place.
     if [ "$unfinished" -eq 1 ]; then
-      [ -n "$pin" ] || unknown "could not read the commit '$path' is pinned at — do not read or edit it"
       head=$(git -C "$path" rev-parse --verify --quiet HEAD 2>/dev/null) ||
         unknown "could not read the commit '$path' is at — do not read or edit it"
       if [ "$pin" != "$head" ]; then
@@ -1404,6 +1416,7 @@ init_repair_probe() {
       [ -z "$changes" ] ||
         die "'$path' was not completely populated by an earlier run: some files differ from its pinned commit — list them with 'git -C $quoted status', move any you need out of '$path', restore each with 'git --no-replace-objects -C $quoted checkout HEAD -- <file>', then re-run; do not read or edit it until then"
       require_no_hidden_files "$path"
+      require_at_pin "$path"
       finish_populate "$path"
     fi
   else
@@ -1485,14 +1498,7 @@ init_repair_probe() {
     [ -z "$fresh_status" ] ||
       die "'$path' is INCOMPLETE after 'git submodule update --init': its tracked files do not match the pinned commit — do not read or edit it"
     require_no_hidden_files "$path"
-    # Git takes a branch that is named exactly like the pinned commit for that commit. Read the pin again: it
-    # can have changed since the checks above.
-    local fresh_pin fresh_head
-    fresh_pin=$(git rev-parse --verify --quiet ":0:$path") &&
-      fresh_head=$(git -C "$path" rev-parse --verify --quiet HEAD 2>/dev/null) ||
-      unknown "could not compare freshly populated '$path' with its pinned commit — do not read or edit it"
-    [ "$fresh_pin" = "$fresh_head" ] ||
-      die "'$path' was populated at commit $fresh_head, not at its pinned commit $fresh_pin (a branch with that name?) — do not read or edit it; re-run, which says how to finish it"
+    require_at_pin "$path"
     finish_populate "$path"
   fi
   require_check "repair did not restore isolation for '$path' — do not edit it" \
