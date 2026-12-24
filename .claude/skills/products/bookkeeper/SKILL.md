@@ -1,18 +1,23 @@
 ---
 name: maintain-bookkeeper
-description: Product card for devantler-tech/bookkeeper, the small Go program that sends the suite's supplier invoices from a mailbox to Numina. Use when the Agentic Engineer selects bookkeeper.
+description: Product card for devantler-tech/bookkeeper, the small Go program that sends the suite's supplier invoices from a mailbox to Numina and drafts the entries for its Stripe payments. Use when the Agentic Engineer selects bookkeeper.
 ---
 
 # Maintain: Bookkeeper
 
-- **Serves:** the business's bookkeeping · **Outcome:** supplier invoices reach the Numina books without anyone forwarding them by hand ([README](https://github.com/devantler-tech/bookkeeper#readme))
-- **Constraints:** fixed rules only, no AI; the standard library only; it may read mail and set one of two keywords, and upload to Numina's inbox, and nothing more
-- **Non-goals:** booking, reconciliation and VAT, which stay in Numina
+- **Serves:** the business's bookkeeping · **Outcome:** supplier invoices and Stripe payments reach the Numina books without anyone entering them by hand ([README](https://github.com/devantler-tech/bookkeeper#readme))
+- **Constraints:** fixed rules only, no AI; the standard library only; it may read mail and set one of two keywords, upload to Numina's inbox, read Stripe and write draft journal entries, and nothing more
+- **Non-goals:** booking, which stays in Numina; guessing the VAT of a sale, which comes from its Stripe invoice
 - **Responsibility:** this integration makes sure every business payment ends up correctly registered in Numina. It delivers what Numina needs, and the booking itself stays in Numina. Agents report its faults and gaps ([spend guide](../../../guides/spend-and-inference.md#business-purchases-reach-the-books))
 - **Evidence:** UNKNOWN
 
-`devantler-tech/bookkeeper` is one Go command, `collect-vouchers`, packaged with a Helm chart that
-runs it as a daily CronJob on the platform. It was created from the Go template on 2026-11-13.
+`devantler-tech/bookkeeper` is one Go program with two commands, packaged with a Helm chart that runs
+each as a daily CronJob: `collect-vouchers`, and `sync-stripe`, which is off by default. What is left
+before `sync-stripe` runs for real is on devantler-tech/bookkeeper#25. It was created from the Go
+template on 2026-11-13.
+
+**After a release, check that the `Publish image and chart` run succeeded.** The GitHub release appears
+even when it fails, and then nobody can install that version.
 
 ## Working on it
 
