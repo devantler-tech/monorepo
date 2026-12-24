@@ -2918,7 +2918,7 @@ git config -f "$c103t_mdir/config.worktree" core.worktree "$(abspath "$c103t/sup
 mkdir -p "$c103t/super/moved/sub" "$c103t/shim"
 echo "gitdir: $c103t_mdir" >"$c103t/super/moved/sub/.git"
 mark_unfinished "$c103t/super"
-sed "s|c103t5|c103t8|g" "$tmp/c103t5/shim/git" >"$c103t/shim/git"
+sed "s|/c103t5/|/c103t8/|g" "$tmp/c103t5/shim/git" >"$c103t/shim/git"
 chmod +x "$c103t/shim/git"
 out="$(cd "$c103t/super" && PATH="$c103t/shim:$PATH" "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: a refusal right before populating keeps the folder's link" \
@@ -2981,10 +2981,11 @@ echo "gitdir: $(abspath "$c103t/super")/.git/modules/sub" >"$c103t/super/moved/s
 mark_unfinished "$c103t/super"
 cat >"$c103t/shim/git" <<SHIM
 #!/usr/bin/env bash
+root=\${0%/shim/git}
 if [ "\${1:-} \${2:-}" = "submodule update" ]; then
-  : >"$c103t/held"
+  : >"\$root/held"
   for _ in \$(seq 1 300); do
-    [ ! -e "$c103t/go" ] || break
+    [ ! -e "\$root/go" ] || break
     sleep 0.1
   done
 fi
@@ -3013,8 +3014,7 @@ report "moved: a second run that waits for the first leaves the finished checkou
 c103t="$tmp/c103t20"
 mk_moved "$c103t"
 mkdir -p "$c103t/shim"
-sed "s|$tmp/c103t16/|$c103t/|g" "$tmp/c103t16/shim/git" >"$c103t/shim/git"
-chmod +x "$c103t/shim/git"
+cp "$tmp/c103t16/shim/git" "$c103t/shim/git"
 (cd "$c103t/super" && PATH="$c103t/shim:$PATH" exec "$helper" moved/sub) >"$c103t/first" 2>&1 &
 c103t_pid=$!
 for _ in $(seq 1 200); do
@@ -3039,6 +3039,35 @@ git config -f "$c103t/super/.git/modules/sub/config" remote.origin.fetch "+refs/
 out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: a configured branch that is gone does not stop the pinned commit from being fetched" \
   "$([[ $rc -eq 0 && "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$(git -C "$c103t/super" rev-parse :moved/sub)" ]] && echo yes || echo no)" "rc=$rc $out"
+
+# The pin can change after the checks. Commits that only the old pin named must not be lost quietly, and the
+# printed command must keep them even when a branch is named like that commit.
+c103t="$tmp/c103t22"
+mk_moved "$c103t"
+c103t_old="$(git -C "$c103t/super" rev-parse :moved/sub)"
+git -C "$c103t/super/sub" checkout -q --detach
+echo detached >"$c103t/super/sub/file.txt"
+git -C "$c103t/super/sub" commit -q -a -m detached
+c103t_kept="$(git -C "$c103t/super/sub" rev-parse HEAD)"
+git -C "$c103t/super/sub" update-ref "refs/heads/$c103t_kept" "$c103t_old"
+git -C "$c103t/super" update-index --cacheinfo "160000,$c103t_kept,moved/sub"
+mkdir -p "$c103t/shim"
+cat >"$c103t/shim/git" <<SHIM
+#!/usr/bin/env bash
+if [ "\${1:-} \${2:-}" = "submodule update" ]; then
+  "$c103_git" update-index --cacheinfo "160000,$c103t_old,moved/sub"
+fi
+exec "$c103_git" "\$@"
+SHIM
+chmod +x "$c103t/shim/git"
+out="$(cd "$c103t/super" && PATH="$c103t/shim:$PATH" "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a pin that changes during the move is refused (exit 1) when it leaves commits on no branch" \
+  "$([[ $rc -eq 1 && "$out" == *"1 commit(s) on no branch"* ]] && echo yes || echo no)" "rc=$rc $out"
+c103t_fix="$(advised "$out" "keep them with" ", then re-run")"
+c103t_fixed="$(cd "$c103t/super" && bash -c "${c103t_fix:-false}" 2>&1)" || true
+out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: the printed command keeps exactly that commit, and a re-run finishes" \
+  "$([[ $rc -eq 0 && "$(git -C "$c103t/super/moved/sub" rev-parse "refs/heads/kept-${c103t_kept:0:12}" 2>/dev/null)" == "$c103t_kept" ]] && echo yes || echo no)" "rc=$rc $c103t_fix: $c103t_fixed $out"
 
 # A lock tool that cannot do this, like the `lockf` of older macOS versions, is not another run.
 c103t="$tmp/c103t19"

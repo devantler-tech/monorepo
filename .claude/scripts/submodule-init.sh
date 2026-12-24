@@ -1097,18 +1097,25 @@ never_checked_out() {
   [ -e "$state_file.unfinished" ] && module_git "$1" diff-index --cached --quiet HEAD -- 2>/dev/null
 }
 
+# The commit that git directory $1 is at, or nothing when that is on a branch or there is none yet.
+detached_commit() {
+  module_git "$1" symbolic-ref --quiet HEAD >/dev/null 2>&1 ||
+    module_git "$1" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null || true
+}
+
 # Refuse while the detached HEAD of git directory $2 has commits that nothing else names, not even pinned
-# commit $3: checking out the pin for submodule $1 would leave them to be collected.
+# commit $3: checking out the pin for submodule $1 would leave them to be collected. With $4, check that
+# commit instead of HEAD.
 require_named_commits() {
-  local path=$1 mdir=$2 pin=$3 head count quoted known=('--glob=refs/*')
-  head=$(module_git "$mdir" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null) || return 0
-  ! module_git "$mdir" symbolic-ref --quiet HEAD >/dev/null 2>&1 || return 0
+  local path=$1 mdir=$2 pin=$3 head=${4:-} count quoted known=('--glob=refs/*')
+  [ -n "$head" ] || head=$(detached_commit "$mdir")
+  [ -n "$head" ] || return 0
   [ -z "$pin" ] || ! module_git "$mdir" cat-file -e "$pin^{commit}" 2>/dev/null || known+=("$pin^{commit}")
   count=$(module_git "$mdir" rev-list --count "$head" --not "${known[@]}" 2>/dev/null) ||
     unknown "could not tell whether '$path' has commits on no branch — do not read or edit it"
   printf -v quoted '%q' "$mdir"
   [ "$count" -eq 0 ] ||
-    die "'$path' has $count commit(s) on no branch, which checking out its pinned commit would leave unreachable — keep them with 'git -C $quoted --git-dir=. --work-tree=. branch kept-${head:0:12} $head', then re-run"
+    die "'$path' has $count commit(s) on no branch, which checking out its pinned commit would leave unreachable — keep them with 'git -C $quoted --git-dir=. --work-tree=. branch kept-${head:0:12} \"$head^{commit}\"', then re-run"
 }
 
 # Set `recorded_tree` to the main checkout path recorded for module directory $1, or to '' when there is none.
@@ -1167,11 +1174,14 @@ expected_module_dir() {
 # checkout: without the link they would walk up and act on the superproject instead.
 #
 # There is no undo. Everything likely to fail, fetching the pinned commit included, happens before the first
-# write; a failure after it leaves the new path recorded, which a re-run completes. Sets `relocated`.
+# write; a failure after it leaves the new path recorded, which a re-run completes. Sets `relocated`, and
+# `left_commit` to the detached commit that populating leaves.
 relocated=0
+left_commit=''
 relocate_module() {
   local path=$1 mdir recorded recorded_gitdir='' changes pin moved=0 old_checkout=0 quoted
   relocated=0
+  left_commit=''
   mdir=$(expected_module_dir "$path")
   [ -n "$mdir" ] ||
     unknown "could not tell which module directory '$path' uses (does .gitmodules register it more than once?) — nothing was changed"
@@ -1229,6 +1239,7 @@ relocate_module() {
     relocated=1
   fi
   require_named_commits "$path" "$mdir" "$pin"
+  left_commit=$(detached_commit "$mdir")
   [ "$old_checkout" -eq 0 ] ||
     warn "$path — moving from '$recorded'. That folder keeps its files, but git commands in it will act on '$path' from now on"
 
@@ -1410,6 +1421,9 @@ init_repair_probe() {
     [ -z "$fresh_status" ] ||
       die "'$path' is INCOMPLETE after 'git submodule update --init': its tracked files do not match the pinned commit — do not read or edit it"
     require_no_hidden_files "$path"
+    # Git read the pin itself. If that changed since the check before populating, the check was about another one.
+    [ -z "$left_commit" ] || require_named_commits "$path" "$(expected_module_dir "$path")" \
+      "$(git -C "$path" rev-parse --verify --quiet HEAD 2>/dev/null)" "$left_commit"
     finish_populate "$path"
   fi
   require_check "repair did not restore isolation for '$path' — do not edit it" \
