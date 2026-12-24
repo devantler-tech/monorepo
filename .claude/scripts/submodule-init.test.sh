@@ -3003,6 +3003,9 @@ done
 out="$(cd "$c103t/super" && SUBMODULE_INIT_LOCK_WAIT=1 "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: a second run exits UNKNOWN (2) while the first is still working" \
   "$([[ -e "$c103t/held" && $rc -eq 2 && "$out" == *"another run"* && ! -e "$c103t/super/moved/sub/file.txt" ]] && echo yes || echo no)" "rc=$rc $out"
+out="$(cd "$c103t/super" && SUBMODULE_INIT_LOCK_WAIT=1 "$helper" --advance moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: --advance exits UNKNOWN (2) too while another run is still working" \
+  "$([[ -e "$c103t/held" && $rc -eq 2 && "$out" == *"another run"* ]] && echo yes || echo no)" "rc=$rc $out"
 (cd "$c103t/super" && "$helper" moved/sub) >"$c103t/second" 2>&1 &
 c103t_pid2=$!
 : >"$c103t/go"
@@ -3099,15 +3102,44 @@ report "moved: the next run still refuses to leave the commits that the failed o
   "$([[ $rc -eq 1 && "$out" == *"branch kept-${c103t_kept:0:12} "* ]] && echo yes || echo no)" "rc=$rc $out"
 
 # A module directory that cannot be searched is not a new clone: the recorded commits must stay recorded.
-c103t="$tmp/c103t24"
-mk_moved "$c103t"
-mark_unfinished "$c103t/super"
-echo 1111111111111111111111111111111111111111 >"$c103t/super/.git/$c103_mark"
-chmod 0600 "$c103t/super/.git/modules/sub"
-out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
-chmod 0700 "$c103t/super/.git/modules/sub"
-report "moved: an unsearchable module directory exits UNKNOWN (2) and keeps the recorded commits" \
-  "$([[ $rc -eq 2 && "$out" == *"could not look inside the module directory"* && "$(cat "$c103t/super/.git/$c103_mark")" == 1111111111111111111111111111111111111111 ]] && echo yes || echo no)" "rc=$rc $out"
+# Root can search anything, so this proves nothing there.
+if [ "$(id -u)" -ne 0 ]; then
+  c103t="$tmp/c103t24"
+  mk_moved "$c103t"
+  mark_unfinished "$c103t/super"
+  echo 1111111111111111111111111111111111111111 >"$c103t/super/.git/$c103_mark"
+  chmod 0600 "$c103t/super/.git/modules/sub"
+  out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+  chmod 0700 "$c103t/super/.git/modules/sub"
+  report "moved: an unsearchable module directory exits UNKNOWN (2) and keeps the recorded commits" \
+    "$([[ $rc -eq 2 && "$out" == *"could not look inside the module directory"* && "$(cat "$c103t/super/.git/$c103_mark")" == 1111111111111111111111111111111111111111 ]] && echo yes || echo no)" "rc=$rc $out"
+  # Nor may --advance take an unfinished run it cannot see for none.
+  chmod 0600 "$c103t/super/.git/submodule-init"
+  out="$(cd "$c103t/super" && "$helper" --advance moved/sub 2>&1)" && rc=0 || rc=$?
+  chmod 0700 "$c103t/super/.git/submodule-init"
+  report "moved: --advance exits UNKNOWN (2) when the record of an unfinished run cannot be reached" \
+    "$([[ $rc -eq 2 && "$out" == *"could not write"* ]] && echo yes || echo no)" "rc=$rc $out"
+fi
+
+# Git refuses a symbolic link in the new path, so the old checkout must not be pointed there first.
+for c103t_link in sub parent; do
+  c103t="$tmp/c103t25-$c103t_link"
+  mk_moved "$c103t"
+  mkdir -p "$c103t/real/sub"
+  if [ "$c103t_link" = sub ]; then
+    mkdir -p "$c103t/super/moved"
+    rm -rf "$c103t/super/moved/sub"
+    ln -s "$c103t/real/sub" "$c103t/super/moved/sub"
+  else
+    rm -rf "$c103t/super/moved"
+    ln -s "$c103t/real" "$c103t/super/moved"
+  fi
+  cp "$c103t/super/.git/modules/sub/config.worktree" "$c103t/before"
+  out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+  report "moved: a symbolic link in the new path ($c103t_link) is refused (exit 1) and nothing is recorded" \
+    "$([[ $rc -eq 1 && "$out" == *"is a symbolic link"* && ! -e "$c103t/super/.git/$c103_mark" ]] &&
+      cmp -s "$c103t/before" "$c103t/super/.git/modules/sub/config.worktree" && echo yes || echo no)" "rc=$rc $out"
+done
 
 # A lock tool that cannot do this, like the `lockf` of older macOS versions, is not another run.
 c103t="$tmp/c103t19"

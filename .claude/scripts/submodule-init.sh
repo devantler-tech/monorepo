@@ -1211,6 +1211,13 @@ relocate_module() {
     start_populate "$path" "$mdir"
     return 0
   fi
+  # Git populates nothing through a symbolic link, so the new path must not be recorded for one.
+  local part=$path
+  while :; do
+    [ ! -L "$part" ] ||
+      die "'$part' is a symbolic link, and git does not populate a submodule through one — nothing was changed; remove the link, then re-run"
+    case "$part" in */*) part=${part%/*} ;; *) break ;; esac
+  done
   linked_worktrees_readable "$mdir" ||
     unknown "could not read every linked worktree of '$path' in '$mdir/worktrees' — nothing was changed"
 
@@ -1459,6 +1466,8 @@ init_repair_probe() {
 advance() {
   local path=${1%/}
   require_registered "$path" advance
+  # Before anything is looked at, as in `init_repair_probe`: another run may be working on this checkout.
+  lock_submodule "$path"
 
   local populated=0
   is_populated "$path" || populated=$?
@@ -1469,7 +1478,6 @@ advance() {
 
   # Only a plain run checks what an unfinished one still has to: every file in place and no commit left behind.
   local mdir link_dir
-  name_state_file "$path"
   if [ -e "$state_file.unfinished" ]; then
     mdir=$(expected_module_dir "$path")
     link_dir=$(git -C "$path" rev-parse --absolute-git-dir 2>/dev/null) || link_dir=$mdir
@@ -1577,6 +1585,7 @@ advance() {
   if [ "$residue" != "$ordinary_residue" ]; then
     die "embedded repository residue after advancing '$path' to $target — preserve and handle it before use"
   fi
+  exec 9>&-
   if [ "$head" = "$target" ]; then
     return 0
   fi
