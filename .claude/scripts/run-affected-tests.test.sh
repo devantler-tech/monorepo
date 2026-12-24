@@ -613,6 +613,25 @@ else
   bad "convention shard inventory differs from the unsharded inventory"
 fi
 
+# A large suite usually runs long, so the smaller ones go to the other worker.
+for size in 1 2 3; do printf '#!/usr/bin/env bash\nexit 0\n' >".claude/scripts/small-${size}.test.sh"; done
+{
+  printf '#!/usr/bin/env bash\nexit 0\n'
+  printf '# padding %01000d\n' 1 2 3 4 5 6 7 8 9
+} >.claude/scripts/a-large.test.sh
+if whole="$(shadow_run --all --list-json 2>/dev/null)" &&
+  first="$(shadow_run --all --shard 1/2 --list-json 2>/dev/null)" &&
+  second="$(shadow_run --all --shard 2/2 --list-json 2>/dev/null)" &&
+  jq -n -e --argjson whole "${whole}" --argjson first "${first}" --argjson second "${second}" '
+    ($first | map(.path)) == [".claude/scripts/a-large.test.sh"] and
+    ($first + $second | map(.path) | sort) == ($whole | map(.path) | sort) and ($whole | length) == 7
+  ' >/dev/null; then
+  ok "shards balance the suites by size and still cover each one once"
+else
+  bad "size balance: first=${first} second=${second}"
+fi
+rm -f .claude/scripts/small-?.test.sh .claude/scripts/a-large.test.sh
+
 # A dedicated suite that is not selected must not keep a worker idle.
 printf 'package z\n' >.claude/scripts/z-go/idle.go
 if first="$(shadow_run --shard 1/2 --isolate .claude/scripts/x.test.sh --list-json 2>/dev/null)" &&
