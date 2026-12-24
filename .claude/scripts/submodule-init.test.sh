@@ -3009,6 +3009,16 @@ report "moved: a second run that waits for the first leaves the finished checkou
   "$([[ $rc -eq 0 && $rc2 -eq 0 && -f "$c103t/super/moved/sub/file.txt" && -f "$c103t/super/moved/sub/.git" &&
     "$(cat "$c103t/second")" != *"checked out"* ]] && echo yes || echo no)" "rc=$rc rc2=$rc2 $(cat "$c103t/first" "$c103t/second")"
 
+# A lock tool that cannot do this, like the `lockf` of older macOS versions, is not another run.
+c103t="$tmp/c103t19"
+mk_moved "$c103t"
+mkdir -p "$c103t/shim"
+printf '#!/bin/sh\necho "usage: lockf" >&2\nexit 64\n' >"$c103t/shim/flock"
+chmod +x "$c103t/shim/flock"
+out="$(cd "$c103t/super" && PATH="$c103t/shim:$PATH" "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a lock tool that fails exits UNKNOWN (2) and is named, nothing populated" \
+  "$([[ $rc -eq 2 && "$out" == *"the lock tool failed with exit 64"* && ! -e "$c103t/super/moved/sub/.git" ]] && echo yes || echo no)" "rc=$rc $out"
+
 # A process that a git hook leaves in the background must not keep the lock after the run.
 c103t="$tmp/c103t18"
 mk_moved "$c103t"

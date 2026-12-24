@@ -1046,7 +1046,7 @@ state_file=''
 # Set `state_file` for submodule $1 and take its lock, so that no other run changes what this one decides on.
 # The lock belongs to the open file, so it ends with this run however that stops.
 lock_submodule() {
-  local path=$1 mdir gitdir key wait=${SUBMODULE_INIT_LOCK_WAIT:-300}
+  local path=$1 mdir gitdir key rc=0 busy=1 wait=${SUBMODULE_INIT_LOCK_WAIT:-300}
   state_file=''
   mdir=$(expected_module_dir "$path")
   [ -n "$mdir" ] ||
@@ -1059,12 +1059,18 @@ lock_submodule() {
     unknown "could not write '$state_file.lock' — nothing was changed"
   exec 9>>"$state_file.lock"
   if command -v flock >/dev/null 2>&1; then
-    flock -w "$wait" 9
+    flock -w "$wait" 9 || rc=$?
   elif command -v lockf >/dev/null 2>&1; then
-    lockf -s -t "$wait" 9
+    busy=75
+    lockf -s -t "$wait" 9 || rc=$?
   else
     unknown "found neither 'flock' nor 'lockf' to lock '$path' with — nothing was changed"
-  fi || unknown "could not lock '$path': another run of this script is probably still working on it — nothing was changed; wait for that run, then re-run"
+  fi
+  [ "$rc" -ne "$busy" ] ||
+    unknown "could not lock '$path': another run of this script is still working on it — nothing was changed; wait for that run, then re-run"
+  # The `lockf` of older macOS versions cannot lock an open file.
+  [ "$rc" -eq 0 ] ||
+    unknown "could not lock '$path': the lock tool failed with exit $rc (its message is above) — nothing was changed; on an older macOS, install 'flock' and re-run"
 }
 
 # Record that submodule $1 is about to be populated.
