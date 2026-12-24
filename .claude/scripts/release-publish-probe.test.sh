@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-inputs: AGENTS.md
+# test-inputs: .claude/guides/work-selection.md
 # Tests for release-publish-probe.sh. A stub `gh` on PATH serves one GraphQL answer per case.
 set -euo pipefail
 
@@ -44,7 +44,7 @@ ok="$(suite v1.2.0 CD '"SUCCESS"' 30)"
 red="$(suite v1.2.0 'Publish image and chart' '"FAILURE"' 31)"
 app='{"conclusion":null,"createdAt":"2026-12-24T11:30:00Z","branch":{"name":"main"},"workflowRun":null}'
 
-expect "a published release is clean" 0 "RELEASES repos=2 released=1 failed=0 unknown=0" \
+expect "a published release is clean" 0 "RELEASES repos=2 released=1 without-runs=0 failed=0 unknown=0" \
   "$(answer clean 2 2 "${ok}" "${app}")"
 expect "a failed publish run is found" 1 "RELEASE tool v1.2.0 FAILED Publish_image_and_chart=FAILURE" \
   "$(answer red 2 2 "${ok}" "${red}")"
@@ -62,6 +62,15 @@ expect "a cut list of runs is unknown" 2 "RELEASE tool v1.2.0 UNKNOWN incomplete
   "$(answer cut 2 120 "${ok}")"
 expect "a cut list of repositories is unknown" 2 "UNKNOWN malformed-read" \
   "$(answer cutrepos 101 1 "${ok}")"
+expect "a missing run entry is unknown" 2 "RELEASE tool v1.2.0 UNKNOWN incomplete-runs" \
+  "$(answer nullrun 2 2 "${ok}" null)"
+expect "a release without runs is counted" 0 "without-runs=1" "$(answer without 2 1 "${app}")"
+printf '{"data":{"organization":{"repositories":{"totalCount":1,"nodes":[null]}}}}' >"${tmp}/nullrepo.json"
+expect "a missing repository entry is unknown" 2 "UNKNOWN malformed-read" "${tmp}/nullrepo.json"
+printf '{"data":{"organization":{"repositories":{"totalCount":1,"nodes":[{"name":"tool"}]}}}}' >"${tmp}/nokey.json"
+expect "a repository without its release field is unknown" 2 "UNKNOWN malformed-read" "${tmp}/nokey.json"
+printf ' \n' >"${tmp}/blank.json"
+expect "a blank answer is unknown" 2 "UNKNOWN empty-read" "${tmp}/blank.json"
 printf '{"errors":[{"message":"x"}],"data":null}' >"${tmp}/errors.json"
 expect "an error answer is unknown" 2 "UNKNOWN malformed-read" "${tmp}/errors.json"
 : >"${tmp}/empty.json"
@@ -72,7 +81,7 @@ rc=0
 PATH="${tmp}/bin:${PATH}" bash "${tool}" --org x >/dev/null 2>&1 || rc=$?
 [ "${rc}" = 2 ] || { echo "FAIL an argument is a usage error: exit ${rc}"; failures=$((failures + 1)); }
 
-grep -Fq "\`.claude/scripts/release-publish-probe.sh\`" "${here}/../../AGENTS.md" ||
-  { echo "FAIL AGENTS.md does not tell a run to use the probe"; failures=$((failures + 1)); }
+grep -Fq "\`.claude/scripts/release-publish-probe.sh\`" "${here}/../guides/work-selection.md" ||
+  { echo "FAIL the rung 0 guide does not tell a run to use the probe"; failures=$((failures + 1)); }
 
 [ "${failures}" = 0 ]
