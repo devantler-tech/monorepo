@@ -16,10 +16,11 @@
 #   --list-json print the selection as a JSON array of {dir, run, path, how, timeout}, run nothing
 #   --all       select every repository test and Go test module.
 #   --ci-file   read an explicit workflow's legacy path filters and steps.
-#   --shard     take one 1-based partition of the convention selection, in path order
+#   --shard     take one 1-based partition of the convention selection
 #   --isolate   reserve one partition for an exact, repository-relative shell test when it
 #               is selected. Repeat for each dedicated test, in partition order. Shared
-#               tests fill every remaining partition round-robin.
+#               tests go largest file first to the remaining partition with the least so far:
+#               a long test file usually runs long, so the partitions finish closer together.
 #   --timeout   override every per-script deadline in seconds. The default is 300 unless a
 #               suite declares "# test-timeout-seconds: N" in its opening comment header
 #               (1–3600 seconds). A script past its deadline receives TERM, then KILL five
@@ -419,22 +420,33 @@ fi
 if [ "${shard_total}" -gt 0 ]; then
   # Apply the partition after validating the full selection. A malformed test must not
   # disappear merely because it would have run on another worker.
-  runs="$(printf '%s' "${runs}" | LC_ALL=C sort -t $'\t' -k 3,3 |
+  sized="$(while IFS=$'\t' read -r run_wd rel s rest; do
+    [ -n "${s}" ] || continue
+    size=1000 # a Go module, which runs in seconds
+    [ "${s#go:}" != "${s}" ] || size="$(wc -c <"${s}")" || exit 1
+    printf '%d\t%s\t%s\t%s\t%s\n' "${size}" "${run_wd}" "${rel}" "${s}" "${rest}"
+  done <<<"${runs}")" || die "cannot read the size of a selected test"
+  runs="$(printf '%s\n' "${sized}" | LC_ALL=C sort -t $'\t' -k 1,1nr -k 4,4 |
     ISOLATED_TESTS="${isolated_tests}" awk -F '\t' -v wanted="${shard_index}" -v total="${shard_total}" '
       BEGIN {
         count = split(ENVIRON["ISOLATED_TESTS"], paths, "\n")
         for (i = 1; i <= count; i++) if (paths[i] != "") isolate[paths[i]] = 1
       }
-      { row[NR] = $0; path[NR] = $3; if ($3 in isolate) selected[$3] = 1 }
+      $4 == "" { next }
+      { row[++n] = substr($0, length($1) + 2); size[n] = $1; path[n] = $4; if ($4 in isolate) selected[$4] = 1 }
       END {
         for (i = 1; i <= count; i++) if (paths[i] in selected) dedicated[paths[i]] = ++reserved
-        for (i = 1; i <= NR; i++) {
+        for (i = 1; i <= n; i++) {
           if (path[i] in dedicated) slot = dedicated[path[i]]
-          else slot = reserved + 1 + shared++ % (total - reserved)
+          else {
+            slot = reserved + 1
+            for (j = slot + 1; j <= total; j++) if (load[j] < load[slot]) slot = j
+            load[slot] += size[i]
+          }
           if (slot == wanted) print row[i]
         }
       }
-    ')" || die "cannot partition the test selection"
+    ' | LC_ALL=C sort -t $'\t' -k 3,3)" || die "cannot partition the test selection"
   scripts="$(printf '%s\n' "${runs}" | cut -f 3)" || die "cannot list the shard's tests"
 fi
 
