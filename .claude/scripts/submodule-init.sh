@@ -1044,7 +1044,8 @@ require_nothing_staged() {
 #
 # `.unfinished` is written before a populate changes anything, and removed once the pinned files are verified.
 # An unfinished populate and an ordinary checkout can look exactly alike on disk, so only this tells them apart:
-# without it a populated checkout is the user's, whatever commit it is at and whatever files it lacks.
+# without it a populated checkout is the user's, whatever commit it is at and whatever files it lacks. It lists
+# the detached commits that populating leaves, because a later run cannot read them from HEAD any more.
 state_file=''
 
 # Set `state_file` for submodule $1 and take its lock, so that no other run changes what this one decides on.
@@ -1077,14 +1078,26 @@ lock_submodule() {
     unknown "could not lock '$path': the lock tool failed with exit $rc (its message is above) — nothing was changed; on an older macOS, install 'flock' and re-run"
 }
 
-# Record that submodule $1 is about to be populated.
+# Record that submodule $1 is about to be populated, and the detached commit of its git directory $2, if any.
+# Commits that earlier unfinished runs recorded stay listed.
 start_populate() {
-  { : >"$state_file.unfinished"; } 2>/dev/null ||
+  local commit
+  commit=$(detached_commit "$2")
+  { printf '%s' "${commit:+$commit$'\n'}" >>"$state_file.unfinished"; } 2>/dev/null ||
     unknown "could not write '$state_file.unfinished' for '$1' — nothing was changed"
 }
 
-# Record that submodule $1 has all of its pinned files.
+# Record that submodule $1 has all of its pinned files. Refuse while a commit that populating left is on no
+# branch: git reads the pin itself, so it can differ from the one that was checked before.
 finish_populate() {
+  local commits commit mdir head
+  commits=$(cat -- "$state_file.unfinished") ||
+    unknown "could not read '$state_file.unfinished' for '$1' (the message is above) — do not read or edit it"
+  mdir=$(expected_module_dir "$1")
+  head=$(module_git "$mdir" rev-parse --verify --quiet HEAD 2>/dev/null) || head=''
+  while IFS= read -r commit; do
+    [ -z "$commit" ] || require_named_commits "$1" "$mdir" "$head" "$commit"
+  done <<<"$commits"
   rm -f -- "$state_file.unfinished" ||
     unknown "'$1' is populated, but '$state_file.unfinished' could not be removed (the message is above) — remove it, then re-run"
 }
@@ -1174,19 +1187,18 @@ expected_module_dir() {
 # checkout: without the link they would walk up and act on the superproject instead.
 #
 # There is no undo. Everything likely to fail, fetching the pinned commit included, happens before the first
-# write; a failure after it leaves the new path recorded, which a re-run completes. Sets `relocated`, and
-# `left_commit` to the detached commit that populating leaves.
+# write; a failure after it leaves the new path recorded, which a re-run completes. Sets `relocated`.
 relocated=0
-left_commit=''
 relocate_module() {
   local path=$1 mdir recorded recorded_gitdir='' changes pin moved=0 old_checkout=0 quoted
   relocated=0
-  left_commit=''
   mdir=$(expected_module_dir "$path")
   [ -n "$mdir" ] ||
     unknown "could not tell which module directory '$path' uses (does .gitmodules register it more than once?) — nothing was changed"
   if [ ! -f "$mdir/HEAD" ]; then
-    start_populate "$path"
+    # A new clone has none of the commits that a run on an earlier one recorded.
+    rm -f -- "$state_file.unfinished"
+    start_populate "$path" "$mdir"
     return 0
   fi
   linked_worktrees_readable "$mdir" ||
@@ -1239,11 +1251,10 @@ relocate_module() {
     relocated=1
   fi
   require_named_commits "$path" "$mdir" "$pin"
-  left_commit=$(detached_commit "$mdir")
   [ "$old_checkout" -eq 0 ] ||
     warn "$path — moving from '$recorded'. That folder keeps its files, but git commands in it will act on '$path' from now on"
 
-  start_populate "$path"
+  start_populate "$path" "$mdir"
   { pin_linked_worktrees "$mdir" &&
     git config -f "$mdir/config" extensions.worktreeConfig true &&
     git config -f "$mdir/config.worktree" core.worktree "$super_root/$path"; } ||
@@ -1421,9 +1432,6 @@ init_repair_probe() {
     [ -z "$fresh_status" ] ||
       die "'$path' is INCOMPLETE after 'git submodule update --init': its tracked files do not match the pinned commit — do not read or edit it"
     require_no_hidden_files "$path"
-    # Git read the pin itself. If that changed since the check before populating, the check was about another one.
-    [ -z "$left_commit" ] || require_named_commits "$path" "$(expected_module_dir "$path")" \
-      "$(git -C "$path" rev-parse --verify --quiet HEAD 2>/dev/null)" "$left_commit"
     finish_populate "$path"
   fi
   require_check "repair did not restore isolation for '$path' — do not edit it" \

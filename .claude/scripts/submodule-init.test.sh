@@ -3063,11 +3063,35 @@ chmod +x "$c103t/shim/git"
 out="$(cd "$c103t/super" && PATH="$c103t/shim:$PATH" "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: a pin that changes during the move is refused (exit 1) when it leaves commits on no branch" \
   "$([[ $rc -eq 1 && "$out" == *"1 commit(s) on no branch"* ]] && echo yes || echo no)" "rc=$rc $out"
+out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a re-run before those commits are kept is refused too (exit 1)" \
+  "$([[ $rc -eq 1 && "$out" == *"1 commit(s) on no branch"* ]] && echo yes || echo no)" "rc=$rc $out"
 c103t_fix="$(advised "$out" "keep them with" ", then re-run")"
 c103t_fixed="$(cd "$c103t/super" && bash -c "${c103t_fix:-false}" 2>&1)" || true
 out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: the printed command keeps exactly that commit, and a re-run finishes" \
   "$([[ $rc -eq 0 && "$(git -C "$c103t/super/moved/sub" rev-parse "refs/heads/kept-${c103t_kept:0:12}" 2>/dev/null)" == "$c103t_kept" ]] && echo yes || echo no)" "rc=$rc $c103t_fix: $c103t_fixed $out"
+
+# The same when git moves HEAD and then fails, so the run that knew the commit never gets to its last check.
+c103t="$tmp/c103t23"
+mk_moved "$c103t"
+c103t_old="$(git -C "$c103t/super" rev-parse :moved/sub)"
+git -C "$c103t/super/sub" checkout -q --detach
+echo detached >"$c103t/super/sub/file.txt"
+git -C "$c103t/super/sub" commit -q -a -m detached
+c103t_kept="$(git -C "$c103t/super/sub" rev-parse HEAD)"
+git -C "$c103t/super" update-index --cacheinfo "160000,$c103t_kept,moved/sub"
+mkdir -p "$c103t/shim" "$c103t/super/.git/modules/sub/hooks"
+sed "s/$(git -C "$tmp/c103t22/super" rev-parse :moved/sub)/$c103t_old/" "$tmp/c103t22/shim/git" >"$c103t/shim/git"
+printf '#!/bin/sh\nexit 1\n' >"$c103t/super/.git/modules/sub/hooks/post-checkout"
+chmod +x "$c103t/shim/git" "$c103t/super/.git/modules/sub/hooks/post-checkout"
+out="$(cd "$c103t/super" && PATH="$c103t/shim:$PATH" "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a hook that fails after git moved HEAD exits UNKNOWN (2)" \
+  "$([[ $rc -eq 2 && "$(git -C "$c103t/super/.git/modules/sub" --git-dir=. rev-parse HEAD)" == "$c103t_old" ]] && echo yes || echo no)" "rc=$rc $out"
+rm "$c103t/super/.git/modules/sub/hooks/post-checkout"
+out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: the next run still refuses to leave the commits that the failed one left (exit 1)" \
+  "$([[ $rc -eq 1 && "$out" == *"branch kept-${c103t_kept:0:12} "* ]] && echo yes || echo no)" "rc=$rc $out"
 
 # A lock tool that cannot do this, like the `lockf` of older macOS versions, is not another run.
 c103t="$tmp/c103t19"
