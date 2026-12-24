@@ -3104,6 +3104,16 @@ report "moved: --advance refuses a checkout that an earlier run did not finish (
 out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: the next run still refuses to leave the commits that the failed one left (exit 1)" \
   "$([[ $rc -eq 1 && "$out" == *"branch kept-${c103t_kept:0:12} "* ]] && echo yes || echo no)" "rc=$rc $out"
+# Until then git must not prune them, and once they are kept nothing of this script may stay behind.
+c103t_mdir="$c103t/super/.git/modules/sub"
+git -C "$c103t_mdir" --git-dir=. --work-tree=. reflog expire --expire-unreachable=now --all
+git -C "$c103t_mdir" --git-dir=. --work-tree=. prune --expire=now
+c103t_fix="$(advised "$out" "keep them with" ", then re-run")"
+c103t_fixed="$(cd "$c103t/super" && bash -c "${c103t_fix:-false}" 2>&1)" && rc=0 || rc=$?
+report "moved: the commits survive a prune until they are kept" "$([[ $rc -eq 0 ]] && echo yes || echo no)" "rc=$rc $c103t_fix: $c103t_fixed"
+out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a finished move leaves no reference of its own" \
+  "$([[ $rc -eq 0 && -z "$(git --git-dir="$c103t_mdir" for-each-ref refs/submodule-init)" ]] && echo yes || echo no)" "rc=$rc $out"
 
 # A module directory that cannot be searched is not a new clone: the recorded commits must stay recorded.
 # Root can search anything, so this proves nothing there.
@@ -3174,6 +3184,44 @@ report "moved: --advance exits UNKNOWN (2) while the checkout of a killed one st
 : >"$c103t/go"
 out="$(cd "$c103t/super" && "$helper" --advance moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: once that checkout ends, --advance succeeds" "$([[ $rc -eq 0 ]] && echo yes || echo no)" "rc=$rc $out"
+
+# The same while git records the new path: a late write could undo what the next run records.
+c103t="$tmp/c103t28"
+mk_moved "$c103t"
+mkdir -p "$c103t/shim"
+sed "s/ checkout \"\*\" --detach /\/config.worktree core.worktree \"*\"\/moved\/sub /; s/c103t27/c103t28/g" "$tmp/c103t27/shim/git" >"$c103t/shim/git"
+chmod +x "$c103t/shim/git"
+(cd "$c103t/super" && PATH="$c103t/shim:$PATH" exec "$helper" moved/sub) >"$c103t/first" 2>&1 &
+c103t_pid=$!
+for _ in $(seq 1 200); do
+  [ ! -e "$c103t/held" ] || break
+  sleep 0.1
+done
+kill -KILL "$c103t_pid"
+wait "$c103t_pid" 2>/dev/null || true
+out="$(cd "$c103t/super" && SUBMODULE_INIT_LOCK_WAIT=1 "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a retry exits UNKNOWN (2) while a killed run's git still records the path" \
+  "$([[ -e "$c103t/held" && $rc -eq 2 && "$out" == *"another run"* ]] && echo yes || echo no)" "rc=$rc $out $(cat "$c103t/first")"
+: >"$c103t/go"
+
+# Two spellings of a submodule's name that lead to one module directory share the lock and the marker.
+c103t="$tmp/c103t29"
+mk_moved "$c103t"
+(cd "$c103t/super" && "$helper" moved/sub >/dev/null 2>&1)
+mark_unfinished "$c103t/super"
+for c103t_name in ./sub .//./sub; do
+  git config -f "$c103t/super/.gitmodules" --rename-section "$(git config -f "$c103t/super/.gitmodules" --name-only --get-regexp '\.path$' | sed 's/\.path$//')" "submodule.$c103t_name"
+  out="$(cd "$c103t/super" && "$helper" --advance moved/sub 2>&1)" && rc=0 || rc=$?
+  report "moved: an unfinished run is found under the name $c103t_name too" \
+    "$([[ $rc -eq 1 && "$out" == *"did not finish populating"* ]] && echo yes || echo no)" "rc=$rc $out"
+done
+
+# In a git hook, GIT_INDEX_FILE names the superproject's index. It says nothing about the submodule's.
+c103t="$tmp/c103t30"
+mk_moved "$c103t"
+out="$(cd "$c103t/super" && GIT_INDEX_FILE="$(abspath "$c103t/super")/.git/index" "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: an inherited GIT_INDEX_FILE is not taken for the submodule's index" \
+  "$([[ $rc -eq 0 && -f "$c103t/super/moved/sub/file.txt" ]] && echo yes || echo no)" "rc=$rc $out"
 
 # Git refuses a symbolic link in the new path, so the old checkout must not be pointed there first.
 for c103t_link in sub parent; do

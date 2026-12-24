@@ -75,15 +75,17 @@ require_check() {
 # Every git command here runs without the lock (descriptor 9, see `lock_submodule`): a process that git or a
 # hook leaves in the background would otherwise keep it after this run has ended.
 # In a subshell: bash 3.2 (macOS) hands a command that has its own `9>&-` a saved copy of the descriptor.
+# An inherited `GIT_INDEX_FILE`, as in a git hook, is the superproject's index, so not one for another folder.
 git() {
   (
     exec 9>&-
+    case " ${1-} ${2-} " in *" -C "*) unset GIT_INDEX_FILE ;; esac
     exec git "$@"
   )
 }
 
 # Run the command $@, which runs git, and keep the lock until it ends, also when only this script is killed: a
-# retry must not start while git is still writing. For what can take long. The `exit` keeps bash from replacing
+# retry must not start while git is still writing. For what writes or can take long. The `exit` keeps bash from replacing
 # the subshell with git.
 keep_lock() {
   (
@@ -331,7 +333,7 @@ pin_linked_worktrees() {
     { gitdir=$(cat "$wt/gitdir") && [ -n "$gitdir" ]; } || return 1
     # Not `dirname`: a command substitution drops a newline that ends the folder's name.
     # A relative record stays relative: git reads both from the admin directory.
-    git config -f "$wt/config.worktree" core.worktree "${gitdir%/*}" || return 1
+    keep_lock git config -f "$wt/config.worktree" core.worktree "${gitdir%/*}" || return 1
   done
 }
 
@@ -391,10 +393,10 @@ repair() {
   linked_worktrees_readable "$mdir" ||
     unknown "could not read every linked worktree of '$path' in '$mdir/worktrees' — nothing was changed; do not read or edit it"
   # Pin the tree this gitdir is actually checked out in — not a path we guessed.
-  { git config -f "$mdir/config" extensions.worktreeConfig true &&
-    git config -f "$mdir/config.worktree" core.worktree "$tree"; } ||
+  { keep_lock git config -f "$mdir/config" extensions.worktreeConfig true &&
+    keep_lock git config -f "$mdir/config.worktree" core.worktree "$tree"; } ||
     unknown "could not record the path of '$path' (git's message is above) — do not read or edit it; fix that and re-run"
-  git config -f "$mdir/config" --unset-all core.worktree 2>/dev/null || true
+  keep_lock git config -f "$mdir/config" --unset-all core.worktree 2>/dev/null || true
 
   # Existing linked worktrees inherited the stray value — pin each to the path it actually lives at.
   pin_linked_worktrees "$mdir" ||
@@ -1026,15 +1028,11 @@ normalize_path() {
 # this worktree writes. Prints nothing for the main checkout: its modules directory is the SHARED store
 # that other sessions borrow from, so nothing there is ever cleared by this script.
 own_module_dir() {
-  local path=$1 gitdir common name
+  local gitdir common
   gitdir=$(git rev-parse --path-format=absolute --git-dir 2>/dev/null) || return 0
   common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
   [ -n "$gitdir" ] && [ -n "$common" ] && [ "$gitdir" != "$common" ] || return 0
-  # Git names the module directory after the submodule NAME, which can differ from its path. A name it
-  # would refuse (one with a `..` component, or absolute) names no directory here, so nothing is cleared.
-  name=$(registered_name "$path") || return 0
-  case "/$name/" in */../* | //*) return 0 ;; esac
-  printf '%s/modules/%s' "$gitdir" "$name"
+  expected_module_dir "$1"
 }
 
 # Refuse while git directory $2 of submodule $1 has staged changes, which populating it would discard. $3 says
@@ -1055,7 +1053,8 @@ require_nothing_staged() {
 # `.unfinished` is written before a populate changes anything, and removed once the pinned files are verified.
 # An unfinished populate and an ordinary checkout can look exactly alike on disk, so only this tells them apart:
 # without it a populated checkout is the user's, whatever commit it is at and whatever files it lacks. It lists
-# the detached commits that populating leaves, because a later run cannot read them from HEAD any more.
+# the detached commits that populating leaves, because a later run cannot read them from HEAD any more. Until it
+# is removed, `refs/submodule-init/<commit>` in the submodule keeps git from pruning each of them.
 state_file=''
 
 # Set `state_file` for submodule $1.
@@ -1102,6 +1101,8 @@ start_populate() {
     unknown "could not read the commit '$1' is at — nothing was changed"
   { printf '%s' "${commit:+$commit$'\n'}" >>"$state_file.unfinished"; } 2>/dev/null ||
     unknown "could not write '$state_file.unfinished' for '$1' — nothing was changed"
+  [ -z "$commit" ] || keep_lock module_git "$2" update-ref "refs/submodule-init/$commit" "$commit" ||
+    unknown "could not keep commit $commit of '$1' (git's message is above), so it was not populated — fix that and re-run"
 }
 
 # Record that submodule $1 has all of its pinned files. Refuse while a commit that populating left is on no
@@ -1117,6 +1118,10 @@ finish_populate() {
   done <<<"$commits"
   rm -f -- "$state_file.unfinished" ||
     unknown "'$1' is populated, but '$state_file.unfinished' could not be removed (the message is above) — remove it, then re-run"
+  while IFS= read -r commit; do
+    [ -z "$commit" ] || module_git "$mdir" update-ref -d "refs/submodule-init/$commit" ||
+      warn "$1 — could not remove refs/submodule-init/$commit (git's message is above), which only keeps that commit from being pruned"
+  done <<<"$commits"
 }
 
 # Whether the folder with only its `.git` link to git directory $1 was never checked out: there is no index, or
@@ -1139,7 +1144,7 @@ detached_commit() {
 # commit $3: checking out the pin for submodule $1 would leave them to be collected. With $4, check that
 # commit instead of HEAD.
 require_named_commits() {
-  local path=$1 mdir=$2 pin=$3 head=${4:-} count quoted known=('--glob=refs/*')
+  local path=$1 mdir=$2 pin=$3 head=${4:-} count quoted known=('--exclude=refs/submodule-init/*' '--glob=refs/*')
   [ -n "$head" ] || head=$(detached_commit "$mdir") ||
     unknown "could not read the commit '$path' is at — do not read or edit it"
   [ -n "$head" ] || return 0
@@ -1189,8 +1194,22 @@ fetch_commit() {
 expected_module_dir() {
   local gitdir name
   gitdir=$(git rev-parse --path-format=absolute --git-dir 2>/dev/null) || return 0
+  # Git names the module directory after the submodule NAME, which can differ from its path. A name it
+  # would refuse (one with a `..` component, or absolute) names no directory here.
   name=$(registered_name "$1") || return 0
-  case "/$name/" in */../* | //*) return 0 ;; esac
+  # Git accepts `./sub` and `a//sub` too, and they are the same directory as `sub` and `a/sub`.
+  name="/$name/"
+  case "$name" in */../* | //*) return 0 ;; esac
+  while :; do
+    case "$name" in
+    */./*) name="${name%%/./*}/${name#*/./}" ;;
+    *//*) name="${name%%//*}/${name#*//}" ;;
+    *) break ;;
+    esac
+  done
+  name=${name#/}
+  name=${name%/}
+  [ -n "$name" ] || return 0
   printf '%s/modules/%s' "$gitdir" "$name"
 }
 
@@ -1283,8 +1302,8 @@ relocate_module() {
 
   start_populate "$path" "$mdir"
   { pin_linked_worktrees "$mdir" &&
-    git config -f "$mdir/config" extensions.worktreeConfig true &&
-    git config -f "$mdir/config.worktree" core.worktree "$super_root/$path"; } ||
+    keep_lock git config -f "$mdir/config" extensions.worktreeConfig true &&
+    keep_lock git config -f "$mdir/config.worktree" core.worktree "$super_root/$path"; } ||
     unknown "could not record the new path of '$path' (git's message is above), so it was not populated — do not read or edit it; fix that and re-run"
 }
 
