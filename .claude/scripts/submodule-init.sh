@@ -252,6 +252,8 @@ check_existing_worktrees() {
       unverified=1
       continue
     fi
+    # With `worktree.useRelativePaths` it is relative to the admin directory.
+    case "$gitfile" in /*) ;; *) gitfile=${wtadmin%/}/$gitfile ;; esac
     # Not `dirname`: a command substitution drops a newline that ends the folder's name.
     wt=${gitfile%/*}
     # A pruned/missing worktree dir cannot host a live colliding session — skip it, but only when it is
@@ -308,6 +310,7 @@ pin_linked_worktrees() {
     [ -f "$wt/gitdir" ] || continue
     { gitdir=$(cat "$wt/gitdir") && [ -n "$gitdir" ]; } || return 1
     # Not `dirname`: a command substitution drops a newline that ends the folder's name.
+    # A relative record stays relative: git reads both from the admin directory.
     git config -f "$wt/config.worktree" core.worktree "${gitdir%/*}" || return 1
   done
 }
@@ -1026,17 +1029,30 @@ require_nothing_staged() {
     die "'$path' has uncommitted changes (staged) that populating it would discard — commit them with 'git -C $quoted --git-dir=. --work-tree=. commit' (on a branch, so they stay reachable), then re-run; $state"
 }
 
-# Written in a module directory before a reused one is changed, and removed once the pinned files are verified.
+# Ends the name of a file written beside a module directory, which may not exist yet, before a populate changes
+# anything. It is removed once the pinned files are verified.
 # An unfinished populate and an ordinary checkout can look exactly alike on disk, so only this tells them apart:
 # without it a populated checkout is the user's, whatever commit it is at and whatever files it lacks.
-unfinished_marker=submodule-init-unfinished
+unfinished_suffix=.submodule-init-unfinished
+
+# Record that the module directory $2 of submodule $1 is about to be populated.
+start_populate() {
+  { mkdir -p -- "${2%/*}" && : >"$2$unfinished_suffix"; } 2>/dev/null ||
+    unknown "could not write '$2$unfinished_suffix' — nothing was changed"
+}
+
+# Record that submodule $1 with module directory $2 has all of its pinned files.
+finish_populate() {
+  rm -f -- "$2$unfinished_suffix" ||
+    unknown "'$1' is populated, but '$2$unfinished_suffix' could not be removed (the message is above) — remove it, then re-run"
+}
 
 # Whether the folder with only its `.git` link to git directory $1 was never checked out: there is no index, or
 # a populate is unfinished and the index is still the old commit's. Restoring that commit's files would finish
 # at the wrong commit.
 never_checked_out() {
   [ -e "$1/index" ] || return 0
-  [ -e "$1/$unfinished_marker" ] && module_git "$1" diff-index --cached --quiet HEAD -- 2>/dev/null
+  [ -e "$1$unfinished_suffix" ] && module_git "$1" diff-index --cached --quiet HEAD -- 2>/dev/null
 }
 
 # Refuse while the detached HEAD of git directory $2 has commits that nothing else names, not even pinned
@@ -1116,7 +1132,10 @@ relocate_module() {
   mdir=$(expected_module_dir "$path")
   [ -n "$mdir" ] ||
     unknown "could not tell which module directory '$path' uses (does .gitmodules register it more than once?) — nothing was changed"
-  [ -f "$mdir/HEAD" ] || return 0
+  if [ ! -f "$mdir/HEAD" ]; then
+    start_populate "$path" "$mdir"
+    return 0
+  fi
   linked_worktrees_readable "$mdir" ||
     unknown "could not read every linked worktree of '$path' in '$mdir/worktrees' — nothing was changed"
 
@@ -1170,18 +1189,21 @@ relocate_module() {
   [ "$old_checkout" -eq 0 ] ||
     warn "$path — moving from '$recorded'. That folder keeps its files, but git commands in it will act on '$path' from now on"
 
-  : 2>/dev/null >"$mdir/$unfinished_marker" ||
-    unknown "could not write '$mdir/$unfinished_marker' — nothing was changed"
+  start_populate "$path" "$mdir"
   { pin_linked_worktrees "$mdir" &&
     git config -f "$mdir/config" extensions.worktreeConfig true &&
     git config -f "$mdir/config.worktree" core.worktree "$super_root/$path"; } ||
     unknown "could not record the new path of '$path' (git's message is above), so it was not populated — do not read or edit it; fix that and re-run"
 }
 
-# Record that submodule $1 with git directory $2 has all of its pinned files.
-finish_populate() {
-  rm -f -- "$2/$unfinished_marker" ||
-    unknown "'$1' is populated, but '$2/$unfinished_marker' could not be removed (the message is above) — remove it, then re-run"
+# Refuse submodule $1 if its index hides tracked files. `status` cannot see those, which is how a sparse
+# checkout leaves pinned files out. A populate that finished has neither flag.
+require_no_hidden_files() {
+  local flags
+  flags=$(git --no-replace-objects -C "$1" ls-files -v 2>/dev/null) ||
+    unknown "could not read the index flags of freshly populated '$1' — do not read or edit it"
+  ! grep -q '^[a-zS]' <<<"$flags" ||
+    die "'$1' is INCOMPLETE: tracked files are hidden by skip-worktree or assume-unchanged (a sparse checkout?) — do not read or edit it"
 }
 
 init_repair_probe() {
@@ -1237,7 +1259,7 @@ init_repair_probe() {
       die "'$path' has files but no index (an interrupted populate?), so what is missing cannot be told — check out its pinned commit with 'git --no-replace-objects -C $quoted checkout --no-overwrite-ignore \"$(git rev-parse --verify --quiet ":0:$path")^{commit}\"', which overwrites nothing: if it names files that are in the way, move them out of '$path' first and run it again; do not read or edit it until then"
     # An earlier run did not finish. Git writes files, then the index, then HEAD, so it is done only at the
     # pinned commit with every file in place.
-    [ ! -e "${index_file%/index}/$unfinished_marker" ] || unfinished=1
+    [ ! -e "${index_file%/index}$unfinished_suffix" ] || unfinished=1
     if [ "$unfinished" -eq 1 ]; then
       [ -n "$pin" ] || unknown "could not read the commit '$path' is pinned at — do not read or edit it"
       head=$(git -C "$path" rev-parse --verify --quiet HEAD 2>/dev/null) ||
@@ -1257,6 +1279,7 @@ init_repair_probe() {
         unknown "could not read the status of '$path' — do not read or edit it"
       [ -z "$changes" ] ||
         die "'$path' was not completely populated by an earlier run: some files differ from its pinned commit — list them with 'git -C $quoted status', move any you need out of '$path', restore each with 'git --no-replace-objects -C $quoted checkout HEAD -- <file>', then re-run; do not read or edit it until then"
+      require_no_hidden_files "$path"
       finish_populate "$path" "${index_file%/index}"
     fi
   else
@@ -1304,6 +1327,8 @@ init_repair_probe() {
       if [ "$relocated" -eq 1 ]; then
         unknown "git stopped partway through moving '$path' here (its message is above) — do not read or edit it; re-run 'submodule-init.sh $quoted' to finish; if files are already there, it says how to recover them first"
       fi
+      # Git got no repository, so there is nothing a later run would have to finish.
+      [ -f "$(expected_module_dir "$path")/HEAD" ] || finish_populate "$path" "$(expected_module_dir "$path")"
       unknown "git could not populate '$path' (its message is above), so nothing was checked out or repaired — do not read or edit it; inspect this worktree's module directory before retrying"
     fi
     # It can exit 0 having populated NOTHING — observed 2026-07-26 running from a linked superproject
@@ -1331,14 +1356,7 @@ init_repair_probe() {
       unknown "could not read the status of freshly populated '$path' — do not read or edit it"
     [ -z "$fresh_status" ] ||
       die "'$path' is INCOMPLETE after 'git submodule update --init': its tracked files do not match the pinned commit — do not read or edit it"
-    # `status` cannot see a tracked file hidden by skip-worktree or assume-unchanged, which is how a
-    # sparse checkout leaves pinned files out. A fresh checkout at its pin has neither flag.
-    local fresh_flags
-    fresh_flags=$(git --no-replace-objects -C "$path" ls-files -v 2>/dev/null) ||
-      unknown "could not read the index flags of freshly populated '$path' — do not read or edit it"
-    if grep -q '^[a-zS]' <<<"$fresh_flags"; then
-      die "'$path' is INCOMPLETE after 'git submodule update --init': tracked files are hidden by skip-worktree or assume-unchanged (a sparse checkout?) — do not read or edit it"
-    fi
+    require_no_hidden_files "$path"
     finish_populate "$path" "$(expected_module_dir "$path")"
   fi
   require_check "repair did not restore isolation for '$path' — do not edit it" \
