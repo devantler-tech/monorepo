@@ -2265,7 +2265,8 @@ EOF
 c102_unknown="sub — UNKNOWN: could not read which repository .gitmodules registers for it"
 c102_case "--check: the counting shim alone changes nothing (control)" 0 "sub — isolated" 99 "$c100_lost" --check
 # --check: the startup check (1st), the list (2nd), the probe's registration read (3rd), then the origin
-# check (4th). --advance reaches the origin check at the 3rd read; repair reads the name to lock first.
+# check (4th). --advance reads the name to look for an unfinished run (3rd) before its origin check (4th), and
+# repair reads the name to lock first.
 c102_case "--check: an origin read that returns nothing, silently" 2 \
   "$c102_unknown (git config exited 0 with 0 path(s)" 4 "$c100_lost" --check
 c102_case "--check: an origin read git fails reports git's error" 2 "fatal: injected .gitmodules read failure" 4 "$c100_fatal" --check
@@ -2275,7 +2276,8 @@ c102_case "--check: an origin read cut before git's exit status" 2 \
   "$c102_unknown (the read ended before git's exit status arrived" 4 "$c100_cut" --check
 c102_case "init: the read for the lock that returns nothing" 2 "could not tell which module directory 'sub' uses" 3 "$c100_lost" sub
 c102_case "init: repair's origin read that returns nothing" 2 "$c102_unknown" 4 "$c100_lost" sub
-c102_case "--advance: the origin read that returns nothing" 2 "$c102_unknown" 3 "$c100_lost" --advance sub
+c102_case "--advance: the read for the unfinished run that returns nothing" 2 "could not tell which module directory 'sub' uses" 3 "$c100_lost" --advance sub
+c102_case "--advance: the origin read that returns nothing" 2 "$c102_unknown" 4 "$c100_lost" --advance sub
 
 # 103. A submodule that MOVED (same name, new path) reuses its module directory, whose config.worktree still
 # names the old path. Git then checked the files out into the OLD folder and left the new one empty
@@ -3089,9 +3091,23 @@ out="$(cd "$c103t/super" && PATH="$c103t/shim:$PATH" "$helper" moved/sub 2>&1)" 
 report "moved: a hook that fails after git moved HEAD exits UNKNOWN (2)" \
   "$([[ $rc -eq 2 && "$(git -C "$c103t/super/.git/modules/sub" --git-dir=. rev-parse HEAD)" == "$c103t_old" ]] && echo yes || echo no)" "rc=$rc $out"
 rm "$c103t/super/.git/modules/sub/hooks/post-checkout"
+out="$(cd "$c103t/super" && "$helper" --advance moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: --advance refuses a checkout that an earlier run did not finish (exit 1)" \
+  "$([[ $rc -eq 1 && "$out" == *"did not finish populating"* ]] && echo yes || echo no)" "rc=$rc $out"
 out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: the next run still refuses to leave the commits that the failed one left (exit 1)" \
   "$([[ $rc -eq 1 && "$out" == *"branch kept-${c103t_kept:0:12} "* ]] && echo yes || echo no)" "rc=$rc $out"
+
+# A module directory that cannot be searched is not a new clone: the recorded commits must stay recorded.
+c103t="$tmp/c103t24"
+mk_moved "$c103t"
+mark_unfinished "$c103t/super"
+echo 1111111111111111111111111111111111111111 >"$c103t/super/.git/$c103_mark"
+chmod 0600 "$c103t/super/.git/modules/sub"
+out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+chmod 0700 "$c103t/super/.git/modules/sub"
+report "moved: an unsearchable module directory exits UNKNOWN (2) and keeps the recorded commits" \
+  "$([[ $rc -eq 2 && "$out" == *"could not look inside the module directory"* && "$(cat "$c103t/super/.git/$c103_mark")" == 1111111111111111111111111111111111111111 ]] && echo yes || echo no)" "rc=$rc $out"
 
 # A lock tool that cannot do this, like the `lockf` of older macOS versions, is not another run.
 c103t="$tmp/c103t19"

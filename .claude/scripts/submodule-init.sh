@@ -1048,10 +1048,9 @@ require_nothing_staged() {
 # the detached commits that populating leaves, because a later run cannot read them from HEAD any more.
 state_file=''
 
-# Set `state_file` for submodule $1 and take its lock, so that no other run changes what this one decides on.
-# The lock belongs to the open file, so it ends with this run however that stops.
-lock_submodule() {
-  local path=$1 mdir gitdir key rc=0 busy=1 wait=${SUBMODULE_INIT_LOCK_WAIT:-300}
+# Set `state_file` for submodule $1.
+name_state_file() {
+  local path=$1 mdir gitdir key
   state_file=''
   mdir=$(expected_module_dir "$path")
   [ -n "$mdir" ] ||
@@ -1060,7 +1059,14 @@ lock_submodule() {
     key=$(printf '%s' "${mdir#"$gitdir"/modules/}" | git hash-object --stdin) ||
     unknown "could not name the lock of '$path' — nothing was changed"
   state_file="$gitdir/submodule-init/$key"
-  { mkdir -p -- "$gitdir/submodule-init" && : >>"$state_file.lock"; } 2>/dev/null ||
+}
+
+# Set `state_file` for submodule $1 and take its lock, so that no other run changes what this one decides on.
+# The lock belongs to the open file, so it ends with this run however that stops.
+lock_submodule() {
+  local path=$1 rc=0 busy=1 wait=${SUBMODULE_INIT_LOCK_WAIT:-300}
+  name_state_file "$path"
+  { mkdir -p -- "${state_file%/*}" && : >>"$state_file.lock"; } 2>/dev/null ||
     unknown "could not write '$state_file.lock' — nothing was changed"
   exec 9>>"$state_file.lock"
   if command -v flock >/dev/null 2>&1; then
@@ -1082,7 +1088,8 @@ lock_submodule() {
 # Commits that earlier unfinished runs recorded stay listed.
 start_populate() {
   local commit
-  commit=$(detached_commit "$2")
+  commit=$(detached_commit "$2") ||
+    unknown "could not read the commit '$1' is at — nothing was changed"
   { printf '%s' "${commit:+$commit$'\n'}" >>"$state_file.unfinished"; } 2>/dev/null ||
     unknown "could not write '$state_file.unfinished' for '$1' — nothing was changed"
 }
@@ -1110,10 +1117,12 @@ never_checked_out() {
   [ -e "$state_file.unfinished" ] && module_git "$1" diff-index --cached --quiet HEAD -- 2>/dev/null
 }
 
-# The commit that git directory $1 is at, or nothing when that is on a branch or there is none yet.
+# The commit that git directory $1 is at, or nothing when it is on a branch or is no repository yet. Fails when
+# that commit cannot be read.
 detached_commit() {
+  [ -f "$1/HEAD" ] || return 0
   module_git "$1" symbolic-ref --quiet HEAD >/dev/null 2>&1 ||
-    module_git "$1" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null || true
+    module_git "$1" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null
 }
 
 # Refuse while the detached HEAD of git directory $2 has commits that nothing else names, not even pinned
@@ -1121,7 +1130,8 @@ detached_commit() {
 # commit instead of HEAD.
 require_named_commits() {
   local path=$1 mdir=$2 pin=$3 head=${4:-} count quoted known=('--glob=refs/*')
-  [ -n "$head" ] || head=$(detached_commit "$mdir")
+  [ -n "$head" ] || head=$(detached_commit "$mdir") ||
+    unknown "could not read the commit '$path' is at — do not read or edit it"
   [ -n "$head" ] || return 0
   [ -z "$pin" ] || ! module_git "$mdir" cat-file -e "$pin^{commit}" 2>/dev/null || known+=("$pin^{commit}")
   count=$(module_git "$mdir" rev-list --count "$head" --not "${known[@]}" 2>/dev/null) ||
@@ -1368,7 +1378,11 @@ init_repair_probe() {
     # Clear it only when it is THIS worktree's (see own_module_dir) and the checkout is still empty, which
     # is this branch, so nothing git could have resumed is lost. The main checkout's directory is the
     # shared store and is never cleared.
+    # A directory that cannot be searched looks like one without a HEAD, but may hold work.
     local own_mdir
+    own_mdir=$(expected_module_dir "$path")
+    [ -f "$own_mdir/HEAD" ] || provably_not_dir "$own_mdir/HEAD" ||
+      unknown "could not look inside the module directory '$own_mdir' of '$path' — nothing was changed"
     own_mdir=$(own_module_dir "$path") || own_mdir=''
     if [ -n "$own_mdir" ] && [ -d "$own_mdir" ] && [ ! -f "$own_mdir/HEAD" ]; then
       rm -rf -- "$own_mdir"
@@ -1452,6 +1466,16 @@ advance() {
     unknown "cannot list '$path' — refusing to advance what cannot be seen"
   [ "$populated" -eq 0 ] ||
     die "'$path' is not checked out here — run submodule-init.sh $path to populate it first"
+
+  # Only a plain run checks what an unfinished one still has to: every file in place and no commit left behind.
+  local mdir link_dir
+  name_state_file "$path"
+  if [ -e "$state_file.unfinished" ]; then
+    mdir=$(expected_module_dir "$path")
+    link_dir=$(git -C "$path" rev-parse --absolute-git-dir 2>/dev/null) || link_dir=$mdir
+    ! same_dir "$link_dir" "$mdir" ||
+      die "an earlier run did not finish populating '$path' — run submodule-init.sh $path to finish it first"
+  fi
 
   # Repair and prove isolation BEFORE any other `git -C "$path"` command touches this checkout.
   # A stale shared `core.worktree` redirects that path at another session's worktree, so running
