@@ -182,7 +182,7 @@ shared store is never cleared, and an incomplete one there exits UNKNOWN (2). A 
 restore each with `git -C <path> checkout -- <file>`. A `.git` link whose module directory is gone exits 2:
 inspect `<path>/.git` and that module directory before removing either. Finish an interrupted run with the
 same or a newer copy of the script: a copy from before monorepo#5577 does not read the marker that records it
-(`submodule-init/*.unfinished` in the superproject's Git directory) and can call an unfinished checkout done.
+(`submodule-init/<name>/state.unfinished` in the superproject's Git directory) and can call an unfinished checkout done.
 
 **Guard refusals.** The isolation guard is a runtime check outside this repository. It judges each Bash
 call by its text, not by what the script runs, so a call that names git in a complex form or leaves the

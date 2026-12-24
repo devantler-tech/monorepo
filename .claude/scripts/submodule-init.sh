@@ -49,6 +49,9 @@ set -euo pipefail
 # confirmed finding outranks UNKNOWN.
 die() {
   printf 'submodule-init: %s\n' "$1" >&2
+  # As in a git hook. This script drops it for the submodule, but the caller's shell does not.
+  [ -z "${GIT_INDEX_FILE:-}" ] ||
+    printf 'submodule-init: GIT_INDEX_FILE is set here: unset it before you run a git command from this message\n' >&2
   exit 1
 }
 
@@ -1050,6 +1053,7 @@ require_nothing_staged() {
 # Where this script keeps its own files about the submodule being initialised: `<this>.unfinished` and
 # `<this>.lock`. They are named after the submodule and lie beside `modules/`, so two names lead to the same files
 # exactly where they lead to the same module directory, such as `Sub` and `sub` on a disk that ignores case.
+# Name `a/b` has them in `a/sub/b/`, so no name is too long that git itself can use, and none is in another's way.
 #
 # `.unfinished` is written before a populate changes anything, and removed once the pinned files are verified.
 # An unfinished populate and an ordinary checkout can look exactly alike on disk, so only this tells them apart:
@@ -1060,7 +1064,7 @@ state_file=''
 
 # Set `state_file` for submodule $1.
 name_state_file() {
-  local path=$1 mdir gitdir key
+  local path=$1 mdir gitdir key nested=/sub/
   state_file=''
   mdir=$(expected_module_dir "$path")
   [ -n "$mdir" ] ||
@@ -1068,9 +1072,7 @@ name_state_file() {
   gitdir=$(git rev-parse --path-format=absolute --git-dir) ||
     unknown "could not name the lock of '$path' — nothing was changed"
   key=${mdir#"$gitdir"/modules/}
-  key=${key//\%/%25}
-  key=${key//\//%2F}
-  state_file="$gitdir/submodule-init/$key"
+  state_file="$gitdir/submodule-init/${key//\//$nested}/state"
 }
 
 # Set `state_file` for submodule $1 and take its lock, so that no other run changes what this one decides on.
@@ -1374,8 +1376,8 @@ init_repair_probe() {
     if [ -e "$state_file.unfinished" ] && same_dir "${index_file%/index}" "$(expected_module_dir "$path")"; then
       unfinished=1
     fi
-    # The pin can be newer than the one that run fetched, and the advice below checks it out.
-    [ "$unfinished" -eq 0 ] || [ -z "$pin" ] || fetch_commit "${index_file%/index}" "$pin" ||
+    # The pin can be newer than the one an earlier run fetched, and the advice below checks it out.
+    { [ "$unfinished" -eq 0 ] && [ -e "$index_file" ]; } || [ -z "$pin" ] || fetch_commit "${index_file%/index}" "$pin" ||
       unknown "could not fetch commit $pin that '$path' is pinned at (git's message is above) — fix that and re-run; do not read or edit it until then"
     [ -e "$index_file" ] || require_named_commits "$path" "${index_file%/index}" "$pin"
     [ -e "$index_file" ] ||
