@@ -72,6 +72,12 @@ require_check() {
   esac
 }
 
+# Every git command here runs without the lock (descriptor 9, see `lock_submodule`): a process that git or a
+# hook leaves in the background would otherwise keep it after this run has ended.
+git() {
+  command git "$@" 9>&-
+}
+
 # The gitdir git is ACTUALLY using for this submodule.
 module_dir() { git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null; }
 
@@ -1247,8 +1253,6 @@ init_repair_probe() {
   esac
 
   # Before anything is looked at: a decision made earlier could be about what another run has since replaced.
-  # Git processes that stay in the background would keep the lock, so start none.
-  export GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }'core.fsmonitor=false' 'gc.auto=0' 'maintenance.auto=false'"
   lock_submodule "$path"
 
   # A directory that cannot be listed is neither "populated" nor "empty": refuse it rather than

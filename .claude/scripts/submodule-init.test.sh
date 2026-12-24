@@ -3009,6 +3009,23 @@ report "moved: a second run that waits for the first leaves the finished checkou
   "$([[ $rc -eq 0 && $rc2 -eq 0 && -f "$c103t/super/moved/sub/file.txt" && -f "$c103t/super/moved/sub/.git" &&
     "$(cat "$c103t/second")" != *"checked out"* ]] && echo yes || echo no)" "rc=$rc rc2=$rc2 $(cat "$c103t/first" "$c103t/second")"
 
+# A process that a git hook leaves in the background must not keep the lock after the run.
+c103t="$tmp/c103t18"
+mk_moved "$c103t"
+mkdir -p "$c103t/super/.git/modules/sub/hooks"
+cat >"$c103t/super/.git/modules/sub/hooks/post-checkout" <<HOOK
+#!/bin/sh
+[ ! -e "$c103t/hooked" ] || exit 0
+sleep 30 >/dev/null 2>&1 &
+echo \$! >"$c103t/hooked"
+HOOK
+chmod +x "$c103t/super/.git/modules/sub/hooks/post-checkout"
+out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+out2="$(cd "$c103t/super" && SUBMODULE_INIT_LOCK_WAIT=1 "$helper" moved/sub 2>&1)" && rc2=0 || rc2=$?
+report "moved: a background process from a git hook does not keep the lock" \
+  "$([[ $rc -eq 0 && $rc2 -eq 0 ]] && kill -0 "$(cat "$c103t/hooked")" 2>/dev/null && echo yes || echo no)" "rc=$rc rc2=$rc2 $out $out2"
+kill "$(cat "$c103t/hooked" 2>/dev/null)" 2>/dev/null || true
+
 # Git also accepts a submodule name that ends like one of this script's own files.
 c103t="$tmp/c103t17"
 mk_moved "$c103t"
