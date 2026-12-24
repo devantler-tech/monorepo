@@ -10,9 +10,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/yuin/goldmark"
-	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/text"
+	"github.com/yuin/goldmark/v2/ast"
+	"github.com/yuin/goldmark/v2/parser"
+	"github.com/yuin/goldmark/v2/text"
 )
 
 // These errors identify the source-preservation check that failed.
@@ -130,28 +130,28 @@ func Split(source []byte, selector string) ([]byte, []byte, error) {
 // section selection and conservation always operate on the untouched source.
 func maskSameLineCode(source []byte) ([]byte, error) {
 	masked := bytes.Clone(source)
-	document := goldmark.DefaultParser().Parse(text.NewReader(source))
+	document := parser.New().Parse(source)
 	err := ast.Walk(document, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
-		if !entering || node.Kind() != ast.KindCodeSpan {
+		span, ok := node.(*ast.CodeSpan)
+		if !entering || !ok {
 			return ast.WalkContinue, nil
 		}
-		// Goldmark retains one text segment per source line. Multiline code is
-		// outside this archive grammar, so it never receives an HTML exemption.
-		if node.ChildCount() != 1 {
-			return ast.WalkSkipChildren, nil
-		}
-		content, ok := node.FirstChild().(*ast.Text)
+		content, ok := span.Value.(interface{ Indices() []text.Index })
 		if !ok {
 			return ast.WalkStop, errors.New("unproven inline code source segment")
 		}
-		start, stop := content.Segment.Start, content.Segment.Stop
+		// Goldmark retains one text segment per source line. Multiline code is
+		// outside this archive grammar, so it never receives an HTML exemption.
+		segments := content.Indices()
+		if len(segments) != 1 {
+			return ast.WalkSkipChildren, nil
+		}
+		start, stop := segments[0].Start, segments[0].Stop
 		if start < 0 || stop < start || stop > len(source) {
 			return ast.WalkStop, errors.New("invalid inline code source range")
 		}
-		// CommonMark may trim one padding space or newline at either end.
-		// Include those adjacent bytes when establishing physical-line scope.
-		left, right := max(0, start-1), min(len(source), stop+1)
-		if bytes.ContainsAny(source[left:right], "\r\n") {
+		// The segment keeps a line break next to the closing backticks.
+		if bytes.ContainsAny(source[start:stop], "\r\n") {
 			return ast.WalkSkipChildren, nil
 		}
 		for i := start; i < stop; i++ {

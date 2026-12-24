@@ -3,7 +3,7 @@ module github.com/devantler-tech/monorepo/portal-view
 go 1.26.12
 
 require (
-	github.com/chromedp/cdproto v0.161.4
+	github.com/chromedp/cdproto v0.162.7
 	github.com/chromedp/chromedp v0.24.8
 )
 

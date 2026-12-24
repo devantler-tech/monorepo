@@ -230,6 +230,16 @@ sed -n 's/^matrix=//p' "$tmp/matrix" | jq -e '
     {os:"ubuntu-24.04-arm",shard:1}, {os:"ubuntu-24.04-arm",shard:2}
   ]
 ' >/dev/null || fail "the matrix must run only populated shards on both OSes"
+mkdir -p "$fixture/.claude/scripts/portal-view-go"
+printf 'module portal\n' >"$fixture/.claude/scripts/portal-view-go/go.mod"
+printf 'package portal\n' >"$fixture/.claude/scripts/portal-view-go/portal_test.go"
+plan "$base" || fail "portal viewer test selection failed"
+sed -n 's/^matrix=//p' "$tmp/matrix" | jq -e '
+  (map(select(.os == "ubuntu-24.04").shard) | length) == 1 and
+  (map(select(.os == "ubuntu-24.04-arm").shard) | length) >= 1 and
+  (map(select(.os == "macos-latest").shard) | sort) ==
+    (map(select(.os != "macos-latest").shard) | sort)
+' >/dev/null || fail "the portal viewer's tests must run on the Linux runner that has Chrome"
 if plan non-existent-base; then fail "test planning accepted an unavailable base"; fi
 [[ ! -s "$tmp/matrix" ]] || fail "test planning published a matrix after a failed selection"
 
