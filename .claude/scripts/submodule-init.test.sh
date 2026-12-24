@@ -3009,6 +3009,37 @@ report "moved: a second run that waits for the first leaves the finished checkou
   "$([[ $rc -eq 0 && $rc2 -eq 0 && -f "$c103t/super/moved/sub/file.txt" && -f "$c103t/super/moved/sub/.git" &&
     "$(cat "$c103t/second")" != *"checked out"* ]] && echo yes || echo no)" "rc=$rc rc2=$rc2 $(cat "$c103t/first" "$c103t/second")"
 
+# Killing only the script leaves git running. A retry must wait for that git, not work next to it.
+c103t="$tmp/c103t20"
+mk_moved "$c103t"
+mkdir -p "$c103t/shim"
+sed "s|$tmp/c103t16/|$c103t/|g" "$tmp/c103t16/shim/git" >"$c103t/shim/git"
+chmod +x "$c103t/shim/git"
+(cd "$c103t/super" && PATH="$c103t/shim:$PATH" exec "$helper" moved/sub) >"$c103t/first" 2>&1 &
+c103t_pid=$!
+for _ in $(seq 1 200); do
+  [ ! -e "$c103t/held" ] || break
+  sleep 0.1
+done
+kill -KILL "$c103t_pid"
+wait "$c103t_pid" 2>/dev/null || true
+out="$(cd "$c103t/super" && SUBMODULE_INIT_LOCK_WAIT=1 "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a retry exits UNKNOWN (2) while the git of a killed run still works" \
+  "$([[ -e "$c103t/held" && $rc -eq 2 && "$out" == *"another run"* ]] && echo yes || echo no)" "rc=$rc $out"
+: >"$c103t/go"
+out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: once that git ends, the retry finishes the move" \
+  "$([[ $rc -eq 0 && -f "$c103t/super/moved/sub/file.txt" && ! -e "$c103t/super/.git/$c103_mark" ]] && echo yes || echo no)" "rc=$rc $out"
+
+# The pinned commit can be fetched even where the configured branches cannot.
+c103t="$tmp/c103t21"
+mk_moved "$c103t"
+pin_newer "$c103t"
+git config -f "$c103t/super/.git/modules/sub/config" remote.origin.fetch "+refs/heads/gone:refs/remotes/origin/gone"
+out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a configured branch that is gone does not stop the pinned commit from being fetched" \
+  "$([[ $rc -eq 0 && "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$(git -C "$c103t/super" rev-parse :moved/sub)" ]] && echo yes || echo no)" "rc=$rc $out"
+
 # A lock tool that cannot do this, like the `lockf` of older macOS versions, is not another run.
 c103t="$tmp/c103t19"
 mk_moved "$c103t"

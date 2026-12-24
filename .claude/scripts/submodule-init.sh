@@ -1138,8 +1138,9 @@ fetch_commit() {
   if branch=$(module_git "$mdir" symbolic-ref --quiet HEAD 2>/dev/null); then
     remote=$(module_git "$mdir" config --get "branch.${branch#refs/heads/}.remote" 2>/dev/null) || remote=origin
   fi
-  # Not every server hands out a commit by its ID, so ask for the branches first, as git does.
-  module_git "$mdir" fetch --quiet --no-recurse-submodules "$remote" || return 1
+  # Not every server hands out a commit by its ID, so ask for the branches first, as git does. That can fail
+  # where the commit itself can be fetched, such as when a configured branch is gone.
+  module_git "$mdir" fetch --quiet --no-recurse-submodules "$remote" || true
   module_git "$mdir" cat-file -e "$commit^{commit}" 2>/dev/null ||
     module_git "$mdir" fetch --quiet --no-recurse-submodules "$remote" "$commit"
 }
@@ -1367,10 +1368,15 @@ init_repair_probe() {
     # A git failure here is UNKNOWN with this script's own line, not git's raw status (128) ending the run
     # silently under errexit: nothing was checked out, so there is nothing to repair or conclude.
     # Git clears `GIT_NO_REPLACE_OBJECTS` on the way into the submodule but passes configuration on.
-    if ! GIT_NO_REPLACE_OBJECTS=1 \
-      GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }'core.useReplaceRefs=false'" \
-      git submodule update --init --checkout \
-      ${reference[@]+"${reference[@]}"} -- ":(literal)$path"; then
+    # The subshell keeps the lock until git ends, also when only this script is killed: a retry must not start
+    # while git is still writing. The `exit` keeps bash from replacing the subshell with git.
+    if ! (
+      GIT_NO_REPLACE_OBJECTS=1 \
+        GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }'core.useReplaceRefs=false'" \
+        git submodule update --init --checkout \
+        ${reference[@]+"${reference[@]}"} -- ":(literal)$path"
+      exit $?
+    ); then
       if [ "$relocated" -eq 1 ]; then
         unknown "git stopped partway through moving '$path' here (its message is above) — do not read or edit it; re-run 'submodule-init.sh $quoted' to finish; if files are already there, it says how to recover them first"
       fi
