@@ -103,6 +103,8 @@ var gapFlag = []lineCase{
 		[]string{`producer | grep $'\055q' MATCH`}},
 	{"an ANSI-C escape spelling the command name is still grep",
 		[]string{`producer | $'\x67rep' -q MATCH`}},
+	{"the heredoc ends at its unescaped delimiter, so a later writer is still found",
+		[]string{`cat <<"E\"OF"`, `data`, `E"OF`, `producer | grep -q MATCH`}},
 }
 
 var gapClean = []lineCase{
@@ -110,6 +112,8 @@ var gapClean = []lineCase{
 		[]string{`cat <<PAYLOAD \`, `  > /dev/null`, `producer | grep -q MATCH`, `PAYLOAD`}},
 	{"an empty heredoc delimiter's body is data",
 		[]string{`cat <<''`, `producer | grep -q MATCH`, ``}},
+	{"the body of a heredoc with an escaped quote in its delimiter is data",
+		[]string{`cat <<"E\"OF"`, `producer | grep -q MATCH`, `E"OF`}},
 	{"command -v only inspects grep; it never runs it",
 		[]string{`printf x | command -v grep -q`}},
 	{"env -S naming a command that is not grep is not grep",
@@ -132,14 +136,10 @@ func TestRecordedGaps(t *testing.T) {
 	expect(t, gapClean, 0)
 }
 
-// A file the parser cannot read is reported, never passed. Two shapes reach it: a real syntax
-// error, and the one former KNOWN LIMIT whose exit status does not move. Bash dequotes the
-// delimiter `<<"E\"OF"` to E"OF; mvdan.cc/sh rejects that spelling, so the file is reported as
-// unparsable (exit 1, as before) instead of passing — fail-closed, and named in the output.
+// A file the parser cannot read is reported, never passed.
 func TestUnparsableFilesAreReported(t *testing.T) {
 	for _, c := range []lineCase{
 		{"an unparsable delimiter masks nothing rather than guessing", []string{`cat <<E"OF`, `producer | grep -q MATCH`, `EOF`}},
-		{"KNOWN LIMIT: an escaped quote inside a delimiter word is not dequoted", []string{`cat <<"E\"OF"`, `producer | grep -q MATCH`, `E"OF`}},
 		{"a syntax error is reported even in a file carrying the allow-file directive", []string{`# pipefail-grep-guard: allow-file — x`, `if then fi (`}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
