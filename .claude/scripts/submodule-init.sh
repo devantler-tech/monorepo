@@ -1029,14 +1029,14 @@ require_nothing_staged() {
 # Whether the folder $1, which holds only its `.git` link to git directory $2, was never checked out: there is
 # no index, or the index is still the one of another commit than the pinned one, with none of its files here.
 # Restoring those files would finish the checkout at the wrong commit. Files left out on purpose
-# (skip-worktree) are no sign of that.
+# (skip-worktree) are no sign of that, nor is an index without files: a commit without files looks the same.
 never_checked_out() {
   local path=$1 mdir=$2 pin head flags
   [ -e "$mdir/index" ] || return 0
   pin=$(git rev-parse --verify --quiet ":0:$path") || return 1
   head=$(module_git "$mdir" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null) || return 1
   flags=$(module_git "$mdir" ls-files -t 2>/dev/null) || return 1
-  ! grep -q '^S' <<<"$flags" || return 1
+  { [ -n "$flags" ] && ! grep -q '^S' <<<"$flags"; } || return 1
   [ "$pin" != "$head" ] && module_git "$mdir" diff-index --cached --quiet HEAD -- 2>/dev/null
 }
 
@@ -1223,7 +1223,7 @@ init_repair_probe() {
     local missing_files index_file
     index_file=$(git -C "$path" rev-parse --path-format=absolute --git-path index 2>/dev/null) ||
       unknown "could not find the index of '$path' — do not read or edit it"
-    local pin head from_pin=0 from_head=0
+    local pin head tracked pin_tree head_tree from_pin=0 from_head=0
     pin=$(git rev-parse --verify --quiet ":0:$path") || pin=''
     [ -e "$index_file" ] || require_named_commits "$path" "${index_file%/index}" "$pin"
     [ -e "$index_file" ] ||
@@ -1241,9 +1241,18 @@ init_repair_probe() {
         require_named_commits "$path" "${index_file%/index}" "$pin"
         die "'$path' has the files of its pinned commit staged, but is still at commit $head (an interrupted populate, or staged by hand) — finish it with 'git --no-replace-objects -C $quoted checkout --no-overwrite-ignore \"$pin^{commit}\"', which overwrites nothing, then re-run; do not read or edit it until then"
       fi
+      { pin_tree=$(git --no-replace-objects -C "$path" rev-parse --verify --quiet "$pin^{tree}" 2>/dev/null) &&
+        head_tree=$(git --no-replace-objects -C "$path" rev-parse --verify --quiet "$head^{tree}" 2>/dev/null) &&
+        tracked=$(git -C "$path" ls-files 2>/dev/null); } ||
+        unknown "could not compare '$path' with its pinned commit — do not read or edit it"
       # The same files at another commit are what a stopped populate leaves too, but also an ordinary checkout.
-      { [ "$from_pin" -ne 0 ] || [ "$from_head" -ne 0 ]; } ||
+      if [ "$pin_tree" = "$head_tree" ]; then
         warn "$path — is at commit $head, not at its pinned commit $pin, which has the same files"
+      elif [ -z "$tracked" ] && [ "$(ls -A "$path")" = .git ]; then
+        # Nothing tells a stopped populate from a checkout of a commit without files, so leave the choice open.
+        require_named_commits "$path" "${index_file%/index}" "$pin"
+        die "'$path' has no files, but its pinned commit does (an interrupted populate, or a checkout of commit $head, which has none) — check out the pinned commit with 'git --no-replace-objects -C $quoted checkout --no-overwrite-ignore \"$pin^{commit}\"', then re-run; do not read or edit it until then"
+      fi
     fi
     missing_files=$(git --no-replace-objects -C "$path" ls-files --deleted 2>/dev/null) ||
       unknown "could not list the tracked files of '$path' — do not read or edit it"
