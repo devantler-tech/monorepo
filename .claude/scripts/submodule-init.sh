@@ -51,7 +51,7 @@ die() {
   printf 'submodule-init: %s\n' "$1" >&2
   # As in a git hook. This script drops it for the submodule, but the caller's shell does not.
   [ -z "${GIT_INDEX_FILE:-}" ] ||
-    printf 'submodule-init: GIT_INDEX_FILE is set here: unset it before you run a git command from this message\n' >&2
+    warn "GIT_INDEX_FILE is set here: put 'env -u GIT_INDEX_FILE' before a git command from this message"
   exit 1
 }
 
@@ -1394,7 +1394,7 @@ init_repair_probe() {
       unknown "could not fetch commit $pin that '$path' is pinned at (git's message is above) — fix that and re-run; do not read or edit it until then"
     [ -e "$index_file" ] || require_named_commits "$path" "${index_file%/index}" "$pin"
     [ -e "$index_file" ] ||
-      die "'$path' has files but no index (an interrupted populate?), so what is missing cannot be told — check out its pinned commit with 'git --no-replace-objects -C $quoted checkout --no-overwrite-ignore \"$pin^{commit}\"', which overwrites nothing: if it names files that are in the way, move them out of '$path' first and run it again; do not read or edit it until then"
+      die "'$path' has files but no index (an interrupted populate?), so what is missing cannot be told — check out its pinned commit with 'git --no-replace-objects -C $quoted checkout --no-recurse-submodules --no-overwrite-ignore \"$pin^{commit}\"', which overwrites nothing: if it names files that are in the way, move them out of '$path' first and run it again; do not read or edit it until then"
     # An earlier run did not finish. Git writes files, then the index, then HEAD, so it is done only at the
     # pinned commit with every file in place.
     if [ "$unfinished" -eq 1 ]; then
@@ -1402,19 +1402,19 @@ init_repair_probe() {
         unknown "could not read the commit '$path' is at — do not read or edit it"
       if [ "$pin" != "$head" ]; then
         require_named_commits "$path" "${index_file%/index}" "$pin"
-        die "'$path' was not completely populated by an earlier run: it is still at commit $head — finish it with 'git --no-replace-objects -C $quoted checkout --no-overwrite-ignore \"$pin^{commit}\"', which overwrites nothing: if it names files that are in the way, move them out of '$path' first and run it again; then re-run, and do not read or edit it until then"
+        die "'$path' was not completely populated by an earlier run: it is still at commit $head — finish it with 'git --no-replace-objects -C $quoted checkout --no-recurse-submodules --no-overwrite-ignore \"$pin^{commit}\"', which overwrites nothing: if it names files that are in the way, move them out of '$path' first and run it again; then re-run, and do not read or edit it until then"
       fi
     fi
     missing_files=$(git --no-replace-objects -C "$path" ls-files --deleted 2>/dev/null) ||
       unknown "could not list the tracked files of '$path' — do not read or edit it"
     if [ -n "$missing_files" ]; then
-      die "'$path' is populated but $(printf '%s\n' "$missing_files" | grep -c .) tracked file(s) are missing from its checkout (an interrupted populate?) — list them with 'git -C $quoted ls-files --deleted' and restore each with 'git --no-replace-objects -C $quoted checkout -- <file>'; do not read or edit it until then"
+      die "'$path' is populated but $(printf '%s\n' "$missing_files" | grep -c .) tracked file(s) are missing from its checkout (an interrupted populate?) — list them with 'git -C $quoted ls-files --deleted' and restore each with 'git --no-replace-objects -C $quoted checkout --no-recurse-submodules -- <file>'; do not read or edit it until then"
     fi
     if [ "$unfinished" -eq 1 ]; then
       changes=$(git --no-replace-objects -C "$path" status --porcelain --untracked-files=no 2>/dev/null) ||
         unknown "could not read the status of '$path' — do not read or edit it"
       [ -z "$changes" ] ||
-        die "'$path' was not completely populated by an earlier run: some files differ from its pinned commit — list them with 'git -C $quoted status', move any you need out of '$path', restore each with 'git --no-replace-objects -C $quoted checkout HEAD -- <file>', then re-run; do not read or edit it until then"
+        die "'$path' was not completely populated by an earlier run: some files differ from its pinned commit — list them with 'git -C $quoted status', move any you need out of '$path', restore each with 'git --no-replace-objects -C $quoted checkout --no-recurse-submodules HEAD -- <file>', then re-run (a nested submodule is listed until it is at its own pinned commit); do not read or edit it until then"
       require_no_hidden_files "$path"
       require_at_pin "$path"
       finish_populate "$path"

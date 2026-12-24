@@ -3299,12 +3299,12 @@ rm "$c103t/super/.git/modules/sub/index" "$c103t/super/moved/sub/file.txt"
 echo mine >"$c103t/super/moved/sub/mine.txt"
 out="$(cd "$c103t/super" && GIT_INDEX_FILE="$(abspath "$c103t/super")/.git/index" "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: a refusal says to unset an inherited GIT_INDEX_FILE first" \
-  "$([[ $rc -eq 1 && "$out" == *"no index"* && "$out" == *"unset it before"* ]] && echo yes || echo no)" "rc=$rc $out"
+  "$([[ $rc -eq 1 && "$out" == *"no index"* && "$out" == *"env -u GIT_INDEX_FILE"* ]] && echo yes || echo no)" "rc=$rc $out"
 c103t_fix="$(advised "$out" "check out its pinned commit with" ", which overwrites")"
 c103t_fixed="$(cd "$c103t/super" && bash -c "${c103t_fix:-false}" 2>&1)" && fix_rc=0 || fix_rc=$?
 out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: the checkout advised without an index works at a pin that was not here yet" \
-  "$([[ $fix_rc -eq 0 && $rc -eq 0 && "$out" != *"unset it before"* && -f "$c103t/super/moved/sub/mine.txt" &&
+  "$([[ $fix_rc -eq 0 && $rc -eq 0 && "$out" != *"env -u GIT_INDEX_FILE"* && -f "$c103t/super/moved/sub/mine.txt" &&
     "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$c103t_pin" ]] && echo yes || echo no)" "rc=$rc $c103t_fix: $c103t_fixed $out"
 
 # While a merge conflict leaves no pinned commit, no checkout can be advised.
@@ -3314,7 +3314,7 @@ git -C "$c103t/super" update-index --force-remove moved/sub
 git -C "$c103t/super" update-index --index-info <"$c103t/stages"
 out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: a missing index and no readable pin exit UNKNOWN (2) without advice" \
-  "$([[ $rc -eq 2 && "$out" == *"could not read the commit"* && "$out" != *"checkout --no-overwrite-ignore"* ]] && echo yes || echo no)" "rc=$rc $out"
+  "$([[ $rc -eq 2 && "$out" == *"could not read the commit"* && "$out" != *" checkout --no-"* ]] && echo yes || echo no)" "rc=$rc $out"
 
 # The pin moves on while a retry checks an unfinished run: that run is not finished at the old one.
 c103t="$tmp/c103t35"
@@ -3335,6 +3335,31 @@ chmod +x "$c103t/shim/git"
 out="$(cd "$c103t/super" && PATH="$c103t/shim:$PATH" "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: a retry does not finish at a pin that was replaced meanwhile (exit 1)" \
   "$([[ $rc -eq 1 && "$out" == *"not at its pinned commit $c103t_pin"* && -e "$c103t/super/.git/$c103_mark" ]] && echo yes || echo no)" "rc=$rc $out"
+
+# Git can be set to take nested submodules along in a checkout. The advised one leaves them, and work there, alone.
+c103t="$tmp/c103t36"
+mk_moved "$c103t"
+git init -q "$c103t/nested"
+git -C "$c103t/nested" commit -q --allow-empty -m one
+(cd "$c103t/remote-sub" && git submodule add -q "$c103t/nested" nested && git commit -q -m "add nested")
+git -C "$c103t/super" update-index --cacheinfo "160000,$(git -C "$c103t/remote-sub" rev-parse HEAD),moved/sub"
+(cd "$c103t/super" && "$helper" moved/sub >/dev/null 2>&1)
+git -C "$c103t/super/moved/sub" submodule update -q --init nested
+c103t_nested="$(git -C "$c103t/super/moved/sub/nested" rev-parse HEAD)"
+git -C "$c103t/nested" commit -q --allow-empty -m two
+(cd "$c103t/remote-sub/nested" && git pull -q)
+git -C "$c103t/remote-sub" commit -q -a -m "newer nested"
+c103t_pin="$(git -C "$c103t/remote-sub" rev-parse HEAD)"
+git -C "$c103t/super" update-index --cacheinfo "160000,$c103t_pin,moved/sub"
+git -C "$c103t/super/moved/sub/nested" fetch -q
+git -C "$c103t/super/moved/sub" config submodule.recurse true
+mark_unfinished "$c103t/super"
+out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+c103t_fix="$(advised "$out" "finish it with" ", which overwrites")"
+c103t_fixed="$(cd "$c103t/super" && bash -c "${c103t_fix:-false}" 2>&1)" && fix_rc=0 || fix_rc=$?
+report "moved: the advised checkout does not touch a nested submodule" \
+  "$([[ $fix_rc -eq 0 && "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$c103t_pin" &&
+  "$(git -C "$c103t/super/moved/sub/nested" rev-parse HEAD)" == "$c103t_nested" ]] && echo yes || echo no)" "rc=$rc $c103t_fix: $c103t_fixed $out"
 
 # In a git hook, GIT_INDEX_FILE names the superproject's index. It says nothing about the submodule's.
 c103t="$tmp/c103t30"
