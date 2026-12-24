@@ -1119,7 +1119,7 @@ finish_populate() {
   rm -f -- "$state_file.unfinished" ||
     unknown "'$1' is populated, but '$state_file.unfinished' could not be removed (the message is above) — remove it, then re-run"
   while IFS= read -r commit; do
-    [ -z "$commit" ] || module_git "$mdir" update-ref -d "refs/submodule-init/$commit" ||
+    [ -z "$commit" ] || keep_lock module_git "$mdir" update-ref -d "refs/submodule-init/$commit" ||
       warn "$1 — could not remove refs/submodule-init/$commit (git's message is above), which only keeps that commit from being pruned"
   done <<<"$commits"
 }

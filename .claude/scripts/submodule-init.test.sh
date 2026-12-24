@@ -3112,8 +3112,9 @@ c103t_fix="$(advised "$out" "keep them with" ", then re-run")"
 c103t_fixed="$(cd "$c103t/super" && bash -c "${c103t_fix:-false}" 2>&1)" && rc=0 || rc=$?
 report "moved: the commits survive a prune until they are kept" "$([[ $rc -eq 0 ]] && echo yes || echo no)" "rc=$rc $c103t_fix: $c103t_fixed"
 out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+c103t_refs="$(git --git-dir="$c103t_mdir" for-each-ref refs/submodule-init 2>&1)" || c103t_refs="unreadable: $c103t_refs"
 report "moved: a finished move leaves no reference of its own" \
-  "$([[ $rc -eq 0 && -z "$(git --git-dir="$c103t_mdir" for-each-ref refs/submodule-init)" ]] && echo yes || echo no)" "rc=$rc $out"
+  "$([[ $rc -eq 0 && -z "$c103t_refs" ]] && echo yes || echo no)" "rc=$rc refs=$c103t_refs $out"
 
 # A module directory that cannot be searched is not a new clone: the recorded commits must stay recorded.
 # Root can search anything, so this proves nothing there.
@@ -3201,6 +3202,26 @@ kill -KILL "$c103t_pid"
 wait "$c103t_pid" 2>/dev/null || true
 out="$(cd "$c103t/super" && SUBMODULE_INIT_LOCK_WAIT=1 "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: a retry exits UNKNOWN (2) while a killed run's git still records the path" \
+  "$([[ -e "$c103t/held" && $rc -eq 2 && "$out" == *"another run"* ]] && echo yes || echo no)" "rc=$rc $out $(cat "$c103t/first")"
+: >"$c103t/go"
+
+# The same while git removes the reference that kept a commit: the next run could need the same one.
+c103t="$tmp/c103t31"
+mk_moved "$c103t"
+git -C "$c103t/super/sub" checkout -q --detach
+mkdir -p "$c103t/shim"
+sed "s/ checkout \"\*\" --detach / update-ref -d /; s/c103t27/c103t31/g" "$tmp/c103t27/shim/git" >"$c103t/shim/git"
+chmod +x "$c103t/shim/git"
+(cd "$c103t/super" && PATH="$c103t/shim:$PATH" exec "$helper" moved/sub) >"$c103t/first" 2>&1 &
+c103t_pid=$!
+for _ in $(seq 1 200); do
+  [ ! -e "$c103t/held" ] || break
+  sleep 0.1
+done
+kill -KILL "$c103t_pid"
+wait "$c103t_pid" 2>/dev/null || true
+out="$(cd "$c103t/super" && SUBMODULE_INIT_LOCK_WAIT=1 "$helper" --advance moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: another run exits UNKNOWN (2) while a killed run's git still removes its reference" \
   "$([[ -e "$c103t/held" && $rc -eq 2 && "$out" == *"another run"* ]] && echo yes || echo no)" "rc=$rc $out $(cat "$c103t/first")"
 : >"$c103t/go"
 
