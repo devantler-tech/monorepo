@@ -82,6 +82,16 @@ git() {
   )
 }
 
+# Run the command $@, which runs git, and keep the lock until it ends, also when only this script is killed: a
+# retry must not start while git is still writing. For what can take long. The `exit` keeps bash from replacing
+# the subshell with git.
+keep_lock() {
+  (
+    "$@"
+    exit $?
+  )
+}
+
 # The gitdir git is ACTUALLY using for this submodule.
 module_dir() { git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null; }
 
@@ -451,7 +461,7 @@ probe() {
   local name="probe-iso-$$-${RANDOM}"
   local probe_dir="$path/$name"
 
-  if ! git -C "$path" worktree add --detach "$name" >/dev/null 2>&1; then
+  if ! keep_lock git -C "$path" worktree add --detach "$name" >/dev/null 2>&1; then
     warn "$path — ISOLATION UNKNOWN: could not create a probe worktree there, so isolation was not tested. Do not edit it."
     return 2
   fi
@@ -512,7 +522,7 @@ probe() {
   # this script exists to protect. `worktree remove` already drops the admin entry on success; the
   # scoped rm is the fallback for when it does not, and it targets the RESOLVED admin dir rather than
   # a name that git may have counter-appended.
-  git -C "$path" worktree remove --force "$name" >/dev/null 2>&1 || true
+  keep_lock git -C "$path" worktree remove --force "$name" >/dev/null 2>&1 || true
   rm -rf "$probe_dir"
   if [ -n "$probe_admin" ]; then
     case "$probe_admin" in
@@ -1170,9 +1180,9 @@ fetch_commit() {
   fi
   # Not every server hands out a commit by its ID, so ask for the branches first, as git does. That can fail
   # where the commit itself can be fetched, such as when a configured branch is gone.
-  module_git "$mdir" fetch --quiet --no-recurse-submodules "$remote" || true
+  keep_lock module_git "$mdir" fetch --quiet --no-recurse-submodules "$remote" || true
   module_git "$mdir" cat-file -e "$commit^{commit}" 2>/dev/null ||
-    module_git "$mdir" fetch --quiet --no-recurse-submodules "$remote" "$commit"
+    keep_lock module_git "$mdir" fetch --quiet --no-recurse-submodules "$remote" "$commit"
 }
 
 # The main module directory this worktree uses for path $1. Prints nothing when it cannot be named.
@@ -1411,15 +1421,10 @@ init_repair_probe() {
     # A git failure here is UNKNOWN with this script's own line, not git's raw status (128) ending the run
     # silently under errexit: nothing was checked out, so there is nothing to repair or conclude.
     # Git clears `GIT_NO_REPLACE_OBJECTS` on the way into the submodule but passes configuration on.
-    # The subshell keeps the lock until git ends, also when only this script is killed: a retry must not start
-    # while git is still writing. The `exit` keeps bash from replacing the subshell with git.
-    if ! (
-      GIT_NO_REPLACE_OBJECTS=1 \
-        GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }'core.useReplaceRefs=false'" \
-        git submodule update --init --checkout \
-        ${reference[@]+"${reference[@]}"} -- ":(literal)$path"
-      exit $?
-    ); then
+    if ! GIT_NO_REPLACE_OBJECTS=1 \
+      GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }'core.useReplaceRefs=false'" \
+      keep_lock git submodule update --init --checkout \
+      ${reference[@]+"${reference[@]}"} -- ":(literal)$path"; then
       if [ "$relocated" -eq 1 ]; then
         unknown "git stopped partway through moving '$path' here (its message is above) — do not read or edit it; re-run 'submodule-init.sh $quoted' to finish; if files are already there, it says how to recover them first"
       fi
@@ -1453,6 +1458,14 @@ init_repair_probe() {
     [ -z "$fresh_status" ] ||
       die "'$path' is INCOMPLETE after 'git submodule update --init': its tracked files do not match the pinned commit — do not read or edit it"
     require_no_hidden_files "$path"
+    # Git takes a branch that is named exactly like the pinned commit for that commit. Read the pin again: it
+    # can have changed since the checks above.
+    local fresh_pin fresh_head
+    fresh_pin=$(git rev-parse --verify --quiet ":0:$path") &&
+      fresh_head=$(git -C "$path" rev-parse --verify --quiet HEAD 2>/dev/null) ||
+      unknown "could not compare freshly populated '$path' with its pinned commit — do not read or edit it"
+    [ "$fresh_pin" = "$fresh_head" ] ||
+      die "'$path' was populated at commit $fresh_head, not at its pinned commit $fresh_pin (a branch with that name?) — do not read or edit it; re-run, which says how to finish it"
     finish_populate "$path"
   fi
   require_check "repair did not restore isolation for '$path' — do not edit it" \
@@ -1535,8 +1548,8 @@ advance() {
     # Ensure the pin object exists locally (a fresh pin bump may not have been fetched into the
     # submodule yet). Prefer fetching the exact SHA; fall back to a plain fetch.
     if ! git --no-replace-objects -C "$path" cat-file -e "${target}^{commit}" 2>/dev/null; then
-      git --no-replace-objects -C "$path" fetch --quiet origin "$target" 2>/dev/null ||
-        git --no-replace-objects -C "$path" fetch --quiet origin 2>/dev/null ||
+      keep_lock git --no-replace-objects -C "$path" fetch --quiet origin "$target" 2>/dev/null ||
+        keep_lock git --no-replace-objects -C "$path" fetch --quiet origin 2>/dev/null ||
         true
       git --no-replace-objects -C "$path" cat-file -e "${target}^{commit}" 2>/dev/null ||
         unknown "recorded pin $target for '$path' is not available locally — fetch the submodule remote first"
@@ -1551,7 +1564,7 @@ advance() {
     fi
 
     # Detach onto the recorded pin without `git submodule update` (which rewrites shared core.worktree).
-    git --no-replace-objects -C "$path" checkout --quiet --no-overwrite-ignore \
+    keep_lock git --no-replace-objects -C "$path" checkout --quiet --no-overwrite-ignore \
       --no-recurse-submodules --detach "$target" ||
       die "failed to check out recorded pin $target in '$path'"
     repair "$path"

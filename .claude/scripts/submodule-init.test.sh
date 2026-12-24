@@ -2621,9 +2621,11 @@ report "moved: once that file is moved away, the recovery and a re-run complete"
   "$([[ $rc -eq 0 && "$(cat "$c103p/super/moved/my sub/file.txt")" == "$c103p_pinned" && -z "$(git --no-replace-objects -C "$c103p/super/moved/my sub" status --porcelain)" ]] && echo yes || echo no)" \
   "rc=$rc $c103p_fixed $out"
 rm -f "$c103p/super/moved/my sub/file.txt" "$c103p_mdir/index"
+# Without the branch named like the pinned commit, which 103t covers for this.
+git --git-dir="$c103p_mdir" update-ref -d "refs/heads/$c103p_pin"
 out="$(cd "$c103p/super" && "$helper" "moved/my sub" 2>&1)" && rc=0 || rc=$?
 report "moved: a folder holding only the git link is populated by the re-run" \
-  "$([[ $rc -eq 0 && -f "$c103p/super/moved/my sub/file.txt" ]] && echo yes || echo no)" "rc=$rc $out"
+  "$([[ $rc -eq 0 && "$(git -C "$c103p/super/moved/my sub" rev-parse HEAD)" == "$c103p_pin" && -z "$(git --no-replace-objects -C "$c103p/super/moved/my sub" status --porcelain)" ]] && echo yes || echo no)" "rc=$rc $out"
 
 # 103q. A module directory of another repository is refused before its configuration is rewritten.
 c103q="$tmp/c103q"
@@ -2857,8 +2859,8 @@ report "a checkout of a commit without files stays on its branch" \
 mark_unfinished "$c103t/super"
 out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: a stopped run whose old commit has no files is populated at the pinned commit" \
-  "$([[ $rc -eq 0 && -f "$c103t/super/moved/sub/file.txt" &&
-    "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$(git -C "$c103t/super" rev-parse :moved/sub)" ]] && echo yes || echo no)" "rc=$rc $out"
+  "$([[ $rc -eq 0 && -z "$(git -C "$c103t/super/moved/sub" status --porcelain)" &&
+  "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$(git -C "$c103t/super" rev-parse :moved/sub)" ]] && echo yes || echo no)" "rc=$rc $out"
 
 # A run stopped while git was writing files, before it wrote the index: nothing the old index lists is missing.
 c103t="$tmp/c103t11"
@@ -3034,7 +3036,9 @@ report "moved: a retry exits UNKNOWN (2) while the git of a killed run still wor
 : >"$c103t/go"
 out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: once that git ends, the retry finishes the move" \
-  "$([[ $rc -eq 0 && -f "$c103t/super/moved/sub/file.txt" && ! -e "$c103t/super/.git/$c103_mark" ]] && echo yes || echo no)" "rc=$rc $out"
+  "$([[ $rc -eq 0 && -z "$(git -C "$c103t/super/moved/sub" status --porcelain)" &&
+  "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$(git -C "$c103t/super" rev-parse :moved/sub)" &&
+  ! -e "$c103t/super/.git/$c103_mark" ]] && echo yes || echo no)" "rc=$rc $out"
 
 # The pinned commit can be fetched even where the configured branches cannot.
 c103t="$tmp/c103t21"
@@ -3120,6 +3124,56 @@ if [ "$(id -u)" -ne 0 ]; then
   report "moved: --advance exits UNKNOWN (2) when the record of an unfinished run cannot be reached" \
     "$([[ $rc -eq 2 && "$out" == *"could not write"* ]] && echo yes || echo no)" "rc=$rc $out"
 fi
+
+# Git takes a branch that is named exactly like the pinned commit for that commit.
+c103t="$tmp/c103t26"
+mk_moved "$c103t"
+pin_newer "$c103t"
+c103t_pin="$(git -C "$c103t/super" rev-parse :moved/sub)"
+git -C "$c103t/super/sub" update-ref "refs/heads/$c103t_pin" HEAD
+out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a checkout at a branch named like the pinned commit is refused (exit 1) and stays unfinished" \
+  "$([[ $rc -eq 1 && "$out" == *"not at its pinned commit $c103t_pin"* && -e "$c103t/super/.git/$c103_mark" ]] && echo yes || echo no)" "rc=$rc $out"
+out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+c103t_fix="$(advised "$out" "finish it with" ", which overwrites")"
+c103t_fixed="$(cd "$c103t/super" && bash -c "${c103t_fix:-false}" 2>&1)" || true
+out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: the re-run says how to finish that one at the pinned commit" \
+  "$([[ $rc -eq 0 && "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$c103t_pin" ]] && echo yes || echo no)" "rc=$rc $c103t_fix: $c103t_fixed $out"
+
+# When only the script is killed, the checkout of --advance keeps the lock too.
+c103t="$tmp/c103t27"
+mk_moved "$c103t"
+(cd "$c103t/super" && "$helper" moved/sub >/dev/null 2>&1)
+pin_newer "$c103t"
+git -C "$c103t/super" commit -q -m newer
+mkdir -p "$c103t/shim"
+cat >"$c103t/shim/git" <<SHIM
+#!/usr/bin/env bash
+if [[ " \$* " == *" checkout "*" --detach "* ]]; then
+  : >"$c103t/held"
+  for _ in \$(seq 1 300); do
+    [ ! -e "$c103t/go" ] || break
+    sleep 0.1
+  done
+fi
+exec "$c103_git" "\$@"
+SHIM
+chmod +x "$c103t/shim/git"
+(cd "$c103t/super" && PATH="$c103t/shim:$PATH" exec "$helper" --advance moved/sub) >"$c103t/first" 2>&1 &
+c103t_pid=$!
+for _ in $(seq 1 200); do
+  [ ! -e "$c103t/held" ] || break
+  sleep 0.1
+done
+kill -KILL "$c103t_pid"
+wait "$c103t_pid" 2>/dev/null || true
+out="$(cd "$c103t/super" && SUBMODULE_INIT_LOCK_WAIT=1 "$helper" --advance moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: --advance exits UNKNOWN (2) while the checkout of a killed one still works" \
+  "$([[ -e "$c103t/held" && $rc -eq 2 && "$out" == *"another run"* ]] && echo yes || echo no)" "rc=$rc $out $(cat "$c103t/first")"
+: >"$c103t/go"
+out="$(cd "$c103t/super" && "$helper" --advance moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: once that checkout ends, --advance succeeds" "$([[ $rc -eq 0 ]] && echo yes || echo no)" "rc=$rc $out"
 
 # Git refuses a symbolic link in the new path, so the old checkout must not be pointed there first.
 for c103t_link in sub parent; do
