@@ -2510,6 +2510,17 @@ if [ "$(id -u)" -ne 0 ]; then
     "$([[ $rc -eq 2 && "$out" == *"nothing was changed"* && ! -e "$c103l/super/.git/modules/sub/worktrees/live/config.worktree" ]] &&
       cmp -s "$c103l/before" "$c103l/super/.git/modules/sub/config.worktree" && echo yes || echo no)" "rc=$rc $out"
 
+  # A populated folder refuses that record too, before its shared configuration is rewritten.
+  c103l="$tmp/c103l3"
+  mk_moved "$c103l"
+  (cd "$c103l/super" && "$helper" moved/sub >/dev/null 2>&1)
+  git config -f "$c103l/super/.git/modules/sub/config" core.worktree "$c103l/live"
+  : >"$c103l/super/.git/modules/sub/worktrees/live/gitdir"
+  cp "$c103l/super/.git/modules/sub/config" "$c103l/before"
+  out="$(cd "$c103l/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+  report "repair: an empty linked worktree record exits UNKNOWN (2), nothing changed" \
+    "$([[ $rc -eq 2 && "$out" == *"nothing was changed"* ]] && cmp -s "$c103l/before" "$c103l/super/.git/modules/sub/config" && echo yes || echo no)" "rc=$rc $out"
+
   # 103m. The same as 103i, reached through a link whose target cannot be examined.
   c103m="$tmp/c103m"
   mk_moved "$c103m"
@@ -2737,6 +2748,40 @@ out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" || true
 report "moved: once a branch keeps them, the re-run advises the pinned commit" \
   "$([[ $rc -eq 0 && "$out" == *"finish it with"* && -n "$(git -C "$c103t/super/moved/sub" for-each-ref --contains "$c103t_mine")" ]] && echo yes || echo no)" \
   "rc=$rc $c103t_fix: $c103t_fixed $out"
+
+# Nor may the advice for a missing index leave that commit unnamed.
+c103t="$tmp/c103t3"
+mk_moved "$c103t"
+(cd "$c103t/super" && "$helper" moved/sub >/dev/null 2>&1)
+git -C "$c103t/super/moved/sub" checkout -q --detach
+echo mine >"$c103t/super/moved/sub/file.txt"
+git -C "$c103t/super/moved/sub" commit -q -a -m mine
+rm -f "$c103t/super/.git/modules/sub/index"
+out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: commits on no branch are kept before a missing index is repaired" \
+  "$([[ $rc -eq 1 && "$out" == *"1 commit(s) on no branch"* && "$out" != *"no index"* ]] && echo yes || echo no)" "rc=$rc $out"
+
+# Work staged while the pinned commit is being fetched is refused like any other.
+c103t="$tmp/c103t4"
+mk_moved "$c103t"
+pin_newer "$c103t"
+mkdir -p "$c103t/shim"
+cat >"$c103t/shim/git" <<SHIM
+#!/usr/bin/env bash
+"$c103_git" "\$@"
+rc=\$?
+case " \$* " in
+*" fetch "*)
+  echo staged >"$c103t/super/sub/file.txt"
+  "$c103_git" -C "$c103t/super/sub" add file.txt
+  ;;
+esac
+exit \$rc
+SHIM
+chmod +x "$c103t/shim/git"
+out="$(cd "$c103t/super" && PATH="$c103t/shim:$PATH" "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: work staged during the fetch is refused (exit 1) and kept" \
+  "$([[ $rc -eq 1 && "$out" == *"(staged)"* && "$(git -C "$c103t/super/sub" show :file.txt)" == staged ]] && echo yes || echo no)" "rc=$rc $out"
 
 # 103u. A commit on a detached HEAD, which no branch names, is refused until the advised branch keeps it.
 c103u="$tmp/c103u"
