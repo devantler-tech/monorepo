@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuin/goldmark"
-	"github.com/yuin/goldmark/extension"
-	renderer "github.com/yuin/goldmark/renderer/html"
+	"github.com/yuin/goldmark/v2/extension"
+	"github.com/yuin/goldmark/v2/parser"
+	renderer "github.com/yuin/goldmark/v2/renderer/html"
 	"golang.org/x/net/html"
 )
 
@@ -48,11 +48,11 @@ func bodyMentions(body, repo string, number int) (bool, error) {
 	var rendered bytes.Buffer
 	// GFM recognizes schemeless web/email links. Protocol URLs remain whole text tokens
 	// for the punctuation handling below (including URLs in code spans).
-	markdown := goldmark.New(
-		goldmark.WithExtensions(extension.NewLinkify(extension.WithLinkifyURLRegexp(regexp.MustCompile(`^$`)))),
-		goldmark.WithRendererOptions(renderer.WithUnsafe()),
-	)
-	if err := markdown.Convert([]byte(body), &rendered); err != nil {
+	markdown := parser.New(parser.WithExtensions(
+		extension.NewLinkifyParser(extension.WithURLRegexp(regexp.MustCompile(`^$`))),
+	))
+	source := []byte(body)
+	if err := renderer.New(renderer.WithUnsafe()).Render(&rendered, source, markdown.Parse(source)); err != nil {
 		return false, err
 	}
 	document, err := html.Parse(&rendered)

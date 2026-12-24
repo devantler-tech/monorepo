@@ -3,7 +3,6 @@ module github.com/devantler-tech/monorepo/issue-body-references
 go 1.26.12
 
 require (
-	github.com/yuin/goldmark v1.8.8
 	github.com/yuin/goldmark/v2 v2.2.1
 	golang.org/x/net v0.65.0
 )
