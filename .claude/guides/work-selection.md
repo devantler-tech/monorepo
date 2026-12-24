@@ -383,6 +383,13 @@ check all read healthy (platform#4198). `0` is healthy, `1` is live breakage and
 when this check reads `0` in the same run. A host with no prod context reports `2`: the run carries
 on and says so.
 
+**Rung 0 includes a release that was never published.** A GitHub release appears even when the
+workflow its tag starts fails, and that failure leaves the default branch's head with the next commit.
+Two bookkeeper releases in a row had no image or chart, and no run noticed (bookkeeper#143). So every
+run also runs [`.claude/scripts/release-publish-probe.sh`](../scripts/release-publish-probe.sh), which
+costs one GraphQL request. `1` names each failed workflow: read it, and when it publishes the product,
+fix it on rung 0. `2` is UNKNOWN.
+
 🔴 **Write that type filter UNQUOTED — `gh search issues` returns ZERO rows for the quoted
 form, and exits 0 while doing it.** Measured across the portfolio 2026-08-18:
 `gh search issues --owner devantler-tech --state open 'type:"Security"'` returns **0** while the
