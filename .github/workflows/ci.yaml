@@ -36,23 +36,25 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
           set -euo pipefail
-          selected_shards=
+          rows=
           for ((shard = 1; shard <= AFFECTED_SHARDS; shard++)); do
             selected=$(bash .claude/scripts/run-affected-tests.sh --base "${BASE_SHA}" --list-json \
               --shard "${shard}/${AFFECTED_SHARDS}" \
               --isolate "${TELEMETRY_SUITE}" --isolate "${CLEANUP_SUITE}")
-            count=$(jq -er 'if type == "array" then length else error("invalid test selection") end' <<<"$selected")
-            if [ "$count" -gt 0 ]; then
-              selected_shards+="$shard"$'\n'
-            fi
+            # The portal viewer's tests drive Chrome, which the Arm64 runners do not have.
+            rows+=$(jq -ec --argjson shard "$shard" '
+              if type != "array" then error("invalid test selection") end |
+              if length == 0 then []
+              else
+                (if any(.path == "go:.claude/scripts/portal-view-go")
+                 then "ubuntu-24.04" else "ubuntu-24.04-arm" end) as $linux |
+                [{os:$linux,shard:$shard}, {os:"macos-latest",shard:$shard}]
+              end
+            ' <<<"$selected")
           done
-          matrix=$(jq -Rsc '
-            split("\n") | map(select(length > 0) | tonumber) as $shards |
-            if ($shards | length) == 0 then [{os:"ubuntu-24.04-arm",shard:0}]
-            else ["ubuntu-24.04-arm","macos-latest"] |
-              [ .[] as $os | $shards[] as $shard | {os:$os,shard:$shard} ]
-            end
-          ' <<<"$selected_shards")
+          matrix=$(jq -sc '
+            add | if length == 0 then [{os:"ubuntu-24.04-arm",shard:0}] end
+          ' <<<"$rows")
           printf 'matrix=%s\n' "$matrix" >>"$GITHUB_OUTPUT"
 
   changes:
