@@ -74,8 +74,12 @@ require_check() {
 
 # Every git command here runs without the lock (descriptor 9, see `lock_submodule`): a process that git or a
 # hook leaves in the background would otherwise keep it after this run has ended.
+# In a subshell: bash 3.2 (macOS) hands a command that has its own `9>&-` a saved copy of the descriptor.
 git() {
-  command git "$@" 9>&-
+  (
+    exec 9>&-
+    exec git "$@"
+  )
 }
 
 # The gitdir git is ACTUALLY using for this submodule.
