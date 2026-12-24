@@ -1027,15 +1027,17 @@ require_nothing_staged() {
 }
 
 # Whether the folder $1, which holds only its `.git` link to git directory $2, was never checked out: there is
-# no index, or the index is still the one of an older commit than the pinned one, with none of its files here.
-# Restoring those files would finish the checkout at the wrong commit. `GIT_WORK_TREE` overrides a stale path.
+# no index, or the index is still the one of another commit than the pinned one, with none of its files here.
+# Restoring those files would finish the checkout at the wrong commit. Files left out on purpose
+# (skip-worktree) are no sign of that.
 never_checked_out() {
-  local path=$1 mdir=$2 pin head
+  local path=$1 mdir=$2 pin head flags
   [ -e "$mdir/index" ] || return 0
   pin=$(git rev-parse --verify --quiet ":0:$path") || return 1
   head=$(module_git "$mdir" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null) || return 1
-  [ "$pin" != "$head" ] && module_git "$mdir" diff-index --cached --quiet HEAD -- 2>/dev/null &&
-    [ -n "$(GIT_WORK_TREE=. git --no-replace-objects -C "$path" ls-files --deleted 2>/dev/null)" ]
+  flags=$(module_git "$mdir" ls-files -t 2>/dev/null) || return 1
+  ! grep -q '^S' <<<"$flags" || return 1
+  [ "$pin" != "$head" ] && module_git "$mdir" diff-index --cached --quiet HEAD -- 2>/dev/null
 }
 
 # Refuse while the detached HEAD of git directory $2 has commits that nothing else names, not even pinned
@@ -1239,6 +1241,9 @@ init_repair_probe() {
         require_named_commits "$path" "${index_file%/index}" "$pin"
         die "'$path' has the files of its pinned commit staged, but is still at commit $head (an interrupted populate, or staged by hand) — finish it with 'git --no-replace-objects -C $quoted checkout --no-overwrite-ignore \"$pin^{commit}\"', which overwrites nothing, then re-run; do not read or edit it until then"
       fi
+      # The same files at another commit are what a stopped populate leaves too, but also an ordinary checkout.
+      { [ "$from_pin" -ne 0 ] || [ "$from_head" -ne 0 ]; } ||
+        warn "$path — is at commit $head, not at its pinned commit $pin, which has the same files"
     fi
     missing_files=$(git --no-replace-objects -C "$path" ls-files --deleted 2>/dev/null) ||
       unknown "could not list the tracked files of '$path' — do not read or edit it"
@@ -1274,11 +1279,12 @@ init_repair_probe() {
       reference=(--reference "$store")
     fi
     relocate_module "$path"
+    # Again, right before git replaces the index: this narrows the time in which other work can be staged. The
+    # link goes after it, so a refusal leaves git commands in the folder acting on the submodule.
+    require_nothing_staged "$path" "$(expected_module_dir "$path")" "'$path' was not populated"
     # With the link in place git would take the folder for a finished checkout and write no files.
     [ "$stale_link" -eq 0 ] || rm -f -- "$path/.git" ||
       unknown "could not remove the unfinished '$path/.git' (the message is above), so '$path' was not populated — do not read or edit it; fix that and re-run"
-    # Again, right before git replaces the index: this narrows the time in which other work can be staged.
-    require_nothing_staged "$path" "$(expected_module_dir "$path")" "'$path' was not populated"
     # A git failure here is UNKNOWN with this script's own line, not git's raw status (128) ending the run
     # silently under errexit: nothing was checked out, so there is nothing to repair or conclude.
     # Git clears `GIT_NO_REPLACE_OBJECTS` on the way into the submodule but passes configuration on.

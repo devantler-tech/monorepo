@@ -2823,6 +2823,47 @@ report "moved: a folder with only its link and the old index is populated at the
   "$([[ $rc -eq 0 && "$c103t_old" != "$c103t_pin" && "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$c103t_pin" &&
   -f "$c103t/super/moved/sub/file.txt" && -z "$(git -C "$c103t/super/moved/sub" status --porcelain)" ]] && echo yes || echo no)" "rc=$rc $out"
 
+# The same when the old commit has no files at all, so none can be missing.
+c103t="$tmp/c103t7"
+mk_moved "$c103t"
+git -C "$c103t/super/sub" checkout -q --orphan bare
+git -C "$c103t/super/sub" rm -q -r -f .
+git -C "$c103t/super/sub" commit -q --allow-empty -m "no files"
+git config -f "$c103t/super/.git/modules/sub/config.worktree" core.worktree "$(abspath "$c103t/super")/moved/sub"
+mkdir -p "$c103t/super/moved/sub"
+echo "gitdir: $(abspath "$c103t/super")/.git/modules/sub" >"$c103t/super/moved/sub/.git"
+out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a folder with only its link and an index without files is populated at the pinned commit" \
+  "$([[ $rc -eq 0 && -f "$c103t/super/moved/sub/file.txt" &&
+    "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$(git -C "$c103t/super" rev-parse :moved/sub)" ]] && echo yes || echo no)" "rc=$rc $out"
+
+# A refusal right before populating must leave the link: without it, git commands there act on the superproject.
+c103t="$tmp/c103t8"
+mk_moved "$c103t"
+pin_newer "$c103t"
+c103t_mdir="$(abspath "$c103t/super")/.git/modules/sub"
+git config -f "$c103t_mdir/config.worktree" core.worktree "$(abspath "$c103t/super")/moved/sub"
+mkdir -p "$c103t/super/moved/sub" "$c103t/shim"
+echo "gitdir: $c103t_mdir" >"$c103t/super/moved/sub/.git"
+sed "s|c103t5|c103t8|g" "$tmp/c103t5/shim/git" >"$c103t/shim/git"
+chmod +x "$c103t/shim/git"
+out="$(cd "$c103t/super" && PATH="$c103t/shim:$PATH" "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a refusal right before populating keeps the folder's link" \
+  "$([[ $rc -eq 1 && "$out" == *"was not populated"* &&
+    "$(git -C "$c103t/super/moved/sub" rev-parse --absolute-git-dir)" == "$c103t_mdir" ]] && echo yes || echo no)" "rc=$rc $out"
+
+# A checkout at another commit with the same files may be a stopped populate or ordinary: say so, change nothing.
+c103t="$tmp/c103t9"
+mk_moved "$c103t"
+(cd "$c103t/super" && "$helper" moved/sub >/dev/null 2>&1)
+c103t_old="$(git -C "$c103t/super/moved/sub" rev-parse HEAD)"
+git -C "$c103t/remote-sub" commit -q --allow-empty -m "same files"
+(cd "$c103t/super" && git update-index --cacheinfo "160000,$(git -C "$c103t/remote-sub" rev-parse HEAD),moved/sub")
+git -C "$c103t/super/moved/sub" fetch -q origin
+out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "a checkout at another commit with the same files is reported and left there" \
+  "$([[ $rc -eq 0 && "$out" == *"not at its pinned commit"* && "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$c103t_old" ]] && echo yes || echo no)" "rc=$rc $out"
+
 # 103u. A commit on a detached HEAD, which no branch names, is refused until the advised branch keeps it.
 c103u="$tmp/c103u"
 mk_moved "$c103u"
