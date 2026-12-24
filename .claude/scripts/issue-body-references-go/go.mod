@@ -4,7 +4,7 @@ go 1.26.12
 
 require (
 	github.com/yuin/goldmark v1.8.8
-	golang.org/x/net v0.64.0
+	golang.org/x/net v0.65.0
 )
 
 // test-inputs: .claude/scripts/delivered-open-candidates.sh
