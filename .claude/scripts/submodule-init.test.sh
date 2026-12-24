@@ -13,6 +13,9 @@
 # network, no real submodules touched. Run in CI so a refactor that re-opens the
 # fail-open is caught here, not by a silent cross-session collision in a
 # production run (the exact papercut submodule-init.sh exists to prevent).
+#
+# Measured at just over 300 seconds on the macOS runner.
+# test-timeout-seconds: 900
 set -Eeuo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
