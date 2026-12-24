@@ -2500,28 +2500,31 @@ if [ "$(id -u)" -ne 0 ]; then
         "$(git -C "$c103l/super/sub" rev-parse --show-toplevel)" == "$(abspath "$c103l/super/sub")" ]] && echo yes || echo no)" "rc=$rc $out"
   done
 
-  # An empty record of where a linked worktree lives cannot be pinned either.
-  c103l="$tmp/c103l2"
-  mk_moved "$c103l"
-  : >"$c103l/super/.git/modules/sub/worktrees/live/gitdir"
-  cp "$c103l/super/.git/modules/sub/config.worktree" "$c103l/before"
-  out="$(cd "$c103l/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
-  report "moved: an empty linked worktree record exits UNKNOWN (2), nothing changed" \
-    "$([[ $rc -eq 2 && "$out" == *"nothing was changed"* && ! -e "$c103l/super/.git/modules/sub/worktrees/live/config.worktree" ]] &&
-      cmp -s "$c103l/before" "$c103l/super/.git/modules/sub/config.worktree" && echo yes || echo no)" "rc=$rc $out"
+fi
 
-  # A populated folder refuses that record too, before its shared configuration is rewritten.
-  c103l="$tmp/c103l3"
-  mk_moved "$c103l"
-  (cd "$c103l/super" && "$helper" moved/sub >/dev/null 2>&1)
-  git config -f "$c103l/super/.git/modules/sub/config" core.worktree "$c103l/live"
-  : >"$c103l/super/.git/modules/sub/worktrees/live/gitdir"
-  cp "$c103l/super/.git/modules/sub/config" "$c103l/before"
-  out="$(cd "$c103l/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
-  report "repair: an empty linked worktree record exits UNKNOWN (2), nothing changed" \
-    "$([[ $rc -eq 2 && "$out" == *"nothing was changed"* ]] && cmp -s "$c103l/before" "$c103l/super/.git/modules/sub/config" && echo yes || echo no)" "rc=$rc $out"
+# An empty record of where a linked worktree lives cannot be pinned either.
+c103l="$tmp/c103l2"
+mk_moved "$c103l"
+: >"$c103l/super/.git/modules/sub/worktrees/live/gitdir"
+cp "$c103l/super/.git/modules/sub/config.worktree" "$c103l/before"
+out="$(cd "$c103l/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: an empty linked worktree record exits UNKNOWN (2), nothing changed" \
+  "$([[ $rc -eq 2 && "$out" == *"nothing was changed"* && ! -e "$c103l/super/.git/modules/sub/worktrees/live/config.worktree" ]] &&
+    cmp -s "$c103l/before" "$c103l/super/.git/modules/sub/config.worktree" && echo yes || echo no)" "rc=$rc $out"
 
-  # 103m. The same as 103i, reached through a link whose target cannot be examined.
+# A populated folder refuses that record too, before its shared configuration is rewritten.
+c103l="$tmp/c103l3"
+mk_moved "$c103l"
+(cd "$c103l/super" && "$helper" moved/sub >/dev/null 2>&1)
+git config -f "$c103l/super/.git/modules/sub/config" core.worktree "$c103l/live"
+: >"$c103l/super/.git/modules/sub/worktrees/live/gitdir"
+cp "$c103l/super/.git/modules/sub/config" "$c103l/before"
+out="$(cd "$c103l/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "repair: an empty linked worktree record exits UNKNOWN (2), nothing changed" \
+  "$([[ $rc -eq 2 && "$out" == *"nothing was changed"* ]] && cmp -s "$c103l/before" "$c103l/super/.git/modules/sub/config" && echo yes || echo no)" "rc=$rc $out"
+
+# 103m. The same as 103i, reached through a link whose target cannot be examined.
+if [ "$(id -u)" -ne 0 ]; then
   c103m="$tmp/c103m"
   mk_moved "$c103m"
   mkdir -p "$c103m/vault/parent"
@@ -2782,6 +2785,43 @@ chmod +x "$c103t/shim/git"
 out="$(cd "$c103t/super" && PATH="$c103t/shim:$PATH" "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: work staged during the fetch is refused (exit 1) and kept" \
   "$([[ $rc -eq 1 && "$out" == *"(staged)"* && "$(git -C "$c103t/super/sub" show :file.txt)" == staged ]] && echo yes || echo no)" "rc=$rc $out"
+
+# Nor may work staged after that check, while the new path is being recorded, be replaced.
+c103t="$tmp/c103t5"
+mk_moved "$c103t"
+mkdir -p "$c103t/shim"
+cat >"$c103t/shim/git" <<SHIM
+#!/usr/bin/env bash
+"$c103_git" "\$@"
+rc=\$?
+case " \$* " in
+*" core.worktree "*"/moved/sub ")
+  echo staged >"$c103t/super/sub/file.txt"
+  "$c103_git" --git-dir="$c103t/super/.git/modules/sub" --work-tree="$c103t/super/sub" add file.txt
+  ;;
+esac
+exit \$rc
+SHIM
+chmod +x "$c103t/shim/git"
+out="$(cd "$c103t/super" && PATH="$c103t/shim:$PATH" "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: work staged while the new path is recorded is refused (exit 1) and kept" \
+  "$([[ $rc -eq 1 && "$out" == *"(staged)"* && "$out" == *"was not populated"* && ! -e "$c103t/super/moved/sub/.git" &&
+    "$(git --git-dir="$c103t/super/.git/modules/sub" --work-tree="$c103t" show :file.txt)" == staged ]] && echo yes || echo no)" "rc=$rc $out"
+
+# A run stopped with only the link written still has the index of the old commit. Restoring that commit's files
+# would finish at the wrong commit, so the folder is populated at the pinned one instead.
+c103t="$tmp/c103t6"
+mk_moved "$c103t"
+pin_newer "$c103t"
+git config -f "$c103t/super/.git/modules/sub/config.worktree" core.worktree "$(abspath "$c103t/super")/moved/sub"
+mkdir -p "$c103t/super/moved/sub"
+echo "gitdir: $(abspath "$c103t/super")/.git/modules/sub" >"$c103t/super/moved/sub/.git"
+c103t_pin="$(git -C "$c103t/super" rev-parse :moved/sub)"
+c103t_old="$(git -C "$c103t/super/moved/sub" rev-parse HEAD)"
+out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a folder with only its link and the old index is populated at the pinned commit" \
+  "$([[ $rc -eq 0 && "$c103t_old" != "$c103t_pin" && "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$c103t_pin" &&
+  -f "$c103t/super/moved/sub/file.txt" && -z "$(git -C "$c103t/super/moved/sub" status --porcelain)" ]] && echo yes || echo no)" "rc=$rc $out"
 
 # 103u. A commit on a detached HEAD, which no branch names, is refused until the advised branch keeps it.
 c103u="$tmp/c103u"

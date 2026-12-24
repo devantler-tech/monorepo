@@ -1014,6 +1014,30 @@ own_module_dir() {
   printf '%s/modules/%s' "$gitdir" "$name"
 }
 
+# Refuse while git directory $2 of submodule $1 has staged changes, which populating it would discard. $3 says
+# what the run has changed so far.
+require_nothing_staged() {
+  local path=$1 mdir=$2 state=$3 staged=0 quoted
+  { [ -f "$mdir/HEAD" ] && [ -e "$mdir/index" ]; } || return 0
+  module_git "$mdir" diff-index --cached --quiet HEAD -- 2>/dev/null || staged=$?
+  [ "$staged" -le 1 ] || unknown "could not read the index of '$path' — $state"
+  printf -v quoted '%q' "$mdir"
+  [ "$staged" -eq 0 ] ||
+    die "'$path' has uncommitted changes (staged) that populating it would discard — commit them with 'git -C $quoted --git-dir=. --work-tree=. commit' (on a branch, so they stay reachable), then re-run; $state"
+}
+
+# Whether the folder $1, which holds only its `.git` link to git directory $2, was never checked out: there is
+# no index, or the index is still the one of an older commit than the pinned one, with none of its files here.
+# Restoring those files would finish the checkout at the wrong commit. `GIT_WORK_TREE` overrides a stale path.
+never_checked_out() {
+  local path=$1 mdir=$2 pin head
+  [ -e "$mdir/index" ] || return 0
+  pin=$(git rev-parse --verify --quiet ":0:$path") || return 1
+  head=$(module_git "$mdir" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null) || return 1
+  [ "$pin" != "$head" ] && module_git "$mdir" diff-index --cached --quiet HEAD -- 2>/dev/null &&
+    [ -n "$(GIT_WORK_TREE=. git --no-replace-objects -C "$path" ls-files --deleted 2>/dev/null)" ]
+}
+
 # Refuse while the detached HEAD of git directory $2 has commits that nothing else names, not even pinned
 # commit $3: checking out the pin for submodule $1 would leave them to be collected.
 require_named_commits() {
@@ -1086,7 +1110,7 @@ expected_module_dir() {
 # write; a failure after it leaves the new path recorded, which a re-run completes. Sets `relocated`.
 relocated=0
 relocate_module() {
-  local path=$1 mdir recorded recorded_gitdir='' changes pin staged=0 moved=0 old_checkout=0 quoted
+  local path=$1 mdir recorded recorded_gitdir='' changes pin moved=0 old_checkout=0 quoted
   relocated=0
   mdir=$(expected_module_dir "$path")
   [ -n "$mdir" ] ||
@@ -1124,13 +1148,7 @@ relocate_module() {
   fi
   # Always, too: populating replaces this index even when an earlier run already recorded the new path. The
   # command works while neither folder can be used.
-  if [ -e "$mdir/index" ]; then
-    module_git "$mdir" diff-index --cached --quiet HEAD -- 2>/dev/null || staged=$?
-    [ "$staged" -le 1 ] || unknown "could not read the index of '$path' — nothing was changed"
-    printf -v quoted '%q' "$mdir"
-    [ "$staged" -eq 0 ] ||
-      die "'$path' has uncommitted changes (staged) that populating it would discard — commit them with 'git -C $quoted --git-dir=. --work-tree=. commit' (on a branch, so they stay reachable), then re-run; nothing was changed"
-  fi
+  require_nothing_staged "$path" "$mdir" "nothing was changed"
   if [ "$moved" -eq 1 ]; then
     # A folder of another repository, or a linked worktree of this one, is not the old checkout.
     if same_dir "$recorded_gitdir" "$mdir"; then
@@ -1177,13 +1195,12 @@ init_repair_probe() {
   is_populated "$path" || populated=$?
   [ "$populated" -ne 2 ] ||
     unknown "cannot list '$path' — refusing to repair or populate what cannot be seen"
-  # A populate that stopped before git checked anything out leaves only the `.git` link and no index. That
-  # is populated below, once every check has passed, not taken for a checkout with nothing missing.
+  # A populate that stopped before git checked anything out leaves only the `.git` link. That is populated below, once every check has passed, not taken for a checkout with nothing missing.
   local link_dir stale_link=0 quoted
   printf -v quoted '%q' "$path"
   if [ "$populated" -eq 0 ] && [ -f "$path/.git" ] && [ "$(ls -A "$path")" = .git ]; then
     link_dir=$(git -C "$path" rev-parse --absolute-git-dir 2>/dev/null) || link_dir=''
-    if same_dir "$link_dir" "$(expected_module_dir "$path")" && [ ! -e "$link_dir/index" ]; then
+    if same_dir "$link_dir" "$(expected_module_dir "$path")" && never_checked_out "$path" "$link_dir"; then
       stale_link=1
       populated=1
     fi
@@ -1260,6 +1277,8 @@ init_repair_probe() {
     # With the link in place git would take the folder for a finished checkout and write no files.
     [ "$stale_link" -eq 0 ] || rm -f -- "$path/.git" ||
       unknown "could not remove the unfinished '$path/.git' (the message is above), so '$path' was not populated — do not read or edit it; fix that and re-run"
+    # Again, right before git replaces the index: this narrows the time in which other work can be staged.
+    require_nothing_staged "$path" "$(expected_module_dir "$path")" "'$path' was not populated"
     # A git failure here is UNKNOWN with this script's own line, not git's raw status (128) ending the run
     # silently under errexit: nothing was checked out, so there is nothing to repair or conclude.
     # Git clears `GIT_NO_REPLACE_OBJECTS` on the way into the submodule but passes configuration on.
