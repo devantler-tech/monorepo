@@ -423,7 +423,7 @@ if [ "${shard_total}" -gt 0 ]; then
   sized="$(while IFS=$'\t' read -r run_wd rel s rest; do
     [ -n "${s}" ] || continue
     size=1000 # a Go module, which runs in seconds
-    case "${s}" in go:*) ;; *) size="$(wc -c <"${s}")" || exit 1 ;; esac
+    [ "${s#go:}" != "${s}" ] || size="$(wc -c <"${s}")" || exit 1
     printf '%d\t%s\t%s\t%s\t%s\n' "${size}" "${run_wd}" "${rel}" "${s}" "${rest}"
   done <<<"${runs}")" || die "cannot read the size of a selected test"
   runs="$(printf '%s\n' "${sized}" | LC_ALL=C sort -t $'\t' -k 1,1nr -k 4,4 |
