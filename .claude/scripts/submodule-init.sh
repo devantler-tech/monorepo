@@ -1026,18 +1026,17 @@ require_nothing_staged() {
     die "'$path' has uncommitted changes (staged) that populating it would discard — commit them with 'git -C $quoted --git-dir=. --work-tree=. commit' (on a branch, so they stay reachable), then re-run; $state"
 }
 
-# Whether the folder $1, which holds only its `.git` link to git directory $2, was never checked out: there is
-# no index, or the index is still the one of another commit than the pinned one, with none of its files here.
-# Restoring those files would finish the checkout at the wrong commit. Files left out on purpose
-# (skip-worktree) are no sign of that, nor is an index without files: a commit without files looks the same.
+# Written in a module directory before a reused one is changed, and removed once the pinned files are verified.
+# An unfinished populate and an ordinary checkout can look exactly alike on disk, so only this tells them apart:
+# without it a populated checkout is the user's, whatever commit it is at and whatever files it lacks.
+unfinished_marker=submodule-init-unfinished
+
+# Whether the folder with only its `.git` link to git directory $1 was never checked out: there is no index, or
+# a populate is unfinished and the index is still the old commit's. Restoring that commit's files would finish
+# at the wrong commit.
 never_checked_out() {
-  local path=$1 mdir=$2 pin head flags
-  [ -e "$mdir/index" ] || return 0
-  pin=$(git rev-parse --verify --quiet ":0:$path") || return 1
-  head=$(module_git "$mdir" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null) || return 1
-  flags=$(module_git "$mdir" ls-files -t 2>/dev/null) || return 1
-  { [ -n "$flags" ] && ! grep -q '^S' <<<"$flags"; } || return 1
-  [ "$pin" != "$head" ] && module_git "$mdir" diff-index --cached --quiet HEAD -- 2>/dev/null
+  [ -e "$1/index" ] || return 0
+  [ -e "$1/$unfinished_marker" ] && module_git "$1" diff-index --cached --quiet HEAD -- 2>/dev/null
 }
 
 # Refuse while the detached HEAD of git directory $2 has commits that nothing else names, not even pinned
@@ -1171,10 +1170,18 @@ relocate_module() {
   [ "$old_checkout" -eq 0 ] ||
     warn "$path — moving from '$recorded'. That folder keeps its files, but git commands in it will act on '$path' from now on"
 
+  : 2>/dev/null >"$mdir/$unfinished_marker" ||
+    unknown "could not write '$mdir/$unfinished_marker' — nothing was changed"
   { pin_linked_worktrees "$mdir" &&
     git config -f "$mdir/config" extensions.worktreeConfig true &&
     git config -f "$mdir/config.worktree" core.worktree "$super_root/$path"; } ||
     unknown "could not record the new path of '$path' (git's message is above), so it was not populated — do not read or edit it; fix that and re-run"
+}
+
+# Record that submodule $1 with git directory $2 has all of its pinned files.
+finish_populate() {
+  rm -f -- "$2/$unfinished_marker" ||
+    unknown "'$1' is populated, but '$2/$unfinished_marker' could not be removed (the message is above) — remove it, then re-run"
 }
 
 init_repair_probe() {
@@ -1202,7 +1209,7 @@ init_repair_probe() {
   printf -v quoted '%q' "$path"
   if [ "$populated" -eq 0 ] && [ -f "$path/.git" ] && [ "$(ls -A "$path")" = .git ]; then
     link_dir=$(git -C "$path" rev-parse --absolute-git-dir 2>/dev/null) || link_dir=''
-    if same_dir "$link_dir" "$(expected_module_dir "$path")" && never_checked_out "$path" "$link_dir"; then
+    if same_dir "$link_dir" "$(expected_module_dir "$path")" && never_checked_out "$link_dir"; then
       stale_link=1
       populated=1
     fi
@@ -1223,41 +1230,34 @@ init_repair_probe() {
     local missing_files index_file
     index_file=$(git -C "$path" rev-parse --path-format=absolute --git-path index 2>/dev/null) ||
       unknown "could not find the index of '$path' — do not read or edit it"
-    local pin head tracked pin_tree head_tree from_pin=0 from_head=0
+    local pin head changes unfinished=0
     pin=$(git rev-parse --verify --quiet ":0:$path") || pin=''
     [ -e "$index_file" ] || require_named_commits "$path" "${index_file%/index}" "$pin"
     [ -e "$index_file" ] ||
       die "'$path' has files but no index (an interrupted populate?), so what is missing cannot be told — check out its pinned commit with 'git --no-replace-objects -C $quoted checkout --no-overwrite-ignore \"$(git rev-parse --verify --quiet ":0:$path")^{commit}\"', which overwrites nothing: if it names files that are in the way, move them out of '$path' first and run it again; do not read or edit it until then"
-    # Git writes the index before HEAD, so a run stopped between the two leaves the pinned files with the old
-    # HEAD: nothing is missing, but the difference would look like staged work.
-    head=$(git -C "$path" rev-parse --verify --quiet HEAD 2>/dev/null) || head=''
-    if [ -n "$pin" ] && [ -n "$head" ] && [ "$pin" != "$head" ] &&
-      git --no-replace-objects -C "$path" cat-file -e "$pin^{commit}" 2>/dev/null; then
-      git --no-replace-objects -C "$path" diff-index --cached --quiet "$pin^{commit}" -- 2>/dev/null || from_pin=$?
-      git --no-replace-objects -C "$path" diff-index --cached --quiet "$head^{commit}" -- 2>/dev/null || from_head=$?
-      { [ "$from_pin" -le 1 ] && [ "$from_head" -le 1 ]; } ||
-        unknown "could not compare the index of '$path' with its commits — do not read or edit it"
-      if [ "$from_pin" -eq 0 ] && [ "$from_head" -eq 1 ]; then
+    # An earlier run did not finish. Git writes files, then the index, then HEAD, so it is done only at the
+    # pinned commit with every file in place.
+    [ ! -e "${index_file%/index}/$unfinished_marker" ] || unfinished=1
+    if [ "$unfinished" -eq 1 ]; then
+      [ -n "$pin" ] || unknown "could not read the commit '$path' is pinned at — do not read or edit it"
+      head=$(git -C "$path" rev-parse --verify --quiet HEAD 2>/dev/null) ||
+        unknown "could not read the commit '$path' is at — do not read or edit it"
+      if [ "$pin" != "$head" ]; then
         require_named_commits "$path" "${index_file%/index}" "$pin"
-        die "'$path' has the files of its pinned commit staged, but is still at commit $head (an interrupted populate, or staged by hand) — finish it with 'git --no-replace-objects -C $quoted checkout --no-overwrite-ignore \"$pin^{commit}\"', which overwrites nothing, then re-run; do not read or edit it until then"
-      fi
-      { pin_tree=$(git --no-replace-objects -C "$path" rev-parse --verify --quiet "$pin^{tree}" 2>/dev/null) &&
-        head_tree=$(git --no-replace-objects -C "$path" rev-parse --verify --quiet "$head^{tree}" 2>/dev/null) &&
-        tracked=$(git -C "$path" ls-files 2>/dev/null); } ||
-        unknown "could not compare '$path' with its pinned commit — do not read or edit it"
-      # The same files at another commit are what a stopped populate leaves too, but also an ordinary checkout.
-      if [ "$pin_tree" = "$head_tree" ]; then
-        warn "$path — is at commit $head, not at its pinned commit $pin, which has the same files"
-      elif [ -z "$tracked" ] && [ "$(ls -A "$path")" = .git ]; then
-        # Nothing tells a stopped populate from a checkout of a commit without files, so leave the choice open.
-        require_named_commits "$path" "${index_file%/index}" "$pin"
-        die "'$path' has no files, but its pinned commit does (an interrupted populate, or a checkout of commit $head, which has none) — check out the pinned commit with 'git --no-replace-objects -C $quoted checkout --no-overwrite-ignore \"$pin^{commit}\"', then re-run; do not read or edit it until then"
+        die "'$path' was not completely populated by an earlier run: it is still at commit $head — finish it with 'git --no-replace-objects -C $quoted checkout --no-overwrite-ignore \"$pin^{commit}\"', which overwrites nothing: if it names files that are in the way, move them out of '$path' first and run it again; then re-run, and do not read or edit it until then"
       fi
     fi
     missing_files=$(git --no-replace-objects -C "$path" ls-files --deleted 2>/dev/null) ||
       unknown "could not list the tracked files of '$path' — do not read or edit it"
     if [ -n "$missing_files" ]; then
       die "'$path' is populated but $(printf '%s\n' "$missing_files" | grep -c .) tracked file(s) are missing from its checkout (an interrupted populate?) — list them with 'git -C $quoted ls-files --deleted' and restore each with 'git --no-replace-objects -C $quoted checkout -- <file>'; do not read or edit it until then"
+    fi
+    if [ "$unfinished" -eq 1 ]; then
+      changes=$(git --no-replace-objects -C "$path" status --porcelain --untracked-files=no 2>/dev/null) ||
+        unknown "could not read the status of '$path' — do not read or edit it"
+      [ -z "$changes" ] ||
+        die "'$path' was not completely populated by an earlier run: some files differ from its pinned commit — list them with 'git -C $quoted status', move any you need out of '$path', restore each with 'git --no-replace-objects -C $quoted checkout HEAD -- <file>', then re-run; do not read or edit it until then"
+      finish_populate "$path" "${index_file%/index}"
     fi
   else
     # Fresh (empty) submodule: populate it at its pinned commit, then relocate the `core.worktree`
@@ -1339,6 +1339,7 @@ init_repair_probe() {
     if grep -q '^[a-zS]' <<<"$fresh_flags"; then
       die "'$path' is INCOMPLETE after 'git submodule update --init': tracked files are hidden by skip-worktree or assume-unchanged (a sparse checkout?) — do not read or edit it"
     fi
+    finish_populate "$path" "$(expected_module_dir "$path")"
   fi
   require_check "repair did not restore isolation for '$path' — do not edit it" \
     "could not verify that '$path' is isolated after repair — do not edit it" \
