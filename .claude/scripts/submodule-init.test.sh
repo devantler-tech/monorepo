@@ -3240,6 +3240,33 @@ for c103t_name in ./sub .//./sub; do
     "$([[ $rc -eq 1 && "$out" == *"did not finish populating"* ]] && echo yes || echo no)" "rc=$rc $out"
 done
 
+# So do names that differ only in case, where the file system ignores case.
+if [ "$(git -C "$c103t/super" config --type=bool core.ignorecase)" = true ]; then
+  git config -f "$c103t/super/.gitmodules" --rename-section "submodule.$c103t_name" submodule.SUB
+  out="$(cd "$c103t/super" && "$helper" --advance moved/sub 2>&1)" && rc=0 || rc=$?
+  report "moved: an unfinished run is found under a name in another case too" \
+    "$([[ $rc -eq 1 && "$out" == *"did not finish populating"* ]] && echo yes || echo no)" "rc=$rc $out"
+fi
+
+# The pin moved on after a run was stopped, to a commit that is not here yet: the advised command must work.
+c103t="$tmp/c103t32"
+mk_moved "$c103t"
+(cd "$c103t/super" && "$helper" moved/sub >/dev/null 2>&1)
+mark_unfinished "$c103t/super"
+pin_newer "$c103t"
+c103t_pin="$(git -C "$c103t/super" rev-parse :moved/sub)"
+mv "$c103t/remote-sub" "$c103t/away"
+out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a newer pin that cannot be fetched exits UNKNOWN (2)" \
+  "$([[ $rc -eq 2 && "$out" == *"could not fetch commit $c103t_pin"* ]] && echo yes || echo no)" "rc=$rc $out"
+mv "$c103t/away" "$c103t/remote-sub"
+out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+c103t_fix="$(advised "$out" "finish it with" ", which overwrites")"
+c103t_fixed="$(cd "$c103t/super" && bash -c "${c103t_fix:-false}" 2>&1)" || true
+out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: the advised checkout works at a pin that was not here yet" \
+  "$([[ $rc -eq 0 && "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$c103t_pin" ]] && echo yes || echo no)" "rc=$rc $c103t_fix: $c103t_fixed $out"
+
 # In a git hook, GIT_INDEX_FILE names the superproject's index. It says nothing about the submodule's.
 c103t="$tmp/c103t30"
 mk_moved "$c103t"

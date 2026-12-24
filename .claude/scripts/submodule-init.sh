@@ -1064,8 +1064,14 @@ name_state_file() {
   mdir=$(expected_module_dir "$path")
   [ -n "$mdir" ] ||
     unknown "could not tell which module directory '$path' uses (does .gitmodules register it more than once?) — nothing was changed"
-  gitdir=$(git rev-parse --path-format=absolute --git-dir) &&
-    key=$(printf '%s' "${mdir#"$gitdir"/modules/}" | git hash-object --stdin) ||
+  gitdir=$(git rev-parse --path-format=absolute --git-dir) ||
+    unknown "could not name the lock of '$path' — nothing was changed"
+  key=${mdir#"$gitdir"/modules/}
+  # Where the file system ignores case, `Sub` and `sub` are one directory.
+  [ "$(git config --type=bool --get core.ignorecase 2>/dev/null)" != true ] ||
+    key=$(printf '%s' "$key" | LC_ALL=C tr '[:upper:]' '[:lower:]') ||
+    unknown "could not name the lock of '$path' — nothing was changed"
+  key=$(printf '%s' "$key" | git hash-object --stdin) ||
     unknown "could not name the lock of '$path' — nothing was changed"
   state_file="$gitdir/submodule-init/$key"
 }
@@ -1368,14 +1374,17 @@ init_repair_probe() {
       unknown "could not find the index of '$path' — do not read or edit it"
     local pin head changes unfinished=0
     pin=$(git rev-parse --verify --quiet ":0:$path") || pin=''
+    if [ -e "$state_file.unfinished" ] && same_dir "${index_file%/index}" "$(expected_module_dir "$path")"; then
+      unfinished=1
+    fi
+    # The pin can be newer than the one that run fetched, and the advice below checks it out.
+    [ "$unfinished" -eq 0 ] || [ -z "$pin" ] || fetch_commit "${index_file%/index}" "$pin" ||
+      unknown "could not fetch commit $pin that '$path' is pinned at (git's message is above) — fix that and re-run; do not read or edit it until then"
     [ -e "$index_file" ] || require_named_commits "$path" "${index_file%/index}" "$pin"
     [ -e "$index_file" ] ||
       die "'$path' has files but no index (an interrupted populate?), so what is missing cannot be told — check out its pinned commit with 'git --no-replace-objects -C $quoted checkout --no-overwrite-ignore \"$(git rev-parse --verify --quiet ":0:$path")^{commit}\"', which overwrites nothing: if it names files that are in the way, move them out of '$path' first and run it again; do not read or edit it until then"
     # An earlier run did not finish. Git writes files, then the index, then HEAD, so it is done only at the
     # pinned commit with every file in place.
-    if [ -e "$state_file.unfinished" ] && same_dir "${index_file%/index}" "$(expected_module_dir "$path")"; then
-      unfinished=1
-    fi
     if [ "$unfinished" -eq 1 ]; then
       [ -n "$pin" ] || unknown "could not read the commit '$path' is pinned at — do not read or edit it"
       head=$(git -C "$path" rev-parse --verify --quiet HEAD 2>/dev/null) ||
