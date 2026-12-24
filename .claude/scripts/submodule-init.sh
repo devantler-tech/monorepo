@@ -1048,7 +1048,8 @@ require_nothing_staged() {
 }
 
 # Where this script keeps its own files about the submodule being initialised: `<this>.unfinished` and
-# `<this>.lock`. The submodule's name is hashed, so no other name can lead to the same files.
+# `<this>.lock`. They are named after the submodule and lie beside `modules/`, so two names lead to the same files
+# exactly where they lead to the same module directory, such as `Sub` and `sub` on a disk that ignores case.
 #
 # `.unfinished` is written before a populate changes anything, and removed once the pinned files are verified.
 # An unfinished populate and an ordinary checkout can look exactly alike on disk, so only this tells them apart:
@@ -1067,12 +1068,8 @@ name_state_file() {
   gitdir=$(git rev-parse --path-format=absolute --git-dir) ||
     unknown "could not name the lock of '$path' — nothing was changed"
   key=${mdir#"$gitdir"/modules/}
-  # Where the file system ignores case, `Sub` and `sub` are one directory.
-  [ "$(git config --type=bool --get core.ignorecase 2>/dev/null)" != true ] ||
-    key=$(printf '%s' "$key" | LC_ALL=C tr '[:upper:]' '[:lower:]') ||
-    unknown "could not name the lock of '$path' — nothing was changed"
-  key=$(printf '%s' "$key" | git hash-object --stdin) ||
-    unknown "could not name the lock of '$path' — nothing was changed"
+  key=${key//\%/%25}
+  key=${key//\//%2F}
   state_file="$gitdir/submodule-init/$key"
 }
 
@@ -1382,7 +1379,7 @@ init_repair_probe() {
       unknown "could not fetch commit $pin that '$path' is pinned at (git's message is above) — fix that and re-run; do not read or edit it until then"
     [ -e "$index_file" ] || require_named_commits "$path" "${index_file%/index}" "$pin"
     [ -e "$index_file" ] ||
-      die "'$path' has files but no index (an interrupted populate?), so what is missing cannot be told — check out its pinned commit with 'git --no-replace-objects -C $quoted checkout --no-overwrite-ignore \"$(git rev-parse --verify --quiet ":0:$path")^{commit}\"', which overwrites nothing: if it names files that are in the way, move them out of '$path' first and run it again; do not read or edit it until then"
+      die "'$path' has files but no index (an interrupted populate?), so what is missing cannot be told — check out its pinned commit with 'git --no-replace-objects -C $quoted checkout --no-overwrite-ignore \"$pin^{commit}\"', which overwrites nothing: if it names files that are in the way, move them out of '$path' first and run it again; do not read or edit it until then"
     # An earlier run did not finish. Git writes files, then the index, then HEAD, so it is done only at the
     # pinned commit with every file in place.
     if [ "$unfinished" -eq 1 ]; then

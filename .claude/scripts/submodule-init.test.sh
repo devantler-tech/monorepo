@@ -2287,7 +2287,7 @@ c102_case "--advance: the origin read that returns nothing" 2 "$c102_unknown" 4 
 # (monorepo#5575). The new path must be populated, the old folder left alone, and a linked worktree must
 # resolve to itself at every point, including while git populates: the shim records that from inside
 # `git submodule update`, straight after git has written its shared core.worktree.
-c103_mark="submodule-init/$(printf sub | git hash-object --stdin).unfinished"
+c103_mark="submodule-init/sub.unfinished"
 mark_unfinished() {
   mkdir -p "$1/.git/submodule-init"
   : >"$1/.git/$c103_mark"
@@ -3240,13 +3240,23 @@ for c103t_name in ./sub .//./sub; do
     "$([[ $rc -eq 1 && "$out" == *"did not finish populating"* ]] && echo yes || echo no)" "rc=$rc $out"
 done
 
-# So do names that differ only in case, where the file system ignores case.
-if [ "$(git -C "$c103t/super" config --type=bool core.ignorecase)" = true ]; then
-  git config -f "$c103t/super/.gitmodules" --rename-section "submodule.$c103t_name" submodule.SUB
+# Names that differ only in case do so exactly where the disk ignores case, whatever git's setting says.
+c103t_same=no
+[ ! -e "$c103t/super/.GIT" ] || c103t_same=yes
+git config -f "$c103t/super/.gitmodules" --rename-section "submodule.$c103t_name" submodule.SUB
+for c103t_ignore in true false; do
+  git -C "$c103t/super" config core.ignorecase "$c103t_ignore"
   out="$(cd "$c103t/super" && "$helper" --advance moved/sub 2>&1)" && rc=0 || rc=$?
-  report "moved: an unfinished run is found under a name in another case too" \
-    "$([[ $rc -eq 1 && "$out" == *"did not finish populating"* ]] && echo yes || echo no)" "rc=$rc $out"
-fi
+  c103t_found=no
+  [[ "$out" != *"did not finish populating"* ]] || c103t_found=yes
+  report "moved: the disk decides whether a name in another case is the same (core.ignorecase=$c103t_ignore)" \
+    "$([[ "$c103t_found" == "$c103t_same" ]] && echo yes || echo no)" "same=$c103t_same rc=$rc $out"
+done
+# A slash or percent sign in a name keeps the names apart.
+git config -f "$c103t/super/.gitmodules" --rename-section submodule.SUB "submodule.a/b%2Fc"
+out="$(cd "$c103t/super" && "$helper" --advance moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a name with a slash and a percent sign has its own lock" \
+  "$([[ -e "$c103t/super/.git/submodule-init/a%2Fb%252Fc.lock" && "$out" != *"did not finish populating"* ]] && echo yes || echo no)" "rc=$rc $out"
 
 # The pin moved on after a run was stopped, to a commit that is not here yet: the advised command must work.
 c103t="$tmp/c103t32"
