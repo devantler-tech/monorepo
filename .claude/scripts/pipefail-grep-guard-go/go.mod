@@ -4,7 +4,7 @@ go 1.26.12
 
 require (
 	gopkg.in/yaml.v3 v3.0.1
-	mvdan.cc/sh/v3 v3.12.0
+	mvdan.cc/sh/v3 v3.15.0
 )
 
 // test-inputs: **
