@@ -111,3 +111,4 @@ MP-115	you-own-every-pull-request-in-the-portfolio--whoever-authored-it	Edit it 
 MP-116	you-own-every-pull-request-in-the-portfolio--whoever-authored-it	**An upstream blocker is re-checked against live releases on its Wait for issue**	computational	.claude/scripts/blocked-check.sh	STALE
 MP-118	you-own-every-pull-request-in-the-portfolio--whoever-authored-it	**On a merge-queue repository, confirm with the one GraphQL read	none	-	-
 MP-117	dependency-automation-and-programmed-bot-prs	Never arm or re-arm that auto-merge yourself	none	-	-
+MP-121	you-own-every-pull-request-in-the-portfolio--whoever-authored-it	This starts CI only: it is no review and no merge clearance	none	-	-
