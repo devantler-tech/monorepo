@@ -2587,8 +2587,8 @@ report "moved: staged work is refused when the old path only adds a trailing new
 
 # 103p. A run killed after git wrote the link and dropped the index, before any file: the folder is not
 # "populated with nothing missing". With some files already there, what is missing cannot be told. The path
-# has a space, so the advised command must quote it. The module's own HEAD is not the pin, and a branch with
-# the pin's hash as its name points there too, so the command must name the pinned commit itself.
+# has a space. The module's own HEAD is not the pin, and a branch with the pin's hash as its name points there
+# too, so the run must check out the pinned commit itself.
 c103p="$tmp/c103p"
 mk_moved "$c103p" "moved/my sub"
 c103p_mdir="$(abspath "$c103p/super")/.git/modules/sub"
@@ -2603,28 +2603,24 @@ echo "gitdir: $c103p_mdir" >"$c103p/super/moved/my sub/.git"
 rm -f "$c103p_mdir/index"
 echo partial >"$c103p/super/moved/my sub/file.txt"
 out="$(cd "$c103p/super" && "$helper" "moved/my sub" 2>&1)" && rc=0 || rc=$?
-report "moved: a partial checkout without an index is refused (exit 1)" \
-  "$([[ $rc -eq 1 && "$out" == *"no index"* ]] && echo yes || echo no)" "rc=$rc $out"
-# The advised command never overwrites a file, not even an ignored one, and completes the checkout once
-# that file is moved away, with the pinned files even where a replacement for the pin exists.
-c103p_fix="$(sed -n "s/.*pinned commit with '\(.*\)', which overwrites.*/\1/p" <<<"$out")"
-c103p_fixed="$(cd "$c103p/super" && bash -c "${c103p_fix:-false}" 2>&1)" && rc=0 || rc=$?
-report "moved: the advised recovery refuses to overwrite a file and names it" \
-  "$([[ $rc -ne 0 && "$c103p_fixed" == *file.txt* && "$(cat "$c103p/super/moved/my sub/file.txt")" == partial ]] && echo yes || echo no)" \
-  "rc=$rc $c103p_fix: $c103p_fixed"
+report "moved: finishing a partial checkout without an index refuses to overwrite a file and names it" \
+  "$([[ $rc -eq 1 && "$out" == *file.txt*"nothing was overwritten"* && "$(cat "$c103p/super/moved/my sub/file.txt")" == partial ]] && echo yes || echo no)" "rc=$rc $out"
+# Not even an ignored one. Once that file is moved away only the link is left, and git itself takes the branch.
+# The run after that completes the checkout, with the pinned files even where a replacement for the pin exists.
 echo file.txt >>"$c103p_mdir/info/exclude"
-c103p_fixed="$(cd "$c103p/super" && bash -c "${c103p_fix:-false}" 2>&1)" && rc=0 || rc=$?
-report "moved: the advised recovery refuses to overwrite an ignored file too" \
-  "$([[ $rc -ne 0 && "$c103p_fixed" == *file.txt* && "$(cat "$c103p/super/moved/my sub/file.txt")" == partial ]] && echo yes || echo no)" \
-  "rc=$rc $c103p_fix: $c103p_fixed"
+out="$(cd "$c103p/super" && "$helper" "moved/my sub" 2>&1)" && rc=0 || rc=$?
+report "moved: finishing it refuses to overwrite an ignored file too" \
+  "$([[ $rc -eq 1 && "$out" == *file.txt*"nothing was overwritten"* && "$(cat "$c103p/super/moved/my sub/file.txt")" == partial ]] && echo yes || echo no)" "rc=$rc $out"
 c103p_other="$(git --git-dir="$c103p_mdir" --work-tree="$c103p" commit-tree -m other "$(git --git-dir="$c103p_mdir" --work-tree="$c103p" mktree </dev/null)")"
 git --git-dir="$c103p_mdir" --work-tree="$c103p" replace "$c103p_pin" "$c103p_other"
 mv "$c103p/super/moved/my sub/file.txt" "$c103p/kept.txt"
-c103p_fixed="$(cd "$c103p/super" && bash -c "${c103p_fix:-false}" 2>&1)" && rc=0 || rc=$?
-out="$(cd "$c103p/super" && "$helper" "moved/my sub" 2>&1)" || rc=$?
-report "moved: once that file is moved away, the recovery and a re-run complete" \
+out="$(cd "$c103p/super" && "$helper" "moved/my sub" 2>&1)" && rc=0 || rc=$?
+report "moved: git taking a branch named like the pinned commit is refused (exit 1)" \
+  "$([[ $rc -eq 1 && "$out" == *"not at its pinned commit $c103p_pin"* ]] && echo yes || echo no)" "rc=$rc $out"
+out="$(cd "$c103p/super" && "$helper" "moved/my sub" 2>&1)" && rc=0 || rc=$?
+report "moved: once that file is moved away, a re-run completes" \
   "$([[ $rc -eq 0 && "$(cat "$c103p/super/moved/my sub/file.txt")" == "$c103p_pinned" && -z "$(changes_in --no-replace-objects -C "$c103p/super/moved/my sub")" ]] && echo yes || echo no)" \
-  "rc=$rc $c103p_fixed $out"
+  "rc=$rc $out"
 rm -f "$c103p/super/moved/my sub/file.txt" "$c103p_mdir/index"
 # Without the branch named like the pinned commit, which 103t covers for this.
 git --git-dir="$c103p_mdir" update-ref -d "refs/heads/$c103p_pin"
@@ -2740,16 +2736,11 @@ out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 rm -f "$c103t_mdir/HEAD.lock"
 report "moved: a populate that cannot write HEAD exits UNKNOWN (2)" "$([[ $rc -eq 2 ]] && echo yes || echo no)" "rc=$rc $out"
 out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
-report "moved: a re-run does not accept the pinned files on the old commit (exit 1)" \
-  "$([[ $rc -eq 1 && "$out" == *"still at commit"* ]] && echo yes || echo no)" "rc=$rc $out"
-c103t_fix="$(advised "$out" "finish it with" ", which overwrites")"
-c103t_fixed="$(cd "$c103t/super" && bash -c "${c103t_fix:-false}" 2>&1)" && rc=0 || rc=$?
-out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" || rc=$?
-report "moved: the advised checkout and a re-run finish that move at the pin" \
+report "moved: a re-run finishes the pinned files on the old commit at the pin" \
   "$([[ $rc -eq 0 && "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$(git -C "$c103t/super" rev-parse :moved/sub)" &&
-  -z "$(changes_in -C "$c103t/super/moved/sub")" ]] && echo yes || echo no)" "rc=$rc $c103t_fix: $c103t_fixed $out"
+  -z "$(changes_in -C "$c103t/super/moved/sub")" ]] && echo yes || echo no)" "rc=$rc $out"
 
-# The same state with a detached commit that no branch names: the advice must keep that commit first.
+# The same state with a detached commit that no branch names: that commit must be kept first.
 c103t="$tmp/c103t2"
 mk_moved "$c103t"
 (cd "$c103t/super" && "$helper" moved/sub >/dev/null 2>&1)
@@ -2762,12 +2753,12 @@ git -C "$c103t/super/moved/sub" checkout -q "$c103t_pin" -- file.txt
 mark_unfinished "$c103t/super"
 out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 c103t_fix="$(advised "$out" "keep them with" ", then re-run")"
-report "moved: commits on no branch are kept before the pinned commit is advised" \
-  "$([[ $rc -eq 1 && "$out" == *"1 commit(s) on no branch"* && "$out" != *"finish it with"* ]] && echo yes || echo no)" "rc=$rc $out"
+report "moved: commits on no branch are kept before the pinned commit is checked out" \
+  "$([[ $rc -eq 1 && "$out" == *"1 commit(s) on no branch"* && "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$c103t_mine" ]] && echo yes || echo no)" "rc=$rc $out"
 c103t_fixed="$(cd "$c103t/super" && bash -c "${c103t_fix:-false}" 2>&1)" && rc=0 || rc=$?
-out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" || true
-report "moved: once a branch keeps them, the re-run advises the pinned commit" \
-  "$([[ $rc -eq 0 && "$out" == *"finish it with"* && -n "$(git -C "$c103t/super/moved/sub" for-each-ref --contains "$c103t_mine")" ]] && echo yes || echo no)" \
+out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" || rc=$?
+report "moved: once a branch keeps them, the re-run finishes at the pinned commit" \
+  "$([[ $rc -eq 0 && "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$c103t_pin" && -n "$(git -C "$c103t/super/moved/sub" for-each-ref --contains "$c103t_mine" refs/heads)" ]] && echo yes || echo no)" \
   "rc=$rc $c103t_fix: $c103t_fixed $out"
 
 # Nor may the advice for a missing index leave that commit unnamed.
@@ -2880,17 +2871,13 @@ mkdir -p "$c103t/super/moved/sub"
 echo "gitdir: $(abspath "$c103t/super")/.git/modules/sub" >"$c103t/super/moved/sub/.git"
 echo newer >"$c103t/super/moved/sub/file.txt"
 out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
-c103t_fix="$(advised "$out" "finish it with" ", which overwrites")"
 report "moved: a partial checkout with the old index is refused (exit 1)" \
-  "$([[ $rc -eq 1 && "$out" == *"not completely populated"* ]] && echo yes || echo no)" "rc=$rc $out"
+  "$([[ $rc -eq 1 && "$out" == *file.txt*"not completely populated"* ]] && echo yes || echo no)" "rc=$rc $out"
 mv "$c103t/super/moved/sub/file.txt" "$c103t/kept.txt"
-c103t_fixed="$(cd "$c103t/super" && bash -c "${c103t_fix:-false}" 2>&1)" && rc=0 || rc=$?
-report "moved: the checkout advised for a partial one succeeds by itself" \
-  "$([[ $rc -eq 0 && -f "$c103t/super/moved/sub/added.txt" ]] && echo yes || echo no)" "rc=$rc $c103t_fix: $c103t_fixed"
 out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
-report "moved: the advised checkout and a re-run complete that one too" \
+report "moved: once the file in the way is moved, a re-run completes that one too" \
   "$([[ $rc -eq 0 && -f "$c103t/super/moved/sub/added.txt" && "$(cat "$c103t/super/moved/sub/file.txt")" == newer &&
-  ! -e "$c103t/super/.git/$c103_mark" ]] && echo yes || echo no)" "rc=$rc $c103t_fix: $c103t_fixed $out"
+  ! -e "$c103t/super/.git/$c103_mark" ]] && echo yes || echo no)" "rc=$rc $out"
 
 # A file that the index hides is missing without `status` or a list of deleted files showing it.
 mark_unfinished "$c103t/super"
@@ -2947,8 +2934,8 @@ report "a checkout at another commit with the same files is left there" \
   "$([[ $rc -eq 0 && "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$c103t_old" ]] && echo yes || echo no)" "rc=$rc $out"
 mark_unfinished "$c103t/super"
 out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
-report "moved: a stopped run at another commit with the same files is refused (exit 1)" \
-  "$([[ $rc -eq 1 && "$out" == *"still at commit"* ]] && echo yes || echo no)" "rc=$rc $out"
+report "moved: a stopped run at another commit with the same files is finished at the pin" \
+  "$([[ $rc -eq 0 && "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$(git -C "$c103t/super" rev-parse :moved/sub)" ]] && echo yes || echo no)" "rc=$rc $out"
 
 # A first clone stopped between the index and HEAD has the pinned files at the remote's newest commit.
 c103t="$tmp/c103t13"
@@ -2968,8 +2955,8 @@ chmod +x "$c103t/shim/git"
 out="$(cd "$c103t/fresh" && PATH="$c103t/shim:$PATH" "$helper" sub 2>&1)" && rc=0 || rc=$?
 report "a first clone that stops partway exits UNKNOWN (2)" "$([[ $rc -eq 2 ]] && echo yes || echo no)" "rc=$rc $out"
 out="$(cd "$c103t/fresh" && "$helper" sub 2>&1)" && rc=0 || rc=$?
-report "a re-run does not accept that first clone at another commit (exit 1)" \
-  "$([[ $rc -eq 1 && "$out" == *"still at commit"* ]] && echo yes || echo no)" "rc=$rc $out"
+report "a re-run finishes that first clone at the pinned commit" \
+  "$([[ $rc -eq 0 && "$(git -C "$c103t/fresh/sub" rev-parse HEAD)" == "$(git -C "$c103t/fresh" rev-parse :sub)" && -z "$(changes_in -C "$c103t/fresh/sub")" ]] && echo yes || echo no)" "rc=$rc $out"
 
 # A first clone that gets no repository leaves nothing to finish.
 c103t="$tmp/c103t14"
@@ -3151,11 +3138,8 @@ out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: a checkout at a branch named like the pinned commit is refused (exit 1) and stays unfinished" \
   "$([[ $rc -eq 1 && "$out" == *"not at its pinned commit $c103t_pin"* && -e "$c103t/super/.git/$c103_mark" ]] && echo yes || echo no)" "rc=$rc $out"
 out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
-c103t_fix="$(advised "$out" "finish it with" ", which overwrites")"
-c103t_fixed="$(cd "$c103t/super" && bash -c "${c103t_fix:-false}" 2>&1)" && fix_rc=0 || fix_rc=$?
-out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
-report "moved: the re-run says how to finish that one at the pinned commit" \
-  "$([[ $fix_rc -eq 0 && $rc -eq 0 && "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$c103t_pin" ]] && echo yes || echo no)" "rc=$rc $c103t_fix: $c103t_fixed $out"
+report "moved: the re-run finishes that one at the pinned commit" \
+  "$([[ $rc -eq 0 && "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$c103t_pin" ]] && echo yes || echo no)" "rc=$rc $out"
 
 # When only the script is killed, the checkout of --advance keeps the lock too.
 c103t="$tmp/c103t27"
@@ -3260,7 +3244,7 @@ out="$(cd "$c103t/super" && "$helper" --advance moved/sub 2>&1)" && rc=0 || rc=$
 report "moved: a name with a slash has its own lock" \
   "$([[ -e "$c103t/super/.git/submodule-init/sub/sub/state.lock/state.lock" && "$out" != *"did not finish populating"* ]] && echo yes || echo no)" "rc=$rc $out"
 
-# The pin moved on after a run was stopped, to a commit that is not here yet: the advised command must work.
+# The pin moved on after a run was stopped, to a commit that is not here yet.
 c103t="$tmp/c103t32"
 mk_moved "$c103t"
 (cd "$c103t/super" && "$helper" moved/sub >/dev/null 2>&1)
@@ -3273,11 +3257,8 @@ report "moved: a newer pin that cannot be fetched exits UNKNOWN (2)" \
   "$([[ $rc -eq 2 && "$out" == *"could not fetch commit $c103t_pin"* ]] && echo yes || echo no)" "rc=$rc $out"
 mv "$c103t/away" "$c103t/remote-sub"
 out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
-c103t_fix="$(advised "$out" "finish it with" ", which overwrites")"
-c103t_fixed="$(cd "$c103t/super" && bash -c "${c103t_fix:-false}" 2>&1)" && fix_rc=0 || fix_rc=$?
-out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
-report "moved: the advised checkout works at a pin that was not here yet" \
-  "$([[ $fix_rc -eq 0 && $rc -eq 0 && "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$c103t_pin" ]] && echo yes || echo no)" "rc=$rc $c103t_fix: $c103t_fixed $out"
+report "moved: a re-run finishes at a pin that was not here yet" \
+  "$([[ $rc -eq 0 && "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$c103t_pin" ]] && echo yes || echo no)" "rc=$rc $out"
 
 # A name can be as long as one folder's name can be.
 c103t="$tmp/c103t33"
@@ -3289,7 +3270,8 @@ out="$(cd "$c103t/fresh" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: a submodule with a long name is populated" \
   "$([[ $rc -eq 0 && -f "$c103t/fresh/moved/sub/file.txt" && -d "$c103t/fresh/.git/modules/$c103t_name" ]] && echo yes || echo no)" "rc=$rc $out"
 
-# Without an index or a record of an earlier run, the advised checkout needs the pinned commit here too.
+# Without an index or a record of an earlier run, the pinned commit is needed here too. In a git hook,
+# GIT_INDEX_FILE must not be taken for the submodule's index.
 c103t="$tmp/c103t34"
 mk_moved "$c103t"
 (cd "$c103t/super" && "$helper" moved/sub >/dev/null 2>&1)
@@ -3298,23 +3280,22 @@ c103t_pin="$(git -C "$c103t/super" rev-parse :moved/sub)"
 rm "$c103t/super/.git/modules/sub/index" "$c103t/super/moved/sub/file.txt"
 echo mine >"$c103t/super/moved/sub/mine.txt"
 out="$(cd "$c103t/super" && GIT_INDEX_FILE="$(abspath "$c103t/super")/.git/index" "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
-report "moved: a refusal says to unset an inherited GIT_INDEX_FILE first" \
-  "$([[ $rc -eq 1 && "$out" == *"no index"* && "$out" == *"env -u GIT_INDEX_FILE"* ]] && echo yes || echo no)" "rc=$rc $out"
-c103t_fix="$(advised "$out" "check out its pinned commit with" ", which overwrites")"
-c103t_fixed="$(cd "$c103t/super" && bash -c "${c103t_fix:-false}" 2>&1)" && fix_rc=0 || fix_rc=$?
-out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
-report "moved: the checkout advised without an index works at a pin that was not here yet" \
-  "$([[ $fix_rc -eq 0 && $rc -eq 0 && "$out" != *"env -u GIT_INDEX_FILE"* && -f "$c103t/super/moved/sub/mine.txt" &&
-    "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$c103t_pin" ]] && echo yes || echo no)" "rc=$rc $c103t_fix: $c103t_fixed $out"
+report "moved: a checkout without an index is finished at a pin that was not here yet" \
+  "$([[ $rc -eq 0 && -f "$c103t/super/moved/sub/file.txt" && -f "$c103t/super/moved/sub/mine.txt" && ! -e "$c103t/super/.git/$c103_mark" &&
+    "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$c103t_pin" ]] && echo yes || echo no)" "rc=$rc $out"
+rm "$c103t/super/moved/sub/file.txt"
+out="$(cd "$c103t/super" && GIT_INDEX_FILE="$(abspath "$c103t/super")/.git/index" "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a refusal says to leave out an inherited GIT_INDEX_FILE" \
+  "$([[ $rc -eq 1 && "$out" == *"are missing"* && "$out" == *"env -u GIT_INDEX_FILE"* ]] && echo yes || echo no)" "rc=$rc $out"
 
-# While a merge conflict leaves no pinned commit, no checkout can be advised.
+# While a merge conflict leaves no pinned commit, nothing can be checked out.
 rm "$c103t/super/.git/modules/sub/index"
 printf '160000 %s 1\tmoved/sub\n160000 %s 2\tmoved/sub\n' "$c103t_pin" "$c103t_pin" >"$c103t/stages"
 git -C "$c103t/super" update-index --force-remove moved/sub
 git -C "$c103t/super" update-index --index-info <"$c103t/stages"
 out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
-report "moved: a missing index and no readable pin exit UNKNOWN (2) without advice" \
-  "$([[ $rc -eq 2 && "$out" == *"could not read the commit"* && "$out" != *" checkout --no-"* ]] && echo yes || echo no)" "rc=$rc $out"
+report "moved: a missing index and no readable pin exit UNKNOWN (2)" \
+  "$([[ $rc -eq 2 && "$out" == *"could not read the commit"* ]] && echo yes || echo no)" "rc=$rc $out"
 
 # The pin moves on while a retry checks an unfinished run: that run is not finished at the old one.
 c103t="$tmp/c103t35"
@@ -3336,7 +3317,7 @@ out="$(cd "$c103t/super" && PATH="$c103t/shim:$PATH" "$helper" moved/sub 2>&1)" 
 report "moved: a retry does not finish at a pin that was replaced meanwhile (exit 1)" \
   "$([[ $rc -eq 1 && "$out" == *"not at its pinned commit $c103t_pin"* && -e "$c103t/super/.git/$c103_mark" ]] && echo yes || echo no)" "rc=$rc $out"
 
-# Git can be set to take nested submodules along in a checkout. The advised one leaves them, and work there, alone.
+# Git can be set to take nested submodules along in a checkout. Finishing a run leaves them, and work there, alone.
 c103t="$tmp/c103t36"
 mk_moved "$c103t"
 git init -q "$c103t/nested"
@@ -3355,11 +3336,9 @@ git -C "$c103t/super/moved/sub/nested" fetch -q
 git -C "$c103t/super/moved/sub" config submodule.recurse true
 mark_unfinished "$c103t/super"
 out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
-c103t_fix="$(advised "$out" "finish it with" ", which overwrites")"
-c103t_fixed="$(cd "$c103t/super" && bash -c "${c103t_fix:-false}" 2>&1)" && fix_rc=0 || fix_rc=$?
-report "moved: the advised checkout does not touch a nested submodule" \
-  "$([[ $fix_rc -eq 0 && "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$c103t_pin" &&
-  "$(git -C "$c103t/super/moved/sub/nested" rev-parse HEAD)" == "$c103t_nested" ]] && echo yes || echo no)" "rc=$rc $c103t_fix: $c103t_fixed $out"
+report "moved: finishing a run does not touch a nested submodule, which stays listed (exit 1)" \
+  "$([[ $rc -eq 1 && "$out" == *"a nested submodule is listed"* && "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$c103t_pin" &&
+  "$(git -C "$c103t/super/moved/sub/nested" rev-parse HEAD)" == "$c103t_nested" ]] && echo yes || echo no)" "rc=$rc $out"
 
 # In a git hook, GIT_INDEX_FILE names the superproject's index. It says nothing about the submodule's.
 c103t="$tmp/c103t30"

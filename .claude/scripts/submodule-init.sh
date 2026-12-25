@@ -32,6 +32,9 @@
 # checkout that is ahead of the pin, so it cannot discard uncommitted or unpushed work. It does not
 # move nested submodules; it validates every initialized nested checkout's pin, dirt, and isolation.
 #
+# A run that finds a checkout an earlier one did not finish, or one without an index, finishes it at the
+# pinned commit. It overwrites nothing: files that are in the way are named, and the run is refused.
+#
 # In a linked worktree a fresh checkout borrows the main checkout's objects for that submodule
 # instead of cloning them again (monorepo#3431; see `shared_object_store`). The main checkout's
 # submodule repository is then set never to prune, and must not be deleted while a worktree that
@@ -1118,7 +1121,15 @@ require_at_pin() {
     head=$(git -C "$1" rev-parse --verify --quiet HEAD 2>/dev/null) ||
     unknown "could not compare '$1' with its pinned commit — do not read or edit it"
   [ "$pin" = "$head" ] ||
-    die "'$1' was populated at commit $head, not at its pinned commit $pin (a newer pin, or a branch with that name?) — do not read or edit it; re-run, which says how to finish it"
+    die "'$1' was populated at commit $head, not at its pinned commit $pin (a newer pin, or a branch with that name?) — do not read or edit it; re-run to finish it"
+}
+
+# Check out pinned commit $2 in submodule $1, which an earlier run did not finish. Without `--force`, and with
+# ignored files protected too, git overwrites nothing and names the files that are in the way.
+finish_checkout() {
+  keep_lock git --no-replace-objects -C "$1" checkout --quiet --no-overwrite-ignore \
+    --no-recurse-submodules --detach "$2^{commit}" ||
+    die "'$1' was not completely populated by an earlier run, and git could not finish it at its pinned commit $2 (git's message is above) — nothing was overwritten: if it names files that are in the way, move them out of '$1', then re-run; do not read or edit it until then"
 }
 
 # Record that submodule $1 has all of its pinned files. Refuse while a commit that populating left is on no
@@ -1377,8 +1388,7 @@ init_repair_probe() {
     # tree is non-empty, so the checks below never run for it, and isolation alone would report a partial
     # checkout as populated (measured 2026-10-17: 137 tracked files missing, exit 0). Refuse it and name
     # the restore, which touches only the missing files.
-    # Without an index git lists nothing as missing, so that is refused first. The advice leaves out
-    # `--force` and protects ignored files too, so git overwrites nothing and names the files in the way.
+    # Without an index git lists nothing as missing, so that is finished first, as an unfinished run.
     local missing_files index_file
     index_file=$(git -C "$path" rev-parse --path-format=absolute --git-path index 2>/dev/null) ||
       unknown "could not find the index of '$path' — do not read or edit it"
@@ -1392,9 +1402,14 @@ init_repair_probe() {
       unknown "could not read the commit '$path' is pinned at (an unresolved merge?), so how to finish it cannot be told — do not read or edit it; fix that and re-run"
     { [ "$unfinished" -eq 0 ] && [ -e "$index_file" ]; } || fetch_commit "${index_file%/index}" "$pin" ||
       unknown "could not fetch commit $pin that '$path' is pinned at (git's message is above) — fix that and re-run; do not read or edit it until then"
-    [ -e "$index_file" ] || require_named_commits "$path" "${index_file%/index}" "$pin"
-    [ -e "$index_file" ] ||
-      die "'$path' has files but no index (an interrupted populate?), so what is missing cannot be told — check out its pinned commit with 'git --no-replace-objects -C $quoted checkout --no-recurse-submodules --no-overwrite-ignore \"$pin^{commit}\"', which overwrites nothing: if it names files that are in the way, move them out of '$path' first and run it again; do not read or edit it until then"
+    if [ ! -e "$index_file" ]; then
+      same_dir "${index_file%/index}" "$(expected_module_dir "$path")" ||
+        unknown "'$path' has files but no index, and its Git directory '${index_file%/index}' is not the one this worktree uses for it — do not read or edit it; inspect both"
+      require_named_commits "$path" "${index_file%/index}" "$pin"
+      [ "$unfinished" -eq 1 ] || start_populate "$path" "${index_file%/index}"
+      unfinished=1
+      finish_checkout "$path" "$pin"
+    fi
     # An earlier run did not finish. Git writes files, then the index, then HEAD, so it is done only at the
     # pinned commit with every file in place.
     if [ "$unfinished" -eq 1 ]; then
@@ -1402,7 +1417,7 @@ init_repair_probe() {
         unknown "could not read the commit '$path' is at — do not read or edit it"
       if [ "$pin" != "$head" ]; then
         require_named_commits "$path" "${index_file%/index}" "$pin"
-        die "'$path' was not completely populated by an earlier run: it is still at commit $head — finish it with 'git --no-replace-objects -C $quoted checkout --no-recurse-submodules --no-overwrite-ignore \"$pin^{commit}\"', which overwrites nothing: if it names files that are in the way, move them out of '$path' first and run it again; then re-run, and do not read or edit it until then"
+        finish_checkout "$path" "$pin"
       fi
     fi
     missing_files=$(git --no-replace-objects -C "$path" ls-files --deleted 2>/dev/null) ||
@@ -1466,7 +1481,7 @@ init_repair_probe() {
       keep_lock git submodule update --init --checkout \
       ${reference[@]+"${reference[@]}"} -- ":(literal)$path"; then
       if [ "$relocated" -eq 1 ]; then
-        unknown "git stopped partway through moving '$path' here (its message is above) — do not read or edit it; re-run 'submodule-init.sh $quoted' to finish; if files are already there, it says how to recover them first"
+        unknown "git stopped partway through moving '$path' here (its message is above) — do not read or edit it; re-run 'submodule-init.sh $quoted' to finish; if files are in the way, it names them"
       fi
       # Git got no repository, so there is nothing a later run would have to finish.
       [ -f "$(expected_module_dir "$path")/HEAD" ] || finish_populate "$path"
