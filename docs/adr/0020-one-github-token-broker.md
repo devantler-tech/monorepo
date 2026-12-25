@@ -6,7 +6,7 @@ brokers to his own systems, set work outside his organization apart on a broker 
 made the two botantler Apps interchangeable. On 2026-11-28 he chose a public issuer for the
 platform's workloads, and confirmed one pool of Apps.
 
-Date: 2026-11-24. Amended 2026-11-25, 2026-11-28 and 2026-11-29.
+Date: 2026-11-24. Amended 2026-11-25, 2026-11-28, 2026-11-29 and 2026-12-25.
 
 Issue: the epic [#5166](https://github.com/devantler-tech/monorepo/issues/5166)
 
@@ -210,7 +210,7 @@ each token still carries only what its reviewed policy grants.
 | A separate App for Crossplane's administration permissions                              | Yes                                        | Yes                                    | One key outside the broker           | Rejected by the maintainer on 2026-11-28 for fewer Apps to maintain                                                                                     |
 | OpenBao with a GitHub secrets plugin                                                    | Only if GitHub's runners can reach OpenBao | Yes                                    | OpenBao                              | Rejected: exposes the secret store to the internet, and the plugin's OpenBao compatibility is unverified                                                |
 | External Secrets `GithubAccessToken` generator                                          | No                                         | Yes                                    | Copied into every consumer namespace | Rejected: serves platform callers only                                                                                                                  |
-| GitHub's own OIDC exchange (`create-github-app-token` v3.4.0-beta)                      | Yes                                        | No                                     | None for callers                     | Watched: beta, Actions only, controls not yet documented. If it becomes generally available, Actions callers may use it directly                        |
+| GitHub's own OIDC exchange (`create-github-app-token` v3.4.0-beta)                      | Yes                                        | No                                     | None for callers                     | Rejected by the maintainer on 2026-12-25: Actions callers stay on octo-sts. The trial (devantler-tech/.github#1294) was closed before it ran            |
 | Organization secrets (today)                                                            | Yes                                        | No                                     | Every workflow                       | Replaced                                                                                                                                                |
 
 Hosting elsewhere would make the broker survive a platform outage, but the outage would still stop
