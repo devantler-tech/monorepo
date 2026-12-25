@@ -1431,15 +1431,13 @@ public and private — no per-repo loop needed to enumerate):
 
    `issueDependenciesSummary.blockedBy` is the count of **open** blocking issues;
    `totalBlockedBy` includes open and closed blockers. Use only the open count for actionability: a
-   positive value makes the candidate not actionable until those blockers close, while a zero open
-   count does not suppress it. The summary deliberately requests no blocker nodes: a native dependency
-   may point at an out-of-portfolio repository, and fetching its metadata would cross this deployment's
-   portfolio boundary. A missing or malformed summary makes that candidate `QUERY-UNKNOWN`, never
+   positive value makes the candidate not actionable, while a zero open count does not suppress it.
+   The summary requests no blocker nodes: one may sit in an out-of-portfolio repository, which must
+   not be read. A missing or malformed summary makes that candidate `QUERY-UNKNOWN`, never
    unblocked.
    `subIssuesSummary` is **delivery evidence, never a skip reason** (monorepo#2994). Report
    `subissues=<completed>/<total>` on every Advance candidate this query deepens. A ranked candidate
-   you never deepen has no counts: leave the field off its row rather than inventing one or running
-   this query only to fill it. When `total` is positive and `completed` equals it, also report `DELIVERY-CHECK`: every child is closed, so the orchestrator's
+   you never deepen has no counts: leave the field off its row. When `total` is positive and `completed` equals it, also report `DELIVERY-CHECK`: every child is closed, so the orchestrator's
    completion check (work-selection guide) decides whether starting the parent is still right.
    Never drop, down-rank or close that candidate yourself. A closed child proves only that the child
    closed, and the parent can carry acceptance criteria no child covered. A `total` of zero claims
@@ -1451,15 +1449,8 @@ public and private — no per-repo loop needed to enumerate):
    nominate one whose array holds `blocked`. Never write "not blocked" without this read; a row you
    never deepen carries no label verdict. A missing, cut-short or malformed label list makes the
    candidate `QUERY-UNKNOWN`, never unblocked.
-   **An issue kept for a new contributor is not actionable** (skip clause (h), monorepo#5636). When
-   the array holds `good first issue`, read its date line as its own command:
-
-   ```sh
-   gh api repos/<owner>/<repo>/issues/<number> --jq '[(.body // "")|scan("(?m)^\\*\\*Kept for a new contributor until:\\*\\* ([0-9]{4}-[0-9]{2}-[0-9]{2})[ \\t\\r]*$")|.[0]]|if length==1 then .[0] else "none" end'
-   ```
-
-   On or before that date, never nominate it: report `kept-until=<date>` on a row of its own. After
-   the date, or on `none`, it is ordinary work. Live breakage and critical obligations are never kept.
+   When the array holds `good first issue`, run the date read of the guide's skip clause (h). Until
+   that date has passed, report `kept-until=<date>` and never nominate it.
    Flag repos with **no open
    native Epic issue at all** (strategy-review candidates) — **product repos only** (the ones the
    monorepo `AGENTS.md` portfolio map names): strategy reviews are per *product*, so org/infra
