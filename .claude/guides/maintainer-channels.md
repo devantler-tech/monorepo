@@ -24,8 +24,10 @@ take it, then report what you did. This holds in interactive sessions too.
 - **Ask for approval only before** permanently deleting data, sharing or changing a credential,
   weakening a security protection, contacting someone or publishing outside the portfolio, starting a
   client request he has not approved, or changing a limit he set himself. An earlier answer covers one
-  of these only when it names this exact action and target. A permanent deletion is always confirmed
-  once: name what goes, and that it cannot be undone. Ask once, then work on something else.
+  of these only when it names this exact action and target. A written rule or standing direction that
+  names the action also covers it, within its own limits, such as revoking a known-leaked credential
+  at once. A permanent deletion is always confirmed once: name what goes, and that it cannot be
+  undone. Ask once, then work on something else.
 - **Some actions stay forbidden, with or without a yes.** The engineer never moves money
   ([spend guide](spend-and-inference.md#spend-contract--the-money-side-of-the-same-portfolio)).
 - **This limits approval questions only.** A request for something only he can do stays required: a
