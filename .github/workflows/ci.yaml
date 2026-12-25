@@ -322,6 +322,7 @@ jobs:
               - '.claude/scripts/pr-body-contract.sh'
               - '.claude/scripts/pr-body-contract.test.sh'
               - '.claude/scripts/pr-body-public-tlds.txt'
+              - '.github/workflows/pr-body.yaml'
               - '.claude/scripts/portfolio-surveyor-forge-hook.sh'
               # The hook refuses to run unless every helper it declares exists, and the test
               # runs the overlay's worktree-holder pipeline through it (monorepo#3067).
