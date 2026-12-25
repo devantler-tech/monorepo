@@ -19,6 +19,7 @@
 # test-inputs: .claude/skills/portfolio-maintenance/SKILL.md
 # test-inputs: .claude/skills/product-engineering/SKILL.md .claude/skills/self-improvement/SKILL.md
 # test-inputs: .github/workflows/ci.yaml AGENTS.md libraries/agent-plugins
+# test-inputs: .github/workflows/pr-body.yaml
 # Behaviour tests for pr-body-contract.sh: the three safety rules (monorepo#5049) and the seed path.
 
 # shellcheck disable=SC2016 # Backticks in fixture bodies are literal Markdown, never substitutions.
@@ -26,7 +27,7 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 subject="${repo_root}/.claude/scripts/pr-body-contract.sh"
-workflow="${repo_root}/.github/workflows/ci.yaml"
+workflow="${repo_root}/.github/workflows/pr-body.yaml"
 fixture_root="$(mktemp -d)"
 test_run_finished=0
 # bash 3.2 can report a set -e abort inside an EXIT trap as exit 0, so require completion.
@@ -254,6 +255,8 @@ expect_fail "seed fails closed when no template exists" "lookup" env PATH="${fix
 # CI keeps enforcing the published routine-role body.
 grep -Fq 'bash .claude/scripts/pr-body-contract.sh check' "${workflow}" ||
   fail "required CI no longer enforces the routine-role PR body contract"
+grep -Eq '^ +types: \[.*edited.*\]$' "${workflow}" ||
+  fail "the PR body contract no longer runs when a description is edited"
 
 test_run_finished=1
 echo "pr-body-contract.test.sh: PASS"
