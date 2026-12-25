@@ -2298,11 +2298,16 @@ c103_mark="submodule-init/sub/state.unfinished"
 changes_in() { git "$@" status --porcelain || echo "git status failed"; }
 # As a run that started where the submodule stands now, and then was stopped.
 mark_unfinished() {
-  local module=(-C "$1/.git/modules/sub" --git-dir=. --work-tree=.) commit
+  local module=(-C "$1/.git/modules/sub" --git-dir=. --work-tree=.) ref commit log
   mkdir -p "$1/.git/${c103_mark%/*}"
   commit="$(git "${module[@]}" rev-parse HEAD)"
-  echo "$(git "${module[@]}" symbolic-ref -q HEAD && echo " $commit" || echo "$commit")" | tr -d '\n' >"$1/.git/$c103_mark"
-  echo >>"$1/.git/$c103_mark"
+  log="$(tail -n 1 "$1/.git/modules/sub/logs/HEAD" | cksum | tr ' ' -)"
+  ref="$(git "${module[@]}" symbolic-ref -q HEAD)" || ref=''
+  if [ -n "$ref" ]; then
+    echo "branch $ref $commit $log"
+  else
+    echo "detached $commit $log"
+  fi >"$1/.git/$c103_mark"
 }
 mk_moved() {
   local to=${2:-moved/sub}
@@ -3379,36 +3384,56 @@ git -C "$c103t/super/sub" config submodule.recurse true
 echo edited >"$c103t/super/sub/nested/n.txt"
 out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: submodule.recurse does not reach a nested submodule in the old folder" \
-  "$([[ $rc -eq 0 && "$(cat "$c103t/super/sub/nested/n.txt")" == edited && -f "$c103t/super/moved/sub/file.txt" ]] && echo yes || echo no)" "rc=$rc $(cat "$c103t/super/sub/nested/n.txt" 2>&1) $out"
+  "$([[ $rc -eq 0 && "$(cat "$c103t/super/sub/nested/n.txt")" == edited && -f "$c103t/super/moved/sub/file.txt" && ! -e "$c103t/super/moved/sub/nested/n.txt" ]] && echo yes || echo no)" "rc=$rc $(cat "$c103t/super/sub/nested/n.txt" 2>&1) $out"
 
-# A run that failed, after which someone finished the checkout with git and worked in it: it is theirs. The same
-# for a first clone that was stopped.
-for c103t_start in moved new; do
-  c103t="$tmp/c103t38-$c103t_start"
-  mk_moved "$c103t"
-  mv "$c103t/remote-sub" "$c103t/away"
-  pin_away="$(git -C "$c103t/away" commit-tree -p HEAD -m newer 'HEAD^{tree}')"
-  git -C "$c103t/away" update-ref refs/heads/newer "$pin_away"
-  git -C "$c103t/super" update-index --cacheinfo "160000,$pin_away,moved/sub"
-  mkdir -p "$c103t/shim"
-  printf '#!/usr/bin/env bash\n[ "${1:-} ${2:-}" != "submodule update" ] || exit 1\nexec "%s" "$@"\n' "$c103_git" >"$c103t/shim/git"
-  chmod +x "$c103t/shim/git"
-  mv "$c103t/away" "$c103t/remote-sub"
-  out="$(cd "$c103t/super" && PATH="$c103t/shim:$PATH" "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
-  report "moved: a run in which git fails leaves its record ($c103t_start)" \
-    "$([[ $rc -eq 2 && -s "$c103t/super/.git/$c103_mark" ]] && echo yes || echo no)" "rc=$rc $out"
-  [ "$c103t_start" = moved ] || echo new >"$c103t/super/.git/$c103_mark"
-  git -C "$c103t/super" submodule update -q --init moved/sub
-  git -C "$c103t/super/moved/sub" checkout -q -b feat
-  echo work >"$c103t/super/moved/sub/file.txt"
-  git -C "$c103t/super/moved/sub" commit -q -a -m work
-  echo staged >"$c103t/super/moved/sub/file.txt"
-  git -C "$c103t/super/moved/sub" add file.txt
-  c103t_mine="$(git -C "$c103t/super/moved/sub" rev-parse HEAD)"
-  out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
-  report "moved: a checkout someone finished and worked in stays on its branch ($c103t_start)" \
-    "$([[ $rc -eq 0 && "$(git -C "$c103t/super/moved/sub" branch --show-current)" == feat && "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$c103t_mine" &&
-    "$(git -C "$c103t/super/moved/sub" diff --cached --name-only)" == file.txt && ! -e "$c103t/super/.git/$c103_mark" ]] && echo yes || echo no)" "rc=$rc $out"
+# A run that failed, after which someone finished the checkout with git and worked in it: it is theirs, also back on
+# the branch and commit where the run started, and at the pinned commit. The same for a first clone that was stopped.
+for c103t_start in moved clone; do
+  for c103t_at in feat main pin; do
+    c103t="$tmp/c103t38-$c103t_start-$c103t_at"
+    mk_moved "$c103t"
+    c103t_super="$c103t/super"
+    if [ "$c103t_start" = clone ]; then
+      c103t_super="$c103t/fresh"
+      git clone -q "$c103t/super" "$c103t_super"
+    fi
+    git -C "$c103t/remote-sub" checkout -q -b newer
+    git -C "$c103t/remote-sub" commit -q --allow-empty -m newer
+    c103t_pin="$(git -C "$c103t/remote-sub" rev-parse HEAD)"
+    git -C "$c103t/remote-sub" checkout -q -
+    git -C "$c103t_super" update-index --cacheinfo "160000,$c103t_pin,moved/sub"
+    mkdir -p "$c103t/shim"
+    # The clone is made, but the checkout does not happen.
+    cat >"$c103t/shim/git" <<SHIM
+#!/usr/bin/env bash
+if [ "\${1:-} \${2:-}" = "submodule update" ]; then
+  [ $c103t_start = moved ] || { mkdir -p "$c103t_super/.git/modules" && "$c103_git" clone -q --no-checkout --separate-git-dir "$c103t_super/.git/modules/sub" "$c103t/remote-sub" "$c103t/scrap"; }
+  exit 1
+fi
+exec "$c103_git" "\$@"
+SHIM
+    chmod +x "$c103t/shim/git"
+    out="$(cd "$c103t_super" && PATH="$c103t/shim:$PATH" "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+    report "moved: a run in which git fails leaves its record ($c103t_start, $c103t_at)" \
+      "$([[ $rc -eq 2 && -s "$c103t_super/.git/$c103_mark" ]] && echo yes || echo no)" "rc=$rc $out"
+    c103t_branch="$(git -C "$c103t_super/.git/modules/sub" --git-dir=. --work-tree=. branch --show-current)"
+    git -C "$c103t_super" submodule update -q --init moved/sub
+    case "$c103t_at" in
+    feat) git -C "$c103t_super/moved/sub" checkout -q -b feat ;;
+    main) git -C "$c103t_super/moved/sub" checkout -q "$c103t_branch" ;;
+    esac
+    # Once without an edit: the files are the same at each of these commits.
+    [ "$c103t_at" = main ] || echo staged >"$c103t_super/moved/sub/file.txt"
+    git -C "$c103t_super/moved/sub" add file.txt
+    c103t_staged="$(git -C "$c103t_super/moved/sub" diff --cached --name-only)"
+    cp "$c103t_super/.git/modules/sub/HEAD" "$c103t/before"
+    c103t_mine="$(git -C "$c103t_super/moved/sub" rev-parse HEAD)"
+    out="$(cd "$c103t_super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+    report "moved: a checkout someone finished and worked in stays where it is ($c103t_start, $c103t_at)" \
+      "$([[ $rc -eq 0 && "$(git -C "$c103t_super/moved/sub" rev-parse HEAD)" == "$c103t_mine" && -n "$c103t_branch" &&
+      "$(git -C "$c103t_super/moved/sub" diff --cached --name-only)" == "$c103t_staged" && ! -e "$c103t_super/.git/$c103_mark" ]] &&
+        cmp -s "$c103t/before" "$c103t_super/.git/modules/sub/HEAD" && echo yes || echo no)" "rc=$rc $out"
+  done
 done
 
 # In a git hook, GIT_DIR names the superproject too, and must not hide changes in the old folder.
