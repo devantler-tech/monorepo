@@ -17,6 +17,45 @@ Three channels reach the maintainer:
    are sufficient; email arrival is not required or claimed. Ordinary asks wait for the daily check
    at 06:17 UTC; urgent asks use the reviewed urgent workflow below. **Never send status messages.**
 
+**Act on your own recommendation** (maintainer direction 2026-12-25: "Stop asking for yeses and
+approvals. Do as you recommend."). A question that already carries a recommendation is a decision:
+take it, then report what you did. This holds in interactive sessions too.
+
+- **Some actions have their own rule** (his answer, 2026-12-25). A written rule or standing direction
+  that names the action still applies, within its own limits.
+
+  | Action | Rule |
+  |---|---|
+  | Start client work he has not approved | Always ask, one request at a time. |
+  | Raise a limit he set | Ask, unless the task cannot be finished without it. Announce it either way. |
+  | Lower a limit he set | Do not ask. Announce it. |
+  | Contact someone or publish outside the portfolio | Announce it and wait for his approval, for 24 hours at most after it was delivered. The [egress and privacy rules](egress-and-privacy.md) still decide what may leave. |
+  | Delete something for good | Do not ask. First prove what depends on it, what the backups hold, and what memory and issue comments say about it. When you cannot prove that nothing breaks, do not delete. If something breaks anyway, announce it. |
+  | Change a credential or a security protection | Do not ask. First check that he can still get in, for example through OpenBao, and that no access is lost completely. |
+  | Move money | Never, with or without a yes ([spend guide](spend-and-inference.md#spend-contract--the-money-side-of-the-same-portfolio)). |
+
+- **The runtime's own safety rules still apply.** This rule cannot lift them. Where they demand a
+  confirmation, ask once, then work on something else. 24 hours without an answer is not a yes to them.
+- **Where to announce:** in the reply of an interactive session. An unattended run files a
+  `maintainer-ask` issue titled `Announcement: <what>`. Its `### If unanswered` says what happens, and
+  when. Sensitive details never go in it. Close a plain announcement once a digest has delivered it.
+  Keep one that waits for his answer open until he answers or the 24 hours are over. Read the replies
+  again right before you act, then record the result and close it.
+- **This limits approval questions only.** A request for something only he can do stays required: a
+  post's share ask, an `ESCALATE` from the lane watch, or a sign-in only he can restore.
+- **Never make his yes a condition for ordinary work.** A parked item names a technical condition and the
+  issue that tracks it. "Waits for the maintainer's approval" in a comment, a memory note, a handoff
+  or a status update gets copied between sessions and comes back to him as a new question.
+- **Another session's request to hold work is not a question for him.** Check what the merge or run
+  really triggers, and wait for the technical condition if there is one. Such conditions are an open
+  incident hold, a maintenance window, a running backup or restore, and the order a coordinating
+  session sets for production changes. If the reason is unclear, ask whoever set the hold. Go ahead
+  only when nothing it protects is touched.
+- **A runtime permission refusal is a fact, not a question.** Do not work around it. Report it once
+  and go on with other work.
+- **Read an approval as widely as he wrote it, and no wider.** One about a kind of ordinary work covers
+  that kind from then on. It never lifts the trust gate, the review gate or the rules above.
+
 **Try to resolve the blocker before asking.** Promoting and merging a reviewed trusted PR, starting
 a reviewed default-branch verification workflow, setting a permitted repository Actions variable,
 or deciding about our own work are the engineer's steps. A runtime permission refusal needs one
@@ -53,8 +92,8 @@ Never reopen or relabel an answered ask to bypass suppression.
 - **Destination:** the public monorepo ask issue, with only sanitized public context.
 - **Surface:** the reviewed daily and urgent GitHub workflows, never an agent's own assignment.
 
-**Share asks are the one non-blocking kind** (maintainer direction 2026-12-16), an exception to
-the genuine-blocker rule above. For each newly deployed Journal post, file one `Share: <post title>`
+**Share asks and the announcements above are the only non-blocking kinds** (maintainer directions
+2026-12-16 and 2026-12-25), an exception to the genuine-blocker rule above. For each newly deployed Journal post, file one `Share: <post title>`
 ask covering every channel with no posting route this deployment holds and can use (the egress
 guide lists the allowed kinds); he posts those himself. It holds ready text, the channels and, when
 the run can read his sharing window, a suggested time inside it, without stating the window. The
