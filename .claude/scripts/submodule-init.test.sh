@@ -3444,10 +3444,10 @@ done
 # Git was stopped while it moved HEAD: the files, the index and HEAD's log are new, HEAD is not.
 c103t="$tmp/c103t40"
 mk_moved "$c103t"
+(cd "$c103t/super" && "$helper" moved/sub >/dev/null 2>&1)
 pin_newer "$c103t"
 c103t_mdir="$c103t/super/.git/modules/sub"
 cp "$c103t_mdir/HEAD" "$c103t/before"
-rm "$c103t_mdir/index"
 mark_unfinished "$c103t/super"
 git -C "$c103t/super" submodule update -q --init moved/sub
 cp "$c103t/before" "$c103t_mdir/HEAD"
