@@ -3897,6 +3897,31 @@ out="$(cd "$c104g/super" && "$helper" sub 2>&1)" && rc=0 || rc=$?
 report "move back: following that advice fetches and populates the pinned commit" \
   "$([[ $rc -eq 0 && "$(git -C "$c104g/super/sub" rev-parse HEAD)" == "$c104g_pin" && -z "$(changes_in -C "$c104g/super/sub")" ]] && echo yes || echo no)" "rc=$rc $out"
 
+# 104h. In a git hook, GIT_INDEX_FILE names the superproject's index, which says nothing about the submodule's files.
+c104h="$tmp/c104h"
+mk_moved_back "$c104h"
+git -C "$c104h/super/moved/sub" show HEAD:file.txt >"$c104h/super/sub/file.txt"
+rm -rf "$c104h/super/moved/sub"
+out="$(cd "$c104h/super" && GIT_INDEX_FILE="$c104h/super/.git/index" "$helper" sub 2>&1)" && rc=0 || rc=$?
+report "move back: an inherited GIT_INDEX_FILE is not used for the submodule" \
+  "$([[ $rc -eq 0 && "$out" == *"sub — isolated"* ]] && echo yes || echo no)" "rc=$rc $out"
+
+# 104i. A stand-in for a locale in which `[a-z]` matches the `H` of an ordinary file, as ISO8859-1 ones do on macOS.
+c104i="$tmp/c104i"
+mk_moved "$c104i"
+mkdir -p "$c104i/shim"
+cat >"$c104i/shim/grep" <<SHIM
+#!/usr/bin/env bash
+if [ "\${LC_ALL:-}" != C ] && [ "\$*" = "-q ^[a-zS]" ]; then exec "$(command -v grep)" -q '^[a-zSH]'; fi
+exec "$(command -v grep)" "\$@"
+SHIM
+chmod +x "$c104i/shim/grep"
+out="$(cd "$c104i/super" && env -u LC_ALL PATH="$c104i/shim:$PATH" "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "a locale in which [a-z] matches H hides no files" \
+  "$([[ $rc -eq 0 && "$out" == *"moved/sub — isolated"* ]] && echo yes || echo no)" "rc=$rc $out"
+report "every look for hidden files uses the one check that sets the locale" \
+  "$([[ "$(grep -c '\[a-zS\]' "$helper")" -eq 1 ]] && echo yes || echo no)"
+
 test_run_finished=1
 if [[ $fail -ne 0 ]]; then
   echo "submodule-init self-test: FAILURES above" >&2

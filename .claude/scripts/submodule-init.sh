@@ -349,9 +349,13 @@ pin_linked_worktrees() {
   done
 }
 
+# Does the `ls-files -v` listing on standard input show a file that skip-worktree or assume-unchanged hides? In some
+# locales `[a-z]` also matches the `H` of an ordinary file.
+lists_hidden_files() { LC_ALL=C grep -q '^[a-zS]'; }
+
 # Run git in checkout $1 whatever its `core.worktree` says: a stray or dangling one stops git, or redirects it.
 git_here() {
-  (unset GIT_DIR GIT_COMMON_DIR && keep_git_env=1 GIT_WORK_TREE=. git --no-replace-objects -C "$@" 2>/dev/null)
+  (unset GIT_INDEX_FILE GIT_DIR GIT_COMMON_DIR && keep_git_env=1 GIT_WORK_TREE=. git --no-replace-objects -C "$@" 2>/dev/null)
 }
 
 # Does the `.git` file of folder $1 name a git directory that is provably gone, like that of a removed linked worktree?
@@ -397,7 +401,7 @@ require_own_files() {
   # `status` cannot see a difference in a file marked skip-worktree or assume-unchanged.
   changes=$(git_here "$path" ls-files -v) ||
     unknown "could not read the index flags of '$path' — nothing was changed; do not read or edit it"
-  ! grep -q '^[a-zS]' <<<"$changes" || die "${remedy/\%s/skip-worktree or assume-unchanged can hide a difference}"
+  ! lists_hidden_files <<<"$changes" || die "${remedy/\%s/skip-worktree or assume-unchanged can hide a difference}"
   # A file that the newer commit deleted is only untracked. It is told from build output by the pinned commit having it.
   pin=$(git rev-parse --verify --quiet ":0:$path") || pin=''
   while IFS= read -r -d '' file; do
@@ -654,7 +658,7 @@ probe_nested_checkouts() {
       unverified=1
       continue
     }
-    if grep -q '^[a-zS]' <<<"$idx_flags"; then
+    if lists_hidden_files <<<"$idx_flags"; then
       warn "$nested — nested submodule has assume-unchanged/skip-worktree files"
       broken=1
       continue
@@ -1453,7 +1457,7 @@ relocate_module() {
       # `status` cannot see an edit to a file marked skip-worktree or assume-unchanged.
       changes=$(git --no-replace-objects -C "$recorded" ls-files -v 2>/dev/null) ||
         unknown "could not read the index flags of the old checkout '$recorded' of '$path' — nothing was changed"
-      ! grep -q '^[a-zS]' <<<"$changes" ||
+      ! lists_hidden_files <<<"$changes" ||
         die "'$path' moved here from '$recorded', where skip-worktree or assume-unchanged can hide changes — clear those flags there, then re-run; nothing was changed"
     fi
     relocated=1
@@ -1475,7 +1479,7 @@ require_no_hidden_files() {
   local flags
   flags=$(git --no-replace-objects -C "$1" ls-files -v 2>/dev/null) ||
     unknown "could not read the index flags of freshly populated '$1' — do not read or edit it"
-  ! grep -q '^[a-zS]' <<<"$flags" ||
+  ! lists_hidden_files <<<"$flags" ||
     die "'$1' is INCOMPLETE: tracked files are hidden by skip-worktree or assume-unchanged (a sparse checkout?) — do not read or edit it"
 }
 
@@ -1726,7 +1730,7 @@ advance() {
   local idx_flags
   idx_flags=$(git --no-replace-objects -C "$path" ls-files -v 2>/dev/null) ||
     unknown "could not read index flags for '$path' — refusing to advance"
-  if grep -q '^[a-zS]' <<<"$idx_flags"; then
+  if lists_hidden_files <<<"$idx_flags"; then
     die "'$path' has assume-unchanged/skip-worktree files — clear those index flags before advancing"
   fi
 
