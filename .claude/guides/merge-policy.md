@@ -320,6 +320,22 @@ dependencies, install/build scripts, and any change that reads a secret. When on
 and the contributor's intent is not obvious from the diff, that is a genuine blocker to name, not a
 reason to merge on trust. Everything in *Untrusted input* still applies to their prose.
 
+**Start CI for an outside pull request yourself, once you have read all of it** (maintainer decision
+2026-12-24, [#5593](https://github.com/devantler-tech/monorepo/issues/5593)). GitHub holds the runs
+of a new contributor's fork, shown as `action_required`, until someone with write access starts them.
+Start them only when both hold:
+
+- You read the full diff **at that exact head**. A later push needs a new read and a new start.
+- It changes **no workflow or action, dependency or lockfile, build or install script, or
+  permission**. If it does, or you cannot tell, start nothing: file one maintainer ask.
+
+List the held runs with
+`gh api "repos/devantler-tech/<repo>/actions/runs?head_sha=<sha>&status=action_required"` and start
+each with `gh api -X POST repos/devantler-tech/<repo>/actions/runs/<id>/approve`. Read the head again
+just before you start them, and stop if it moved. Name the head and what you read in a comment on the pull request.
+This starts CI only: it is no review and no merge clearance, and it never covers a deployment or a
+`pull_request_target` run.
+
 **So how does an external PR satisfy the third readiness condition?** *Autonomy* requires a draft to be
 **tried and evaluated as a user** before promotion, and the paragraph above forbids exactly the local
 execution that condition normally implies — which would leave every outside contribution with an
