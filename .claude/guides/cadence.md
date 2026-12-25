@@ -192,7 +192,13 @@ shared role memory separately. Apply the following limits (monorepo#4867):
 
 - `disk-preflight.sh` can report `UNKNOWN` with exit `2` when the memory-backed workspace reports an
   implausible free-space value. Follow the [GitHub-only fallback](git-and-worktrees.md#git-safety)
-  and use CI to run changed code.
+  and use CI to run changed code, except for the small checks below.
+- **Small checks allowed after that `UNKNOWN`** (monorepo#5394): shell tests that start neither Docker
+  nor Go, and `kubectl kustomize` renders. Run one at a time, and only on your own work. They stay well
+  within the workspace's memory. The verdict is still `UNKNOWN`, never a pass: record it as before, and
+  leave Go builds and tests, image builds, Docker, clusters and full validation to CI. After a `LOW`,
+  run none of them. The [trust gate](../../AGENTS.md#trust-gate--who-may-be-auto-driven--pushed-to--have-branch-code-run)
+  is unchanged: never run or render an untrusted author's branch.
 - `worktree-lane-sweep.sh` accepts the host lanes. Keep that sweep on the host, since kagent creates a
   fresh workspace for every run.
 - `sibling-lane-watch.sh` depends on the host transcripts. Use the host result to decide whether a
