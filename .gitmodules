@@ -78,6 +78,10 @@
 	path = libraries/provider-cloudflare
 	url = git@github.com:devantler-tech/provider-cloudflare.git
 	branch = main
+[submodule "libraries/provider-kagent"]
+	path = libraries/provider-kagent
+	url = git@github.com:devantler-tech/provider-kagent.git
+	branch = main
 [submodule "libraries/provider-stalwart"]
 	path = libraries/provider-stalwart
 	url = git@github.com:devantler-tech/provider-stalwart.git

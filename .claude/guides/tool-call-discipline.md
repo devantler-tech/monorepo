@@ -45,7 +45,7 @@ refinements (the `4b`–`4e` items in
 [`agentic-engineering-surveyor-diff.md`](../plugin-consumption/agentic-engineering-surveyor-diff.md))
 were appended to the temporary local file instead of upstreamed — re-opening the gap #78 had just
 closed, pushing the file's own deletion further away, and charging every hourly dispatch for it. Its
-**enforced high-water mark is now 174,699 B**; the PRs that changed `CEILING_OVERLAY_BYTES` in the
+**enforced high-water mark is now 174,718 B**; the PRs that changed `CEILING_OVERLAY_BYTES` in the
 contract test below record why each raise was made. That is the live ratchet ceiling, not a rewrite of the
 dated measurement.
 
