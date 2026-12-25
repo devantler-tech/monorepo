@@ -1175,7 +1175,7 @@ jobs:
       actions: read
     steps:
       - name: Inspect workflow startup metadata
-        uses: devantler-tech/.github/actions/aggregate-job-checks@b9e8c0da7fe9b223b07fa1ec1a5d6263f5d9cc9e # v27.2.3
+        uses: devantler-tech/.github/actions/aggregate-job-checks@f5aaec85abc35059317b5063d8657817b54f4321 # v28.0.3
         with:
           check-name: Workflow startup snapshot
           check-workflow-startup: "true"
@@ -1265,7 +1265,7 @@ jobs:
     permissions: {}
     steps:
       - name: Check job results
-        uses: devantler-tech/.github/actions/aggregate-job-checks@b9e8c0da7fe9b223b07fa1ec1a5d6263f5d9cc9e # v27.2.3
+        uses: devantler-tech/.github/actions/aggregate-job-checks@f5aaec85abc35059317b5063d8657817b54f4321 # v28.0.3
         with:
           job-results: >-
             ${{ needs.affected-plan.result }}
