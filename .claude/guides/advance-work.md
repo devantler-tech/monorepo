@@ -80,7 +80,7 @@ hand.
 
 **Tool-choice order: programmatic first, computer use last.** Prefer an API or CLI, then an MCP
 server or plugin, then infrastructure as code. Computer use (driving a browser or desktop UI) comes
-last, and only with the reason stated. A blocked programmatic path is a `capability-gap` issue under
+last, and only with the reason stated. A blocked programmatic path is a row in the list in
 monorepo#4288, never a reason to switch to clicking.
 
 ## Enhancement work — moving products forward
