@@ -275,6 +275,7 @@ if [ -z "$rule" ]; then
   echo "FAIL: contract -- the same-task rule was not found in the cadence guide"
   fail=$((fail + 1))
 else
+  # shellcheck disable=SC2016 # Markdown backticks are literal guide text.
   for needle in 'claude-task-live-runs.sh --task' 'separated by commas' 'stand-down' 're-read a pull request' 'Exit `2` is UNKNOWN' 'never as exit `0`'; do
     if grep -Fq -- "$needle" <<<"$rule"; then
       pass=$((pass + 1))

@@ -129,6 +129,7 @@ if ! git -C "$top" ls-files -z >"$tracked_paths"; then
   exit 2
 fi
 
+# shellcheck disable=SC2016 # Markdown backticks are literal message text.
 rule='.claude/guides/advance-work.md → "Scripting stack — bash or Go, never Python": write it in bash (jq for data shaping) and migrate it to Go when it grows. The one carve-out is an embedded interpreter that admits only Python, recognised by its invocation (`blender --background --python …`), never by file extension. A file that is ABOUT the offending form may declare `python-ban-guard: allow-file — <reason>`.'
 
 findings=0

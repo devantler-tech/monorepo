@@ -1996,6 +1996,7 @@ check "a malformed behind-count never renders a distance" 0 "$malformed_quiet_rc
 revfail_rc=0
 revlist_line="$(awk 'index($0,"rev-list --count"){print NR; exit}' <<<"$normalise_code")"
 case "$revlist_line" in '' | *[!0-9]*) revlist_line=0 ;; esac
+# shellcheck disable=SC2016 # The needle is the script's own source text.
 [ "$revlist_line" -gt 0 ] &&
   grep -qF -- 'if ! behind="$(git -C "$wt" rev-list --count' <<<"$normalise_code" || revfail_rc=1
 # The guard body must actually emit the notice, not merely return. Captured output + an emptiness
@@ -2053,6 +2054,7 @@ check "shipped shquote preserves a terminal newline" 0 "$shquote_rc"
 # only way the strip can reappear.
 shquote_src="$(sed -n '/^shquote()/,/^}/p' "$script" | grep -vE '^[[:space:]]*#')"
 shquote_impl_rc=0
+# shellcheck disable=SC2016 # The needle is the script's own source text.
 if grep -qF -- '$(' <<<"$shquote_src"; then shquote_impl_rc=1; fi
 check "shquote uses no command substitution (cannot strip a trailing newline)" 0 "$shquote_impl_rc"
 # The POSITIVE half, and it is not decoration: both arms above would still pass if the newline fix
@@ -2089,6 +2091,7 @@ check "shquote still escapes an embedded single quote" 0 "$shquote_esc_rc"
 # therefore have read clean here. Looping over short sleeps keeps the script itself resident, so the
 # arm observes the process it claims to.
 slow_transport="$tmp/slow-transport"
+# shellcheck disable=SC2016 # The written script expands this when it runs.
 printf '#!/usr/bin/env bash\nfor _ in $(seq 97); do sleep 1; done\n' >"$slow_transport"
 chmod +x "$slow_transport"
 order_consumer="$tmp/order-consumer"
@@ -2131,6 +2134,7 @@ pkill -KILL -f "$slow_transport" >/dev/null 2>&1 || true
 # Elapsed time is deliberately NOT asserted here: `git` dies on TERM either way, so a wall-clock
 # assertion passes in both arms and would only look like proof.
 ignore_transport="$tmp/ignore-term-transport"
+# shellcheck disable=SC2016 # The written script expands this when it runs.
 printf '#!/usr/bin/env bash\ntrap "" TERM\nfor _ in $(seq 97); do sleep 1; done\n' >"$ignore_transport"
 chmod +x "$ignore_transport"
 ignore_consumer="$tmp/ignore-consumer"

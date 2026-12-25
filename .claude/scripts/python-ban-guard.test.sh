@@ -13,6 +13,7 @@
 # stays a test of the guard and never doubles as the sweep of this repository.
 #
 # python-ban-guard: allow-file — this file quotes every Python shape the guard rejects as fixture text.
+# shellcheck disable=SC1003,SC2016 # Fixtures are literal shell text that the guard scans and this file never runs.
 set -Eeuo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

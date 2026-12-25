@@ -56,6 +56,7 @@ if [[ "$#" -eq 2 && "$1" == "--input" && "$2" == "-" ]]; then
     (.commits | type == "array") and
     ((has("skill_owners") | not) or (.skill_owners | type == "object" or type == "null"))
   ' <<<"${input_json}" >/dev/null 2>&1; then
+    # shellcheck disable=SC2016 # The $ names are jq variables, not shell expansions.
     die2 "$(first_reason '
       if type != "object" then "stdin is not one JSON object"
       else . as $in | first(
@@ -162,6 +163,7 @@ jq -e 'type == "array" and all(.[]; type == "string")' <<<"${files_json}" >/dev/
   die2 "files-json is not a JSON array of strings"
 
 if ! jq -e "${commit_schema}" <<<"${commits_json}" >/dev/null 2>&1; then
+  # shellcheck disable=SC2016 # The $ names are jq variables, not shell expansions.
   die2 "$(first_reason '
     ["author_date", "author_email", "author_login", "author_name", "committer_date", "committer_email",
       "committer_login", "committer_name", "message", "sha"] as $keys

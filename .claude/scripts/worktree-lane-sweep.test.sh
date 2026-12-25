@@ -1513,8 +1513,11 @@ else bad "the run procedure starts the sweep and names every non-clean status" "
 # that helper is missing on the real path while tests that stub it pass (monorepo#3590): each
 # shell entry point or library worktree-cleanup-all.sh names, and agent-claim.sh, which
 # agent-claim-sweep.sh runs.
+# shellcheck disable=SC1003 # tr deletes the literal line-continuation backslashes.
 captured=$(awk '/^for helper in /{f=1} f{print} f && /; do$/{exit}' "$impl" | tr -d '\' | tr -s ' \n' ' ')
+# shellcheck disable=SC2016 # The pattern is the script's own source text.
 needed=$(grep -Eo '\$SCRIPT_DIR/[A-Za-z0-9_.-]*\.sh(lib)?' "$script_dir/worktree-cleanup-all.sh" | sed 's|.*/||' | sort -u)
+# shellcheck disable=SC2016 # The pattern is the script's own source text.
 needed=$(printf '%s\n%s\n' "$needed" \
   "$(grep -o '\$script_dir/[A-Za-z0-9_.-]*\.sh' "$script_dir/agent-claim-sweep.sh" | sed 's|.*/||' | sort -u)")
 missing=''

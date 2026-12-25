@@ -98,6 +98,7 @@ set -Eeuo pipefail
 # Exit 1 is a VERDICT ("this lane is not producing"), so no internal failure may reach it. Under
 # `set -e` the abort status is the failing command's, and 1 is the commonest — a failing `date` or a
 # closed stdout would otherwise page an operator for a dead lane. Any unhandled error becomes 2.
+# shellcheck disable=SC2154 # The trap body sets ec itself before it reads it.
 trap 'ec=$?; [ "$ec" -eq 0 ] || exit 2' ERR
 
 CODEX_ROOT="${CODEX_HOME:-$HOME/.codex}"

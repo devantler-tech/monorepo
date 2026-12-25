@@ -1493,6 +1493,7 @@ esac
 # Split around the git-level flag slot for the reason given at the pin-source assertion above: the
 # section's pin line carries `--no-replace-objects` between `git` and `rev-parse`, and each of the
 # two segments occurs exactly once in the section, so the split cannot be satisfied vacuously.
+# shellcheck disable=SC2016 # The pattern is literal guide text, not a command.
 case "${section}" in
 *'pin=$(git '*'rev-parse HEAD:libraries/agent-plugins)'*)
   ok "the contract BINDS the resolved pin to a variable"
@@ -1501,6 +1502,7 @@ case "${section}" in
 esac
 # The bind is only worth anything if the forge request consumes it — a resolved-then-retyped revision
 # is exactly the wrong-revision read this section exists to stop.
+# shellcheck disable=SC2016 # The pattern is literal guide text, not an expansion.
 case "${section}" in
 *'?ref=${pin}'*)
   ok "the forge read consumes the pin that was just resolved"
@@ -1509,6 +1511,7 @@ case "${section}" in
 esac
 # Ordering matters: the pin must be resolved BEFORE it is consumed, or the documented sequence cannot
 # be executed top-to-bottom as written.
+# shellcheck disable=SC2016 # The pattern is literal guide text, not a command.
 case "${section}" in
 *'pin=$(git '*'rev-parse HEAD:libraries/agent-plugins)'*'?ref=${pin}'*)
   ok "the pin is resolved before the forge read consumes it"
@@ -1555,6 +1558,7 @@ case "${section}" in
   ;;
 *) fail "the byte check does not report an enumeration failure (silent pass on a check that never ran)" ;;
 esac
+# shellcheck disable=SC2016 # The pattern is literal guide text, not an expansion.
 case "${section}" in
 *'[ -n "$want" ] && [ -n "$got" ]'*)
   ok "the byte check rejects empty hashes instead of comparing them equal"
@@ -1908,6 +1912,7 @@ esac
 printf 'stale under ignored-file check\n' >"${codex_install}/agents/agent-improver.agent.md"
 capture_codex_currency
 [ "${rc}" -eq 1 ] || fail "codex drift must exit 1, got ${rc}: ${out}"
+# shellcheck disable=SC1003 # The backslash is the printed command's line continuation.
 ignored_scan_command="$(printf '%s\n%s' \
   '         git -C <snapshot> ls-files --others --ignored --exclude-standard -- \' \
   '           <prefix>/agents <prefix>/skills <runtime-asset>        # must print NOTHING')"

@@ -113,8 +113,11 @@ sweep_rule="$({
     in_section { print }
   ' "$artifacts_guide"
 } | tr '\n' ' ' | tr -s '[:space:]' ' ')"
+# shellcheck disable=SC2016 # Markdown backticks are literal guide text.
 reverify_scope='a bare `@cursor review` is **never paired on the sweep itself**'
+# shellcheck disable=SC2016 # Markdown backticks are literal guide text.
 non_bugbot_scope='A bare `@coderabbitai review` or `@codex review` is a violation on sight'
+# shellcheck disable=SC2016 # Markdown backticks are literal guide text.
 no_carveout_reason='`--issue` reports them violating even when a canonical disclosure comment sits immediately before them'
 if [[ -n "$sweep_rule" ]] &&
   [[ "$sweep_rule" == *"$reverify_scope"* ]] &&

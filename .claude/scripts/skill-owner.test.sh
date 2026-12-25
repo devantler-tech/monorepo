@@ -55,6 +55,7 @@ assert_not_contains() { # name haystack needle
 
 skill_file() { # dir frontmatter-extra body
   mkdir -p "$(dirname "$1")"
+  # shellcheck disable=SC2094 # The block uses only the file's name and never reads it.
   {
     printf -- '---\n'
     printf 'name: %s\n' "$(basename "$(dirname "$1")")"

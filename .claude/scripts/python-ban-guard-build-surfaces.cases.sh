@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Actual-entrypoint checks: fixtures are scanned as text and never executed.
 # python-ban-guard: allow-file — inert Go directives and Make recipes exercise the scanner.
+# shellcheck disable=SC2016 # Every case quotes the scanner's own Markdown output.
 set -Eeuo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
