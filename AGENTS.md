@@ -165,9 +165,9 @@ Plugin agents and skills fail closed unless these sections resolve:
   state like any other; the interactive marker only attributes his comments, and an actionable one
   stays a named blocker. The plugin reads a missing value as `hands-off`; changing it is his call.
 - **Merge mechanics:** `--auto` only for `github-actions`, `botantler-1` and `botantler-2`, never from
-  an agent namespace; every other PR merges directly with
+  an agent namespace; every other PR uses
   `gh pr merge <n> --repo devantler-tech/<repo> --squash --match-head-commit <sha>` once `CLEAN`
-  (merge-queue repositories drop `--squash`). Never `--admin`.
+  (queues: no `--squash`). Never `--admin`. Never dequeue to merge directly.
 
 ### Cadence & focus
 **This table IS the deployment's dispatch schedule** — the concrete cadence the plugin's

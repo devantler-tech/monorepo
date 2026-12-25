@@ -390,6 +390,11 @@ needs no update when `main` moves: the queue tests it on the newest `main`. Queu
 `CLEAN`: before that, `gh pr merge` turns on auto-merge without saying so. If it did, turn it off with
 `gh pr merge <n> --disable-auto`.
 
+🔴 **Never take a queued PR out of the queue to merge it directly**, however long the queue is. The
+queue run tests the change on the newest `main`, and on Platform it also deploys it. In December 2026
+agents did this to 20 Platform PRs (#5531). Take a PR out only to stop it from merging, for example
+to park it or to push a fix. It then goes back through the queue.
+
 🔴 **A merge queue does NOT widen who may use `--auto`.** The author matrix above is a closed list of
 three — `github-actions`, `botantler-1` and `botantler-2` — and prescribing `--auto` here unconditionally
 would put `devantler`, an external contributor and the classifier-conditioned updater through exactly

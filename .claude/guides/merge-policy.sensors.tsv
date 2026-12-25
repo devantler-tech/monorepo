@@ -31,6 +31,7 @@ MP-031	you-own-every-pull-request-in-the-portfolio--whoever-authored-it	A pipeli
 MP-032	you-own-every-pull-request-in-the-portfolio--whoever-authored-it	**When a change HAS a reachable code path and no	none	-	-
 MP-033	you-own-every-pull-request-in-the-portfolio--whoever-authored-it	The three genuine-readiness conditions, the hygiene	none	-	-
 MP-034	you-own-every-pull-request-in-the-portfolio--whoever-authored-it	**Merge-queue repos — root-cause a stall or kick-out	none	-	-
+MP-122	you-own-every-pull-request-in-the-portfolio--whoever-authored-it	🔴 **Never take a queued PR out of the queue to merge it directly**	none	-	-
 MP-035	you-own-every-pull-request-in-the-portfolio--whoever-authored-it	A PR enters the queue, runs the `merge_group` checks,	narrative	-	-
 MP-036	you-own-every-pull-request-in-the-portfolio--whoever-authored-it	Before re-queuing, **always pull the PR's `merge_group`	none	-	-
 MP-037	you-own-every-pull-request-in-the-portfolio--whoever-authored-it	**Prefer the tested helper that implements exactly	computational	.claude/scripts/pr-unresolved-threads.sh	UNKNOWN
