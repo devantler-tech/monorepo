@@ -1451,6 +1451,15 @@ public and private — no per-repo loop needed to enumerate):
    nominate one whose array holds `blocked`. Never write "not blocked" without this read; a row you
    never deepen carries no label verdict. A missing, cut-short or malformed label list makes the
    candidate `QUERY-UNKNOWN`, never unblocked.
+   **An issue kept for a new contributor is not actionable** (skip clause (h), monorepo#5636). When
+   the array holds `good first issue`, read its date line as its own command:
+
+   ```sh
+   gh api repos/<owner>/<repo>/issues/<number> --jq '[(.body // "")|scan("(?m)^\\*\\*Kept for a new contributor until:\\*\\* ([0-9]{4}-[0-9]{2}-[0-9]{2})[ \\t\\r]*$")|.[0]]|if length==1 then .[0] else "none" end'
+   ```
+
+   On or before that date, never nominate it: report `kept-until=<date>` on a row of its own. After
+   the date, or on `none`, it is ordinary work. Live breakage and critical obligations are never kept.
    Flag repos with **no open
    native Epic issue at all** (strategy-review candidates) — **product repos only** (the ones the
    monorepo `AGENTS.md` portfolio map names): strategy reviews are per *product*, so org/infra
