@@ -1235,6 +1235,7 @@ left_by_run() {
   state=$(head_state "$1") || unknown "could not read the commit or the log of HEAD in '$1' — nothing was changed"
   entries=$(head_log "$1") || unknown "could not read the log of HEAD in '$1' — nothing was changed"
   entries=$(grep -c . <<<"$entries") || entries=0
+  # shellcheck disable=SC2094 # The loop and its grep only read this file.
   while IFS= read -r line; do
     case "$line" in
     "$state" | "at $state") return 0 ;;
@@ -1251,6 +1252,7 @@ left_by_run() {
 # for it, and the pin is read again because it can have changed since the earlier checks.
 require_at_pin() {
   local pin head
+  # shellcheck disable=SC2015 # Either failed read must stop here.
   pin=$(git rev-parse --verify --quiet ":0:$1") &&
     head=$(git -C "$1" rev-parse --verify --quiet HEAD 2>/dev/null) ||
     unknown "could not compare '$1' with its pinned commit — do not read or edit it"

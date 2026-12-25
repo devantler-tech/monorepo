@@ -214,6 +214,7 @@ aggregate_steps="$(yq -r "$aggregate | length" "$workflow")"
 # The aggregate step must always run and never swallow its own failure.
 [[ "$(yq -r "$aggregate | map(has(\"if\") or has(\"continue-on-error\")) | any" "$workflow")" == false ]] ||
   defect "status: the aggregate-job-checks step has an if or continue-on-error, so it can pass without enforcing"
+# shellcheck disable=SC2016 # The sed and grep patterns match the text of workflow expressions.
 yq -r "$aggregate | .[0].with.\"job-results\" // \"\"" "$workflow" |
   # Strip spacing within ${{ ... }} so each interpolation expression becomes a single contiguous token.
   sed -E 's/\$\{\{[[:space:]]*/\${{/g; s/[[:space:]]*\}\}/}}/g' |

@@ -36,8 +36,11 @@ check() {
 check 'bash rcfile command' 'bash --rcfile python3 -c '\''python3 --version'\''' 1
 check 'bash init-file command' 'bash --init-file python3 -c '\''python3 --version'\''' 1
 check 'bash rcfile data' 'bash --rcfile python3 -c '\''echo safe'\''' 0
+# shellcheck disable=SC2016 # The fixture is scanned as text and never expanded.
 check 'unset env expansion' 'env -u EMPTY -S '\''${EMPTY} python3 --version'\''' 1
+# shellcheck disable=SC2016 # The fixture is scanned as text and never expanded.
 check 'optional env word data' 'env -u EMPTY -S '\''${EMPTY} echo python3'\''' 0
+# shellcheck disable=SC2016 # The fixture is scanned as text and never expanded.
 check 'quoted env expansion stays operand' 'env -S '\''"${EMPTY}" python3'\''' 0
 check 'find exec command' 'find . -exec python3 --version '\'';'\''' 1
 check 'find execdir command' 'find . -execdir python3 '\''{}'\'' +' 1

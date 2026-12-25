@@ -686,7 +686,7 @@ manifest="$tmp/manifest-3114b"
 : >"$manifest"
 out="$("$helper" "$work" "monorepo" "$manifest" apply 2>&1)" && rc=0 || rc=$?
 report "control: same shape CARRYING WORK survives (#3114)" \
-  "$(git -C "$work" rev-parse --verify --quiet "refs/heads/claude/zealous-panini-c0ffee" >/dev/null && echo yes || echo no)" \
+  "$([ "$(git -C "$work" rev-parse --verify --quiet "refs/heads/claude/zealous-panini-c0ffee")" = "$work_sha" ] && echo yes || echo no)" \
   "rc=$rc out=$out"
 git -C "$work" checkout -q -f main
 

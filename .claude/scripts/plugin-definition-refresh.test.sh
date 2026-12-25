@@ -61,6 +61,7 @@ write_manifest() {
 }
 # commit_on <repo> <message>: commit everything staged-able under the marketplace paths, print the sha.
 commit_on() {
+  # shellcheck disable=SC2015 # The last step must run when any git step fails.
   git -C "$1" add -A f .claude-plugin plugins >/dev/null 2>&1 &&
     git -C "$1" commit -qm "$2" >/dev/null 2>&1 &&
     git -C "$1" rev-parse HEAD ||
@@ -754,7 +755,7 @@ done
 echo other >"$PLUGINS/installed_plugins.json.bak-20260101T000000Z-someone-else"
 PLUGIN_REFRESH_BACKUP_KEEP=2 STUB_MARKETPLACE_TARGET="$MK_NEW" run >/dev/null 2>&1
 rc=$?
-kept="$(ls -1 "$PLUGINS"/installed_plugins.json.bak-*-plugin-definition-refresh 2>/dev/null | wc -l | tr -d ' ')"
+kept="$(find "$PLUGINS" -maxdepth 1 -name 'installed_plugins.json.bak-*-plugin-definition-refresh' 2>/dev/null | wc -l | tr -d ' ')"
 oldest_gone=yes
 [ -e "$PLUGINS/installed_plugins.json.bak-20260101T000000Z-plugin-definition-refresh" ] && oldest_gone=no
 # Name the survivors, never just count them: with KEEP=2 the run's own fresh backup takes one slot,

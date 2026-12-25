@@ -228,7 +228,8 @@ grep -qF 'removed=4 ' <<<"$out" || fail "7: apply did not count four removals: $
 # 8. No Codex worktrees at all is a clean no-op.
 out=$(CODEX_WORKTREE_RETENTION_HOME="${tmp}/no-codex" CODEX_WORKTREE_RETENTION_LSOF="${bin}/lsof" \
   CODEX_WORKTREE_RETENTION_GH="${bin}/gh" bash "$impl" apply 2>&1)
-[ $? -eq 0 ] && grep -qF 'no Codex worktrees at ' <<<"$out" || fail "8: a missing root was not a clean no-op: $out"
+rc=$?
+{ [ "$rc" -eq 0 ] && grep -qF 'no Codex worktrees at ' <<<"$out"; } || fail "8: a missing root was not a clean no-op: $out"
 
 # 9. With no gh on PATH (as under the LaunchAgent that runs the clean-up), gh is found where
 # Homebrew installs it, so a checkout on a branch is judged instead of staying UNKNOWN
@@ -241,6 +242,7 @@ for t in /bin/* /usr/bin/*; do
 done
 for t in git bash; do ln -sf "$(command -v "$t")" "${tools}/${t}"; done
 (
+  # shellcheck disable=SC2030 # Only this check may see the fixture PATH.
   PATH=$tools
   command -v gh >/dev/null 2>&1
 ) && fail '9: the fixture PATH still holds gh'
@@ -262,7 +264,8 @@ fixture9() {
 kept9() {
   fixture9
   out=$(run9 "${@:2}")
-  [ $? -eq 2 ] && [ -d "${home9}/worktrees/branch" ] && grep -qF 'could not be judged; kept' <<<"$out" ||
+  rc=$?
+  { [ "$rc" -eq 2 ] && [ -d "${home9}/worktrees/branch" ] && grep -qF 'could not be judged; kept' <<<"$out"; } ||
     fail "9: $1 did not keep the folder as UNKNOWN: $out"
 }
 kept9 'no gh anywhere'
@@ -272,7 +275,8 @@ for where in brew local; do
   kept9 "an unusable override beside ${where}/gh" CODEX_WORKTREE_RETENTION_GH="${tmp}/missing-gh"
   fixture9
   out=$(run9)
-  [ $? -eq 0 ] && [ ! -e "${home9}/worktrees/branch" ] || fail "9: gh in ${where} was not used: $out"
+  rc=$?
+  { [ "$rc" -eq 0 ] && [ ! -e "${home9}/worktrees/branch" ]; } || fail "9: gh in ${where} was not used: $out"
   rm -f "${tmp}/${where}/gh"
 done
 # A gh on PATH is still used when neither fixed folder holds one.
@@ -280,14 +284,16 @@ mkdir -p "${tmp}/pathgh"
 cp "${bin}/gh" "${tmp}/pathgh/gh"
 fixture9
 out=$(run9 PATH="${tmp}/pathgh:${tools}")
-[ $? -eq 0 ] && [ ! -e "${home9}/worktrees/branch" ] || fail "9: gh on PATH was not used: $out"
+rc=$?
+{ [ "$rc" -eq 0 ] && [ ! -e "${home9}/worktrees/branch" ]; } || fail "9: gh on PATH was not used: $out"
 # The found gh is really asked: an open pull request on the branch still keeps the folder.
 cp "${bin}/gh" "${tmp}/brew/gh"
 cp "${bin}/prs" "${tmp}/prs.saved" 2>/dev/null || : >"${tmp}/prs.saved"
 printf 'main\n' >"${bin}/prs"
 fixture9
 out=$(run9)
-[ $? -eq 0 ] && [ -d "${home9}/worktrees/branch" ] || fail "9: an open pull request did not keep the folder: $out"
+rc=$?
+{ [ "$rc" -eq 0 ] && [ -d "${home9}/worktrees/branch" ]; } || fail "9: an open pull request did not keep the folder: $out"
 mv "${tmp}/prs.saved" "${bin}/prs"
 
 # 10. A linked worktree whose folder is old but whose index, HEAD or HEAD reflog (kept in its
@@ -413,7 +419,8 @@ grep -qF 'would archive=4 ' <<<"$out" || fail "12: the dry run did not count fou
 out=$(CODEX_WORKTREE_RETENTION_HOME="$home12" CODEX_WORKTREE_RETENTION_LSOF="${bin}/lsof" \
   CODEX_WORKTREE_RETENTION_GH="${bin}/gh" CODEX_WORKTREE_RETENTION_ARCHIVE_DIR="${tmp}/not-mounted" \
   CODEX_WORKTREE_RETENTION_ARCHIVE_SAME_VOLUME=1 bash "$impl" apply 24h 2>&1)
-[ $? -eq 2 ] && [ -d "$dirty12" ] && [ ! -e "${tmp}/not-mounted" ] ||
+rc=$?
+{ [ "$rc" -eq 2 ] && [ -d "$dirty12" ] && [ ! -e "${tmp}/not-mounted" ]; } ||
   fail "12: a missing archive folder was not refused, or was created: $out"
 out=$(CODEX_WORKTREE_RETENTION_HOME="$home12" CODEX_WORKTREE_RETENTION_LSOF="${bin}/lsof" \
   CODEX_WORKTREE_RETENTION_GH="${bin}/gh" CODEX_WORKTREE_RETENTION_ARCHIVE_DIR="$arch12" bash "$impl" apply 24h 2>&1)

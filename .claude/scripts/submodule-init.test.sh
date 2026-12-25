@@ -406,7 +406,7 @@ SHIM
 chmod +x "$gitdir_only_shim/git"
 out="$(cd "$c11b/super" && PATH="$gitdir_only_shim:$PATH" "$helper" sub 2>&1)" && rc=0 || rc=$?
 report "gitdir-only init precondition: only the .git link was left" \
-  "$([[ "$(ls -A "$c11b/super/sub")" == ".git" ]] && echo yes || echo no)" "$(ls -A "$c11b/super/sub" | tr '\n' ' ')"
+  "$([[ "$(ls -A "$c11b/super/sub")" == ".git" ]] && echo yes || echo no)" "$(find "$c11b/super/sub" -mindepth 1 -maxdepth 1 | tr '\n' ' ')"
 report "gitdir-only init: fails, names the incomplete checkout, and never reports isolated" \
   "$([[ $rc -ne 0 ]] && grep -q 'INCOMPLETE' <<<"$out" && ! grep -q 'isolated ✓' <<<"$out" && echo yes || echo no)" "rc=$rc $out"
 # 12. --advance: move a populated checkout to a newer recorded pin WITHOUT
@@ -607,7 +607,7 @@ report "stale-redirect: --advance checks out the recorded pin" \
 # the redirect live cannot land silently.
 report "stale-redirect: --advance never writes into the other session's worktree" \
   "$([[ -z "$(ls -A "$c16_decoy" 2>/dev/null)" ]] && echo yes || echo no)" \
-  "decoy contains: $(ls -A "$c16_decoy" 2>/dev/null | tr '\n' ' ')"
+  "decoy contains: $(find "$c16_decoy" -mindepth 1 -maxdepth 1 2>/dev/null | tr '\n' ' ')"
 
 # 17. Hidden index flags make `status --porcelain` lie about cleanliness. Both forms must stop an
 #     advance before checkout, even when the flagged file is unchanged between the two pins (the

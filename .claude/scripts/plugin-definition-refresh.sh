@@ -224,6 +224,7 @@ if [ -z "$CLI" ]; then
   if [ -d "$bundle_base" ]; then
     # Guarded: under `set -e` and `pipefail` an unreadable directory would otherwise exit with `ls`'s
     # own status, and 1 here means "not on the pin".
+    # shellcheck disable=SC2012 # The folder names are version numbers.
     bundle_versions="$(ls -1 "$bundle_base" 2>/dev/null | sort -t. -k1,1nr -k2,2nr -k3,3nr)" ||
       bundle_versions=""
     while IFS= read -r v; do
@@ -329,6 +330,7 @@ WORK=""
 # Release only a lock this process still OWNS. A blind rmdir lets a run that overran its lock delete
 # a SIBLING's replacement on the way out, which would hand a third run the section while the sibling
 # believes it holds it.
+# shellcheck disable=SC2329 # Invoked indirectly by the traps.
 release_lock() {
   if [ -n "$WORK" ]; then
     rm -rf "$WORK"
@@ -701,6 +703,7 @@ if [ -r "$registry" ]; then
   # Pruning is hygiene and must NEVER change the verdict — a currency control that fails because it
   # could not delete an old backup would be exactly the guard-wedges-the-run class fixed above —
   # hence the trailing `|| true`.
+  # shellcheck disable=SC2012 # The pattern allows only this script's own backup names.
   ls -1 "$registry".bak-*-plugin-definition-refresh 2>/dev/null |
     sort -r |
     tail -n +"$((PLUGIN_REFRESH_BACKUP_KEEP + 1))" |

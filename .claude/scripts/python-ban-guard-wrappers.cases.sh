@@ -65,6 +65,7 @@ check 'ionice long options' 'ionice --class best-effort --classdata=7 python3' 1
 check 'doas clustered' 'doas -nu root python3' 1
 check 'doas attached' 'doas -a bsd -uroot -- pip3' 1
 check 'nested wrappers' '/usr/bin/timeout 5 /usr/bin/setsid -fw bash -c '\''python3 --version'\''' 1
+# shellcheck disable=SC2016 # The fixture is scanned as text and never expanded.
 check 'unknown duration' 'timeout "$duration" python3' 1
 check 'timeout help' 'timeout --help 5 python3' 0
 check 'timeout operand' 'timeout -k python3 1 echo safe' 0
@@ -79,6 +80,7 @@ check 'doas config check' 'doas -C /etc/doas.conf python3' 0
 check 'doas clear authorization' 'doas -L python3' 0
 check 'doas operand' 'doas -u python3 echo safe' 0
 check 'doas shell mode' 'doas -s python3' 0
+# shellcheck disable=SC2016 # The fixture is scanned as text and never expanded.
 check 'unknown command' 'timeout 5 "$command" python3' 0
 check 'unknown option' 'setsid --unknown python3' 0
 check 'ambiguous option' 'ionice --c 2 python3' 0

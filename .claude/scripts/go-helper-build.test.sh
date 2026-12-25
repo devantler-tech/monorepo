@@ -189,6 +189,7 @@ func main() {
 }
 PROGRAM
 real_rc=0
+# shellcheck disable=SC2016 # The inner bash expands its own arguments.
 env GO_HELPER_TEST_BINARY_PATH="$tmp/real-binary-path" \
   "$BASH" -c '. "$1"; go_helper_run "$2" .' bash "$here/go-helper-build.sh" "$tmp/module" >"$tmp/real-out" 2>&1 || real_rc=$?
 if [ "$real_rc" -ne 0 ] || ! grep -q real-helper-executed "$tmp/real-out"; then
@@ -203,6 +204,7 @@ IFS= read -r real_binary <"$tmp/real-binary-path"
 }
 printf 'package main\nfunc main( {\n' >"$tmp/module/main.go"
 real_rc=0
+# shellcheck disable=SC2016 # The inner bash expands its own arguments.
 "$BASH" -c '. "$1"; go_helper_run "$2" .' bash "$here/go-helper-build.sh" "$tmp/module" >"$tmp/real-error" 2>&1 || real_rc=$?
 if [ "$real_rc" -eq 0 ] || ! grep -q 'main.go' "$tmp/real-error" || grep -q real-helper-executed "$tmp/real-error"; then
   echo 'FAIL: real compiler error was hidden or a failed build ran' >&2
@@ -254,6 +256,7 @@ chmod +x "$tmp/retry-real-bin/go"
 mkdir "$tmp/unrelated-read-only-cache"
 chmod 555 "$tmp/unrelated-read-only-cache"
 dependency_rc=0
+# shellcheck disable=SC2016 # The inner bash expands its own arguments.
 env PATH="$tmp/retry-real-bin:$PATH" MOCK_TEST_ROOT="$tmp" MOCK_REAL_GO="$real_go" \
   GOPROXY="file://$tmp/proxy" GOSUMDB=off GOPRIVATE=none GONOPROXY=none \
   GOFLAGS='' GOWORK=off GOTOOLCHAIN=local \
@@ -291,6 +294,7 @@ for kind in build run; do
     END { if (found != 1) exit 2 }
   ' "$here/go-helper-build.sh" >"$tmp/injected-$kind.sh"
   abort_rc=0
+  # shellcheck disable=SC2016 # The inner bash expands its own arguments.
   env -u GO_HELPER_TEST_UNSET GO_HELPER_TEST_REACHED="$tmp/reached-$kind" \
     "$BASH" -c 'set -e; . "$1"; if [ "$2" = build ]; then go_helper_build "$3" "$4" .; else go_helper_run "$3" .; fi' \
     bash "$tmp/injected-$kind.sh" "$kind" "$tmp/module" "$tmp/abort-bin" >"$tmp/abort-$kind" 2>&1 || abort_rc=$?

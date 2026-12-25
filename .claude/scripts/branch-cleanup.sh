@@ -95,6 +95,7 @@ cd "$REPO_PATH" || exit 1
 REPO_PATH=$(pwd)
 LOCK_HELD=0
 LOCK_RELEASE_FAILED=0
+# shellcheck disable=SC2329 # Invoked indirectly by the EXIT handlers below.
 release_branch_op_lock() {
   if [ "$LOCK_HELD" = 1 ]; then
     if branch_op_lock_release "$REPO_PATH"; then
@@ -112,6 +113,7 @@ release_branch_op_lock() {
 
 # Runs last in every EXIT path. Only ever UPGRADES a clean exit to a failure: an abort code from
 # one of the explicit `exit 1` guards above carries a more specific reason and must survive.
+# shellcheck disable=SC2329 # Invoked indirectly by the EXIT handlers below.
 exit_with_lock_status() {
   if [ "$1" -eq 0 ] && [ "$LOCK_RELEASE_FAILED" = 1 ]; then exit 3; fi
   exit "$1"
@@ -119,12 +121,14 @@ exit_with_lock_status() {
 
 # The two EXIT handlers are functions rather than inline trap bodies so `$?` is captured as the
 # handler's FIRST action — the script's real exit status, before any cleanup command overwrites it.
+# shellcheck disable=SC2329 # Invoked indirectly by the EXIT trap.
 on_exit_pre_tmpfiles() {
   local rc=$?
   release_branch_op_lock
   return_to_default
   exit_with_lock_status "$rc"
 }
+# shellcheck disable=SC2329 # Invoked indirectly by the EXIT trap.
 on_exit() {
   local rc=$?
   rm -f "$keep" "$prs" "$keep2"
