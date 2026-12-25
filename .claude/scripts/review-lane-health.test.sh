@@ -295,9 +295,20 @@ incomplete "missing reviews" '.data.p1.pullRequest.reviews.nodes = null'
 incomplete "missing page information" 'del(.data.p1.pullRequest.reviews.pageInfo)'
 incomplete "next page without a cursor" '.data.p1.pullRequest.comments.pageInfo = {hasNextPage: true, endCursor: null}'
 incomplete "missing commits" '.data.p1.pullRequest.commits = null'
+incomplete "no head commit" '.data.p1.pullRequest.commits.nodes = []'
 incomplete "missing check suites" '.data.p1.pullRequest.commits.nodes[0].commit.checkSuites = null'
 incomplete "cut-off check suites" '.data.p1.pullRequest.commits.nodes[0].commit.checkSuites.pageInfo.hasNextPage = true'
 incomplete "cut-off check runs" '.data.p1.pullRequest.commits.nodes[0].commit.checkSuites.nodes[0].checkRuns.pageInfo.hasNextPage = true'
+# A batch that could not be written down is not the end of the list: the second of two fails here.
+mkdir "$tmp/sed-bin"
+cat >"$tmp/sed-bin/sed" <<'STUB'
+#!/usr/bin/env bash
+[ "$1 $2" != "-n 11,20p" ] || { echo "sed: No space left on device" >&2; exit 1; }
+PATH="${PATH#*:}" exec sed "$@"
+STUB
+chmod +x "$tmp/sed-bin/sed"
+PRS="$(seq 101 120 | tr '\n' ' ')" PATH="$tmp/sed-bin:$bin:$PATH" run --org o --since 2026-09-14
+unknown_sweep "failed batch"
 # A deleted account has no author; its comment counts for no lane and does not stop the sweep.
 ANSWER='.data.p0.pullRequest.comments.nodes[0].author = null' PATH="$bin:$PATH" run --org o --since 2026-09-14
 expect "deleted author" 1 "codex=OK last-review 2026-09-21T11:45:00Z"

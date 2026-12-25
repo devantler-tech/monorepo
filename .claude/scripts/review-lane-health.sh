@@ -172,7 +172,8 @@ read_batch() {
     def whole: list | if .pageInfo.hasNextPage then error("cut-off list") else .nodes[] end;
     def more: list.pageInfo | if .hasNextPage and .endCursor == null then error("no cursor") else .hasNextPage end;
     input.data as $d | range($rows | length) as $i | $rows[$i] as $row | $d["p\($i)"].pullRequest as $p
-    | if $p.number != $row.number then error("missing pull request") else "\($row.repo)#\($row.number)" as $pr |
+    | if $p.number != $row.number then error("missing pull request")
+      elif ($p.commits.nodes | length) != 1 then error("missing head commit") else "\($row.repo)#\($row.number)" as $pr |
         ($p.comments | list.nodes[] | {pr: $pr, kind: "comment", login: (.author | login), at: .updatedAt, body}),
         ($p.reviews | list.nodes[] | {pr: $pr, kind: "review", login: (.author | login), at: .submittedAt, body}),
         # Later pages carry the same runs again.
@@ -203,7 +204,9 @@ collect_prs() {
     # 10,000 items: something is wrong, and a cut-off list is no pass.
     [ "$round" -le 100 ] || unknown "a comment or review list did not end after 100 pages"
     : >"$tmp/next"
-    while sed -n "$from,$((from + 9))p" "$tmp/todo" >"$tmp/batch" && [ -s "$tmp/batch" ]; do
+    while :; do
+      sed -n "$from,$((from + 9))p" "$tmp/todo" >"$tmp/batch" || unknown "cannot split the pull request list"
+      [ -s "$tmp/batch" ] || break
       read_batch "$tmp/batch"
       from=$((from + 10))
     done
