@@ -197,11 +197,13 @@ shared role memory separately. Apply the following limits (monorepo#4867):
   nor Go, and `kubectl kustomize` renders. Run one at a time, and only on your own work. The ones
   measured stay well within the workspace's memory. `run-affected-tests.sh` runs Go modules too, so use
   only its `--list` and run a listed shell test by its own path. First check that neither the test nor
-  a script it runs calls `go`, `go-helper-build.sh` or `docker`; if you cannot tell, or the test
-  declares a `test-timeout-seconds` of 180 or more, leave it to CI. The verdict is still `UNKNOWN`, never a pass: record it as before, and
-  leave Go builds and tests, image builds, Docker, clusters and full validation to CI. After a `LOW`,
-  run none of them. The [trust gate](../../AGENTS.md#trust-gate--who-may-be-auto-driven--pushed-to--have-branch-code-run)
-  is unchanged: never run or render an untrusted author's branch.
+  any script it runs, directly or through another script, calls `go`, `go-helper-build.sh` or `docker`.
+  If you cannot tell, or the test declares a `test-timeout-seconds` of 180 or more, leave it to CI. Stop
+  a check after 300 seconds, the runner's default, and leave it to CI. The verdict is still `UNKNOWN`,
+  never a pass: record it as before, and leave Go builds and tests, image builds, Docker, clusters and
+  full validation to CI. After a `LOW`, run none of them. The
+  [trust gate](../../AGENTS.md#trust-gate--who-may-be-auto-driven--pushed-to--have-branch-code-run) is
+  unchanged: never run or render an untrusted author's branch.
 - `worktree-lane-sweep.sh` accepts the host lanes. Keep that sweep on the host, since kagent creates a
   fresh workspace for every run.
 - `sibling-lane-watch.sh` depends on the host transcripts. Use the host result to decide whether a
