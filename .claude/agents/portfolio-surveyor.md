@@ -1449,8 +1449,8 @@ public and private — no per-repo loop needed to enumerate):
    nominate one whose array holds `blocked`. Never write "not blocked" without this read; a row you
    never deepen carries no label verdict. A missing, cut-short or malformed label list makes the
    candidate `QUERY-UNKNOWN`, never unblocked.
-   When the array holds `good first issue`, run the date read of the guide's skip clause (h). Until
-   that date has passed, report `kept-until=<date>` and never nominate it.
+   When the array holds `good first issue`, read its date as in the guide's skip clause (h). Until it
+   passes, report `kept-until=<date>`; nominate it only for clause (h)'s exceptions.
    Flag repos with **no open
    native Epic issue at all** (strategy-review candidates) — **product repos only** (the ones the
    monorepo `AGENTS.md` portfolio map names): strategy reviews are per *product*, so org/infra
