@@ -3879,6 +3879,24 @@ out="$(cd "$c104f/super" && "$helper" sub 2>&1)" && rc=0 || rc=$?
 report "a stray path to a linked worktree whose git directory is gone is repaired" \
   "$([[ $rc -eq 0 && "$(git -C "$c104f/super/sub" rev-parse --show-toplevel)" == "$(abspath "$c104f/super/sub")" ]] && echo yes || echo no)" "rc=$rc $out"
 
+# 104g. With the new folder gone and a pin that was never fetched, the advice given leads to a populated folder.
+c104g="$tmp/c104g"
+mk_moved_back "$c104g"
+git -C "$c104g/super/moved/sub" show HEAD:file.txt >"$c104g/super/sub/file.txt"
+rm -rf "$c104g/super/moved/sub"
+(cd "$c104g/remote-sub" && echo unfetched >file.txt && git commit -q -am unfetched)
+c104g_pin="$(git -C "$c104g/remote-sub" rev-parse HEAD)"
+(cd "$c104g/super" && git update-index --cacheinfo "160000,$c104g_pin,sub" && git commit -q -m "unfetched pin")
+for c104g_mode in "" --advance; do
+  out="$(cd "$c104g/super" && "$helper" ${c104g_mode:+"$c104g_mode"} sub 2>&1)" && rc=0 || rc=$?
+  report "move back: a pin that is not fetched yet exits UNKNOWN (2) and says what to do (${c104g_mode:-plain run})" \
+    "$([[ $rc -eq 2 && "$out" == *"may not be fetched yet"* && "$out" == *"out of the way and keep it"* ]] && echo yes || echo no)" "rc=$rc $out"
+done
+mv "$c104g/super/sub" "$c104g/kept"
+out="$(cd "$c104g/super" && "$helper" sub 2>&1)" && rc=0 || rc=$?
+report "move back: following that advice fetches and populates the pinned commit" \
+  "$([[ $rc -eq 0 && "$(git -C "$c104g/super/sub" rev-parse HEAD)" == "$c104g_pin" && -z "$(changes_in -C "$c104g/super/sub")" ]] && echo yes || echo no)" "rc=$rc $out"
+
 test_run_finished=1
 if [[ $fail -ne 0 ]]; then
   echo "submodule-init self-test: FAILURES above" >&2

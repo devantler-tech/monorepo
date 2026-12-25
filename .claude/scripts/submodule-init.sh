@@ -406,7 +406,7 @@ require_own_files() {
       die "${remedy/\%s/some are in its pinned commit but not in the commit git is at}"
   done < <(git_here "$path" diff-tree -r --no-renames --diff-filter=A --name-only -z HEAD "$pin" -- && printf '/\0')
   [ "$file" = / ] ||
-    unknown "could not compare the commit git is at with the one '$path' is pinned at — nothing was changed; do not read or edit it"
+    unknown "${remedy/\%s/the commit git is at could not be compared with the pinned one, which may not be fetched yet}"
 }
 
 # Move the stray shared core.worktree into each worktree's own per-worktree config. Idempotent.
