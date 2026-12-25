@@ -49,6 +49,13 @@ bad() {
   echo "  ✗ $1"
   echo "      $2"
 }
+check_equal() {
+  if [ "$2" = "$3" ]; then
+    ok "$1"
+  else
+    bad "$1" "$4"
+  fi
+}
 check() {
   if grep -qF -- "$3" <<<"$2"; then
     ok "$1"
@@ -1774,8 +1781,11 @@ t_reliability() {
     bash "$TARGET" --since-days 3650 --section reliability 2>&1)
   check "counts denial and ordinary prefix-collision errors" "$OUT" "tool errors in window: 4"
   deny_display_rows=$(grep -Ec '^ +1 Bash: auto-mode denial \[' <<<"$OUT" || true)
-  [ "$deny_display_rows" -eq 2 ] && ok "counts before bounding denial display" ||
+  if [ "$deny_display_rows" -eq 2 ]; then
+    ok "counts before bounding denial display"
+  else
     bad "counts before bounding denial display" "$OUT"
+  fi
   check "keeps the first reason tail visible" "$OUT" "first]"
   check "keeps the second reason tail visible" "$OUT" "second]"
   check "normalises an ordinary error that mimics the display prefix" "$OUT" "2 Bash: auto-mode denial [Policy <n>]"
@@ -3492,8 +3502,11 @@ EOF
   if grep -q 'jwt-like' <<<"$OUT"; then
     # NB: match the EXPANDED token, not the literal placeholder — grepping OUT for
     # "__JWTTAIL__" post-subst could never fire, making the echo check vacuous.
-    grep -qF "$(ex __JWTTAIL__)" <<<"$OUT" &&
-      bad "JWT flagged AND redacted" "raw JWT echoed" || ok "JWT flagged AND redacted"
+    if grep -qF "$(ex __JWTTAIL__)" <<<"$OUT"; then
+      bad "JWT flagged AND redacted" "raw JWT echoed"
+    else
+      ok "JWT flagged AND redacted"
+    fi
   else bad "JWT flagged AND redacted" "not detected at all"; fi
 
   # CLASS: a Codex-ONLY window must not report 'no sessions' — the format-agnostic
@@ -12728,8 +12741,11 @@ t_efficiency_invalid_bytes() {
   mkdir -p "$FIX/b4907e"
   printf '%s\n' "$SCHED_4907" "$WAIT_CMD_2817" >"$FIX/b4907e/live.jsonl"
   S4907=$(fixture_script_path origin-race) || exit 1
-  awk '/tagged_commands_in "\$f" \|\| printf x/ { print; print "                 printf \"%s\\n\" \"$RACE_LINE_4907\" >> \"$f\""; n++; next } { print } END { exit n != 1 }' "$TARGET" >"$S4907" &&
-    ok "origin race ablation rewrote exactly one site" || bad "origin race ablation rewrote exactly one site" "anchor"
+  if awk '/tagged_commands_in "\$f" \|\| printf x/ { print; print "                 printf \"%s\\n\" \"$RACE_LINE_4907\" >> \"$f\""; n++; next } { print } END { exit n != 1 }' "$TARGET" >"$S4907"; then
+    ok "origin race ablation rewrote exactly one site"
+  else
+    bad "origin race ablation rewrote exactly one site" "anchor"
+  fi
   OUT=$(RACE_LINE_4907="$INTER_4907" eff2817 "$FIX/b4907e" "$S4907")
   check "wait rate by origin: a line typed during the read is not scheduled" "$OUT" "of which unattributed (n=1): 1.00/session"
   # A watcher is the wait the contract asks for. It is not a foreground launch,
@@ -12807,26 +12823,31 @@ t_efficiency_invalid_bytes() {
     err5250 'live'
   } >"$FIX/b5250r/live.jsonl"
   S5250=$(fixture_script_path err-origin-race) || exit 1
-  awk '/printf .K.t%s.n. "\$\(session_kind "\$f"\)"/ { print "      printf \"%s\\n\" \"$RACE_LINE_5250\" >> \"$f\""; n++ } { print } END { exit n != 1 }' "$TARGET" >"$S5250" &&
-    ok "errors by origin: race ablation rewrote one site" || bad "errors by origin: race ablation rewrote one site" "anchor"
+  if awk '/printf .K.t%s.n. "\$\(session_kind "\$f"\)"/ { print "      printf \"%s\\n\" \"$RACE_LINE_5250\" >> \"$f\""; n++ } { print } END { exit n != 1 }' "$TARGET" >"$S5250"; then
+    ok "errors by origin: race ablation rewrote one site"
+  else
+    bad "errors by origin: race ablation rewrote one site" "anchor"
+  fi
   OUT=$(RACE_LINE_5250="$INTER_4907" rel5250 "$FIX/b5250r" "$S5250")
   check "errors by origin: a line typed during the read is not scheduled" "$OUT" "of which unattributed (n=1 sessions): 1"
   # A lost boundary row, or a transcript that could not be read, is UNKNOWN and
   # never a partial split. The mixed total still prints, and the exit says so.
   for m5250 in boundary program; do
     S5250=$(fixture_script_path "err-origin-$m5250") || exit 1
+    rewrite_rc=0
     if [ "$m5250" = boundary ]; then
       awk '/printf .K.t%s.n. "\$\(session_kind "\$f"\)"/ { n++; next } { print } END { exit n != 1 }' "$TARGET" >"$S5250"
     else
       awk '/\|\| printf x[[:space:]]*>>[[:space:]]*"\$XFREL"/ { sub(/\|\| printf x/, "; printf x"); n++ } { print } END { exit n != 1 }' "$TARGET" >"$S5250"
-    fi && ok "errors by origin: $m5250 ablation rewrote one site" || bad "errors by origin: $m5250 ablation rewrote one site" "anchor"
+    fi || rewrite_rc=$?
+    check_equal "errors by origin: $m5250 ablation rewrote one site" "$rewrite_rc" 0 "anchor"
     RC5250=0
     OUT=$(rel5250 "$FIX/b5250" "$S5250") || RC5250=$?
     check "errors by origin: a $m5250 failure is UNKNOWN" "$OUT" "by session origin: UNKNOWN"
     nocheck "errors by origin: a $m5250 failure prints no scheduled count" "$OUT" "of which scheduled"
     nocheck "errors by origin: a $m5250 failure prints no scheduled table" "$OUT" "top error signatures of scheduled"
     check "errors by origin: a $m5250 failure keeps the total" "$OUT" "tool errors in window: 8 "
-    [ "$RC5250" -eq 2 ] && ok "errors by origin: a $m5250 failure exits 2" || bad "errors by origin: a $m5250 failure exits 2" "rc=$RC5250"
+    check_equal "errors by origin: a $m5250 failure exits 2" "$RC5250" 2 "rc=$RC5250"
   done
 
   # The first file's boundary lost: its errors would join the next file's kind. Only the
@@ -12842,12 +12863,14 @@ t_efficiency_invalid_bytes() {
   } >"$FIX/b5250o/b-inter.jsonl"
   for m5250 in one-boundary error-sum; do
     S5250=$(fixture_script_path "err-origin-$m5250") || exit 1
+    rewrite_rc=0
     if [ "$m5250" = one-boundary ]; then
       awk '/printf .K.t%s.n. "\$\(session_kind "\$f"\)"/ { print "      if [ -z \"${lost5250:-}\" ]; then lost5250=1; continue; fi"; n++ } { print } END { exit n != 1 }' "$TARGET" >"$S5250"
     else
       # An error row lost from one reading only: the parts no longer add up.
       awk '/^    \$1=="D" \{ held/ { print "    $1==\"D\" && !lost++ { next }"; n++ } { print } END { exit n != 1 }' "$TARGET" >"$S5250"
-    fi && ok "errors by origin: $m5250 ablation rewrote one site" || bad "errors by origin: $m5250 ablation rewrote one site" "anchor"
+    fi || rewrite_rc=$?
+    check_equal "errors by origin: $m5250 ablation rewrote one site" "$rewrite_rc" 0 "anchor"
     OUT=$(rel5250 "$FIX/b5250o" "$S5250")
     check "errors by origin: $m5250 loss is UNKNOWN" "$OUT" "by session origin: UNKNOWN"
     nocheck "errors by origin: $m5250 loss prints no count" "$OUT" "of which scheduled"
@@ -12878,7 +12901,7 @@ t_efficiency_invalid_bytes() {
   RC5250=0
   OUT=$(rel5250 "$FIX/b5250p") || RC5250=$?
   check "errors by origin: an unparsable line is UNKNOWN" "$OUT" "by session origin: UNKNOWN"
-  [ "$RC5250" -eq 2 ] && ok "errors by origin: an unparsable line exits 2" || bad "errors by origin: an unparsable line exits 2" "rc=$RC5250"
+  check_equal "errors by origin: an unparsable line exits 2" "$RC5250" 2 "rc=$RC5250"
   check "errors by origin: an unparsable line keeps the total" "$OUT" "tool errors in window: 1 "
   check "errors by origin: an unparsable line is not a corrupt row" "$OUT" "untagged rows (corruption canary, expect 0): 0"
   {
@@ -12902,7 +12925,7 @@ t_efficiency_invalid_bytes() {
   RC5250=0
   OUT=$(rel5250 "$FIX/b5250h") || RC5250=$?
   check "errors by origin: a cut helper is UNKNOWN" "$OUT" "by session origin: UNKNOWN"
-  [ "$RC5250" -eq 2 ] && ok "errors by origin: a cut helper exits 2" || bad "errors by origin: a cut helper exits 2" "rc=$RC5250"
+  check_equal "errors by origin: a cut helper exits 2" "$RC5250" 2 "rc=$RC5250"
   check "errors by origin: a masked lost-line row is not a corrupt row" "$OUT" "untagged rows (corruption canary, expect 0): 0"
   # Denials have their own block, so a run with nothing else has an empty table.
   {
@@ -13139,10 +13162,12 @@ t_efficiency_invalid_bytes() {
   chmod 000 "$D5261/root-s.jsonl"
   GOT5261=$(kind5261)
   chmod 600 "$D5261/root-s.jsonl"
-  [ "$(id -u)" = 0 ] || { [ "$GOT5261" = U ] && ok "launched sessions: an unreadable launcher is U" || bad "launched sessions: an unreadable launcher is U" "got=$GOT5261"; }
+  if [ "$(id -u)" != 0 ]; then
+    check_equal "launched sessions: an unreadable launcher is U" "$GOT5261" U "got=$GOT5261"
+  fi
   # An admitted transcript that cannot be read is never attributed by absence.
   GOT5261=$(kind5261 missing)
-  [ "$GOT5261" = U ] && ok "launched sessions: a missing transcript is U" || bad "launched sessions: a missing transcript is U" "got=$GOT5261"
+  check_equal "launched sessions: a missing transcript is U" "$GOT5261" U "got=$GOT5261"
   # A failed stamp read is not "no stamp": the launcher must not stand in for it.
   launched5261 kid root-s >"$D5261/kid.jsonl"
   failread5261() (
@@ -13156,7 +13181,7 @@ t_efficiency_invalid_bytes() {
     session_kind "$D5261/kid.jsonl"
   )
   GOT5261=$(failread5261)
-  [ "$GOT5261" = U ] && ok "launched sessions: a failed stamp read is U" || bad "launched sessions: a failed stamp read is U" "got=$GOT5261"
+  check_equal "launched sessions: a failed stamp read is U" "$GOT5261" U "got=$GOT5261"
 
   # ── monorepo#4117: DISPATCH HEALTH counts a lane's engineer entries as a set ──
   # A lane may have more than one engineer entry. The section selected one role by
@@ -13501,12 +13526,10 @@ t_efficiency_invalid_bytes() {
   # Now one whose first record names a portfolio repository, in each accepted form.
   cxgone_file ssh "$GONE" '{"commit_hash":"0","repository_url":"git@github.com:devantler-tech/monorepo.git"}' 21
   n=$(cxgone_sleeps)
-  [ "$n" = 1 ] && ok "gone worktree: a recorded portfolio address (ssh form) is read" ||
-    bad "gone worktree: a recorded portfolio address (ssh form) is read" "sleep count '$n', expected 1"
+  check_equal "gone worktree: a recorded portfolio address (ssh form) is read" "$n" 1 "sleep count '$n', expected 1"
   cxgone_file https "$FIX/cxgone/worktrees/gone5/monorepo" '{"repository_url":"https://github.com/devantler-tech/ksail"}' 22
   n=$(cxgone_sleeps)
-  [ "$n" = 2 ] && ok "gone worktree: a recorded portfolio address (https form) is read" ||
-    bad "gone worktree: a recorded portfolio address (https form) is read" "sleep count '$n', expected 2"
+  check_equal "gone worktree: a recorded portfolio address (https form) is read" "$n" 2 "sleep count '$n', expected 2"
   OUT=$(cxgone_run a2a)
   check "gone worktree: read transcripts are counted" "$OUT" "codex sessions in window ... 2  (scope-filtered)"
   check "gone worktree: the left-out count does not include read ones" "$OUT" "left out, worktree gone and no portfolio address recorded: 3"
@@ -13514,21 +13537,22 @@ t_efficiency_invalid_bytes() {
   # second line reads like a portfolio address, and the record carries none.
   cxgone_file twoline "$FIX/cxgone/worktrees/gone6/monorepo/x\\ngit@github.com:devantler-tech/monorepo.git" '' 23
   n=$(cxgone_sleeps)
-  [ "$n" = 2 ] && ok "gone worktree: a folder value with a line break admits nothing" ||
-    bad "gone worktree: a folder value with a line break admits nothing" "sleep count '$n', expected 2"
+  check_equal "gone worktree: a folder value with a line break admits nothing" "$n" 2 "sleep count '$n', expected 2"
   # The same for an address value: only its first line would be compared.
   cxgone_file twolineurl "$FIX/cxgone/worktrees/gone7/monorepo" '{"repository_url":"git@github.com:devantler-tech/monorepo.git\nx"}' 24
   n=$(cxgone_sleeps)
-  [ "$n" = 2 ] && ok "gone worktree: an address value with a line break admits nothing" ||
-    bad "gone worktree: an address value with a line break admits nothing" "sleep count '$n', expected 2"
+  check_equal "gone worktree: an address value with a line break admits nothing" "$n" 2 "sleep count '$n', expected 2"
   # "Gone" has to be confirmed (review of monorepo#4149). A worktree under a folder
   # this user may not search fails the folder test exactly like a removed one, and
   # its real remote may differ from the recorded address: it is left out and the
   # report says unknown. Root searches through any mode, so not built as root.
   if [ "$(id -u)" -ne 0 ]; then
     gone_before=$(cxgone_run a2a | grep -F "left out, worktree gone")
-    [ -n "$gone_before" ] && ok "unsearchable worktree: the gone count was read before the case" ||
+    if [ -n "$gone_before" ]; then
+      ok "unsearchable worktree: the gone count was read before the case"
+    else
       bad "unsearchable worktree: the gone count was read before the case" "no such line"
+    fi
     mkdir -p "$FIX/cxgone/worktrees/locked/monorepo"
     cxgone_file locked "$FIX/cxgone/worktrees/locked/monorepo" '{"repository_url":"git@github.com:devantler-tech/monorepo.git"}' 25
     chmod 000 "$FIX/cxgone/worktrees/locked"
@@ -13536,8 +13560,7 @@ t_efficiency_invalid_bytes() {
     OUT=$(cxgone_run a2a)
     rc=$?
     chmod 700 "$FIX/cxgone/worktrees/locked"
-    [ "$n" = 2 ] && ok "unsearchable worktree: the recorded address does not admit it" ||
-      bad "unsearchable worktree: the recorded address does not admit it" "sleep count '$n', expected 2"
+    check_equal "unsearchable worktree: the recorded address does not admit it" "$n" 2 "sleep count '$n', expected 2"
     check "unsearchable worktree: the report says unknown" "$OUT" "UNKNOWN: 1 Codex transcript(s) left out"
     check "unsearchable worktree: it is not counted as a gone one" "$OUT" "$gone_before"
     if [ "$rc" -eq 2 ]; then ok "unsearchable worktree: exit 2"; else bad "unsearchable worktree: exit 2" "exit $rc"; fi
@@ -13556,16 +13579,14 @@ t_efficiency_invalid_bytes() {
   n=$(cxgone_sleeps)
   OUT=$(cxgone_run a2a)
   rc=$?
-  [ "$n" = 2 ] && ok "not a folder: the recorded address does not admit it" ||
-    bad "not a folder: the recorded address does not admit it" "sleep count '$n', expected 2"
+  check_equal "not a folder: the recorded address does not admit it" "$n" 2 "sleep count '$n', expected 2"
   check "not a folder: the report says unknown" "$OUT" "UNKNOWN: 1 Codex transcript(s) left out"
   if [ "$rc" -eq 2 ]; then ok "not a folder: exit 2"; else bad "not a folder: exit 2" "exit $rc"; fi
   # The same path written with a trailing slash must not read as a removed worktree
   # (second review of monorepo#4149): the slash hides the file from an existence test.
   cxgone_file afileslash "$FIX/cxgone/worktrees/afile/monorepo/" '{"repository_url":"git@github.com:devantler-tech/monorepo.git"}' 27
   n=$(cxgone_sleeps)
-  [ "$n" = 2 ] && ok "trailing slash: the recorded address does not admit it" ||
-    bad "trailing slash: the recorded address does not admit it" "sleep count '$n', expected 2"
+  check_equal "trailing slash: the recorded address does not admit it" "$n" 2 "sleep count '$n', expected 2"
   rm -f "$FIX/cxgone/archived_sessions/afileslash.jsonl"
   rm -f "$FIX/cxgone/archived_sessions/afile.jsonl" "$FIX/cxgone/worktrees/afile/monorepo"
   # A deleted sub-folder of a worktree that still exists: the worktree is the judge,
@@ -13578,15 +13599,13 @@ t_efficiency_invalid_bytes() {
   n=$(cxgone_sleeps)
   OUT=$(cxgone_run a2a)
   rc=$?
-  [ "$n" = 2 ] && ok "worktree root: a deleted sub-folder, a climbing path and a deep path admit nothing" ||
-    bad "worktree root: a deleted sub-folder, a climbing path and a deep path admit nothing" "sleep count '$n', expected 2"
+  check_equal "worktree root: a deleted sub-folder, a climbing path and a deep path admit nothing" "$n" 2 "sleep count '$n', expected 2"
   nocheck "worktree root: none of them is an unknown" "$OUT" "UNKNOWN:"
   if [ "$rc" -eq 0 ]; then ok "worktree root: exit 0"; else bad "worktree root: exit 0" "exit $rc"; fi
   # A sub-folder of a worktree that is gone as a whole is still read from its record.
   cxgone_file subofgone "$FIX/cxgone/worktrees/gone9/monorepo/platform" '{"repository_url":"git@github.com:devantler-tech/monorepo.git"}' 31
   n=$(cxgone_sleeps)
-  [ "$n" = 3 ] && ok "worktree root: a sub-folder of a removed worktree is read" ||
-    bad "worktree root: a sub-folder of a removed worktree is read" "sleep count '$n', expected 3"
+  check_equal "worktree root: a sub-folder of a removed worktree is read" "$n" 3 "sleep count '$n', expected 3"
   # ── monorepo#4151: the portfolio-path form judges only a plainly written folder ──
   # A recorded folder that merely STARTS WITH a portfolio path was accepted, so
   # `<portfolio>/../../elsewhere/project` read as in scope although it names a
@@ -13600,8 +13619,7 @@ t_efficiency_invalid_bytes() {
   n=$(cxgone_sleeps)
   OUT=$(cxgone_run a2a)
   rc=$?
-  [ "$n" = 3 ] && ok "portfolio path: a climbing, dotted, doubled or slash-ended folder admits nothing" ||
-    bad "portfolio path: a climbing, dotted, doubled or slash-ended folder admits nothing" "sleep count '$n', expected 3"
+  check_equal "portfolio path: a climbing, dotted, doubled or slash-ended folder admits nothing" "$n" 3 "sleep count '$n', expected 3"
   nocheck "portfolio path: none of them is an unknown" "$OUT" "UNKNOWN:"
   if [ "$rc" -eq 0 ]; then ok "portfolio path: exit 0"; else bad "portfolio path: exit 0" "exit $rc"; fi
   # The control: the same form written plainly IS read, so the zero above is the
@@ -13609,8 +13627,7 @@ t_efficiency_invalid_bytes() {
   mkdir -p "$BOUNDARY_ROOT/sub"
   cxgone_file plainsub "$BOUNDARY_ROOT/sub" '' 47
   n=$(cxgone_sleeps)
-  [ "$n" = 4 ] && ok "portfolio path: a plainly written sub-folder is read" ||
-    bad "portfolio path: a plainly written sub-folder is read" "sleep count '$n', expected 4"
+  check_equal "portfolio path: a plainly written sub-folder is read" "$n" 4 "sleep count '$n', expected 4"
   # A working copy that still exists decides by ITS OWN remote, also when the
   # recorded sub-folder was deleted: the question is then put to its top folder.
   # One with a portfolio remote is read although its record names no address …
@@ -13619,8 +13636,7 @@ t_efficiency_invalid_bytes() {
   git -C "$FIX/cxgone/worktrees/live/monorepo" remote add origin git@github.com:devantler-tech/monorepo.git
   cxgone_file livesub "$FIX/cxgone/worktrees/live/monorepo/deleted-subfolder" '' 48
   n=$(cxgone_sleeps)
-  [ "$n" = 5 ] && ok "worktree root: a deleted sub-folder of a live portfolio working copy is read" ||
-    bad "worktree root: a deleted sub-folder of a live portfolio working copy is read" "sleep count '$n', expected 5"
+  check_equal "worktree root: a deleted sub-folder of a live portfolio working copy is read" "$n" 5 "sleep count '$n', expected 5"
   # … and one with another owner's remote is left out although its record names a
   # portfolio address: the remote decides, not a failed read and not the record.
   git -C "$FIX/cxgone/worktrees/foreign/monorepo" init -q
@@ -13629,16 +13645,14 @@ t_efficiency_invalid_bytes() {
   n=$(cxgone_sleeps)
   OUT=$(cxgone_run a2a)
   rc=$?
-  [ "$n" = 5 ] && ok "worktree root: a deleted sub-folder of another owner's working copy admits nothing" ||
-    bad "worktree root: a deleted sub-folder of another owner's working copy admits nothing" "sleep count '$n', expected 5"
+  check_equal "worktree root: a deleted sub-folder of another owner's working copy admits nothing" "$n" 5 "sleep count '$n', expected 5"
   nocheck "worktree root: another owner's working copy is not an unknown" "$OUT" "UNKNOWN:"
   # A Codex home given with a trailing slash reads the same transcripts: every
   # Codex worktree transcript used to be left out with no count and no unknown line.
   n_slash=$(CLAUDE_PROJECTS_DIR="$FIX/empty" CODEX_HOME="$FIX/cxgone/" MONOREPO_DIR="$BOUNDARY_ROOT" \
     PORTFOLIO_PATHS="$BOUNDARY_ROOT" HOME="$FIX" \
     bash "$TARGET" --since-days 3650 --section efficiency 2>&1 | grep -oE 'sleep/poll calls \.\. [0-9]+' | grep -oE '[0-9]+$')
-  [ "$n_slash" = 5 ] && ok "Codex home: a trailing slash reads the same transcripts" ||
-    bad "Codex home: a trailing slash reads the same transcripts" "sleep count '$n_slash', expected 5"
+  check_equal "Codex home: a trailing slash reads the same transcripts" "$n_slash" 5 "sleep count '$n_slash', expected 5"
   OUT=$(CLAUDE_PROJECTS_DIR="$FIX/empty" CODEX_HOME="$FIX/cxgone//" MONOREPO_DIR="$BOUNDARY_ROOT" \
     PORTFOLIO_PATHS="$BOUNDARY_ROOT" HOME="$FIX" \
     bash "$TARGET" --since-days 3650 --section a2a 2>&1)
@@ -15026,10 +15040,10 @@ t_monorepo_fallback() {
   echo
   echo "monorepo fallback"
   local copy root out rc
-  copy=$(fixture_script_path monorepo-fallback) && cp "$TARGET" "$copy" || {
+  if ! { copy=$(fixture_script_path monorepo-fallback) && cp "$TARGET" "$copy"; }; then
     bad "monorepo fallback: fixture copy" "no copy"
     return
-  }
+  fi
   root=${copy%/.claude/scripts/agent-telemetry.sh}
   sed -i.bak -E "s/^\\|[[:blank:]]*\\*\\*kagent\\*\\* — \`kagent\\/\\*\`[[:blank:]]*\\|[^|]*\\|[^|]*\\|\$/| **kagent** — \`kagent\\/*\` | 7 runs\\/day | 3 runs\\/day |/" "$root/AGENTS.md"
   if grep -qF "| **kagent** — \`kagent/*\` | 7 runs/day | 3 runs/day |" "$root/AGENTS.md"; then
