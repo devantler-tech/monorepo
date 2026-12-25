@@ -188,11 +188,11 @@ written as `/sub/`, such as `submodule-init/applications/sub/ksail/state.unfinis
 **Guard refusals.** The isolation guard is a runtime check outside this repository. It judges each Bash
 call by its text and refuses one that reaches the shared checkout, even when the work is read-only:
 
-| Refused shape                                                   | Passing equivalent                                                     |
-|-----------------------------------------------------------------|------------------------------------------------------------------------|
-| `cd <shared checkout> && …`, even when the rest is a plain `ls` | stay in the worktree and use a path under it                           |
-| `git -C <shared checkout> …`                                    | `git …` in the worktree, or `git -C <worktree path> …`                 |
-| `git --git-dir=<shared checkout>/.git/modules/<name> …`         | `git -C <worktree>/<path> …`, or `submodule-init.sh --check`           |
+| Refused shape                                                   | Passing equivalent                                           |
+|-----------------------------------------------------------------|--------------------------------------------------------------|
+| `cd <shared checkout> && …`, even when the rest is a plain `ls` | stay in the worktree and use a path under it                 |
+| `git -C <shared checkout> …`                                    | `git …` in the worktree, or `git -C <worktree path> …`       |
+| `git --git-dir=<shared checkout>/.git/modules/<name> …`         | `git -C <worktree>/<path> …`, or `submodule-init.sh --check` |
 
 These rows were measured in October 2026 and not replayed since. Loops, `;` and `&&` chains, pipelines,
 shell variables and plain `git` commands inside the worktree were refused then too. They all passed in a
