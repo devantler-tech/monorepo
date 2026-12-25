@@ -451,7 +451,9 @@ reclaims recognized regenerable caches; broader host-retention cleanup is a sepa
 If it still exits `1`, or exits
 `2` at any point (`2` is never "enough"), do **no builds, tests or cluster work this run** — GitHub-only
 work such as reviews, triage and merges can go on — record it in `needs_attention`, and escalate per
-*Maintainer channels* when it persists after you have tried to resolve it.
+*Maintainer channels* when it persists after you have tried to resolve it. The one exception is the
+short list of [small checks a kagent run may do](cadence.md#the-kagent-lane-in-cluster) after its
+memory-backed workspace reads as `UNKNOWN`.
 
 **Then check that the shared checkout is not frozen behind `main`** (#3331). Project hooks run from
 the shared checkout (`$CLAUDE_PROJECT_DIR`), and older dispatch paths start from its local `HEAD`,

@@ -171,8 +171,10 @@ card.
    it does not block the run. (b) Run `disk-preflight.sh`. On `1`, run
    `build-cache-reclaim.sh --cache-only apply` once and re-check; this selects recognized
    regenerable caches, with broader host retention kept separate. If it is still `1`, or it is `2`, do no builds,
-   tests or cluster work this run, record it in `needs_attention`, and escalate per
-   *Maintainer channels*. (c) Run `shared-checkout-freshness.sh`; on `BEHIND` run the `--ff-only`
+   tests or cluster work this run (a kagent run may do the small checks the
+   [cadence guide](../../guides/cadence.md#the-kagent-lane-in-cluster) lists when its
+   memory-backed workspace reads as `UNKNOWN`), record it in `needs_attention`, and
+   escalate per *Maintainer channels*. (c) Run `shared-checkout-freshness.sh`; on `BEHIND` run the `--ff-only`
    command it prints; a `FROZEN` verdict is a finding to report, never an edit to discard.
 
 ## 1. Survey (delegate to a read-only subagent — keep the JSON out of your context)
