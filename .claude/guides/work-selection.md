@@ -198,10 +198,12 @@ governs the issue work that follows.) Two rules enforce that:
    for at most 60 days at a time. (h) never covers live breakage or a critical obligation: remove the
    label and the line, say so on the issue, and work it. When somebody outside asks to take the
    issue, answer them and leave it to them. After the date it is ordinary work again.
-   Read the date with this command; `none` means that the issue is not kept:
+   Read the date with this command. `none` means that the issue is not kept. `UNKNOWN` means that the
+   line is there but is mistyped, repeated or more than 60 days ahead: repair it, and leave the issue
+   until then.
 
    ```sh
-   gh api repos/<owner>/<repo>/issues/<number> --jq '[(.body // "")|scan("(?m)^\\*\\*Kept for a new contributor until:\\*\\* ([0-9]{4}-[0-9]{2}-[0-9]{2})[ \\t\\r]*$")|.[0]]|if length==1 then .[0] else "none" end'
+   gh api repos/<owner>/<repo>/issues/<number> --jq '(.body // "") as $b|[$b|scan("(?i)kept for a new contributor until")]|length as $n|[$b|scan("(?m)^\\*\\*Kept for a new contributor until:\\*\\* ([0-9]{4}-[0-9]{2}-[0-9]{2})[ \\t\\r]*$")|.[0]] as $d|if $n==0 then "none" elif $n==1 and ($d|length)==1 and ($d[0] as $x|try (($x+"T00:00:00Z"|fromdateiso8601) as $t|($t|todateiso8601[:10])==$x and $t<=now+5184000) catch false) then $d[0] else "UNKNOWN" end'
    ```
 
    **Completion check — ownership is not completion (monorepo#2994).** (a)–(h) answer *who* holds an
