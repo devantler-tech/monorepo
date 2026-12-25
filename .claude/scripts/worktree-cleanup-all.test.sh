@@ -231,7 +231,7 @@ t_nested_failure_does_not_block_the_root_sweep() {
   chmod 755 "$inner"
   if [ "$rc" -ne 0 ] && grep -q 'sweep of .claude/worktrees/sess/nested failed .* continuing' <<<"$out" &&
     grep -q 'REAP  .*spent-root' <<<"$out" && grep -q 'REAP  .*spent-sub' <<<"$out" &&
-    grep -q 'a nested submodule sweep failed' <<<"$out"; then
+    grep -q 'a sweep failed or kept worktrees it could not judge' <<<"$out"; then
     ok "$name"
   else
     bad "$name" "rc=$rc $out"
@@ -1150,7 +1150,8 @@ $out"
 
 t_handoff_refuses_an_ambiguous_move() {
   # Two submodules of the main checkout name the same repository, so neither is known to be the
-  # moved one: the parent stays and the run is not green.
+  # moved one. The parent stays and the run is not green, also when a stray repository sits at
+  # the old path.
   local name="a moved submodule with two possible destinations keeps the parent"
   local root
   root=$(make_root_with_pushed_inner) || {
@@ -1160,7 +1161,8 @@ t_handoff_refuses_an_ambiguous_move() {
   local sess="$root/repo/.claude/worktrees/sess" out rc
   if ! move_nested_submodule "$root" ||
     ! git -C "$root/repo" config -f .gitmodules submodule.twin.path twin ||
-    ! git -C "$root/repo" config -f .gitmodules submodule.twin.url https://github.com/devantler-tech/ksail.git; then
+    ! git -C "$root/repo" config -f .gitmodules submodule.twin.url https://github.com/devantler-tech/ksail.git ||
+    ! git init -q "$root/repo/nested"; then
     bad "$name" "FIXTURE: move"
     rm -rf "$root"
     return
@@ -1168,6 +1170,7 @@ t_handoff_refuses_an_ambiguous_move() {
   out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 2>&1)
   rc=$?
   if [ "$rc" -eq 2 ] && [ -d "$sess" ] && grep -q '^### RETAIN .claude/worktrees/sess' <<<"$out" &&
+    [ -z "$(git -C "$root/repo/nested" for-each-ref refs/reaped 2>/dev/null)" ] &&
     [ -z "$(git -C "$root/repo/moved/nested" for-each-ref refs/reaped 2>/dev/null)" ]; then
     ok "$name"
   else
@@ -1177,13 +1180,48 @@ $out"
   rm -rf "$root"
 }
 
+t_handoff_refuses_another_repository() {
+  # Whatever leads to the destination, a repository with another origin must not receive the
+  # refs: it may be a leftover folder, and the parent would be deleted after it.
+  local name="recovery refs are never handed to a repository with another origin"
+  local root variant
+  for variant in listed unlisted; do
+    root=$(make_root_with_pushed_inner) || {
+      bad "$name" "FIXTURE"
+      return
+    }
+    local sess="$root/repo/.claude/worktrees/sess" out rc
+    # Its own spent worktree would leave the same ref here when it is swept.
+    git -C "$root/repo/nested" worktree remove --force .claude/worktrees/spent-sub
+    if [ "$variant" = listed ]; then
+      git -C "$root/repo/nested" remote set-url origin "$root/main.git"
+    else
+      git -C "$root/repo" config -f .gitmodules submodule.nested.url https://github.com/devantler-tech/platform.git
+      git -C "$root/repo/nested" remote remove origin
+    fi
+    out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 2>&1)
+    rc=$?
+    if [ "$rc" -ne 2 ] || [ ! -d "$sess" ] || ! grep -q 'does not have the same origin' <<<"$out" ||
+      [ -n "$(git -C "$root/repo/nested" for-each-ref refs/reaped/ 2>/dev/null)" ]; then
+      bad "$name" "$variant rc=$rc sess=$([ -e "$sess" ] && echo present || echo gone)
+$out"
+      rm -rf "$root"
+      return
+    fi
+    rm -rf "$root"
+  done
+  ok "$name"
+}
+
 t_unjudged_worktrees_do_not_stop_the_other_repositories() {
   # The root sweep finishes but keeps a worktree it cannot judge, which is exit 2. The submodule
   # must still be swept and the run must still exit 2 (#4303). Without the summary line the same
   # exit means the sweep died part-way, which stops the run as before.
   local name="worktrees a finished sweep could not judge do not stop the other repositories"
-  local root dir f
+  local root dir f message
   root=$(make_root)
+  # The real sweep's own words, so rewording them there fails here.
+  message=$(sed -n "s/^  printf '\\(worktree-cleanup: UNKNOWN — could not read a submodule repository .*\\)\\\\n'.*/\\1/p" "$(dirname "$SUT")/worktree-cleanup.sh")
   dir="$root/tools/.claude/scripts"
   mkdir -p "$dir"
   for f in "$(dirname "$SUT")"/*; do ln -s "$f" "$dir/"; done
@@ -1193,7 +1231,7 @@ t_unjudged_worktrees_do_not_stop_the_other_repositories() {
 #!/usr/bin/env bash
 if [ "\$1" = "$root/repo" ]; then
   [ -n "\${STUB_DIED:-}" ] || echo 'worktree-cleanup: mode=apply reaped=0 kept=1 stuck=0 salvaged=0 freed=0 MB'
-  echo 'worktree-cleanup: UNKNOWN — could not read a submodule, so its worktrees were kept unexamined'
+  echo "$message"
   exit 2
 fi
 exec bash "$(dirname "$SUT")/worktree-cleanup.sh" "\$@"
@@ -1207,7 +1245,7 @@ STUB
   out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" \
     bash "$dir/worktree-cleanup-all.sh" apply 24 2>&1)
   rc=$?
-  if [ "$rc_died" -eq 2 ] && [ "$kept_died" = yes ] && grep -q 'ABORTING' <<<"$died" &&
+  if [ -n "$message" ] && [ "$rc_died" -eq 2 ] && [ "$kept_died" = yes ] && grep -q 'ABORTING' <<<"$died" &&
     [ "$rc" -eq 2 ] && [ ! -e "$sub" ] && ! grep -q 'ABORTING' <<<"$out"; then
     ok "$name"
   else
@@ -1885,6 +1923,7 @@ t_nested_pass_hands_off_recovery_refs
 t_nested_pass_retains_parent_until_handoff
 t_handoff_follows_a_moved_submodule
 t_handoff_refuses_an_ambiguous_move
+t_handoff_refuses_another_repository
 t_unjudged_worktrees_do_not_stop_the_other_repositories
 t_nested_failure_before_handoff_retains_parent
 t_rejects_bad_mode
@@ -1911,10 +1950,10 @@ registry_failure() {
   echo 'worktree-cleanup-all.test: case invocation registry differs from complete declared cases and variants' >&2
   exit 2
 }
-# Fifty groups cover fifty-five invocations. Together with
+# Fifty-one groups cover fifty-six invocations. Together with
 # unique calls and the exact allowed arguments below, the census also proves
 # that no parameter variant was silently dropped, repeated or substituted.
-[ "$(printf '%s\n' "$invocations" | wc -l | tr -d ' ')" -eq 55 ] || registry_failure
+[ "$(printf '%s\n' "$invocations" | wc -l | tr -d ' ')" -eq 56 ] || registry_failure
 [ "$invocations" = "$(printf '%s\n' "$invocations" | awk '{print $1 (NF > 1 ? " " $2 : "")}')" ] || registry_failure
 [ -z "$(printf '%s\n' "$invocations" | LC_ALL=C sort | uniq -d)" ] || registry_failure
 [ "$listed" = "$declared" ] || registry_failure
