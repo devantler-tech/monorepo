@@ -3760,6 +3760,168 @@ out="$(cd "$c103z/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: a replacement for the pin is not what gets checked out" \
   "$([[ $rc -eq 0 && -f "$c103z/super/moved/sub/file.txt" ]] && echo yes || echo no)" "rc=$rc $out"
 
+# 104. Going back to a commit from before a move. The old folder still has its files, but git follows the new one,
+# so pointing git back at the old folder would pair its older files with a newer commit.
+mk_moved_back() {
+  mk_moved "$1"
+  pin_newer "$1"
+  (cd "$1/super" && git commit -q -m "newer sub" && "$helper" moved/sub >/dev/null 2>&1 && git checkout -q HEAD~2 2>/dev/null)
+}
+c104="$tmp/c104"
+mk_moved_back "$c104"
+c104_config="$c104/super/.git/modules/sub/config.worktree"
+c104_new="$(abspath "$c104/super")/moved/sub"
+report "move back precondition: the old folder has older files and git uses the new one" \
+  "$([[ -f "$c104/super/sub/file.txt" && "$(git config -f "$c104_config" core.worktree)" == "$c104_new" &&
+  "$(git -C "$c104_new" rev-parse HEAD)" != "$(git -C "$c104/super" rev-parse :sub)" ]] && echo yes || echo no)"
+echo edit >"$c104_new/file.txt"
+c104_old_file="$(cat "$c104/super/sub/file.txt")"
+for c104_mode in "" --advance; do
+  out="$(cd "$c104/super" && "$helper" ${c104_mode:+"$c104_mode"} sub 2>&1)" && rc=0 || rc=$?
+  report "move back: the old folder is refused and git keeps using the new one (${c104_mode:-plain run})" \
+    "$([[ $rc -eq 1 && "$out" == *"git uses '$c104_new'"* && "$out" != *"isolated ✓"* &&
+      "$(git config -f "$c104_config" core.worktree)" == "$c104_new" && "$(cat "$c104_new/file.txt")" == edit &&
+      "$(cat "$c104/super/sub/file.txt")" == "$c104_old_file" ]] && echo yes || echo no)" "rc=$rc $out"
+done
+mv "$c104/super/sub" "$c104/kept"
+out="$(cd "$c104/super" && "$helper" sub 2>&1)" && rc=0 || rc=$?
+report "move back: with the old folder moved away, an edit in the new one is still refused" \
+  "$([[ $rc -eq 1 && "$out" == *"uncommitted changes"* && "$(cat "$c104_new/file.txt")" == edit ]] && echo yes || echo no)" "rc=$rc $out"
+git -C "$c104_new" checkout -q -- file.txt
+out="$(cd "$c104/super" && "$helper" sub 2>&1)" && rc=0 || rc=$?
+report "move back: after that, the old path is populated at its own pinned commit" \
+  "$([[ $rc -eq 0 && "$(git -C "$c104/super/sub" rev-parse HEAD)" == "$(git -C "$c104/super" rev-parse :sub)" &&
+  -z "$(changes_in -C "$c104/super/sub")" && -f "$c104/kept/file.txt" ]] && echo yes || echo no)" "rc=$rc $out"
+
+# 104b. The same with the new folder deleted, or emptied: nothing is left to compare with except git's own commit.
+for c104b_gone in deleted emptied; do
+  c104b="$tmp/c104b-$c104b_gone"
+  mk_moved_back "$c104b"
+  rm -rf "$c104b/super/moved/sub"
+  [ "$c104b_gone" = deleted ] || mkdir "$c104b/super/moved/sub"
+  out="$(cd "$c104b/super" && "$helper" sub 2>&1)" && rc=0 || rc=$?
+  report "move back: older files are refused when the new folder was $c104b_gone (exit 1)" \
+    "$([[ $rc -eq 1 && "$out" == *"can be an older version"* ]] && echo yes || echo no)" "rc=$rc $out"
+done
+
+# 104c. `git mv` takes the files along and records the new folder itself, so that is only repaired, also with an edit.
+c104c="$tmp/c104c"
+mk_super "$c104c"
+(cd "$c104c/super" && "$helper" sub >/dev/null 2>&1 && mkdir moved && echo edit >sub/file.txt && git mv sub moved/sub)
+out="$(cd "$c104c/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "a submodule moved with 'git mv' is repaired and keeps an edit in it" \
+  "$([[ $rc -eq 0 && "$(cat "$c104c/super/moved/sub/file.txt")" == edit &&
+  "$(git -C "$c104c/super/moved/sub" rev-parse --show-toplevel)" == "$(abspath "$c104c/super/moved/sub")" ]] && echo yes || echo no)" "rc=$rc $out"
+
+# 104d. A `flock` that does not know the options exits 1, which is not another run holding the lock.
+c104d="$tmp/c104d"
+mk_super "$c104d"
+mkdir -p "$c104d/shim"
+printf '#!/bin/sh\necho "usage: flock" >&2\nexit 1\n' >"$c104d/shim/flock"
+chmod +x "$c104d/shim/flock"
+out="$(cd "$c104d/super" && PATH="$c104d/shim:$PATH" "$helper" sub 2>&1)" && rc=0 || rc=$?
+report "a flock that fails with exit 1 is not reported as another run (exit 2)" \
+  "$([[ $rc -eq 2 && "$out" == *"the lock tool failed with exit 1"* && "$out" != *"another run"* ]] && echo yes || echo no)" "rc=$rc $out"
+
+# 104e. With the new folder gone, `status` alone misses a file that the newer commit deleted, and a change in a file
+# whose flag hides it. Build output that no commit has is no older file.
+for c104e_case in deletes hides output; do
+  c104e="$tmp/c104e-$c104e_case"
+  mk_moved "$c104e"
+  (
+    cd "$c104e/remote-sub"
+    case "$c104e_case" in
+    deletes) git rm -q file.txt && echo other >other.txt && git add other.txt ;;
+    hides) echo newer >file.txt && git add file.txt ;;
+    output) echo other >other.txt && git add other.txt ;;
+    esac
+    git commit -q -m newer
+  )
+  git -C "$c104e/super/sub" fetch -q
+  (
+    cd "$c104e/super"
+    git update-index --cacheinfo "160000,$(git -C ../remote-sub rev-parse HEAD),moved/sub"
+    git commit -q -m "newer sub"
+    "$helper" moved/sub >/dev/null 2>&1
+    git checkout -q HEAD~2 2>/dev/null
+  )
+  # What is left is only the one difference under test.
+  case "$c104e_case" in
+  deletes) cp "$c104e/super/moved/sub/other.txt" "$c104e/super/sub/" ;;
+  hides) git -C "$c104e/super/moved/sub" update-index --assume-unchanged file.txt ;;
+  output) cp "$c104e/super/moved/sub/other.txt" "$c104e/super/sub/" && echo built >"$c104e/super/sub/output.bin" ;;
+  esac
+  rm -rf "$c104e/super/moved/sub"
+  out="$(cd "$c104e/super" && "$helper" sub 2>&1)" && rc=0 || rc=$?
+  case "$c104e_case" in
+  deletes) c104e_want=1 c104e_text="some are in its pinned commit but not in the commit git is at" ;;
+  hides) c104e_want=1 c104e_text="assume-unchanged can hide a difference" ;;
+  output) c104e_want=0 c104e_text="isolated ✓" ;;
+  esac
+  report "move back: with the new folder gone, the old one is judged by more than status ($c104e_case)" \
+    "$([[ $rc -eq $c104e_want && "$out" == *"$c104e_text"* ]] && echo yes || echo no)" "rc=$rc $out"
+  [ "$c104e_want" -eq 1 ] || continue
+  mv "$c104e/super/sub" "$c104e/kept"
+  out="$(cd "$c104e/super" && "$helper" sub 2>&1)" && rc=0 || rc=$?
+  report "move back: once that folder is moved away, the pinned commit is populated ($c104e_case)" \
+    "$([[ $rc -eq 0 && -f "$c104e/super/sub/file.txt" && -z "$(changes_in -C "$c104e/super/sub")" ]] && echo yes || echo no)" "rc=$rc $out"
+done
+
+# 104f. A stray shared path to a linked worktree that git no longer knows is repaired, not taken for unreadable.
+c104f="$tmp/c104f"
+mk_super "$c104f"
+(cd "$c104f/super" && "$helper" sub >/dev/null 2>&1)
+git -C "$c104f/super/sub" worktree add -q -b dead "$c104f/dead"
+rm -rf "$c104f/super/.git/modules/sub/worktrees/dead"
+git config -f "$c104f/super/.git/modules/sub/config.worktree" --unset core.worktree
+git config -f "$c104f/super/.git/modules/sub/config" core.worktree "$(abspath "$c104f/dead")"
+out="$(cd "$c104f/super" && "$helper" sub 2>&1)" && rc=0 || rc=$?
+report "a stray path to a linked worktree whose git directory is gone is repaired" \
+  "$([[ $rc -eq 0 && "$(git -C "$c104f/super/sub" rev-parse --show-toplevel)" == "$(abspath "$c104f/super/sub")" ]] && echo yes || echo no)" "rc=$rc $out"
+
+# 104g. With the new folder gone and a pin that was never fetched, the advice given leads to a populated folder.
+c104g="$tmp/c104g"
+mk_moved_back "$c104g"
+git -C "$c104g/super/moved/sub" show HEAD:file.txt >"$c104g/super/sub/file.txt"
+rm -rf "$c104g/super/moved/sub"
+(cd "$c104g/remote-sub" && echo unfetched >file.txt && git commit -q -am unfetched)
+c104g_pin="$(git -C "$c104g/remote-sub" rev-parse HEAD)"
+(cd "$c104g/super" && git update-index --cacheinfo "160000,$c104g_pin,sub" && git commit -q -m "unfetched pin")
+for c104g_mode in "" --advance; do
+  out="$(cd "$c104g/super" && "$helper" ${c104g_mode:+"$c104g_mode"} sub 2>&1)" && rc=0 || rc=$?
+  report "move back: a pin that is not fetched yet exits UNKNOWN (2) and says what to do (${c104g_mode:-plain run})" \
+    "$([[ $rc -eq 2 && "$out" == *"may not be fetched yet"* && "$out" == *"out of the way and keep it"* ]] && echo yes || echo no)" "rc=$rc $out"
+done
+mv "$c104g/super/sub" "$c104g/kept"
+out="$(cd "$c104g/super" && "$helper" sub 2>&1)" && rc=0 || rc=$?
+report "move back: following that advice fetches and populates the pinned commit" \
+  "$([[ $rc -eq 0 && "$(git -C "$c104g/super/sub" rev-parse HEAD)" == "$c104g_pin" && -z "$(changes_in -C "$c104g/super/sub")" ]] && echo yes || echo no)" "rc=$rc $out"
+
+# 104h. In a git hook, GIT_INDEX_FILE names the superproject's index, which says nothing about the submodule's files.
+c104h="$tmp/c104h"
+mk_moved_back "$c104h"
+git -C "$c104h/super/moved/sub" show HEAD:file.txt >"$c104h/super/sub/file.txt"
+rm -rf "$c104h/super/moved/sub"
+out="$(cd "$c104h/super" && GIT_INDEX_FILE="$c104h/super/.git/index" "$helper" sub 2>&1)" && rc=0 || rc=$?
+report "move back: an inherited GIT_INDEX_FILE is not used for the submodule" \
+  "$([[ $rc -eq 0 && "$out" == *"sub — isolated"* ]] && echo yes || echo no)" "rc=$rc $out"
+
+# 104i. A stand-in for a locale in which `[a-z]` matches the `H` of an ordinary file, as ISO8859-1 ones do on macOS.
+c104i="$tmp/c104i"
+mk_moved "$c104i"
+mkdir -p "$c104i/shim"
+cat >"$c104i/shim/grep" <<SHIM
+#!/usr/bin/env bash
+if [ "\${LC_ALL:-}" != C ] && [ "\$*" = "-q ^[a-zS]" ]; then exec "$(command -v grep)" -q '^[a-zSH]'; fi
+exec "$(command -v grep)" "\$@"
+SHIM
+chmod +x "$c104i/shim/grep"
+out="$(cd "$c104i/super" && env -u LC_ALL PATH="$c104i/shim:$PATH" "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "a locale in which [a-z] matches H hides no files" \
+  "$([[ $rc -eq 0 && "$out" == *"moved/sub — isolated"* ]] && echo yes || echo no)" "rc=$rc $out"
+report "every look for hidden files uses the one check that sets the locale" \
+  "$([[ "$(grep -c '\[a-zS\]' "$helper")" -eq 1 ]] && echo yes || echo no)"
+
 test_run_finished=1
 if [[ $fail -ne 0 ]]; then
   echo "submodule-init self-test: FAILURES above" >&2

@@ -349,6 +349,70 @@ pin_linked_worktrees() {
   done
 }
 
+# Does the `ls-files -v` listing on standard input show a file that skip-worktree or assume-unchanged hides? In some
+# locales `[a-z]` also matches the `H` of an ordinary file.
+lists_hidden_files() { LC_ALL=C grep -q '^[a-zS]'; }
+
+# Run git in checkout $1 whatever its `core.worktree` says: a stray or dangling one stops git, or redirects it.
+git_here() {
+  (unset GIT_INDEX_FILE GIT_DIR GIT_COMMON_DIR && keep_git_env=1 GIT_WORK_TREE=. git --no-replace-objects -C "$@" 2>/dev/null)
+}
+
+# Does the `.git` file of folder $1 name a git directory that is provably gone, like that of a removed linked worktree?
+dead_git_link() {
+  local link
+  [ -f "$1/.git" ] && link=$(cat "$1/.git" 2>/dev/null) || return 1
+  case "$link" in 'gitdir: '?*) link=${link#gitdir: } ;; *) return 1 ;; esac
+  case "$link" in /*) ;; *) link="$1/$link" ;; esac
+  provably_not_dir "$link"
+}
+
+# Refuse checkout $1 of module directory $2 when git's index and HEAD belong to another folder. After a move and a
+# switch back to a commit from before it, the old folder still has its files; recording it would pair those with the
+# commit the new folder is at. A stray path that names another session's worktree is no such folder: that is what
+# `repair` moves. Changes nothing.
+require_own_files() {
+  local path=$1 mdir=$2 recorded own_gitdir other_gitdir shared changes pin file=''
+  local remedy="move '$path' out of the way and keep it, because it can hold uncommitted changes or linked worktrees, then re-run to populate '$path' at its pinned commit; nothing was changed"
+  read_recorded_tree "$mdir"
+  recorded=$recorded_tree
+  [ -n "$recorded" ] && ! same_dir "$recorded" "$path" || return 0
+  if [ -e "$recorded/.git" ] && ! dead_git_link "$recorded"; then
+    own_gitdir=$(git_here "$path" rev-parse --absolute-git-dir) ||
+      unknown "could not read which git directory '$path' uses — nothing was changed; do not read or edit it"
+    other_gitdir=$(git_here "$recorded" rev-parse --absolute-git-dir) ||
+      unknown "could not read whether '$recorded' is another checkout of '$path' — nothing was changed; do not read or edit '$path'"
+    ! same_dir "$own_gitdir" "$other_gitdir" ||
+      die "git uses '$recorded' for this submodule, not '$path', so the files in '$path' can be an older version — $remedy"
+    return 0
+  fi
+  [ -e "$recorded/.git" ] || provably_not_dir "$recorded/.git" ||
+    unknown "could not tell whether '$recorded' is another checkout of '$path' — nothing was changed; do not read or edit '$path'"
+  # That checkout is gone. Only this script records a path in `config.worktree`, so one found elsewhere is stray. When
+  # `git mv` moved the folder it recorded that itself, and the files here are git's.
+  git config -f "$mdir/config.worktree" core.worktree >/dev/null 2>&1 || return 0
+  shared=$(git config -f "$mdir/config" core.worktree 2>/dev/null) || shared=''
+  case "$shared" in '' | /*) ;; *) shared="$mdir/$shared" ;; esac
+  ! same_dir "$shared" "$path" || return 0
+  remedy="git last used '$recorded' for this submodule, which is gone, and the files in '$path' can be an older version, because %s — $remedy"
+  changes=$(git_here "$path" status --porcelain --untracked-files=no) ||
+    unknown "could not read the status of '$path' — nothing was changed; do not read or edit it"
+  [ -z "$changes" ] || die "${remedy/\%s/they differ from the commit git is at}"
+  # `status` cannot see a difference in a file marked skip-worktree or assume-unchanged.
+  changes=$(git_here "$path" ls-files -v) ||
+    unknown "could not read the index flags of '$path' — nothing was changed; do not read or edit it"
+  ! lists_hidden_files <<<"$changes" || die "${remedy/\%s/skip-worktree or assume-unchanged can hide a difference}"
+  # A file that the newer commit deleted is only untracked. It is told from build output by the pinned commit having it.
+  pin=$(git rev-parse --verify --quiet ":0:$path") || pin=''
+  while IFS= read -r -d '' file; do
+    [ "$file" != / ] || break
+    [ ! -e "$path/$file" ] && [ ! -L "$path/$file" ] ||
+      die "${remedy/\%s/some are in its pinned commit but not in the commit git is at}"
+  done < <(git_here "$path" diff-tree -r --no-renames --diff-filter=A --name-only -z HEAD "$pin" -- && printf '/\0')
+  [ "$file" = / ] ||
+    unknown "${remedy/\%s/the commit git is at could not be compared with the pinned one, which may not be fetched yet}"
+}
+
 # Move the stray shared core.worktree into each worktree's own per-worktree config. Idempotent.
 repair() {
   local path=$1
@@ -404,6 +468,7 @@ repair() {
 
   linked_worktrees_readable "$mdir" ||
     unknown "could not read every linked worktree of '$path' in '$mdir/worktrees' — nothing was changed; do not read or edit it"
+  require_own_files "$path" "$mdir"
   # Pin the tree this gitdir is actually checked out in — not a path we guessed.
   { keep_lock git config -f "$mdir/config" extensions.worktreeConfig true &&
     keep_lock git config -f "$mdir/config.worktree" core.worktree "$tree"; } ||
@@ -593,7 +658,7 @@ probe_nested_checkouts() {
       unverified=1
       continue
     }
-    if grep -q '^[a-zS]' <<<"$idx_flags"; then
+    if lists_hidden_files <<<"$idx_flags"; then
       warn "$nested — nested submodule has assume-unchanged/skip-worktree files"
       broken=1
       continue
@@ -1088,15 +1153,15 @@ name_state_file() {
 # Set `state_file` for submodule $1 and take its lock, so that no other run changes what this one decides on.
 # The lock belongs to the open file, so it ends with this run however that stops.
 lock_submodule() {
-  local path=$1 rc=0 busy=1 wait=${SUBMODULE_INIT_LOCK_WAIT:-300}
+  local path=$1 rc=0 busy=75 wait=${SUBMODULE_INIT_LOCK_WAIT:-300}
   name_state_file "$path"
   { mkdir -p -- "${state_file%/*}" && : >>"$state_file.lock"; } 2>/dev/null ||
     unknown "could not write '$state_file.lock' — nothing was changed"
   exec 9>>"$state_file.lock"
   if command -v flock >/dev/null 2>&1; then
-    flock -w "$wait" 9 || rc=$?
+    # Without `-E` a busy lock exits 1, as a wrong option can.
+    flock -E "$busy" -w "$wait" 9 || rc=$?
   elif command -v lockf >/dev/null 2>&1; then
-    busy=75
     lockf -s -t "$wait" 9 || rc=$?
   else
     unknown "found neither 'flock' nor 'lockf' to lock '$path' with — nothing was changed"
@@ -1105,7 +1170,7 @@ lock_submodule() {
     unknown "could not lock '$path': another run of this script is still working on it — nothing was changed; wait for that run, then re-run"
   # The `lockf` of older macOS versions cannot lock an open file.
   [ "$rc" -eq 0 ] ||
-    unknown "could not lock '$path': the lock tool failed with exit $rc (its message is above) — nothing was changed; on an older macOS, install 'flock' and re-run"
+    unknown "could not lock '$path': the lock tool failed with exit $rc (its message is above) — nothing was changed; it needs the 'flock' of util-linux or the 'lockf' of a newer macOS"
 }
 
 # The entries of HEAD's log in git directory $1, one per line and newest first; none before the first commit, or where
@@ -1326,7 +1391,8 @@ expected_module_dir() {
 # checkout: without the link they would walk up and act on the superproject instead.
 #
 # There is no undo. Everything likely to fail, fetching the pinned commit included, happens before the first
-# write; a failure after it leaves the new path recorded, which a re-run completes. Sets `relocated`.
+# write; a failure after it leaves the new path recorded, which a re-run completes once no file is in
+# the way: files git already wrote count as such until they are moved. Sets `relocated`.
 relocated=0
 relocate_module() {
   local path=$1 mdir recorded recorded_gitdir='' changes pin moved=0 old_checkout=0 quoted
@@ -1391,7 +1457,7 @@ relocate_module() {
       # `status` cannot see an edit to a file marked skip-worktree or assume-unchanged.
       changes=$(git --no-replace-objects -C "$recorded" ls-files -v 2>/dev/null) ||
         unknown "could not read the index flags of the old checkout '$recorded' of '$path' — nothing was changed"
-      ! grep -q '^[a-zS]' <<<"$changes" ||
+      ! lists_hidden_files <<<"$changes" ||
         die "'$path' moved here from '$recorded', where skip-worktree or assume-unchanged can hide changes — clear those flags there, then re-run; nothing was changed"
     fi
     relocated=1
@@ -1413,7 +1479,7 @@ require_no_hidden_files() {
   local flags
   flags=$(git --no-replace-objects -C "$1" ls-files -v 2>/dev/null) ||
     unknown "could not read the index flags of freshly populated '$1' — do not read or edit it"
-  ! grep -q '^[a-zS]' <<<"$flags" ||
+  ! lists_hidden_files <<<"$flags" ||
     die "'$1' is INCOMPLETE: tracked files are hidden by skip-worktree or assume-unchanged (a sparse checkout?) — do not read or edit it"
 }
 
@@ -1664,7 +1730,7 @@ advance() {
   local idx_flags
   idx_flags=$(git --no-replace-objects -C "$path" ls-files -v 2>/dev/null) ||
     unknown "could not read index flags for '$path' — refusing to advance"
-  if grep -q '^[a-zS]' <<<"$idx_flags"; then
+  if lists_hidden_files <<<"$idx_flags"; then
     die "'$path' has assume-unchanged/skip-worktree files — clear those index flags before advancing"
   fi
 
