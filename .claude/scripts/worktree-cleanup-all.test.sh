@@ -803,7 +803,7 @@ t_per_repo_manifest_isolation() {
   root=$(make_root)
   HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 >/dev/null 2>&1
   local n
-  n=$(ls -1 "$root/home/.claude/worktree-cleanup-manifests/"*.tsv 2>/dev/null | wc -l | tr -d ' ')
+  n=$(find "$root/home/.claude/worktree-cleanup-manifests" -maxdepth 1 -name '*.tsv' 2>/dev/null | wc -l | tr -d ' ')
   if [ "${n:-0}" -ge 2 ]; then
     ok "writes a separate manifest per repository"
   else
@@ -1290,6 +1290,7 @@ t_claude_lane_judges_submodule_worktrees_in_the_monorepo_root() {
     fi
   done
   echo edited >>"$wts/sub-dirty/g"
+  # shellcheck disable=SC2015 # Any failed step must report a broken fixture.
   echo local >"$wts/sub-unpushed/h" && git -C "$wts/sub-unpushed" add h &&
     git -C "$wts/sub-unpushed" commit -qm "local only" ||
     {
@@ -1478,6 +1479,7 @@ t_declared_only_excluded_submodule_is_swept() {
         return
       }
       git -C "$sess" config -f .gitmodules submodule.nested.url https://github.com/fixture-excluded/fixture.git
+      # shellcheck disable=SC2015 # Any failed step must report a broken fixture.
       git -C "$sess" add .gitmodules && git -C "$sess" commit -qm "exclude nested" &&
         git -C "$sess" push -q origin "$lane/sess" || {
         bad "declared-only fixture" "FIXTURE"

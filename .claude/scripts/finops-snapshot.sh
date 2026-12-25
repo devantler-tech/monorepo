@@ -100,7 +100,7 @@ command -v curl >/dev/null 2>&1 || die "curl not found"
 # cluster is a confident wrong number, which this script's header already calls out as the worst
 # outcome it can produce.
 if [ -z "$CONTEXT" ]; then
-  SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+  SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
   CONTEXT=$("$SCRIPT_DIR/prod-kube-context.sh") ||
     die "could not resolve a kube context; pass --context explicitly (see 'kubectl config get-contexts')"
 fi

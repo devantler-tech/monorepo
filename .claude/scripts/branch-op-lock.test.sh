@@ -20,6 +20,7 @@ wt_add="$script_dir/worktree-add.sh"
 tmp="$(mktemp -d)"
 test_run_finished=0
 # bash 3.2 can report a set -e abort inside an EXIT trap as exit 0, so require completion.
+# shellcheck disable=SC2329 # Invoked indirectly by the EXIT trap.
 on_test_exit() {
   local status=$?
   rm -rf "$tmp"
@@ -388,6 +389,7 @@ rm -rf "$stale_lockdir"
 rm -rf "$stale_lockdir"
 acquire_rc=0
 metadata_err="$tmp/metadata-write.err"
+# shellcheck disable=SC2329 # The sourced lock library calls these stand-ins.
 (
   # shellcheck source=branch-op-lock.sh
   source "$lock_tool"
@@ -402,6 +404,7 @@ metadata_err="$tmp/metadata-write.err"
   printf() {
     _pf_calls=$((_pf_calls + 1))
     ((_pf_calls >= 2)) && return 1
+    # shellcheck disable=SC2059 # Passes on the format string its caller gave.
     builtin printf "$@"
   }
   branch_op_lock_acquire "$stale_repo" 5 600 >/dev/null 2>"$metadata_err"
@@ -454,7 +457,6 @@ check "reclaimed lock dir is gone" "0" \
 # clear. The reclaim must decline, and the new holder's directory must survive untouched.
 rm -rf "$stale_lockdir"
 mkdir -p "$stale_lockdir"
-race_rc=0
 race_out=$(
   # shellcheck source=branch-op-lock.sh
   source "$lock_tool"
@@ -465,7 +467,7 @@ race_out=$(
     return 0 # …and we still say "stale", as the old code would
   }
   _branch_op_lock_try_remove_stale "$stale_lockdir" 0 || echo DECLINED
-) || race_rc=$?
+) || true
 check "reclaim DECLINES when the dir was replaced mid-verdict" "DECLINED" "$race_out"
 check "the replacement holder's dir SURVIVES the declined reclaim" "1" \
   "$([[ -d "$stale_lockdir" ]] && echo 1 || echo 0)"
@@ -483,6 +485,7 @@ rm -rf "$stale_lockdir"
 # ---------------------------------------------------------------------------
 rm -rf "$stale_lockdir"
 entropy_rc=0
+# shellcheck disable=SC2329 # The sourced lock library calls these stand-ins.
 (
   # shellcheck source=branch-op-lock.sh
   source "$lock_tool"
@@ -497,6 +500,7 @@ check "an entropy failure leaves NO lock dir behind" "0" \
 
 # A source that answers with something other than hex is rejected too, not written as a token.
 malformed_rc=0
+# shellcheck disable=SC2329 # The sourced lock library calls these stand-ins.
 (
   # shellcheck source=branch-op-lock.sh
   source "$lock_tool"
@@ -512,6 +516,7 @@ check "a malformed token leaves NO lock dir behind" "0" \
 # Positive control: a source that answers with a valid token is accepted and that exact token is
 # issued. Both sources are stubbed so the check does not depend on the host's entropy; the round-trip
 # at the top of this file already exercises the real sources.
+# shellcheck disable=SC2329 # The sourced lock library calls these stand-ins.
 positive_token=$(
   # shellcheck source=branch-op-lock.sh
   source "$lock_tool"

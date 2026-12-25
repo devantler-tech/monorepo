@@ -12,7 +12,7 @@
 
 set -euo pipefail
 
-SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 SCRIPT="$SCRIPT_DIR/codex-lane-liveness.sh"
 [ -f "$SCRIPT" ] || {
   echo "FAIL: script not found at $SCRIPT" >&2
