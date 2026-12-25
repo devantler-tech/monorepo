@@ -625,10 +625,11 @@ current_submodule_path() {
 }
 
 # repository_origin <git-dir> — print the repository's origin in one form: the HTTPS and SSH URLs
-# of a GitHub repository read the same. Fails when it names none.
+# of a GitHub repository read the same. Reads only the repository's own file, so a machine-wide
+# setting never stands in for a missing origin. Fails when it names none.
 repository_origin() {
   local url
-  url=$(git --git-dir="$1" config --get remote.origin.url 2>/dev/null) || return 1
+  url=$(git config --file "$1/config" --get remote.origin.url 2>/dev/null) || return 1
   url=${url%.git}
   case "$url" in
   '') return 1 ;;

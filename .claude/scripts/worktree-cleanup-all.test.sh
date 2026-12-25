@@ -1170,6 +1170,7 @@ t_handoff_refuses_an_ambiguous_move() {
   out=$(HOME="$root/home" WORKTREE_CLEANUP_ROOT="$root/repo" bash "$SUT" apply 24 2>&1)
   rc=$?
   if [ "$rc" -eq 2 ] && [ -d "$sess" ] && grep -q '^### RETAIN .claude/worktrees/sess' <<<"$out" &&
+    grep -q 'more than one submodule of' <<<"$out" &&
     [ -z "$(git -C "$root/repo/nested" for-each-ref refs/reaped 2>/dev/null)" ] &&
     [ -z "$(git -C "$root/repo/moved/nested" for-each-ref refs/reaped 2>/dev/null)" ]; then
     ok "$name"
