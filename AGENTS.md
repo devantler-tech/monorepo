@@ -167,7 +167,7 @@ Plugin agents and skills fail closed unless these sections resolve:
 - **Merge mechanics:** `--auto` only for `github-actions`, `botantler-1` and `botantler-2`, never from
   an agent namespace; every other PR uses
   `gh pr merge <n> --repo devantler-tech/<repo> --squash --match-head-commit <sha>` once `CLEAN`
-  (no `--squash` on merge queues). Never `--admin`; never dequeue to merge directly.
+  (queues: no `--squash`). Never `--admin`. Never dequeue to merge directly.
 
 ### Cadence & focus
 **This table IS the deployment's dispatch schedule** — the concrete cadence the plugin's

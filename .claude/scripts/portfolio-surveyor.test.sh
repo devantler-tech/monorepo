@@ -1688,7 +1688,12 @@ done
   fail "the instance registry lists no agent namespaces, so the agent-branch checks examined nothing"
 # shellcheck disable=SC2016 # literal Markdown code spans.
 require_trust_rule AGENTS.md 'Trust gate — who may be auto-driven' \
-  '`--auto` only for `github-actions`, `botantler-1` and `botantler-2`, never from an agent namespace; every other PR merges directly'
+  '`--auto` only for `github-actions`, `botantler-1` and `botantler-2`, never from an agent namespace; every other PR uses'
+# shellcheck disable=SC2016 # literal Markdown code spans.
+require_trust_rule AGENTS.md 'Trust gate — who may be auto-driven' \
+  'Never `--admin`. Never dequeue to merge directly.'
+require_trust_rule .claude/guides/merge-policy.md 'Merge policy — drive every actionable PR' \
+  'Never take a queued PR out of the queue to merge it directly'
 # shellcheck disable=SC2016
 require_trust_rule .claude/guides/trust-and-input.md 'Trust gate — who may be auto-driven' \
   'is agent work: it is never review-exempt and never merged with `--auto`'
