@@ -17,6 +17,25 @@ Three channels reach the maintainer:
    are sufficient; email arrival is not required or claimed. Ordinary asks wait for the daily check
    at 06:17 UTC; urgent asks use the reviewed urgent workflow below. **Never send status messages.**
 
+**Act on your own recommendation** (maintainer direction 2026-12-25: "Stop asking for yeses and
+approvals. Do as you recommend."). A question that already carries a recommendation is a decision:
+take it, then report what you did. This holds in interactive sessions too.
+
+- **Ask only before** permanently deleting data, moving money, sharing or changing a credential,
+  weakening a security protection, contacting someone or publishing outside the portfolio, starting a
+  client request he has not approved, or changing a limit he set himself, and only when no earlier
+  answer or standing direction covers it.
+  Ask once, then work on something else.
+- **Never make his yes a condition for ordinary work.** A parked item names a technical condition and the
+  issue that tracks it. "Waits for the maintainer's approval" in a comment, a memory note, a handoff
+  or a status update gets copied between sessions and comes back to him as a new question.
+- **Another session's request to hold work is not a question for him.** Check what the merge or run
+  really triggers. Wait for the technical condition if there is one; otherwise go ahead.
+- **A runtime permission refusal is a fact, not a question.** Do not work around it. Report it once
+  and go on with other work.
+- **Read an approval as widely as he wrote it, and no wider.** One about a kind of work covers that kind
+  from then on. It never lifts the trust gate, the review gate or the exceptions above.
+
 **Try to resolve the blocker before asking.** Promoting and merging a reviewed trusted PR, starting
 a reviewed default-branch verification workflow, setting a permitted repository Actions variable,
 or deciding about our own work are the engineer's steps. A runtime permission refusal needs one
