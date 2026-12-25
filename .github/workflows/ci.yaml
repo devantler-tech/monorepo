@@ -1161,6 +1161,21 @@ jobs:
 
   # Read native startup metadata after unconditional admission checks (#4788).
   # No checkout or candidate code receives this narrowly scoped token.
+  lint-repository:
+    name: Lint the whole repository
+    # The merge queue only takes pull requests that already passed this scan.
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+    uses: devantler-tech/.github/.github/workflows/validate-megalinter.yaml@0534c088eda660fb2efe40e20edae2a5fe5f5d40 # devantler-tech/.github#1404
+    with:
+      flavor: cupcake
+      # These still have old findings (#5436). Every other linter must be clean. Remove a
+      # name when its findings are gone; the check gives a notice when that is the case.
+      linters-with-open-findings: >-
+        BASH_SHELLCHECK COPYPASTE_JSCPD EDITORCONFIG_EDITORCONFIG_CHECKER
+        MARKDOWN_MARKDOWN_TABLE_FORMATTER SPELL_CSPELL
+
   workflow-startup:
     name: Check workflow startup
     runs-on: ubuntu-24.04-arm
@@ -1262,6 +1277,7 @@ jobs:
       - test-portfolio-map-drift
       - test-agent-instructions-layout
       - test-maintainer-digest
+      - lint-repository
     permissions: {}
     steps:
       - name: Check job results
@@ -1294,3 +1310,4 @@ jobs:
             ${{ needs.test-portfolio-map-drift.result }}
             ${{ needs.test-agent-instructions-layout.result }}
             ${{ needs.test-maintainer-digest.result }}
+            ${{ needs.lint-repository.result }}
