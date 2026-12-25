@@ -512,7 +512,8 @@ sweep() { # <repo_path> [worktree_root, empty = worktree-cleanup.sh's default] [
   # Capture the sweep's OWN status, not the pipeline's tail. An infrastructure abort
   # (lsof, worktree list, manifest write) must not be reported as a successful sweep by
   # the scheduled entrypoint — and must stop the run rather than continuing into the
-  # remaining repositories, since the same failure very likely applies to them too.
+  # remaining repositories, since the same failure very likely applies to them too. Only a
+  # sweep that finished and kept worktrees it could not judge lets the run go on (below).
   # The root is always passed explicitly, so an inherited WORKTREE_CLEANUP_WT_ROOT can never
   # point one lane's sweep at another lane's root.
   local out rc
@@ -533,6 +534,16 @@ sweep() { # <repo_path> [worktree_root, empty = worktree-cleanup.sh's default] [
     printf '%s\n' "$out" | tail -3
   fi
   if [ "$rc" -ne 0 ]; then
+    # A sweep that judged every worktree and only then reports some as "kept unexamined" has
+    # finished: those stay, and nothing says the other repositories share the problem. Stopping
+    # here kept every submodule from being swept for five days (#4303). The run goes on and
+    # still exits 2. The summary line is printed only after the last worktree, so a sweep that
+    # died part-way never matches.
+    if grep -q '^worktree-cleanup: mode=' <<<"$out" &&
+      grep -q '^worktree-cleanup: UNKNOWN .*kept unexamined' <<<"$out"; then
+      nested_failed "sweep of $rel kept worktrees it could not judge (exit $rc)"
+      return 0
+    fi
     # A nested pass's failure is confined to one session worktree's own submodule
     # repository. Aborting on it would stop every later sweep, root included, on every
     # run until someone repaired that one repository, and the disk would fill again. Its
@@ -567,6 +578,71 @@ nested_session_is_live() { # <physical session worktree>
   return 1
 }
 
+# github_slug <url> — print the owner/repository a GitHub URL names. Fails for any other URL.
+github_slug() {
+  local url
+  case "$1" in
+  https://github.com/*) url=${1#https://github.com/} ;;
+  ssh://git@github.com/*) url=${1#ssh://git@github.com/} ;;
+  git@github.com:*) url=${1#git@github.com:} ;;
+  *) return 1 ;;
+  esac
+  url=${url%.git}
+  case "$url" in
+  */*/* | /* | */) return 1 ;;
+  */*) printf '%s\n' "$url" ;;
+  *) return 1 ;;
+  esac
+}
+
+# submodule_slug <checkout> <submodule path> — print the owner/repository that the checkout's
+# .gitmodules records for the submodule at that path. Fails unless exactly one entry has that
+# path and its URL is a GitHub one.
+submodule_slug() {
+  local file="$1/.gitmodules" want=$2 record key path found="" url
+  [ -f "$file" ] && [ ! -L "$file" ] || return 1
+  while IFS= read -r record; do
+    key=${record%% *}
+    path=${record#* }
+    [ "$path" = "$want" ] || continue
+    [ -z "$found" ] || return 1
+    found=${key%.path}
+  done < <(git config -f "$file" --get-regexp '^submodule\..*\.path$' 2>/dev/null)
+  [ -n "$found" ] || return 1
+  url=$(git config -f "$file" --get "$found.url" 2>/dev/null) || return 1
+  github_slug "$url"
+}
+
+# current_submodule_path <repo> <session worktree> <submodule path> — print where <repo> has
+# that submodule today. A session worktree keeps the layout of the commit it was made from, so
+# after a move its path names an old folder, or nothing at all (#4303). The repository is matched by
+# its GitHub name, never by a similar path. Returns 1 when no submodule of <repo> matches, and 2
+# when more than one does.
+current_submodule_path() {
+  local repo=$1 slug record path found=""
+  slug=$(submodule_slug "$2" "$3") || return 1
+  while IFS= read -r record; do
+    path=${record#* }
+    [ "$(submodule_slug "$repo" "$path")" = "$slug" ] || continue
+    [ -z "$found" ] || return 2
+    found=$path
+  done < <(git config -f "$repo/.gitmodules" --get-regexp '^submodule\..*\.path$' 2>/dev/null)
+  case "/$found/" in // | */../* | */./*) return 1 ;; esac
+  printf '%s\n' "$found"
+}
+
+# repository_origin <git-dir> — print the repository's origin. Every URL of one GitHub repository
+# reads the same; any other origin is printed as it is, since /mirror/sub and /mirror/sub.git can
+# be two repositories. Reads only the repository's own file, so a machine-wide setting never
+# stands in for a missing origin. Fails when it names none, and for a linked worktree, whose
+# shared repository may lie anywhere.
+repository_origin() {
+  local url
+  url=$(git config --file "$1/config" --get remote.origin.url 2>/dev/null) || return 1
+  [ -n "$url" ] || return 1
+  github_slug "$url" || printf '%s\n' "$url"
+}
+
 # handoff_reaped_refs <repo> <session worktree> <nested submodule> — copy the nested
 # repository's refs/reaped/* into the same submodule's repository in <repo>'s own checkout,
 # and verify every one arrived.
@@ -580,8 +656,8 @@ nested_session_is_live() { # <physical session worktree>
 # completes the handoff once the checkout's copy of the submodule is populated.
 HANDOFF_NOTE=""
 handoff_reaped_refs() {
-  local repo=$1 wt_real=$2 sub_real=$3 sub_gitdir wt_gitdir refs rel durable durable_real
-  local durable_gitdir ref sha
+  local repo=$1 wt_real=$2 sub_real=$3 sub_gitdir wt_gitdir refs rel moved moved_rc
+  local durable durable_real durable_gitdir ref sha origin
   sub_gitdir=$(git -C "$sub_real" rev-parse --absolute-git-dir 2>/dev/null) || {
     HANDOFF_NOTE="cannot resolve the nested repository"
     return 1
@@ -601,6 +677,14 @@ handoff_reaped_refs() {
   *) return 0 ;; # not under the parent's admin directory, so it outlives the parent
   esac
   rel=${sub_real#"$wt_real"/}
+  moved=$(current_submodule_path "$repo" "$wt_real" "$rel")
+  moved_rc=$?
+  if [ "$moved_rc" -eq 2 ]; then
+    HANDOFF_NOTE="more than one submodule of ${repo#"$ROOT"/} is the repository of $rel"
+    return 1
+  fi
+  # With no match the old path is tried. Either way the origin check below decides.
+  [ "$moved_rc" -ne 0 ] || rel=$moved
   durable="$repo/$rel"
   if [ -L "$durable" ] || [ ! -d "$durable" ]; then
     HANDOFF_NOTE="$rel is not populated in ${repo#"$ROOT"/}; remedy: .claude/scripts/submodule-init.sh"
@@ -624,6 +708,13 @@ handoff_reaped_refs() {
     return 1
     ;;
   esac
+  # A folder at the right path can still hold another repository, such as a leftover from an
+  # earlier layout. The refs would be out of reach there once the parent is gone.
+  origin=$(repository_origin "$sub_gitdir") &&
+    [ "$(repository_origin "$durable_gitdir")" = "$origin" ] || {
+    HANDOFF_NOTE="$rel in ${repo#"$ROOT"/} does not have the same origin"
+    return 1
+  }
   git --git-dir="$durable_gitdir" fetch --quiet --no-tags --no-write-fetch-head \
     "$sub_gitdir" 'refs/reaped/*:refs/reaped/*' 2>/dev/null || {
     HANDOFF_NOTE="could not copy refs/reaped into $durable_real"
@@ -1054,7 +1145,7 @@ if [ "$CLAIM_SWEEP_FAILED" -ne 0 ]; then
   printf 'worktree-cleanup-all: the claim-tip sweep did not finish cleanly — see the claims lines above\n' >&2
 fi
 if [ "$NESTED_FAILED" -ne 0 ]; then
-  printf 'worktree-cleanup-all: a nested submodule sweep failed — see above\n' >&2
+  printf 'worktree-cleanup-all: a sweep failed or kept worktrees it could not judge — see above\n' >&2
   exit "$NESTED_FAILED"
 fi
 [ "$CLAIM_SWEEP_FAILED" -eq 0 ] || exit "$CLAIM_SWEEP_FAILED"
