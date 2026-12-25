@@ -1108,13 +1108,20 @@ lock_submodule() {
     unknown "could not lock '$path': the lock tool failed with exit $rc (its message is above) — nothing was changed; on an older macOS, install 'flock' and re-run"
 }
 
+# The entries of HEAD's log in git directory $1, one per line and newest first; none before the first commit, or where
+# git keeps no log. Further arguments go to git. It is read through git, which need not keep it in a file.
+head_log() {
+  module_git "$1" rev-parse --verify --quiet 'HEAD^{commit}' >/dev/null 2>&1 || return 0
+  module_git "$1" reflog --no-show-signature --date=unix --format='%H %gd %gs' "${@:2}" HEAD -- 2>/dev/null
+}
+
 # Where git directory $1 stands: `detached <commit> <log>` or `branch <ref> <commit> <log>`, or nothing when there
 # is no repository yet. <log> stands for the newest entry of HEAD's log, to which git adds one whenever something
-# checks out or commits, also when that ends at the same place. It is read through git, which can keep it in a file or not. Fails when the commit cannot be read.
+# checks out or commits, also when that ends at the same place. Fails when the commit or the log cannot be read.
 head_state() {
   local ref commit log
   [ -f "$1/HEAD" ] || return 0
-  log=$(module_git "$1" reflog -1 --date=unix --format='%H %gd %gs' HEAD -- 2>/dev/null) || log=''
+  log=$(head_log "$1" -1) || return 1
   log=$(cksum <<<"$log") || return 1
   commit=$(module_git "$1" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null) || commit=''
   if ref=$(module_git "$1" symbolic-ref --quiet HEAD 2>/dev/null); then
@@ -1145,19 +1152,21 @@ start_populate() {
 # before: for a branch named exactly like that commit, git checks out the branch.
 record_populated() {
   local state
-  state=$(head_state "$2") || state=''
+  state=$(head_state "$2") ||
+    unknown "could not read the commit '$1' is at — do not read or edit it"
   [ -z "$state" ] || { printf 'at %s\n' "$state" >>"$state_file.unfinished"; } 2>/dev/null ||
     unknown "could not write '$state_file.unfinished' for '$1' — do not read or edit it"
 }
 
 # Whether git directory $1 still stands where an unfinished run started or left it. Otherwise someone has used git
 # in that checkout since, and it is theirs. Git moves HEAD last, so a run that was killed after that had
-# completed the checkout. In a new clone HEAD's log has only the entry of the clone itself. Where
-# git keeps no log, `new` counts until the run records where git left the clone.
+# completed the checkout. In a new clone HEAD's log has only the entry of the clone itself. Where git
+# keeps no log, `new` counts until the run records where git left the clone.
 left_by_run() {
   local state line entries
   state=$(head_state "$1") || unknown "could not read the commit in '$1' — nothing was changed"
-  entries=$(module_git "$1" reflog --format=x HEAD -- 2>/dev/null | wc -l) || entries=0
+  entries=$(head_log "$1") || unknown "could not read the log of HEAD in '$1' — nothing was changed"
+  entries=$(grep -c . <<<"$entries") || entries=0
   while IFS= read -r line; do
     case "$line" in
     "$state" | "at $state") return 0 ;;
@@ -1462,7 +1471,7 @@ init_repair_probe() {
       else
         # Git still moves HEAD, or was killed while it did.
         [ ! -e "${index_file%/index}/HEAD.lock" ] ||
-          unknown "'${index_file%/index}/HEAD.lock' exists, so git is still working on '$path' or was stopped in it — do not read or edit it; if no git runs there, remove that file and re-run with --advance"
+          unknown "'${index_file%/index}/HEAD.lock' exists, so git is still working on '$path' or was stopped in it — do not read or edit it; if no git runs there, remove that file, check out the commit you need with git, and re-run"
         taken=1
         warn "$path — an earlier run did not finish it, but it has been completed or checked out since, so it stays at its commit; use --advance if it should be at its pinned commit"
       fi

@@ -2301,7 +2301,7 @@ mark_unfinished() {
   local module=(-C "$1/.git/modules/sub" --git-dir=. --work-tree=.) ref commit log
   mkdir -p "$1/.git/${c103_mark%/*}"
   commit="$(git "${module[@]}" rev-parse HEAD)"
-  log="$(git "${module[@]}" reflog -1 --date=unix --format='%H %gd %gs' HEAD -- | cksum | tr ' ' -)"
+  log="$(git "${module[@]}" reflog -1 --no-show-signature --date=unix --format='%H %gd %gs' HEAD -- | cksum | tr ' ' -)"
   ref="$(git "${module[@]}" symbolic-ref -q HEAD)" || ref=''
   if [ -n "$ref" ]; then
     echo "branch $ref $commit $log"
@@ -3388,8 +3388,8 @@ report "moved: submodule.recurse does not reach a nested submodule in the old fo
 
 # A run that failed, after which someone finished the checkout with git and worked in it: it is theirs, also back on
 # the branch and commit where the run started, and at the pinned commit. The same for a first clone that was stopped,
-# also where git keeps no log of HEAD.
-for c103t_start in moved clone nolog; do
+# also where git keeps no log of HEAD, and when only the script was killed, so that git completed the checkout.
+for c103t_start in moved clone nolog killed; do
   for c103t_at in feat main pin; do
     [ "$c103t_start$c103t_at" != nologmain ] || continue
     c103t="$tmp/c103t38-$c103t_start-$c103t_at"
@@ -3421,6 +3421,7 @@ SHIM
     report "moved: a run in which git fails leaves its record ($c103t_start, $c103t_at)" \
       "$([[ $rc -eq 2 && -s "$c103t_super/.git/$c103_mark" ]] && echo yes || echo no)" "rc=$rc $out"
     c103t_branch="$(git -C "$c103t_super/.git/modules/sub" --git-dir=. --work-tree=. branch --show-current)"
+    [ "$c103t_start" != killed ] || echo new >"$c103t_super/.git/$c103_mark"
     git -C "$c103t_super" submodule update -q --init moved/sub
     case "$c103t_at" in
     feat) git -C "$c103t_super/moved/sub" checkout -q -b feat ;;
@@ -3439,6 +3440,44 @@ SHIM
         cmp -s "$c103t/before" "$c103t_super/.git/modules/sub/HEAD" && echo yes || echo no)" "rc=$rc $out"
   done
 done
+
+# Git was stopped while it moved HEAD: the files, the index and HEAD's log are new, HEAD is not.
+c103t="$tmp/c103t40"
+mk_moved "$c103t"
+pin_newer "$c103t"
+c103t_mdir="$c103t/super/.git/modules/sub"
+cp "$c103t_mdir/HEAD" "$c103t/before"
+rm "$c103t_mdir/index"
+mark_unfinished "$c103t/super"
+git -C "$c103t/super" submodule update -q --init moved/sub
+cp "$c103t/before" "$c103t_mdir/HEAD"
+: >"$c103t_mdir/HEAD.lock"
+out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a checkout in which git was stopped while it moved HEAD is refused (UNKNOWN, exit 2)" \
+  "$([[ $rc -eq 2 && "$out" == *"HEAD.lock' exists"* && -s "$c103t/super/.git/$c103_mark" ]] && cmp -s "$c103t/before" "$c103t_mdir/HEAD" && echo yes || echo no)" "rc=$rc $out"
+rm "$c103t_mdir/HEAD.lock"
+c103t_pin="$(git -C "$c103t/super" rev-parse :moved/sub)"
+git -C "$c103t/super/moved/sub" checkout -q --detach "$c103t_pin"
+out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: once git has checked out that commit, a re-run accepts it" \
+  "$([[ $rc -eq 0 && "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$c103t_pin" && -z "$(changes_in -C "$c103t/super/moved/sub")" &&
+  ! -e "$c103t/super/.git/$c103_mark" ]] && echo yes || echo no)" "rc=$rc $out"
+
+# A HEAD's log that cannot be read proves nothing.
+c103t="$tmp/c103t41"
+mk_moved "$c103t"
+(cd "$c103t/super" && "$helper" moved/sub >/dev/null 2>&1)
+mark_unfinished "$c103t/super"
+mkdir -p "$c103t/shim"
+cat >"$c103t/shim/git" <<SHIM
+#!/usr/bin/env bash
+case " \$* " in *" reflog "*) exit 128 ;; esac
+exec "$c103_git" "\$@"
+SHIM
+chmod +x "$c103t/shim/git"
+out="$(cd "$c103t/super" && PATH="$c103t/shim:$PATH" "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a log of HEAD that cannot be read is UNKNOWN (exit 2)" \
+  "$([[ $rc -eq 2 && -s "$c103t/super/.git/$c103_mark" ]] && echo yes || echo no)" "rc=$rc $out"
 
 # In a git hook, GIT_DIR names the superproject too, and must not hide changes in the old folder.
 c103t="$tmp/c103t39"
