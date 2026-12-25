@@ -557,7 +557,7 @@ Products → cards: [ksail](../products/ksail/SKILL.md) · [khoist](../products/
 [homebrew-tap](../products/homebrew-tap/SKILL.md) · [applications](../products/applications/SKILL.md) ·
 [provider-upjet-unifi](../products/provider-upjet-unifi/SKILL.md) · [provider-umami](../products/provider-umami/SKILL.md) ·
 [provider-healthchecks](../products/provider-healthchecks/SKILL.md) · [provider-anthropic](../products/provider-anthropic/SKILL.md) ·
-[provider-cloudflare](../products/provider-cloudflare/SKILL.md) · [provider-stalwart](../products/provider-stalwart/SKILL.md) · [unifi](../products/unifi/SKILL.md) ·
+[provider-cloudflare](../products/provider-cloudflare/SKILL.md) · [provider-kagent](../products/provider-kagent/SKILL.md) · [provider-stalwart](../products/provider-stalwart/SKILL.md) · [unifi](../products/unifi/SKILL.md) ·
 [healthchecks](../products/healthchecks/SKILL.md) · [anthropic](../products/anthropic/SKILL.md) ·
 [kyverno-policies](../products/kyverno-policies/SKILL.md) ·
 [world-at-ruin](../products/world-at-ruin/SKILL.md) *(game — a first-class product in the normal
