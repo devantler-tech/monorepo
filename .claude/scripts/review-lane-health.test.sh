@@ -295,7 +295,6 @@ incomplete "missing reviews" '.data.p1.pullRequest.reviews.nodes = null'
 incomplete "missing page information" 'del(.data.p1.pullRequest.reviews.pageInfo)'
 incomplete "next page without a cursor" '.data.p1.pullRequest.comments.pageInfo = {hasNextPage: true, endCursor: null}'
 incomplete "missing commits" '.data.p1.pullRequest.commits = null'
-incomplete "no head commit" '.data.p1.pullRequest.commits.nodes = []'
 incomplete "missing check suites" '.data.p1.pullRequest.commits.nodes[0].commit.checkSuites = null'
 incomplete "cut-off check suites" '.data.p1.pullRequest.commits.nodes[0].commit.checkSuites.pageInfo.hasNextPage = true'
 incomplete "cut-off check runs" '.data.p1.pullRequest.commits.nodes[0].commit.checkSuites.nodes[0].checkRuns.pageInfo.hasNextPage = true'
@@ -312,6 +311,9 @@ unknown_sweep "failed batch"
 # A deleted account has no author; its comment counts for no lane and does not stop the sweep.
 ANSWER='.data.p0.pullRequest.comments.nodes[0].author = null' PATH="$bin:$PATH" run --org o --since 2026-09-14
 expect "deleted author" 1 "codex=OK last-review 2026-09-21T11:45:00Z"
+# A closed pull request can have no commits left, and so no check. It must not stop the sweep.
+ANSWER='.data.p0.pullRequest.commits.nodes = []' PATH="$bin:$PATH" run --org o --since 2026-09-14
+expect "no commits left" 1 "cr=LIMITED rate-limit at 2026-09-21T12:00:00Z last-review 2026-09-21T09:00:00Z"
 # A person who took an app's name is not that app.
 ANSWER='(.data.p0.pullRequest | .comments, .reviews).nodes[].author.__typename = "User"' PATH="$bin:$PATH" run --org o --since 2026-09-14
 expect "a user named like a bot" 1 "cr=NO-EVIDENCE"

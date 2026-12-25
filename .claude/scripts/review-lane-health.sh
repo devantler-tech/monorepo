@@ -173,7 +173,7 @@ read_batch() {
     def more: list.pageInfo | if .hasNextPage and .endCursor == null then error("no cursor") else .hasNextPage end;
     input.data as $d | range($rows | length) as $i | $rows[$i] as $row | $d["p\($i)"].pullRequest as $p
     | if $p.number != $row.number then error("missing pull request")
-      elif ($p.commits.nodes | length) != 1 then error("missing head commit") else "\($row.repo)#\($row.number)" as $pr |
+      elif ($p.commits.nodes | type) != "array" then error("missing commits") else "\($row.repo)#\($row.number)" as $pr |
         ($p.comments | list.nodes[] | {pr: $pr, kind: "comment", login: (.author | login), at: .updatedAt, body}),
         ($p.reviews | list.nodes[] | {pr: $pr, kind: "review", login: (.author | login), at: .submittedAt, body}),
         # Later pages carry the same runs again.
