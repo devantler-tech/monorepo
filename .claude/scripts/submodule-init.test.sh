@@ -3760,6 +3760,69 @@ out="$(cd "$c103z/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: a replacement for the pin is not what gets checked out" \
   "$([[ $rc -eq 0 && -f "$c103z/super/moved/sub/file.txt" ]] && echo yes || echo no)" "rc=$rc $out"
 
+# 104. Going back to a commit from before a move. The old folder still has its files, but git follows the new one,
+# so pointing git back at the old folder would pair its older files with a newer commit.
+mk_moved_back() {
+  mk_moved "$1"
+  pin_newer "$1"
+  (cd "$1/super" && git commit -q -m "newer sub" && "$helper" moved/sub >/dev/null 2>&1 && git checkout -q HEAD~2 2>/dev/null)
+}
+c104="$tmp/c104"
+mk_moved_back "$c104"
+c104_config="$c104/super/.git/modules/sub/config.worktree"
+c104_new="$(abspath "$c104/super")/moved/sub"
+report "move back precondition: the old folder has older files and git uses the new one" \
+  "$([[ -f "$c104/super/sub/file.txt" && "$(git config -f "$c104_config" core.worktree)" == "$c104_new" &&
+  "$(git -C "$c104_new" rev-parse HEAD)" != "$(git -C "$c104/super" rev-parse :sub)" ]] && echo yes || echo no)"
+echo edit >"$c104_new/file.txt"
+c104_old_file="$(cat "$c104/super/sub/file.txt")"
+for c104_mode in "" --advance; do
+  out="$(cd "$c104/super" && "$helper" ${c104_mode:+"$c104_mode"} sub 2>&1)" && rc=0 || rc=$?
+  report "move back: the old folder is refused and git keeps using the new one (${c104_mode:-plain run})" \
+    "$([[ $rc -eq 1 && "$out" == *"git uses '$c104_new'"* && "$out" != *"isolated ✓"* &&
+      "$(git config -f "$c104_config" core.worktree)" == "$c104_new" && "$(cat "$c104_new/file.txt")" == edit &&
+      "$(cat "$c104/super/sub/file.txt")" == "$c104_old_file" ]] && echo yes || echo no)" "rc=$rc $out"
+done
+mv "$c104/super/sub" "$c104/kept"
+out="$(cd "$c104/super" && "$helper" sub 2>&1)" && rc=0 || rc=$?
+report "move back: with the old folder moved away, an edit in the new one is still refused" \
+  "$([[ $rc -eq 1 && "$out" == *"uncommitted changes"* && "$(cat "$c104_new/file.txt")" == edit ]] && echo yes || echo no)" "rc=$rc $out"
+git -C "$c104_new" checkout -q -- file.txt
+out="$(cd "$c104/super" && "$helper" sub 2>&1)" && rc=0 || rc=$?
+report "move back: after that, the old path is populated at its own pinned commit" \
+  "$([[ $rc -eq 0 && "$(git -C "$c104/super/sub" rev-parse HEAD)" == "$(git -C "$c104/super" rev-parse :sub)" &&
+  -z "$(changes_in -C "$c104/super/sub")" && -f "$c104/kept/file.txt" ]] && echo yes || echo no)" "rc=$rc $out"
+
+# 104b. The same with the new folder deleted, or emptied: nothing is left to compare with except git's own commit.
+for c104b_gone in deleted emptied; do
+  c104b="$tmp/c104b-$c104b_gone"
+  mk_moved_back "$c104b"
+  rm -rf "$c104b/super/moved/sub"
+  [ "$c104b_gone" = deleted ] || mkdir "$c104b/super/moved/sub"
+  out="$(cd "$c104b/super" && "$helper" sub 2>&1)" && rc=0 || rc=$?
+  report "move back: older files are refused when the new folder was $c104b_gone (exit 1)" \
+    "$([[ $rc -eq 1 && "$out" == *"can be an older version"* ]] && echo yes || echo no)" "rc=$rc $out"
+done
+
+# 104c. `git mv` takes the files along and records the new folder itself, so that is only repaired, also with an edit.
+c104c="$tmp/c104c"
+mk_super "$c104c"
+(cd "$c104c/super" && "$helper" sub >/dev/null 2>&1 && mkdir moved && echo edit >sub/file.txt && git mv sub moved/sub)
+out="$(cd "$c104c/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "a submodule moved with 'git mv' is repaired and keeps an edit in it" \
+  "$([[ $rc -eq 0 && "$(cat "$c104c/super/moved/sub/file.txt")" == edit &&
+  "$(git -C "$c104c/super/moved/sub" rev-parse --show-toplevel)" == "$(abspath "$c104c/super/moved/sub")" ]] && echo yes || echo no)" "rc=$rc $out"
+
+# 104d. A `flock` that does not know the options exits 1, which is not another run holding the lock.
+c104d="$tmp/c104d"
+mk_super "$c104d"
+mkdir -p "$c104d/shim"
+printf '#!/bin/sh\necho "usage: flock" >&2\nexit 1\n' >"$c104d/shim/flock"
+chmod +x "$c104d/shim/flock"
+out="$(cd "$c104d/super" && PATH="$c104d/shim:$PATH" "$helper" sub 2>&1)" && rc=0 || rc=$?
+report "a flock that fails with exit 1 is not reported as another run (exit 2)" \
+  "$([[ $rc -eq 2 && "$out" == *"the lock tool failed with exit 1"* && "$out" != *"another run"* ]] && echo yes || echo no)" "rc=$rc $out"
+
 test_run_finished=1
 if [[ $fail -ne 0 ]]; then
   echo "submodule-init self-test: FAILURES above" >&2

@@ -349,6 +349,39 @@ pin_linked_worktrees() {
   done
 }
 
+# Refuse checkout $1 of module directory $2 when git's index and HEAD belong to another folder. After a move and a
+# switch back to a commit from before it, the old folder still has its files; recording it would pair those with the
+# commit the new folder is at. A stray path that names another session's worktree is no such folder: that is what
+# `repair` moves. Changes nothing.
+require_own_files() {
+  local path=$1 mdir=$2 recorded='' own_gitdir other_gitdir shared changes
+  local remedy="move '$path' out of the way and keep it, because it can hold uncommitted changes or linked worktrees, then re-run to populate '$path' at its pinned commit; nothing was changed"
+  read_recorded_tree "$mdir"
+  recorded=$recorded_tree
+  [ -n "$recorded" ] && ! same_dir "$recorded" "$path" || return 0
+  if [ -e "$recorded/.git" ]; then
+    # `GIT_WORK_TREE` overrides a stray relative `core.worktree`, which stops git in a linked worktree.
+    own_gitdir=$(unset GIT_DIR GIT_COMMON_DIR && keep_git_env=1 GIT_WORK_TREE=. git -C "$path" rev-parse --absolute-git-dir 2>/dev/null) &&
+      other_gitdir=$(unset GIT_DIR GIT_COMMON_DIR && keep_git_env=1 GIT_WORK_TREE=. git -C "$recorded" rev-parse --absolute-git-dir 2>/dev/null) ||
+      unknown "could not read whether '$recorded' is another checkout of '$path' — nothing was changed; do not read or edit '$path'"
+    ! same_dir "$own_gitdir" "$other_gitdir" ||
+      die "git uses '$recorded' for this submodule, not '$path', so the files in '$path' can be an older version — $remedy"
+    return 0
+  fi
+  provably_not_dir "$recorded/.git" ||
+    unknown "could not tell whether '$recorded' is another checkout of '$path' — nothing was changed; do not read or edit '$path'"
+  # That folder is gone. Only this script records a path in `config.worktree`, so one found elsewhere is stray. When `git mv`
+  # moved the folder it recorded that itself, and the files here are git's.
+  git config -f "$mdir/config.worktree" core.worktree >/dev/null 2>&1 || return 0
+  shared=$(git config -f "$mdir/config" core.worktree 2>/dev/null) || shared=''
+  case "$shared" in '' | /*) ;; *) shared="$mdir/$shared" ;; esac
+  ! same_dir "$shared" "$path" || return 0
+  changes=$(unset GIT_DIR GIT_COMMON_DIR && keep_git_env=1 GIT_WORK_TREE=. git --no-replace-objects -C "$path" status --porcelain --untracked-files=no 2>/dev/null) ||
+    unknown "could not read the status of '$path' — nothing was changed; do not read or edit it"
+  [ -z "$changes" ] ||
+    die "git last used '$recorded' for this submodule, which is gone, and the files in '$path' differ from the commit git is at, so they can be an older version — $remedy"
+}
+
 # Move the stray shared core.worktree into each worktree's own per-worktree config. Idempotent.
 repair() {
   local path=$1
@@ -404,6 +437,7 @@ repair() {
 
   linked_worktrees_readable "$mdir" ||
     unknown "could not read every linked worktree of '$path' in '$mdir/worktrees' — nothing was changed; do not read or edit it"
+  require_own_files "$path" "$mdir"
   # Pin the tree this gitdir is actually checked out in — not a path we guessed.
   { keep_lock git config -f "$mdir/config" extensions.worktreeConfig true &&
     keep_lock git config -f "$mdir/config.worktree" core.worktree "$tree"; } ||
@@ -1088,15 +1122,15 @@ name_state_file() {
 # Set `state_file` for submodule $1 and take its lock, so that no other run changes what this one decides on.
 # The lock belongs to the open file, so it ends with this run however that stops.
 lock_submodule() {
-  local path=$1 rc=0 busy=1 wait=${SUBMODULE_INIT_LOCK_WAIT:-300}
+  local path=$1 rc=0 busy=75 wait=${SUBMODULE_INIT_LOCK_WAIT:-300}
   name_state_file "$path"
   { mkdir -p -- "${state_file%/*}" && : >>"$state_file.lock"; } 2>/dev/null ||
     unknown "could not write '$state_file.lock' — nothing was changed"
   exec 9>>"$state_file.lock"
   if command -v flock >/dev/null 2>&1; then
-    flock -w "$wait" 9 || rc=$?
+    # Without `-E` a busy lock exits 1, as a wrong option can.
+    flock -E "$busy" -w "$wait" 9 || rc=$?
   elif command -v lockf >/dev/null 2>&1; then
-    busy=75
     lockf -s -t "$wait" 9 || rc=$?
   else
     unknown "found neither 'flock' nor 'lockf' to lock '$path' with — nothing was changed"
@@ -1105,7 +1139,7 @@ lock_submodule() {
     unknown "could not lock '$path': another run of this script is still working on it — nothing was changed; wait for that run, then re-run"
   # The `lockf` of older macOS versions cannot lock an open file.
   [ "$rc" -eq 0 ] ||
-    unknown "could not lock '$path': the lock tool failed with exit $rc (its message is above) — nothing was changed; on an older macOS, install 'flock' and re-run"
+    unknown "could not lock '$path': the lock tool failed with exit $rc (its message is above) — nothing was changed; it needs the 'flock' of util-linux or the 'lockf' of a newer macOS"
 }
 
 # The entries of HEAD's log in git directory $1, one per line and newest first; none before the first commit, or where
@@ -1326,7 +1360,8 @@ expected_module_dir() {
 # checkout: without the link they would walk up and act on the superproject instead.
 #
 # There is no undo. Everything likely to fail, fetching the pinned commit included, happens before the first
-# write; a failure after it leaves the new path recorded, which a re-run completes. Sets `relocated`.
+# write; a failure after it leaves the new path recorded, which a re-run completes once no file is in
+# the way: files git already wrote count as such until they are moved. Sets `relocated`.
 relocated=0
 relocate_module() {
   local path=$1 mdir recorded recorded_gitdir='' changes pin moved=0 old_checkout=0 quoted
