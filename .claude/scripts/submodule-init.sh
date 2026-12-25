@@ -1116,15 +1116,18 @@ head_log() {
 }
 
 # Where git directory $1 stands: `detached <commit> <log>` or `branch <ref> <commit> <log>`, or nothing when there
-# is no repository yet. <log> stands for the newest entry of HEAD's log, to which git adds one whenever something
-# checks out or commits, also when that ends at the same place. Fails when the commit or the log cannot be read.
+# is no repository yet. <log> stands for the newest two entries of HEAD's log, to which git adds one whenever something
+# checks out or commits, also when that ends at the same place. One would not do: two checkouts of the same commit
+# within a second give the same entry. Fails when the commit or the log cannot be read.
 head_state() {
   local ref commit log
   [ -f "$1/HEAD" ] || return 0
-  log=$(head_log "$1" -1) || return 1
+  log=$(head_log "$1" -2) || return 1
   log=$(cksum <<<"$log") || return 1
   commit=$(module_git "$1" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null) || commit=''
   if ref=$(module_git "$1" symbolic-ref --quiet HEAD 2>/dev/null); then
+    # Only a branch that does not exist yet has no commit.
+    [ -n "$commit" ] || ! module_git "$1" rev-parse --verify --quiet "$ref" >/dev/null 2>&1 || return 1
     printf 'branch %s %s %s\n' "$ref" "${commit:-unborn}" "${log/ /-}"
   else
     [ -n "$commit" ] && printf 'detached %s %s\n' "$commit" "${log/ /-}"
@@ -1164,7 +1167,7 @@ record_populated() {
 # keeps no log, `new` counts until the run records where git left the clone.
 left_by_run() {
   local state line entries
-  state=$(head_state "$1") || unknown "could not read the commit in '$1' — nothing was changed"
+  state=$(head_state "$1") || unknown "could not read the commit or the log of HEAD in '$1' — nothing was changed"
   entries=$(head_log "$1") || unknown "could not read the log of HEAD in '$1' — nothing was changed"
   entries=$(grep -c . <<<"$entries") || entries=0
   while IFS= read -r line; do
@@ -1492,6 +1495,9 @@ init_repair_probe() {
         unknown "could not read the commit '$path' is at — do not read or edit it"
       if [ "$pin" != "$head" ] || [ ! -e "$index_file" ]; then
         require_named_commits "$path" "${index_file%/index}" "$pin"
+        # Someone can have used git there while the pin was fetched.
+        left_by_run "${index_file%/index}" ||
+          unknown "'$path' was checked out by something else while this run was working on it, so it was left alone — re-run"
         finish_checkout "$path" "$pin"
       fi
     fi
@@ -1507,6 +1513,12 @@ init_repair_probe() {
         die "'$path' was not completely populated by an earlier run: some files differ from its pinned commit — list them with 'git -C $quoted status', move any you need out of '$path', restore each with 'git --no-replace-objects -C $quoted checkout --no-recurse-submodules HEAD -- <file>', then re-run (a nested submodule is listed until it is at its own pinned commit); do not read or edit it until then"
       require_no_hidden_files "$path"
       require_at_pin "$path"
+    fi
+    # That can also have been git completing a run of which only the script was killed. Then these two show that it
+    # did not check out what is pinned.
+    if [ "$taken" -eq 1 ]; then
+      require_no_hidden_files "$path"
+      [[ ! "$(git -C "$path" symbolic-ref --quiet HEAD 2>/dev/null)" =~ ^refs/heads/[0-9a-f]{40,64}$ ]] || require_at_pin "$path"
     fi
     [ "$((unfinished + taken))" -eq 0 ] || finish_populate "$path"
   else

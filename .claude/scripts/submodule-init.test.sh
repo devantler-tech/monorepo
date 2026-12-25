@@ -2301,7 +2301,7 @@ mark_unfinished() {
   local module=(-C "$1/.git/modules/sub" --git-dir=. --work-tree=.) ref commit log
   mkdir -p "$1/.git/${c103_mark%/*}"
   commit="$(git "${module[@]}" rev-parse HEAD)"
-  log="$(git "${module[@]}" reflog -1 --no-show-signature --date=unix --format='%H %gd %gs' HEAD -- | cksum | tr ' ' -)"
+  log="$(git "${module[@]}" reflog -2 --no-show-signature --date=unix --format='%H %gd %gs' HEAD -- | cksum | tr ' ' -)"
   ref="$(git "${module[@]}" symbolic-ref -q HEAD)" || ref=''
   if [ -n "$ref" ]; then
     echo "branch $ref $commit $log"
@@ -3478,6 +3478,81 @@ chmod +x "$c103t/shim/git"
 out="$(cd "$c103t/super" && PATH="$c103t/shim:$PATH" "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: a log of HEAD that cannot be read is UNKNOWN (exit 2)" \
   "$([[ $rc -eq 2 && -s "$c103t/super/.git/$c103_mark" ]] && echo yes || echo no)" "rc=$rc $out"
+
+# Only the script was killed, and git then completed the run, but not with what is pinned: it took a branch that is
+# named exactly like the pinned commit, or left files out of a sparse checkout.
+for c103t_case in branch sparse; do
+  c103t="$tmp/c103t42-$c103t_case"
+  mk_moved "$c103t"
+  (cd "$c103t/super" && "$helper" moved/sub >/dev/null 2>&1)
+  pin_newer "$c103t"
+  c103t_pin="$(git -C "$c103t/super" rev-parse :moved/sub)"
+  mark_unfinished "$c103t/super"
+  if [ "$c103t_case" = branch ]; then
+    git -C "$c103t/super/moved/sub" branch "$c103t_pin" 2>/dev/null
+    git -C "$c103t/super/moved/sub" checkout -q "$c103t_pin" -- 2>/dev/null
+  else
+    git -C "$c103t/super" submodule update -q --init moved/sub
+    git -C "$c103t/super/moved/sub" update-index --skip-worktree file.txt
+    rm "$c103t/super/moved/sub/file.txt"
+  fi
+  out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+  report "moved: a run git completed with something else than what is pinned is refused ($c103t_case, exit 1)" \
+    "$([[ $rc -eq 1 && "$out" != *"isolated ✓"* && -e "$c103t/super/.git/$c103_mark" ]] && echo yes || echo no)" "rc=$rc $out"
+done
+
+# Someone switches to a branch while the pinned commit is being fetched.
+c103t="$tmp/c103t43"
+mk_moved "$c103t"
+(cd "$c103t/super" && "$helper" moved/sub >/dev/null 2>&1)
+pin_newer "$c103t"
+mark_unfinished "$c103t/super"
+mkdir -p "$c103t/shim"
+cat >"$c103t/shim/git" <<SHIM
+#!/usr/bin/env bash
+"$c103_git" "\$@"
+rc=\$?
+case " \$* " in *" fetch "*) "$c103_git" -C "$c103t/super/moved/sub" checkout -q -b mine 2>/dev/null ;; esac
+exit \$rc
+SHIM
+chmod +x "$c103t/shim/git"
+out="$(cd "$c103t/super" && PATH="$c103t/shim:$PATH" "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a branch someone switches to while the pin is fetched is left alone (exit 2)" \
+  "$([[ $rc -eq 2 && "$(git -C "$c103t/super/moved/sub" branch --show-current)" == mine ]] && echo yes || echo no)" "rc=$rc $out"
+out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a re-run leaves that branch alone too" \
+  "$([[ $rc -eq 0 && "$(git -C "$c103t/super/moved/sub" branch --show-current)" == mine ]] && echo yes || echo no)" "rc=$rc $out"
+
+# Someone switches away and back within a second of the run, so the newest entry of HEAD's log is the same.
+c103t="$tmp/c103t44"
+mk_moved "$c103t"
+(cd "$c103t/super" && "$helper" moved/sub >/dev/null 2>&1)
+c103t_mine="$(git -C "$c103t/super/moved/sub" rev-parse HEAD)"
+(
+  cd "$c103t/super/moved/sub"
+  git branch start
+  git checkout -q start
+  export GIT_COMMITTER_DATE='2001-01-01T00:00:00Z'
+  git checkout -q --detach "$c103t_mine"
+  mark_unfinished "$c103t/super"
+  git checkout -q start
+  git checkout -q --detach "$c103t_mine"
+)
+pin_newer "$c103t"
+out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a checkout someone used within a second of the run stays at its commit" \
+  "$([[ $rc -eq 0 && "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$c103t_mine" ]] && echo yes || echo no)" "rc=$rc $out"
+
+# A branch whose commit cannot be read is not a branch without one.
+c103t="$tmp/c103t45"
+mk_moved "$c103t"
+(cd "$c103t/super" && "$helper" moved/sub >/dev/null 2>&1)
+git -C "$c103t/super/moved/sub" checkout -q -b mine
+mark_unfinished "$c103t/super"
+echo 1111111111111111111111111111111111111111 >"$c103t/super/.git/modules/sub/refs/heads/mine"
+out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: a branch whose commit cannot be read is UNKNOWN (exit 2)" \
+  "$([[ $rc -eq 2 && -e "$c103t/super/.git/$c103_mark" ]] && echo yes || echo no)" "rc=$rc $out"
 
 # In a git hook, GIT_DIR names the superproject too, and must not hide changes in the old folder.
 c103t="$tmp/c103t39"
