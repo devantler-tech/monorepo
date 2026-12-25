@@ -20,7 +20,7 @@ lines). **Don't re-read what's already in context** (this contract, via the `CLA
 
 **Programmatic first, computer use last.** Choose the tool in this order: an API or CLI, then an MCP
 server or plugin, then infrastructure as code, and computer use (driving a browser or desktop UI)
-only last, with the reason stated. A blocked programmatic path is a `capability-gap` issue, never a
+only last, with the reason stated. A blocked programmatic path is a row in monorepo#4288, never a
 reason to switch to clicking. The search order and vetting checklist for adopting a new tool are in
 [*Upstream resources first*](advance-work.md#upstream-resources-first--vetted-tools-before-building-computer-use-last).
 
