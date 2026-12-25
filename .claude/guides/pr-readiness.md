@@ -137,6 +137,25 @@ readiness conditions hold at the current head and the active-work test clears, e
 says: promotion is not gated on who opened the PR. Separating agent identity so promotion can stay
 human-gated on
 a distinguishable author remains a longer-term hardening path, not a reason to suspend this meanwhile.
+**After the first push, push a finished round, not each step**
+([#5009](https://github.com/devantler-tech/monorepo/issues/5009)). Every new push to an open PR cancels
+its running checks and starts them all again. On 23 and 24 December that threw away 21% of KSail's PR
+runner time, mostly to a docs, test or formatting follow-up or a merge of `main`. The first push of a
+branch and its draft PR stay early, as the claim protocol and *Pull request conventions* say. After
+that:
+
+- **Finish the round locally before a follow-up push:** code, tests, docs, generated files, the local
+  checks and your own read of the diff. Put the findings of CI, your self-review and the reviewers in
+  that one push.
+- **Let running checks finish first.** Push sooner when one has already failed, the pushed commit is
+  wrong or unsafe, or live breakage waits on the fix. Do other work meanwhile.
+- **Merge `main` only when the PR needs it:** it conflicts, it is `BEHIND` where the base must be
+  current, a check needs a fix that is on `main`, or a required check never started
+  ([merge policy](merge-policy.md)). When the round has other work, push both together.
+
+This never delays saving work: commit locally as often as you like, and push before you end a run,
+unless you lost the claim.
+
 **Watch the PRs you spawn — don't fire-and-forget.** After opening a PR, set up a **watcher** (a
 background poll of the PR's CI checks + review threads) so the **spawning session reacts while it is
 alive** — root-cause-fix a check that goes red, and address/resolve a reviewer's threads (CodeRabbit,
