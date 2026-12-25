@@ -52,9 +52,13 @@ set -euo pipefail
 # confirmed finding outranks UNKNOWN.
 die() {
   printf 'submodule-init: %s\n' "$1" >&2
-  # As in a git hook. This script drops it for the submodule, but the caller's shell does not.
-  [ -z "${GIT_INDEX_FILE:-}" ] ||
-    warn "GIT_INDEX_FILE is set here: put 'env -u GIT_INDEX_FILE' before a git command from this message"
+  # As in a git hook. This script drops them for the submodule, but the caller's shell does not.
+  local name unset=''
+  for name in GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; do
+    [ -z "${!name:-}" ] || unset+=" -u $name"
+  done
+  [ -z "$unset" ] ||
+    warn "this shell has git's own variables set: put 'env$unset' before a git command from this message"
   exit 1
 }
 
@@ -81,11 +85,13 @@ require_check() {
 # Every git command here runs without the lock (descriptor 9, see `lock_submodule`): a process that git or a
 # hook leaves in the background would otherwise keep it after this run has ended.
 # In a subshell: bash 3.2 (macOS) hands a command that has its own `9>&-` a saved copy of the descriptor.
-# An inherited `GIT_INDEX_FILE`, as in a git hook, is the superproject's index, so not one for another folder.
+# Inherited variables like `GIT_INDEX_FILE` and `GIT_DIR`, as in a git hook, name the superproject's repository, so
+# not the one of another folder. A call that sets one of them itself sets `keep_git_env` too.
+keep_git_env=''
 git() {
   (
     exec 9>&-
-    case " ${1-} ${2-} " in *" -C "*) unset GIT_INDEX_FILE ;; esac
+    case " ${1-} ${2-} " in *" -C "*) [ -n "$keep_git_env" ] || unset GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR ;; esac
     exec git "$@"
   )
 }
@@ -939,7 +945,7 @@ origin_is_own() {
   fi
   if [ -n "${2:-}" ]; then
     # Its `core.worktree` can name a folder that does not exist yet, which git refuses to work from.
-    got=$(GIT_DIR=$2 GIT_WORK_TREE=$2 single_origin_url "$2") || got_rc=$?
+    got=$(unset GIT_COMMON_DIR && keep_git_env=1 GIT_DIR=$2 GIT_WORK_TREE=$2 single_origin_url "$2") || got_rc=$?
   else
     got=$(single_origin_url "$super/$path") || got_rc=$?
   fi
@@ -1061,8 +1067,9 @@ require_nothing_staged() {
 # `.unfinished` is written before a populate changes anything, and removed once the pinned files are verified.
 # An unfinished populate and an ordinary checkout can look exactly alike on disk, so only this tells them apart:
 # without it a populated checkout is the user's, whatever commit it is at and whatever files it lacks. It lists
-# the detached commits that populating leaves, because a later run cannot read them from HEAD any more. Until it
-# is removed, `refs/submodule-init/<commit>` in the submodule keeps git from pruning each of them.
+# where HEAD stood before each populate and where git left it. When HEAD is anywhere else, someone has worked in the
+# checkout since, so it is theirs again. The detached commits in it are the ones populating leaves. Until it is
+# removed, `refs/submodule-init/<commit>` in the submodule keeps git from pruning each of them.
 state_file=''
 
 # Set `state_file` for submodule $1.
@@ -1101,16 +1108,61 @@ lock_submodule() {
     unknown "could not lock '$path': the lock tool failed with exit $rc (its message is above) — nothing was changed; on an older macOS, install 'flock' and re-run"
 }
 
-# Record that submodule $1 is about to be populated, and the detached commit of its git directory $2, if any.
-# Commits that earlier unfinished runs recorded stay listed.
+# Where git directory $1 stands: the commit when HEAD is detached, the branch and its commit when it is not, and
+# `new` when there is no repository yet. Fails when that cannot be read.
+head_state() {
+  local branch commit
+  [ -f "$1/HEAD" ] || {
+    echo new
+    return 0
+  }
+  commit=$(module_git "$1" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null) || commit=''
+  if branch=$(module_git "$1" symbolic-ref --quiet HEAD 2>/dev/null); then
+    printf '%s %s\n' "$branch" "${commit:-unborn}"
+  else
+    [ -n "$commit" ] && printf '%s\n' "$commit"
+  fi
+}
+
+# Record that submodule $1 is about to be populated, and where its git directory $2 stands. What earlier
+# unfinished runs recorded stays listed. Keep a detached commit, which populating can leave on no branch.
 start_populate() {
-  local commit
-  commit=$(detached_commit "$2") ||
+  local state
+  state=$(head_state "$2") ||
     unknown "could not read the commit '$1' is at — nothing was changed"
-  { printf '%s' "${commit:+$commit$'\n'}" >>"$state_file.unfinished"; } 2>/dev/null ||
+  { printf '%s\n' "$state" >>"$state_file.unfinished"; } 2>/dev/null ||
     unknown "could not write '$state_file.unfinished' for '$1' — nothing was changed"
-  [ -z "$commit" ] || keep_lock module_git "$2" update-ref "refs/submodule-init/$commit" "$commit" ||
-    unknown "could not keep commit $commit of '$1' (git's message is above), so it was not populated — fix that and re-run"
+  case "$state" in new | *' '*) return 0 ;; esac
+  keep_lock module_git "$2" update-ref "refs/submodule-init/$state" "$state" ||
+    unknown "could not keep commit $state of '$1' (git's message is above), so it was not populated — fix that and re-run"
+}
+
+# Record where git left git directory $2: that need not be the pinned commit that was checked before. For a branch
+# named exactly like that commit, git checks out the branch.
+record_populated() {
+  local state
+  state=$(head_state "$2") || state=new
+  [ "$state" = new ] || { printf 'at %s\n' "$state" >>"$state_file.unfinished"; } 2>/dev/null ||
+    unknown "could not write '$state_file.unfinished' for '$1' — do not read or edit it"
+}
+
+# Whether git directory $1 still stands where an unfinished run started or left it, or at pinned commit $2.
+# Anywhere else, someone has used git in that checkout since, and it is theirs. Git moves HEAD last, so such a
+# checkout has been completed. A new clone starts on the remote's branch, with no index or with the pin's.
+left_by_run() {
+  local state line
+  state=$(head_state "$1") || unknown "could not read the commit in '$1' — nothing was changed"
+  [ "$state" != "$2" ] || return 0
+  while IFS= read -r line; do
+    case "$line" in
+    "$state" | "at $state") return 0 ;;
+    new)
+      [ -e "$1/index" ] || return 0
+      ! module_git "$1" diff-index --cached --quiet "$2^{commit}" -- 2>/dev/null || return 0
+      ;;
+    esac
+  done <"$state_file.unfinished"
+  return 1
 }
 
 # Refuse unless submodule $1 is at its pinned commit. Git takes a branch that is named exactly like that commit
@@ -1140,6 +1192,8 @@ finish_populate() {
     unknown "could not read '$state_file.unfinished' for '$1' (the message is above) — do not read or edit it"
   mdir=$(expected_module_dir "$1")
   head=$(module_git "$mdir" rev-parse --verify --quiet HEAD 2>/dev/null) || head=''
+  # Only a detached commit is a line without a space.
+  commits=$(grep -v -e ' ' -e '^new$' <<<"$commits") || commits=''
   while IFS= read -r commit; do
     [ -z "$commit" ] || require_named_commits "$1" "$mdir" "$head" "$commit"
   done <<<"$commits"
@@ -1151,12 +1205,12 @@ finish_populate() {
   done <<<"$commits"
 }
 
-# Whether the folder with only its `.git` link to git directory $1 was never checked out: there is no index, or
+# Whether the folder with only its `.git` link to git directory $1, pinned at $2, was never checked out: there is no index, or
 # a populate is unfinished and the index is still the old commit's. Restoring that commit's files would finish
 # at the wrong commit.
 never_checked_out() {
   [ -e "$1/index" ] || return 0
-  [ -e "$state_file.unfinished" ] && module_git "$1" diff-index --cached --quiet HEAD -- 2>/dev/null
+  [ -e "$state_file.unfinished" ] && left_by_run "$1" "$2" && module_git "$1" diff-index --cached --quiet HEAD -- 2>/dev/null
 }
 
 # The commit that git directory $1 is at, or nothing when it is on a branch or is no repository yet. Fails when
@@ -1283,7 +1337,7 @@ relocate_module() {
     moved=1
     if [ -d "$recorded" ]; then
       # `GIT_WORK_TREE` overrides a stray relative `core.worktree`, which stops git in a linked worktree.
-      recorded_gitdir=$(GIT_WORK_TREE=. git -C "$recorded" rev-parse --absolute-git-dir 2>/dev/null) || recorded_gitdir=''
+      recorded_gitdir=$(unset GIT_DIR GIT_COMMON_DIR && keep_git_env=1 GIT_WORK_TREE=. git -C "$recorded" rev-parse --absolute-git-dir 2>/dev/null) || recorded_gitdir=''
       [ -n "$recorded_gitdir" ] ||
         unknown "could not read which repository the old checkout '$recorded' of '$path' is — nothing was changed"
     elif ! provably_not_dir "$recorded"; then
@@ -1372,7 +1426,7 @@ init_repair_probe() {
   printf -v quoted '%q' "$path"
   if [ "$populated" -eq 0 ] && [ -f "$path/.git" ] && [ "$(ls -A "$path")" = .git ]; then
     link_dir=$(git -C "$path" rev-parse --absolute-git-dir 2>/dev/null) || link_dir=''
-    if same_dir "$link_dir" "$(expected_module_dir "$path")" && never_checked_out "$link_dir"; then
+    if same_dir "$link_dir" "$(expected_module_dir "$path")" && never_checked_out "$link_dir" "$(git rev-parse --verify --quiet ":0:$path")"; then
       stale_link=1
       populated=1
     fi
@@ -1388,34 +1442,36 @@ init_repair_probe() {
     # tree is non-empty, so the checks below never run for it, and isolation alone would report a partial
     # checkout as populated (measured 2026-10-17: 137 tracked files missing, exit 0). Refuse it and name
     # the restore, which touches only the missing files.
-    # Without an index git lists nothing as missing, so that is finished first, as an unfinished run.
+    # Without an index git lists nothing as missing. Only an unfinished run is finished then: another checkout
+    # stays at its commit.
     local missing_files index_file
     index_file=$(git -C "$path" rev-parse --path-format=absolute --git-path index 2>/dev/null) ||
       unknown "could not find the index of '$path' — do not read or edit it"
-    local pin head changes unfinished=0
+    local pin head changes unfinished=0 taken=0
     pin=$(git rev-parse --verify --quiet ":0:$path") || pin=''
     if [ -e "$state_file.unfinished" ] && same_dir "${index_file%/index}" "$(expected_module_dir "$path")"; then
-      unfinished=1
+      if left_by_run "${index_file%/index}" "$pin"; then
+        unfinished=1
+      else
+        taken=1
+        warn "$path — an earlier run did not finish it, but it has been checked out since, so it stays at its commit"
+      fi
     fi
-    # The pin can be newer than the one an earlier run fetched, and the advice below checks it out.
-    { [ "$unfinished" -eq 0 ] && [ -e "$index_file" ]; } || [ -n "$pin" ] ||
-      unknown "could not read the commit '$path' is pinned at (an unresolved merge?), so how to finish it cannot be told — do not read or edit it; fix that and re-run"
-    { [ "$unfinished" -eq 0 ] && [ -e "$index_file" ]; } || fetch_commit "${index_file%/index}" "$pin" ||
-      unknown "could not fetch commit $pin that '$path' is pinned at (git's message is above) — fix that and re-run; do not read or edit it until then"
-    if [ ! -e "$index_file" ]; then
-      same_dir "${index_file%/index}" "$(expected_module_dir "$path")" ||
-        unknown "'$path' has files but no index, and its Git directory '${index_file%/index}' is not the one this worktree uses for it — do not read or edit it; inspect both"
-      require_named_commits "$path" "${index_file%/index}" "$pin"
-      [ "$unfinished" -eq 1 ] || start_populate "$path" "${index_file%/index}"
-      unfinished=1
-      finish_checkout "$path" "$pin"
+    [ "$unfinished" -eq 1 ] || [ -e "$index_file" ] ||
+      die "'$path' has files but no index, so what is missing cannot be told — rebuild the index with 'git --no-replace-objects -C $quoted reset', which changes no file and stays at the same commit, then re-run; do not read or edit it until then"
+    if [ "$unfinished" -eq 1 ]; then
+      [ -n "$pin" ] ||
+        unknown "could not read the commit '$path' is pinned at (an unresolved merge?), so it cannot be finished — do not read or edit it; fix that and re-run"
+      # The pin can be newer than the one an earlier run fetched.
+      fetch_commit "${index_file%/index}" "$pin" ||
+        unknown "could not fetch commit $pin that '$path' is pinned at (git's message is above) — fix that and re-run; do not read or edit it until then"
     fi
     # An earlier run did not finish. Git writes files, then the index, then HEAD, so it is done only at the
     # pinned commit with every file in place.
     if [ "$unfinished" -eq 1 ]; then
       head=$(git -C "$path" rev-parse --verify --quiet HEAD 2>/dev/null) ||
         unknown "could not read the commit '$path' is at — do not read or edit it"
-      if [ "$pin" != "$head" ]; then
+      if [ "$pin" != "$head" ] || [ ! -e "$index_file" ]; then
         require_named_commits "$path" "${index_file%/index}" "$pin"
         finish_checkout "$path" "$pin"
       fi
@@ -1432,8 +1488,8 @@ init_repair_probe() {
         die "'$path' was not completely populated by an earlier run: some files differ from its pinned commit — list them with 'git -C $quoted status', move any you need out of '$path', restore each with 'git --no-replace-objects -C $quoted checkout --no-recurse-submodules HEAD -- <file>', then re-run (a nested submodule is listed until it is at its own pinned commit); do not read or edit it until then"
       require_no_hidden_files "$path"
       require_at_pin "$path"
-      finish_populate "$path"
     fi
+    [ "$((unfinished + taken))" -eq 0 ] || finish_populate "$path"
   else
     # Fresh (empty) submodule: populate it at its pinned commit, then relocate the `core.worktree`
     # that `git submodule update` writes into the shared config.
@@ -1457,6 +1513,9 @@ init_repair_probe() {
       unknown "could not look inside the module directory '$own_mdir' of '$path' — nothing was changed"
     own_mdir=$(own_module_dir "$path") || own_mdir=''
     if [ -n "$own_mdir" ] && [ -d "$own_mdir" ] && [ ! -f "$own_mdir/HEAD" ]; then
+      # The repository of a submodule named `a/b` is inside the directory of one named `a`.
+      [ -z "$(find "$own_mdir" -mindepth 2 -type d -name objects 2>&1)" ] ||
+        unknown "the incomplete module directory '$own_mdir' of '$path' holds another repository — nothing was changed; inspect it"
       rm -rf -- "$own_mdir"
       warn "$path — cleared the incomplete module directory an interrupted populate left in this worktree"
     fi
@@ -1476,10 +1535,14 @@ init_repair_probe() {
     # A git failure here is UNKNOWN with this script's own line, not git's raw status (128) ending the run
     # silently under errexit: nothing was checked out, so there is nothing to repair or conclude.
     # Git clears `GIT_NO_REPLACE_OBJECTS` on the way into the submodule but passes configuration on.
-    if ! GIT_NO_REPLACE_OBJECTS=1 \
-      GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }'core.useReplaceRefs=false'" \
+    # With `submodule.recurse` git would also write to nested submodules, which are still in the old folder.
+    local update_rc=0
+    GIT_NO_REPLACE_OBJECTS=1 \
+      GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }'core.useReplaceRefs=false' 'submodule.recurse=false'" \
       keep_lock git submodule update --init --checkout \
-      ${reference[@]+"${reference[@]}"} -- ":(literal)$path"; then
+      ${reference[@]+"${reference[@]}"} -- ":(literal)$path" || update_rc=$?
+    record_populated "$path" "$(expected_module_dir "$path")"
+    if [ "$update_rc" -ne 0 ]; then
       if [ "$relocated" -eq 1 ]; then
         unknown "git stopped partway through moving '$path' here (its message is above) — do not read or edit it; re-run 'submodule-init.sh $quoted' to finish; if files are in the way, it names them"
       fi

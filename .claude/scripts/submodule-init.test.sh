@@ -2086,7 +2086,13 @@ c97="$tmp/c97"
 mk_super "$c97"
 git -C "$c97/super" worktree add -q "$c97/super-wt" -b wt
 c97_gitdir="$(git -C "$c97/super-wt" rev-parse --path-format=absolute --git-dir)"
-mkdir -p "$c97_gitdir/modules/sub"
+# It can hold the repository of a submodule named `sub/<name>`, which must not go with it.
+git clone -q --bare "$c97/remote-sub" "$c97_gitdir/modules/sub/other"
+out="$(cd "$c97/super-wt" && "$helper" sub 2>&1)" && rc=0 || rc=$?
+report "incomplete module: one that holds another repository is kept (UNKNOWN, exit 2)" \
+  "$([[ $rc -eq 2 && "$out" == *"holds another repository"* && -f "$c97_gitdir/modules/sub/other/HEAD" ]] && echo yes || echo no)" "rc=$rc $out"
+mv "$c97_gitdir/modules/sub/other" "$c97/other"
+mkdir -p "$c97_gitdir/modules/sub/objects/pack"
 out="$(cd "$c97/super-wt" && "$helper" sub 2>&1)" && rc=0 || rc=$?
 report "incomplete module: a linked worktree clears its own module directory without a HEAD and populates" \
   "$([[ $rc -eq 0 && -f "$c97/super-wt/sub/file.txt" && -f "$c97_gitdir/modules/sub/HEAD" ]] && echo yes || echo no)" "rc=$rc $out"
@@ -2290,9 +2296,13 @@ c102_case "--advance: the origin read that returns nothing" 2 "$c102_unknown" 4 
 c103_mark="submodule-init/sub/state.unfinished"
 # What `git status` lists with the options given here, or a line that says it failed.
 changes_in() { git "$@" status --porcelain || echo "git status failed"; }
+# As a run that started where the submodule stands now, and then was stopped.
 mark_unfinished() {
+  local module=(-C "$1/.git/modules/sub" --git-dir=. --work-tree=.) commit
   mkdir -p "$1/.git/${c103_mark%/*}"
-  : >"$1/.git/$c103_mark"
+  commit="$(git "${module[@]}" rev-parse HEAD)"
+  echo "$(git "${module[@]}" symbolic-ref -q HEAD && echo " $commit" || echo "$commit")" | tr -d '\n' >"$1/.git/$c103_mark"
+  echo >>"$1/.git/$c103_mark"
 }
 mk_moved() {
   local to=${2:-moved/sub}
@@ -2602,6 +2612,7 @@ mkdir -p "$c103p/super/moved/my sub"
 echo "gitdir: $c103p_mdir" >"$c103p/super/moved/my sub/.git"
 rm -f "$c103p_mdir/index"
 echo partial >"$c103p/super/moved/my sub/file.txt"
+mark_unfinished "$c103p/super"
 out="$(cd "$c103p/super" && "$helper" "moved/my sub" 2>&1)" && rc=0 || rc=$?
 report "moved: finishing a partial checkout without an index refuses to overwrite a file and names it" \
   "$([[ $rc -eq 1 && "$out" == *file.txt*"nothing was overwritten"* && "$(cat "$c103p/super/moved/my sub/file.txt")" == partial ]] && echo yes || echo no)" "rc=$rc $out"
@@ -2769,6 +2780,7 @@ git -C "$c103t/super/moved/sub" checkout -q --detach
 echo mine >"$c103t/super/moved/sub/file.txt"
 git -C "$c103t/super/moved/sub" commit -q -a -m mine
 rm -f "$c103t/super/.git/modules/sub/index"
+mark_unfinished "$c103t/super"
 out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: commits on no branch are kept before a missing index is repaired" \
   "$([[ $rc -eq 1 && "$out" == *"1 commit(s) on no branch"* && "$out" != *"no index"* ]] && echo yes || echo no)" "rc=$rc $out"
@@ -3270,15 +3282,26 @@ out="$(cd "$c103t/fresh" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: a submodule with a long name is populated" \
   "$([[ $rc -eq 0 && -f "$c103t/fresh/moved/sub/file.txt" && -d "$c103t/fresh/.git/modules/$c103t_name" ]] && echo yes || echo no)" "rc=$rc $out"
 
-# Without an index or a record of an earlier run, the pinned commit is needed here too. In a git hook,
+# Without an index, only a run that was stopped is finished, and it needs the pinned commit here too. In a git hook,
 # GIT_INDEX_FILE must not be taken for the submodule's index.
 c103t="$tmp/c103t34"
 mk_moved "$c103t"
 (cd "$c103t/super" && "$helper" moved/sub >/dev/null 2>&1)
 pin_newer "$c103t"
 c103t_pin="$(git -C "$c103t/super" rev-parse :moved/sub)"
+git -C "$c103t/super/moved/sub" checkout -q -b feat
+c103t_old="$(git -C "$c103t/super/moved/sub" rev-parse HEAD)"
 rm "$c103t/super/.git/modules/sub/index" "$c103t/super/moved/sub/file.txt"
 echo mine >"$c103t/super/moved/sub/mine.txt"
+out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+c103t_fix="$(advised "$out" "rebuild the index with" ", which changes")"
+report "a checkout without an index that no run left is refused (exit 1) and stays on its branch" \
+  "$([[ $rc -eq 1 && -n "$c103t_fix" && ! -e "$c103t/super/.git/$c103_mark" && "$(git -C "$c103t/super/moved/sub" branch --show-current)" == feat ]] && echo yes || echo no)" "rc=$rc $out"
+c103t_fixed="$(cd "$c103t/super" && bash -c "${c103t_fix:-false}" 2>&1)" && fix_rc=0 || fix_rc=$?
+report "the advised reset rebuilds that index at the same commit" \
+  "$([[ $fix_rc -eq 0 && "$(git -C "$c103t/super/moved/sub" ls-files --deleted)" == file.txt && "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$c103t_old" ]] && echo yes || echo no)" "rc=$fix_rc $c103t_fix: $c103t_fixed"
+rm "$c103t/super/.git/modules/sub/index"
+mark_unfinished "$c103t/super"
 out="$(cd "$c103t/super" && GIT_INDEX_FILE="$(abspath "$c103t/super")/.git/index" "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: a checkout without an index is finished at a pin that was not here yet" \
   "$([[ $rc -eq 0 && -f "$c103t/super/moved/sub/file.txt" && -f "$c103t/super/moved/sub/mine.txt" && ! -e "$c103t/super/.git/$c103_mark" &&
@@ -3286,10 +3309,11 @@ report "moved: a checkout without an index is finished at a pin that was not her
 rm "$c103t/super/moved/sub/file.txt"
 out="$(cd "$c103t/super" && GIT_INDEX_FILE="$(abspath "$c103t/super")/.git/index" "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: a refusal says to leave out an inherited GIT_INDEX_FILE" \
-  "$([[ $rc -eq 1 && "$out" == *"are missing"* && "$out" == *"env -u GIT_INDEX_FILE"* ]] && echo yes || echo no)" "rc=$rc $out"
+  "$([[ $rc -eq 1 && "$out" == *"are missing"* && "$out" == *"env -u GIT_INDEX_FILE'"* ]] && echo yes || echo no)" "rc=$rc $out"
 
 # While a merge conflict leaves no pinned commit, nothing can be checked out.
 rm "$c103t/super/.git/modules/sub/index"
+mark_unfinished "$c103t/super"
 printf '160000 %s 1\tmoved/sub\n160000 %s 2\tmoved/sub\n' "$c103t_pin" "$c103t_pin" >"$c103t/stages"
 git -C "$c103t/super" update-index --force-remove moved/sub
 git -C "$c103t/super" update-index --index-info <"$c103t/stages"
@@ -3339,6 +3363,61 @@ out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
 report "moved: finishing a run does not touch a nested submodule, which stays listed (exit 1)" \
   "$([[ $rc -eq 1 && "$out" == *"a nested submodule is listed"* && "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$c103t_pin" &&
   "$(git -C "$c103t/super/moved/sub/nested" rev-parse HEAD)" == "$c103t_nested" ]] && echo yes || echo no)" "rc=$rc $out"
+
+# A move with the same setting does not touch the nested submodule in the old folder, whose edits `ignore` can hide.
+c103t="$tmp/c103t37"
+mk_moved "$c103t"
+git init -q "$c103t/nested"
+echo one >"$c103t/nested/n.txt"
+git -C "$c103t/nested" add n.txt
+git -C "$c103t/nested" commit -q -m one
+(cd "$c103t/remote-sub" && git submodule add -q "$c103t/nested" nested && git config -f .gitmodules submodule.nested.ignore all && git commit -q -a -m "add nested")
+git -C "$c103t/super/sub" pull -q
+(cd "$c103t/super/sub" && "$helper" nested >/dev/null 2>&1)
+git -C "$c103t/super" update-index --cacheinfo "160000,$(git -C "$c103t/remote-sub" rev-parse HEAD),moved/sub"
+git -C "$c103t/super/sub" config submodule.recurse true
+echo edited >"$c103t/super/sub/nested/n.txt"
+out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: submodule.recurse does not reach a nested submodule in the old folder" \
+  "$([[ $rc -eq 0 && "$(cat "$c103t/super/sub/nested/n.txt")" == edited && -f "$c103t/super/moved/sub/file.txt" ]] && echo yes || echo no)" "rc=$rc $(cat "$c103t/super/sub/nested/n.txt" 2>&1) $out"
+
+# A run that failed, after which someone finished the checkout with git and worked in it: it is theirs. The same
+# for a first clone that was stopped.
+for c103t_start in moved new; do
+  c103t="$tmp/c103t38-$c103t_start"
+  mk_moved "$c103t"
+  mv "$c103t/remote-sub" "$c103t/away"
+  pin_away="$(git -C "$c103t/away" commit-tree -p HEAD -m newer 'HEAD^{tree}')"
+  git -C "$c103t/away" update-ref refs/heads/newer "$pin_away"
+  git -C "$c103t/super" update-index --cacheinfo "160000,$pin_away,moved/sub"
+  mkdir -p "$c103t/shim"
+  printf '#!/usr/bin/env bash\n[ "${1:-} ${2:-}" != "submodule update" ] || exit 1\nexec "%s" "$@"\n' "$c103_git" >"$c103t/shim/git"
+  chmod +x "$c103t/shim/git"
+  mv "$c103t/away" "$c103t/remote-sub"
+  out="$(cd "$c103t/super" && PATH="$c103t/shim:$PATH" "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+  report "moved: a run in which git fails leaves its record ($c103t_start)" \
+    "$([[ $rc -eq 2 && -s "$c103t/super/.git/$c103_mark" ]] && echo yes || echo no)" "rc=$rc $out"
+  [ "$c103t_start" = moved ] || echo new >"$c103t/super/.git/$c103_mark"
+  git -C "$c103t/super" submodule update -q --init moved/sub
+  git -C "$c103t/super/moved/sub" checkout -q -b feat
+  echo work >"$c103t/super/moved/sub/file.txt"
+  git -C "$c103t/super/moved/sub" commit -q -a -m work
+  echo staged >"$c103t/super/moved/sub/file.txt"
+  git -C "$c103t/super/moved/sub" add file.txt
+  c103t_mine="$(git -C "$c103t/super/moved/sub" rev-parse HEAD)"
+  out="$(cd "$c103t/super" && "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+  report "moved: a checkout someone finished and worked in stays on its branch ($c103t_start)" \
+    "$([[ $rc -eq 0 && "$(git -C "$c103t/super/moved/sub" branch --show-current)" == feat && "$(git -C "$c103t/super/moved/sub" rev-parse HEAD)" == "$c103t_mine" &&
+    "$(git -C "$c103t/super/moved/sub" diff --cached --name-only)" == file.txt && ! -e "$c103t/super/.git/$c103_mark" ]] && echo yes || echo no)" "rc=$rc $out"
+done
+
+# In a git hook, GIT_DIR names the superproject too, and must not hide changes in the old folder.
+c103t="$tmp/c103t39"
+mk_moved "$c103t"
+echo edited >"$c103t/super/sub/file.txt"
+out="$(cd "$c103t/super" && GIT_DIR="$(abspath "$c103t/super")/.git" "$helper" moved/sub 2>&1)" && rc=0 || rc=$?
+report "moved: an inherited GIT_DIR does not hide changes in the old folder (exit 1)" \
+  "$([[ $rc -eq 1 && ! -e "$c103t/super/moved/sub/.git" && ! -e "$c103t/super/.git/$c103_mark" && "$out" == *"env -u GIT_DIR'"* ]] && echo yes || echo no)" "rc=$rc $out"
 
 # In a git hook, GIT_INDEX_FILE names the superproject's index. It says nothing about the submodule's.
 c103t="$tmp/c103t30"
