@@ -2301,7 +2301,7 @@ mark_unfinished() {
   local module=(-C "$1/.git/modules/sub" --git-dir=. --work-tree=.) ref commit log
   mkdir -p "$1/.git/${c103_mark%/*}"
   commit="$(git "${module[@]}" rev-parse HEAD)"
-  log="$(tail -n 1 "$1/.git/modules/sub/logs/HEAD" | cksum | tr ' ' -)"
+  log="$(git "${module[@]}" reflog -1 --date=unix --format='%H %gd %gs' HEAD -- | cksum | tr ' ' -)"
   ref="$(git "${module[@]}" symbolic-ref -q HEAD)" || ref=''
   if [ -n "$ref" ]; then
     echo "branch $ref $commit $log"
@@ -3387,13 +3387,15 @@ report "moved: submodule.recurse does not reach a nested submodule in the old fo
   "$([[ $rc -eq 0 && "$(cat "$c103t/super/sub/nested/n.txt")" == edited && -f "$c103t/super/moved/sub/file.txt" && ! -e "$c103t/super/moved/sub/nested/n.txt" ]] && echo yes || echo no)" "rc=$rc $(cat "$c103t/super/sub/nested/n.txt" 2>&1) $out"
 
 # A run that failed, after which someone finished the checkout with git and worked in it: it is theirs, also back on
-# the branch and commit where the run started, and at the pinned commit. The same for a first clone that was stopped.
-for c103t_start in moved clone; do
+# the branch and commit where the run started, and at the pinned commit. The same for a first clone that was stopped,
+# also where git keeps no log of HEAD.
+for c103t_start in moved clone nolog; do
   for c103t_at in feat main pin; do
+    [ "$c103t_start$c103t_at" != nologmain ] || continue
     c103t="$tmp/c103t38-$c103t_start-$c103t_at"
     mk_moved "$c103t"
     c103t_super="$c103t/super"
-    if [ "$c103t_start" = clone ]; then
+    if [ "$c103t_start" != moved ]; then
       c103t_super="$c103t/fresh"
       git clone -q "$c103t/super" "$c103t_super"
     fi
@@ -3403,11 +3405,13 @@ for c103t_start in moved clone; do
     git -C "$c103t/remote-sub" checkout -q -
     git -C "$c103t_super" update-index --cacheinfo "160000,$c103t_pin,moved/sub"
     mkdir -p "$c103t/shim"
+    c103t_nolog=''
+    [ "$c103t_start" != nolog ] || c103t_nolog='-c core.logAllRefUpdates=false'
     # The clone is made, but the checkout does not happen.
     cat >"$c103t/shim/git" <<SHIM
 #!/usr/bin/env bash
 if [ "\${1:-} \${2:-}" = "submodule update" ]; then
-  [ $c103t_start = moved ] || { mkdir -p "$c103t_super/.git/modules" && "$c103_git" clone -q --no-checkout --separate-git-dir "$c103t_super/.git/modules/sub" "$c103t/remote-sub" "$c103t/scrap"; }
+  [ $c103t_start = moved ] || { mkdir -p "$c103t_super/.git/modules" && "$c103_git" clone -q $c103t_nolog --no-checkout --separate-git-dir "$c103t_super/.git/modules/sub" "$c103t/remote-sub" "$c103t/scrap"; }
   exit 1
 fi
 exec "$c103_git" "\$@"

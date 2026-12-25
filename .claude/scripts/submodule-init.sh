@@ -1109,12 +1109,13 @@ lock_submodule() {
 }
 
 # Where git directory $1 stands: `detached <commit> <log>` or `branch <ref> <commit> <log>`, or nothing when there
-# is no repository yet. <log> stands for the last line of HEAD's log, to which git adds one whenever something
-# checks out or commits, also when that ends at the same place. Fails when the commit cannot be read.
+# is no repository yet. <log> stands for the newest entry of HEAD's log, to which git adds one whenever something
+# checks out or commits, also when that ends at the same place. It is read through git, which can keep it in a file or not. Fails when the commit cannot be read.
 head_state() {
   local ref commit log
   [ -f "$1/HEAD" ] || return 0
-  log=$({ tail -n 1 -- "$1/logs/HEAD" 2>/dev/null || true; } | cksum) || return 1
+  log=$(module_git "$1" reflog -1 --date=unix --format='%H %gd %gs' HEAD -- 2>/dev/null) || log=''
+  log=$(cksum <<<"$log") || return 1
   commit=$(module_git "$1" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null) || commit=''
   if ref=$(module_git "$1" symbolic-ref --quiet HEAD 2>/dev/null); then
     printf 'branch %s %s %s\n' "$ref" "${commit:-unborn}" "${log/ /-}"
@@ -1151,14 +1152,19 @@ record_populated() {
 
 # Whether git directory $1 still stands where an unfinished run started or left it. Otherwise someone has used git
 # in that checkout since, and it is theirs. Git moves HEAD last, so a run that was killed after that had
-# completed the checkout. In a new clone HEAD's log has at most the line of the clone itself.
+# completed the checkout. In a new clone HEAD's log has only the entry of the clone itself. Where
+# git keeps no log, `new` counts until the run records where git left the clone.
 left_by_run() {
-  local state line
+  local state line entries
   state=$(head_state "$1") || unknown "could not read the commit in '$1' — nothing was changed"
+  entries=$(module_git "$1" reflog --format=x HEAD -- 2>/dev/null | wc -l) || entries=0
   while IFS= read -r line; do
     case "$line" in
     "$state" | "at $state") return 0 ;;
-    new) [ "$(cat -- "$1/logs/HEAD" 2>/dev/null | wc -l)" -gt 1 ] || return 0 ;;
+    new)
+      [ "$entries" -ne 1 ] || return 0
+      [ "$entries" -ne 0 ] || grep -q '^at ' "$state_file.unfinished" || return 0
+      ;;
     esac
   done <"$state_file.unfinished"
   return 1
@@ -1454,8 +1460,11 @@ init_repair_probe() {
       if left_by_run "${index_file%/index}"; then
         unfinished=1
       else
+        # Git still moves HEAD, or was killed while it did.
+        [ ! -e "${index_file%/index}/HEAD.lock" ] ||
+          unknown "'${index_file%/index}/HEAD.lock' exists, so git is still working on '$path' or was stopped in it — do not read or edit it; if no git runs there, remove that file and re-run with --advance"
         taken=1
-        warn "$path — an earlier run did not finish it, but it has been checked out since, so it stays at its commit"
+        warn "$path — an earlier run did not finish it, but it has been completed or checked out since, so it stays at its commit; use --advance if it should be at its pinned commit"
       fi
     fi
     [ "$unfinished" -eq 1 ] || [ -e "$index_file" ] ||
