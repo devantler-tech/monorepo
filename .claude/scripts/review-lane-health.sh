@@ -35,25 +35,22 @@
 # Local review round still requires direct current-PR reads for all verdicts and findings; verified
 # applicable unavailability across all three lanes permits immediate fallback without quota waits.
 #
-# ONE SWEEP IS SHARED. A sweep reads four lists per pull request, at least 240 REST calls for the
-# default 60, from the 5,000 an hour every lane and interactive session shares; both lanes ran it
-# dozens of times a day and the budget ran out for hours (monorepo#3973). The verdict is org-wide and
-# coarse in time, so a completed sweep is kept in a private per-user cache and reused for
-# --cache-seconds (default 900). Only a COMPLETE sweep is stored. A cache that is missing, too old,
-# from the future, not this user's own regular file, for other arguments, or malformed in any
-# line is ignored and a new sweep runs, so a failed read still reports UNKNOWN and a stored sweep is
-# never reported past its lifetime. A reused sweep is announced on stderr; --refresh forces a new one.
+# ONE SWEEP IS SHARED. Every lane and interactive session draws on one hourly GitHub budget, and all of
+# them run this dozens of times a day (monorepo#3973). The verdict is org-wide and coarse in time, so a
+# completed sweep is kept in a private per-user cache and reused for --cache-seconds (default 900).
+# Only a COMPLETE sweep is stored. A cache that is missing, too old, from the future, not this user's
+# own regular file, for other arguments, or malformed in any line is ignored and a new sweep runs, so
+# a failed read still reports UNKNOWN and a stored sweep is never reported past its lifetime.
+# A reused sweep is announced on stderr; --refresh forces a new one.
 #
-# A NEW SWEEP ASKS ONLY WHAT CHANGED. Most of what a sweep reads is unchanged since the last one, and
-# GitHub does not charge a conditional read it answers with 304 Not Modified. So each read is kept
-# with its ETag under <cache-dir>/http-v1 and the next read of that URL sends the ETag back. The kept
-# body is used only on gh's exact 304 signal for that tag; any other answer is a full read or UNKNOWN.
-# An entry carries its URL and a checksum, so a missing, corrupt or foreign one costs one full read.
-# The verdicts are the same as with every read in full; stderr counts the reads answered 304.
+# A NEW SWEEP ASKS IN BATCHES. One GraphQL query reads ten pull requests with everything needed from
+# each, so a sweep is about 6 queries (6 points) and one search. It used to be four REST reads per pull
+# request, of which a busy day charged a median of 79 per sweep (monorepo#4055). stderr states what a
+# sweep spent.
 #
 # Usage:
 #   review-lane-health.sh [--org ORG] [--since YYYY-MM-DD] [--limit N] [--stale-hours N] [--now EPOCH]
-#                         [--cache-seconds N] [--cache-dir DIR] [--refresh] [--jobs 1..4]
+#                         [--cache-seconds N] [--cache-dir DIR] [--refresh]
 #   review-lane-health.sh --events FILE [--stale-hours N] [--now EPOCH]   # classify recorded events
 #
 # Events are tab-separated: lane (cr|codex|bugbot), ISO-8601 UTC time, ok|fail|declined, cause (- when
@@ -66,7 +63,7 @@
 set -euo pipefail
 
 org="devantler-tech" since="" limit=60 stale_hours=72 now="" events_file=""
-cache_seconds=900 cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/review-lane-health" refresh=0 jobs=4
+cache_seconds=900 cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/review-lane-health" refresh=0
 usage() {
   sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' >&2
   exit 2
@@ -109,15 +106,10 @@ while [ $# -gt 0 ]; do
     refresh=1
     shift
     ;;
-  --jobs)
-    jobs="${2:-}"
-    shift 2 || usage
-    ;;
   *) usage ;;
   esac
 done
 [[ "$limit" =~ ^[0-9]+$ && "$stale_hours" =~ ^[0-9]+$ && "$cache_seconds" =~ ^[0-9]+$ ]] || usage
-[[ "$jobs" =~ ^[1-4]$ ]] || usage
 [ -n "$cache_dir" ] || usage
 [ -z "$now" ] && now="$(date -u +%s)"
 [[ "$now" =~ ^[0-9]+$ ]] || usage
@@ -131,260 +123,101 @@ tmp="$(mktemp -d)"
 # cleanup then becomes the script's status. Completion is recorded explicitly, so reaching the end is
 # the only way a zero status leaves this script; an abort reports UNKNOWN (monorepo#3414).
 review_lane_health_finished=0
-review_cleanup_scope=$BASH_SUBSHELL
-sweep_pids=''
 # shellcheck disable=SC2329 # Invoked indirectly by the EXIT trap.
 review_lane_health_cleanup() {
-  local rc=$? pid
-  # Errexit can unwind a worker's locals before EXIT on Bash 3.2. Its inherited
-  # parent bindings must never authorize cleanup in a different subshell.
-  if [ "$BASH_SUBSHELL" -eq "$review_cleanup_scope" ]; then
-    for pid in $sweep_pids; do wait "$pid" || true; done
-    rm -rf "$tmp"
-  fi
+  local rc=$?
+  rm -rf "$tmp"
   if [ "$review_lane_health_finished" != 1 ] && [ "$rc" -ne 2 ]; then
     echo "review-lane-health: aborted before finishing; reporting UNKNOWN rather than a clean pass" >&2
     rc=2
   fi
   exit "$rc"
 }
-install_cleanup() {
-  trap review_lane_health_cleanup EXIT
-  trap 'exit 2' HUP INT TERM
-}
-install_cleanup
+trap review_lane_health_cleanup EXIT
+trap 'exit 2' HUP INT TERM
 
 unknown() {
   echo "review-lane-health: UNKNOWN — $*" >&2
   exit 2
 }
 
-# Conditional reads (monorepo#3973). An entry is one file named by a checksum of its URL: a version
-# line, `url`, `etag`, `next` (whether its response linked a next page), `sum` (cksum of the body),
-# then the body. Only ETag is used: Last-Modified has one-second resolution, so a second change within
-# the same second would replay a stale body, and the list reads do not send it.
-http_dir="$cache_dir/http-v1" http_magic="# review-lane-health http-v1" http_usable=0
-http_reads=0 http_replays=0 http_unstored=0 http_unconfirmed=0
-etag_re='^(W/)?"[[:alnum:]._:+/=-]+"$'
-checksum() { cksum | awk '{ print $1 "-" $2 }'; }
-# opaque <entity tag> — If-None-Match compares tags weakly, and GitHub sends W/"x" with a 200 but "x"
-# with the 304 that matches it.
-opaque() { printf '%s' "${1#W/}"; }
-# http_header <name> — the first value of that header in the last response.
-http_header() {
-  awk -v n="$1" 'BEGIN { n = tolower(n) ":" }
-    tolower(substr($0, 1, length(n))) == n {
-      v = substr($0, length(n) + 1); sub(/^[ \t]+/, "", v); sub(/[ \t]+$/, "", v); print v; exit }' \
-    "$tmp/http-head"
+queries=0 points=0
+
+# read_batch <rows> — read one batch of pull requests in one query. Appends every comment, review and
+# Cursor Bugbot run it holds to $tmp/items, and a row with the next cursors to $tmp/next for each pull
+# request with more to read. An answer that leaves out any part of what was asked is UNKNOWN.
+read_batch() {
+  local names cost
+  names="$(jq -r '"\(.repo)#\(.number)"' "$1" | tr '\n' ' ')" || unknown "cannot name the pull requests"
+  jq -rs --arg org "$org" 'def after: if . == null then "" else ", after: \(@json)" end;
+    "query { rateLimit { cost }",
+    (to_entries[] | .key as $i | .value |
+      "p\($i): repository(owner: \($org | @json), name: \(.repo | @json)) { pullRequest(number: \(.number)) { number",
+      "comments(first: 100\(.comments | after)) { pageInfo { hasNextPage endCursor }",
+      "  nodes { author { __typename login } updatedAt body } }",
+      "reviews(first: 100\(.reviews | after)) { pageInfo { hasNextPage endCursor }",
+      "  nodes { author { __typename login } submittedAt body } }",
+      "commits(last: 1) { nodes { commit { checkSuites(first: 10, filterBy: {checkName: \"Cursor Bugbot\"}) {",
+      "  pageInfo { hasNextPage } nodes { app { slug }",
+      "    checkRuns(first: 10, filterBy: {checkName: \"Cursor Bugbot\", checkType: LATEST}) {",
+      "      pageInfo { hasNextPage } nodes { completedAt conclusion title } } } } } } } } }"),
+    "}"' "$1" >"$tmp/query" || unknown "cannot build the query for ${names% }"
+  # gh exits non-zero when the answer carries any error, also beside partial data.
+  gh api graphql -F query=@"$tmp/query" </dev/null >"$tmp/reply" || unknown "cannot read ${names% }"
+  # GraphQL names an app account without the "[bot]" that REST and the classification below use.
+  # `input` fails on an empty answer; a plain filter would accept it as a pass.
+  jq -cn --slurpfile rows "$1" 'def login: if .__typename == "Bot" then .login + "[bot]" else .login end;
+    def list: if (.nodes | type) == "array" and (.pageInfo.hasNextPage | type) == "boolean"
+      then . else error("incomplete list") end;
+    def whole: list | if .pageInfo.hasNextPage then error("cut-off list") else .nodes[] end;
+    def more: list.pageInfo | if .hasNextPage and .endCursor == null then error("no cursor") else .hasNextPage end;
+    input.data as $d | range($rows | length) as $i | $rows[$i] as $row | $d["p\($i)"].pullRequest as $p
+    | if $p.number != $row.number then error("missing pull request") else "\($row.repo)#\($row.number)" as $pr |
+        ($p.comments | list.nodes[] | {pr: $pr, kind: "comment", login: (.author | login), at: .updatedAt, body}),
+        ($p.reviews | list.nodes[] | {pr: $pr, kind: "review", login: (.author | login), at: .submittedAt, body}),
+        # Later pages carry the same runs again.
+        (select($row.comments == null and $row.reviews == null)
+          | $p.commits.nodes[].commit.checkSuites | whole | .app.slug as $app | .checkRuns | whole
+          | {pr: $pr, kind: "check", app: $app, at: .completedAt, conclusion, title}),
+        # A finished list answers with no cursor: keep its last one, so it is not read again.
+        (if ($p.comments | more) or ($p.reviews | more) then {kind: "next", row: ($row
+          + {comments: ($p.comments.pageInfo.endCursor // $row.comments),
+             reviews: ($p.reviews.pageInfo.endCursor // $row.reviews)})} else empty end)
+      end' "$tmp/reply" >"$tmp/batch-items" || unknown "incomplete answer for ${names% }"
+  jq -c 'select(.kind == "next") | .row' "$tmp/batch-items" >>"$tmp/next" || unknown "cannot read the next pages"
+  jq -c 'select(.kind != "next")' "$tmp/batch-items" >>"$tmp/items" || unknown "cannot keep the answer"
+  cost="$(jq -r '.data.rateLimit.cost // 0' "$tmp/reply")" || unknown "cannot read the query cost"
+  queries=$((queries + 1)) points=$((points + cost))
 }
 
-# http_entry <file> <path> — copy the stored read of <path> to $tmp/http-stored and set http_tag and
-# http_stored_next; false for anything but an intact, private entry for exactly that path.
-http_entry() {
-  local f="$1" path="$2" magic url tag next sum
-  http_tag="" http_stored_next=0
-  rm -f "$tmp/http-stored" # never leave the previous read's body where this one's is looked for
-  [ -f "$f" ] && [ ! -L "$f" ] && [ -O "$f" ] && [ -r "$f" ] || return 1
-  cp "$f" "$tmp/http-entry" 2>/dev/null || return 1
-  { IFS= read -r magic && IFS= read -r url && IFS= read -r tag && IFS= read -r next && IFS= read -r sum; } \
-    <"$tmp/http-entry" || return 1
-  [ "$magic" = "$http_magic" ] && [ "$url" = "url $path" ] || return 1
-  [[ "$tag" == "etag "* && "$next" == "next "* && "$sum" == "sum "* ]] || return 1
-  tag="${tag#etag }" next="${next#next }" sum="${sum#sum }"
-  [[ "$tag" =~ $etag_re && "$next" =~ ^[01]$ ]] || return 1
-  tail -n +6 "$tmp/http-entry" >"$tmp/http-stored" 2>/dev/null || return 1
-  [ "$(checksum <"$tmp/http-stored")" = "$sum" ] || return 1
-  jq -e 'type == "array" or type == "object"' "$tmp/http-stored" >/dev/null 2>&1 || return 1
-  http_tag="$tag" http_stored_next="$next"
-}
-
-# http_request <path> [entity tag] — one GET, conditional when a tag is given. Leaves the status code
-# in http_status, the headers in $tmp/http-head, the body in $tmp/http-body, gh's stderr in
-# $tmp/http-err, and returns gh's exit status.
-http_request() {
-  local rc=0
-  http_reads=$((http_reads + 1)) http_status=""
-  if [ -n "${2:-}" ]; then
-    GH_NO_UPDATE_NOTIFIER=1 gh api --include -H "If-None-Match: $2" "$1" </dev/null \
-      >"$tmp/http-raw" 2>"$tmp/http-err" || rc=$?
-  else
-    GH_NO_UPDATE_NOTIFIER=1 gh api --include "$1" </dev/null >"$tmp/http-raw" 2>"$tmp/http-err" || rc=$?
-  fi
-  : >"$tmp/http-head"
-  : >"$tmp/http-body"
-  # gh prints the status line, the headers ending in CRLF, an empty line, then the body.
-  awk -v h="$tmp/http-head" -v b="$tmp/http-body" 'NR == 1 { next }
-    body { print > b; next } { sub(/\r$/, "") } $0 == "" { body = 1; next } { print > h }' \
-    "$tmp/http-raw" || return 99
-  http_status="$(awk 'NR == 1 && $1 ~ /^HTTP\/[0-9.]+$/ && $2 ~ /^[0-9][0-9][0-9]$/ { print $2 }' \
-    "$tmp/http-raw")" || return 99
-  return "$rc"
-}
-
-# http_take <path> <body file> <entry> — accept a 200 just read: hand its body on and store it.
-http_take() {
-  local tag
-  cp "$tmp/http-body" "$2" || return 1
-  grep -qiE '^link:.*rel="next"' "$tmp/http-head" && http_next=1
-  tag="$(http_header etag)"
-  [ -n "$3" ] && [[ "$tag" =~ $etag_re ]] || return 0
-  # Storing is best-effort, as for the sweep: a read that cannot be kept is simply read in full later.
-  (
-    umask 077
-    part="$(mktemp "$http_dir/.part.XXXXXX")" || exit 1
-    # rm first: mv onto a symlink to a directory would move the body into the link's target.
-    { printf '%s\nurl %s\netag %s\nnext %s\nsum %s\n' "$http_magic" "$1" "$tag" "$http_next" \
-      "$(checksum <"$2")" && cat "$2"; } >"$part" && rm -f "$3" && mv -f "$part" "$3" ||
-      {
-        rm -f "$part"
-        exit 1
-      }
-  ) 2>/dev/null || http_unstored=$((http_unstored + 1))
-}
-
-# http_get <path> <body file> — read <path>, revalidating its stored read when one is usable. Sets
-# http_next=1 when the response linked a next page. False on any read that is neither a 200 nor gh's
-# exact 304 signal for the tag that was sent, so a failed read never falls back to a stored body.
-http_get() {
-  local path="$1" out="$2" entry="" tag="" rc=0
-  http_next=0
-  if [ "$http_usable" = 1 ]; then
-    entry="$http_dir/$(printf '%s' "$path" | checksum)"
-    http_entry "$entry" "$path" && tag="$http_tag"
-  fi
-  http_request "$path" "$tag" || rc=$?
-  if [ "$rc" -eq 0 ] && [ "$http_status" = 200 ]; then
-    http_take "$path" "$out" "$entry"
-    return
-  fi
-  [ "$http_status" = 304 ] || return 1
-  if [ -n "$tag" ] && [ "$rc" -eq 1 ] && [ "$(cat "$tmp/http-err")" = "gh: HTTP 304" ] &&
-    [ "$(opaque "$(http_header etag)")" = "$(opaque "$tag")" ]; then
-    cp "$tmp/http-stored" "$out" || return 1
-    http_next="$http_stored_next" http_replays=$((http_replays + 1))
-    touch "$entry" 2>/dev/null || true # pruning goes by last use
-    return 0
-  fi
-  # Any other 304 — another tag, no tag sent, or not gh's exact signal (GH_DEBUG output, a new gh
-  # notice) — confirms nothing about the stored body: read it in full, so it never becomes either a
-  # replay or an UNKNOWN that every later sweep repeats.
-  http_unconfirmed=$((http_unconfirmed + 1)) rc=0
-  http_request "$path" || rc=$?
-  [ "$rc" -eq 0 ] && [ "$http_status" = 200 ] || return 1
-  http_take "$path" "$out" "$entry"
-}
-
-# http_list <path> <jq filter> <out> — every page of a list, 100 items a page, through http_get, each
-# item through <filter>. Pages are walked by number and a full page always reads the next one: a 304
-# for a full page replays its old links, so it cannot say whether a next page has appeared since.
-# This relies on GitHub serving the 100 asked for, its documented maximum for both list reads.
-http_list() {
-  local path="$1" filter="$2" out="$3" page=1 n
-  : >"$out"
-  while :; do
-    http_get "$path?per_page=100&page=$page" "$tmp/http-page" || return 1
-    n="$(jq 'if type == "array" then length else error("not a list") end' "$tmp/http-page" 2>/dev/null)" ||
-      return 1
-    [[ "$n" =~ ^[0-9]+$ ]] || return 1
-    jq -c "$filter" "$tmp/http-page" >>"$out" || return 1
-    [ "$n" -gt 0 ] && { [ "$n" -ge 100 ] || [ "$http_next" = 1 ]; } || return 0
-    page=$((page + 1))
-    [ "$page" -le 100 ] || return 1 # 10,000 items: something is wrong, and a cut-off list is no pass
-  done
-}
-
-# collect_pr <repo> <number> — append this pull request's lane events to $tmp/events.
-collect_pr() {
-  local repo="$1" n="$2" head
-  http_get "repos/$org/$repo/pulls/$n" "$tmp/pull" || unknown "cannot read $repo#$n"
-  head="$(jq -r '.head.sha' "$tmp/pull")" || unknown "cannot read $repo#$n"
-  http_list "repos/$org/$repo/issues/$n/comments" \
-    '.[] | {kind: "comment", login: .user.login, at: .updated_at, body: .body}' \
-    "$tmp/comments" || unknown "cannot read $repo#$n comments"
-  http_list "repos/$org/$repo/pulls/$n/reviews" \
-    '.[] | {kind: "review", login: .user.login, at: .submitted_at, state: .state, body: .body}' \
-    "$tmp/reviews" || unknown "cannot read $repo#$n reviews"
-  http_get "repos/$org/$repo/commits/$head/check-runs?check_name=Cursor%20Bugbot&per_page=100" \
-    "$tmp/check-runs" || unknown "cannot read $repo#$n check-runs"
-  jq -c '.check_runs[] | {app: .app.slug, at: .completed_at, conclusion: .conclusion, title: .output.title}' \
-    "$tmp/check-runs" >"$tmp/checks" || unknown "cannot read $repo#$n check-runs"
-  jq -r --arg pr "$repo#$n" -f "$tmp/classify-comments.jq" "$tmp/comments" "$tmp/reviews" >>"$tmp/events"
-  # Only the Cursor app's run, and only the three documented conclusion/title pairs, count.
-  jq -r 'select(.at != null and .app == "cursor") |
-    if (.conclusion == "success" or .conclusion == "neutral") and .title == "Bugbot Review" then
-      "bugbot\t\(.at)\tok\t-"
-    elif .conclusion == "neutral" and .title == "Error" then "bugbot\t\(.at)\tfail\terror"
-    else empty end' "$tmp/checks" >>"$tmp/events"
-}
-
-# Independent PR reads overlap, but each collector owns its complete scratch directory.
-# Join the whole bounded batch, then merge results in search order. A failed worker never
-# contributes a verdict or a completed sweep; successful per-URL HTTP entries stay valid.
-# --jobs 1 retains the original serial control (monorepo#4491).
+# collect_prs — read every pull request in $tmp/prs to the end of its lists, then append the lane
+# events to $tmp/events. One batch holds ten: GitHub answers that well inside its query time limit.
 collect_prs() {
-  local parent_tmp=$tmp pr count=0 ids='' id pid failed=0 a b c d extra
-  while IFS= read -r pr; do
-    [ -n "$pr" ] || continue
-    if [ "$jobs" = 1 ]; then
-      collect_pr "${pr%% *}" "${pr##* }"
-      continue
-    fi
-    count=$((count + 1))
-    mkdir "$parent_tmp/worker-$count" "$parent_tmp/result-$count" || unknown 'cannot allocate collector scratch'
-    collect_worker "$parent_tmp" "$count" "${pr%% *}" "${pr##* }" \
-      2>"$parent_tmp/result-$count/err" &
-    sweep_pids="$sweep_pids $!"
-    ids="$ids $count"
-    if [ $((count % jobs)) -ne 0 ]; then continue; fi
-    finish_collectors
-  done <"$parent_tmp/prs"
-  [ -z "$sweep_pids" ] || finish_collectors
-}
-
-# Called only as a background job: local scratch/counters stay private, and explicit
-# exit keeps them bound through cleanup. It exports only complete result files.
-collect_worker() {
-  local tmp="$1/worker-$2" result_dir="$1/result-$2" sweep_pids=''
-  local http_reads=0 http_replays=0 http_unstored=0 http_unconfirmed=0
-  local review_lane_health_finished=0
-  local review_cleanup_scope=$BASH_SUBSHELL
-  install_cleanup
-  # A trapped signal waits for the foreground gh child before exiting, so an
-  # interrupted collector cannot leave that child writing into removed scratch.
-  cp "$1/classify-comments.jq" "$tmp/classify-comments.jq"
-  : >"$tmp/events"
-  collect_pr "$3" "$4"
-  cp "$tmp/events" "$result_dir/events"
-  printf '%s %s %s %s\n' "$http_reads" "$http_replays" "$http_unstored" "$http_unconfirmed" \
-    >"$result_dir/stats"
-  review_lane_health_finished=1
-  # Exit while the worker's local scratch still binds the inherited EXIT handler.
-  exit 0
-}
-
-# Uses collect_prs' dynamically scoped batch locals; no caller may remove worker scratch
-# until every wait has completed, even when the first worker failed.
-finish_collectors() {
-  for pid in $sweep_pids; do wait "$pid" || failed=1; done
-  sweep_pids=''
-  if [ "$failed" != 0 ]; then
-    for id in $ids; do cat "$parent_tmp/result-$id/err" >&2; done
-    unknown 'pull-request collector failed'
-  fi
-  for id in $ids; do
-    read -r a b c d extra <"$parent_tmp/result-$id/stats" || unknown 'collector counters missing'
-    [[ "$a $b $c $d" =~ ^[0-9]+\ [0-9]+\ [0-9]+\ [0-9]+$ && -z "$extra" ]] || unknown 'invalid collector counters'
-    cat "$parent_tmp/result-$id/events" >>"$parent_tmp/events" || unknown 'collector events unreadable'
-    http_reads=$((http_reads + a)) http_replays=$((http_replays + b))
-    http_unstored=$((http_unstored + c)) http_unconfirmed=$((http_unconfirmed + d))
+  local round=0 from rows
+  : >"$tmp/items"
+  jq -cR 'split(" ") | {repo: .[0], number: (.[1] | tonumber), comments: null, reviews: null}' \
+    "$tmp/prs" >"$tmp/todo" || unknown "cannot read the pull request list"
+  rows="$(wc -l <"$tmp/todo" | tr -d ' ')"
+  while [ -s "$tmp/todo" ]; do
+    round=$((round + 1)) from=1
+    # 10,000 items: something is wrong, and a cut-off list is no pass.
+    [ "$round" -le 100 ] || unknown "a comment or review list did not end after 100 pages"
+    : >"$tmp/next"
+    while sed -n "$from,$((from + 9))p" "$tmp/todo" >"$tmp/batch" && [ -s "$tmp/batch" ]; do
+      read_batch "$tmp/batch"
+      from=$((from + 10))
+    done
+    mv "$tmp/next" "$tmp/todo"
   done
-  ids=''
+  jq -r -f "$tmp/classify.jq" "$tmp/items" >>"$tmp/events" || unknown "cannot classify the artifacts"
+  echo "review-lane-health: read $rows pull requests in $queries GraphQL queries ($points points)" >&2
 }
 
-# One jq program classifies comments and review objects. Each lane counts only its own bot and only
-# exact artifact shapes, so a review that merely discusses a rate or usage limit is never a refusal.
+# One jq program classifies comments, review objects and Bugbot runs. Each lane counts only its own bot
+# and only exact artifact shapes, so a review that merely discusses a rate or usage limit is never a
+# refusal.
 # CodeRabbit's auto-generated summary is not evidence: a refusal refreshes it.
-cat >"$tmp/classify-comments.jq" <<'JQ'
+cat >"$tmp/classify.jq" <<'JQ'
 def body: .body // "";
 def text: body | gsub("^(\\s*<!--[\\s\\S]*?-->)*\\s*"; "");
 def invocation: body | contains("<!-- CodeRabbit review command invocation");
@@ -410,7 +243,14 @@ def retry_until:
       + (if $w.s == null then 60 else 0 end)
       | todateiso8601 end;
 select(.at != null) |
-if .login == "coderabbitai[bot]" then
+if .kind == "check" then
+  # Only the Cursor app's run, and only the three documented conclusion/title pairs, count.
+  if .app != "cursor" then empty
+  elif (.conclusion == "SUCCESS" or .conclusion == "NEUTRAL") and .title == "Bugbot Review"
+  then "bugbot\t\(.at)\tok\t-"
+  elif .conclusion == "NEUTRAL" and .title == "Error" then "bugbot\t\(.at)\tfail\terror"
+  else empty end
+elif .login == "coderabbitai[bot]" then
   if (body | contains("<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->"))
     or (invocation and (body | contains("Review rate limited")))
   then "cr\t\(.at)\tfail\trate-limit\t\(retry_until)"
@@ -420,7 +260,7 @@ if .login == "coderabbitai[bot]" then
     and (body | contains("<!-- This is an auto-generated reply by CodeRabbit -->"))
     and (body | test("disclosed[^\n]*\\bcontext\\b"; "i"))
     and (body | test("did not (start|trigger)|does not authorize|not a maintainer instruction|maintainer-authenticated"; "i"))
-  then "cr\t\(.at)\tdeclined\t\($pr)"
+  then "cr\t\(.at)\tdeclined\t\(.pr)"
   elif (.kind == "review" and review_body)
     or (invocation and (body | test("Full review is complete for [0-9a-f]{7,40}|Reviewed pull request .* at `?[0-9a-f]{7,40}")))
   then "cr\t\(.at)\tok\t-"
@@ -452,7 +292,6 @@ else
   # for other arguments is never reused. Arguments that cannot be a safe file name are not cached.
   # Version the file name too: a still-running older collector must not overwrite this format.
   # v3 excludes unconfirmed empty sweeps written by older concurrent checkouts.
-  # Conditional HTTP entries retain their independently revalidated v1 format.
   cache_file="" cache_head="# review-lane-health sweep-v3 org=$org since=$since limit=$limit at="
   if [ "$cache_seconds" -gt 0 ] && [[ "$org" =~ ^[A-Za-z0-9._-]+$ && "$since" =~ ^[0-9-]+$ ]]; then
     cache_file="$cache_dir/$org.$since.$limit.v3.events"
@@ -477,12 +316,6 @@ else
     sed 1d "$cache_file" >"$tmp/events" || unknown "cannot read $cache_file"
     echo "review-lane-health: reusing the sweep taken at epoch $cache_at ($((now - cache_at))s old); --refresh forces a new one" >&2
   else
-    if (umask 077 && mkdir -p "$http_dir") 2>/dev/null && [ -d "$http_dir" ] && [ ! -L "$http_dir" ] &&
-      [ -O "$http_dir" ] && [ -w "$http_dir" ]; then
-      http_usable=1
-    else
-      echo "review-lane-health: no conditional cache in $http_dir; every read is a full one" >&2
-    fi
     gh search prs --owner "$org" --updated ">=$since" --archived=false --sort updated --order desc \
       --limit "$limit" --json repository,number \
       --jq '.[] | "\(.repository.name) \(.number)"' >"$tmp/prs" || unknown "cannot search $org pull requests"
@@ -498,15 +331,6 @@ else
         >/dev/null 2>&1 || unknown 'empty archived-filter discovery not confirmed'
     fi
     collect_prs
-    echo "review-lane-health: $http_reads REST reads, $http_replays answered 304 Not Modified (not charged)" >&2
-    if [ "$http_usable" = 1 ]; then
-      [ "$http_unstored" -eq 0 ] ||
-        echo "review-lane-health: $http_unstored reads could not be kept; they are read in full next time" >&2
-      [ "$http_unconfirmed" -eq 0 ] ||
-        echo "review-lane-health: $http_unconfirmed answers of 304 were not gh's exact signal for the tag sent; read in full" >&2
-      # Entries are touched on every use: drop those no sweep has used for more than two days.
-      find "$http_dir" -maxdepth 1 -type f -mtime +2 -exec rm -f {} + 2>/dev/null || true
-    fi
     # Every read above succeeded, or the script has already exited UNKNOWN: only a complete sweep is
     # stored. It is dated at this run's start, so it expires no later than its oldest read allows.
     # Storing is best-effort: the verdict below stands on the sweep, not on the cache.
@@ -522,6 +346,8 @@ else
         # The name carries --since, which moves every day: drop what yesterday left behind.
         find "$cache_dir" -maxdepth 1 -type f \( -name '*.events' -o -name '.part.*' \) -mtime +1 \
           -exec rm -f {} + || true
+        # Earlier versions kept each REST read here; drop what no older checkout has used for two days.
+        [ -L "$cache_dir/http-v1" ] || find "$cache_dir/http-v1" -maxdepth 1 -type f -mtime +2 -exec rm -f {} + || true
       ) 2>/dev/null; then
         :
       else
