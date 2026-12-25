@@ -533,6 +533,15 @@ sweep() { # <repo_path> [worktree_root, empty = worktree-cleanup.sh's default] [
     printf '%s\n' "$out" | tail -3
   fi
   if [ "$rc" -ne 0 ]; then
+    # A sweep that judged every worktree and only then reports some as "kept unexamined" has
+    # finished: those stay, and nothing says the other repositories share the problem. Stopping
+    # here kept every submodule from being swept for five days (#4303). The run goes on and
+    # still exits 2. The summary line is printed only after the last worktree, so a sweep that
+    # died part-way never matches.
+    if grep -q '^worktree-cleanup: mode=' <<<"$out" && grep -q 'kept unexamined' <<<"$out"; then
+      nested_failed "sweep of $rel kept worktrees it could not judge (exit $rc)"
+      return 0
+    fi
     # A nested pass's failure is confined to one session worktree's own submodule
     # repository. Aborting on it would stop every later sweep, root included, on every
     # run until someone repaired that one repository, and the disk would fill again. Its
@@ -567,6 +576,51 @@ nested_session_is_live() { # <physical session worktree>
   return 1
 }
 
+# submodule_slug <checkout> <submodule path> — print the owner/repository that the checkout's
+# .gitmodules records for the submodule at that path. Fails unless exactly one entry has that
+# path and its URL is a GitHub one.
+submodule_slug() {
+  local file="$1/.gitmodules" want=$2 record key path found="" url
+  [ -f "$file" ] && [ ! -L "$file" ] || return 1
+  while IFS= read -r record; do
+    key=${record%% *}
+    path=${record#* }
+    [ "$path" = "$want" ] || continue
+    [ -z "$found" ] || return 1
+    found=${key%.path}
+  done < <(git config -f "$file" --get-regexp '^submodule\..*\.path$' 2>/dev/null)
+  [ -n "$found" ] || return 1
+  url=$(git config -f "$file" --get "$found.url" 2>/dev/null) || return 1
+  case "$url" in
+  https://github.com/*) url=${url#https://github.com/} ;;
+  git@github.com:*) url=${url#git@github.com:} ;;
+  *) return 1 ;;
+  esac
+  url=${url%.git}
+  case "$url" in
+  */*/* | /* | */) return 1 ;;
+  */*) printf '%s\n' "$url" ;;
+  *) return 1 ;;
+  esac
+}
+
+# current_submodule_path <repo> <session worktree> <submodule path> — print where <repo> has
+# that submodule today. A session worktree keeps the layout of the commit it was made from, so
+# after a move its path names an old folder, or nothing at all (#4303). The repository is matched by
+# its GitHub name, never by a similar path. Fails unless exactly one submodule of <repo> matches.
+current_submodule_path() {
+  local repo=$1 slug record path found=""
+  slug=$(submodule_slug "$2" "$3") || return 1
+  while IFS= read -r record; do
+    path=${record#* }
+    [ "$(submodule_slug "$repo" "$path")" = "$slug" ] || continue
+    [ -z "$found" ] || return 1
+    found=$path
+  done < <(git config -f "$repo/.gitmodules" --get-regexp '^submodule\..*\.path$' 2>/dev/null)
+  case "/$found/" in // | */../* | */./*) return 1 ;; esac
+  printf '%s\n' "$found"
+}
+
 # handoff_reaped_refs <repo> <session worktree> <nested submodule> — copy the nested
 # repository's refs/reaped/* into the same submodule's repository in <repo>'s own checkout,
 # and verify every one arrived.
@@ -580,7 +634,7 @@ nested_session_is_live() { # <physical session worktree>
 # completes the handoff once the checkout's copy of the submodule is populated.
 HANDOFF_NOTE=""
 handoff_reaped_refs() {
-  local repo=$1 wt_real=$2 sub_real=$3 sub_gitdir wt_gitdir refs rel durable durable_real
+  local repo=$1 wt_real=$2 sub_real=$3 sub_gitdir wt_gitdir refs rel moved durable durable_real
   local durable_gitdir ref sha
   sub_gitdir=$(git -C "$sub_real" rev-parse --absolute-git-dir 2>/dev/null) || {
     HANDOFF_NOTE="cannot resolve the nested repository"
@@ -601,6 +655,8 @@ handoff_reaped_refs() {
   *) return 0 ;; # not under the parent's admin directory, so it outlives the parent
   esac
   rel=${sub_real#"$wt_real"/}
+  # Without an exact match the old path is tried as before, and the checks below refuse it.
+  if moved=$(current_submodule_path "$repo" "$wt_real" "$rel"); then rel=$moved; fi
   durable="$repo/$rel"
   if [ -L "$durable" ] || [ ! -d "$durable" ]; then
     HANDOFF_NOTE="$rel is not populated in ${repo#"$ROOT"/}; remedy: .claude/scripts/submodule-init.sh"
