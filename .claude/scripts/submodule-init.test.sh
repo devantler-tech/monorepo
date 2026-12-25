@@ -3823,6 +3823,62 @@ out="$(cd "$c104d/super" && PATH="$c104d/shim:$PATH" "$helper" sub 2>&1)" && rc=
 report "a flock that fails with exit 1 is not reported as another run (exit 2)" \
   "$([[ $rc -eq 2 && "$out" == *"the lock tool failed with exit 1"* && "$out" != *"another run"* ]] && echo yes || echo no)" "rc=$rc $out"
 
+# 104e. With the new folder gone, `status` alone misses a file that the newer commit deleted, and a change in a file
+# whose flag hides it. Build output that no commit has is no older file.
+for c104e_case in deletes hides output; do
+  c104e="$tmp/c104e-$c104e_case"
+  mk_moved "$c104e"
+  (
+    cd "$c104e/remote-sub"
+    case "$c104e_case" in
+    deletes) git rm -q file.txt && echo other >other.txt && git add other.txt ;;
+    hides) echo newer >file.txt && git add file.txt ;;
+    output) echo other >other.txt && git add other.txt ;;
+    esac
+    git commit -q -m newer
+  )
+  git -C "$c104e/super/sub" fetch -q
+  (
+    cd "$c104e/super"
+    git update-index --cacheinfo "160000,$(git -C ../remote-sub rev-parse HEAD),moved/sub"
+    git commit -q -m "newer sub"
+    "$helper" moved/sub >/dev/null 2>&1
+    git checkout -q HEAD~2 2>/dev/null
+  )
+  # What is left is only the one difference under test.
+  case "$c104e_case" in
+  deletes) cp "$c104e/super/moved/sub/other.txt" "$c104e/super/sub/" ;;
+  hides) git -C "$c104e/super/moved/sub" update-index --assume-unchanged file.txt ;;
+  output) cp "$c104e/super/moved/sub/other.txt" "$c104e/super/sub/" && echo built >"$c104e/super/sub/output.bin" ;;
+  esac
+  rm -rf "$c104e/super/moved/sub"
+  out="$(cd "$c104e/super" && "$helper" sub 2>&1)" && rc=0 || rc=$?
+  case "$c104e_case" in
+  deletes) c104e_want=1 c104e_text="some are in its pinned commit but not in the commit git is at" ;;
+  hides) c104e_want=1 c104e_text="assume-unchanged can hide a difference" ;;
+  output) c104e_want=0 c104e_text="isolated ✓" ;;
+  esac
+  report "move back: with the new folder gone, the old one is judged by more than status ($c104e_case)" \
+    "$([[ $rc -eq $c104e_want && "$out" == *"$c104e_text"* ]] && echo yes || echo no)" "rc=$rc $out"
+  [ "$c104e_want" -eq 1 ] || continue
+  mv "$c104e/super/sub" "$c104e/kept"
+  out="$(cd "$c104e/super" && "$helper" sub 2>&1)" && rc=0 || rc=$?
+  report "move back: once that folder is moved away, the pinned commit is populated ($c104e_case)" \
+    "$([[ $rc -eq 0 && -f "$c104e/super/sub/file.txt" && -z "$(changes_in -C "$c104e/super/sub")" ]] && echo yes || echo no)" "rc=$rc $out"
+done
+
+# 104f. A stray shared path to a linked worktree that git no longer knows is repaired, not taken for unreadable.
+c104f="$tmp/c104f"
+mk_super "$c104f"
+(cd "$c104f/super" && "$helper" sub >/dev/null 2>&1)
+git -C "$c104f/super/sub" worktree add -q -b dead "$c104f/dead"
+rm -rf "$c104f/super/.git/modules/sub/worktrees/dead"
+git config -f "$c104f/super/.git/modules/sub/config.worktree" --unset core.worktree
+git config -f "$c104f/super/.git/modules/sub/config" core.worktree "$(abspath "$c104f/dead")"
+out="$(cd "$c104f/super" && "$helper" sub 2>&1)" && rc=0 || rc=$?
+report "a stray path to a linked worktree whose git directory is gone is repaired" \
+  "$([[ $rc -eq 0 && "$(git -C "$c104f/super/sub" rev-parse --show-toplevel)" == "$(abspath "$c104f/super/sub")" ]] && echo yes || echo no)" "rc=$rc $out"
+
 test_run_finished=1
 if [[ $fail -ne 0 ]]; then
   echo "submodule-init self-test: FAILURES above" >&2

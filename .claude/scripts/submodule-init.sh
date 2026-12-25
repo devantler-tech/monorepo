@@ -349,37 +349,64 @@ pin_linked_worktrees() {
   done
 }
 
+# Run git in checkout $1 whatever its `core.worktree` says: a stray or dangling one stops git, or redirects it.
+git_here() {
+  (unset GIT_DIR GIT_COMMON_DIR && keep_git_env=1 GIT_WORK_TREE=. git --no-replace-objects -C "$@" 2>/dev/null)
+}
+
+# Does the `.git` file of folder $1 name a git directory that is provably gone, like that of a removed linked worktree?
+dead_git_link() {
+  local link
+  [ -f "$1/.git" ] && link=$(cat "$1/.git" 2>/dev/null) || return 1
+  case "$link" in 'gitdir: '?*) link=${link#gitdir: } ;; *) return 1 ;; esac
+  case "$link" in /*) ;; *) link="$1/$link" ;; esac
+  provably_not_dir "$link"
+}
+
 # Refuse checkout $1 of module directory $2 when git's index and HEAD belong to another folder. After a move and a
 # switch back to a commit from before it, the old folder still has its files; recording it would pair those with the
 # commit the new folder is at. A stray path that names another session's worktree is no such folder: that is what
 # `repair` moves. Changes nothing.
 require_own_files() {
-  local path=$1 mdir=$2 recorded='' own_gitdir other_gitdir shared changes
+  local path=$1 mdir=$2 recorded own_gitdir other_gitdir shared changes pin file=''
   local remedy="move '$path' out of the way and keep it, because it can hold uncommitted changes or linked worktrees, then re-run to populate '$path' at its pinned commit; nothing was changed"
   read_recorded_tree "$mdir"
   recorded=$recorded_tree
   [ -n "$recorded" ] && ! same_dir "$recorded" "$path" || return 0
-  if [ -e "$recorded/.git" ]; then
-    # `GIT_WORK_TREE` overrides a stray relative `core.worktree`, which stops git in a linked worktree.
-    own_gitdir=$(unset GIT_DIR GIT_COMMON_DIR && keep_git_env=1 GIT_WORK_TREE=. git -C "$path" rev-parse --absolute-git-dir 2>/dev/null) &&
-      other_gitdir=$(unset GIT_DIR GIT_COMMON_DIR && keep_git_env=1 GIT_WORK_TREE=. git -C "$recorded" rev-parse --absolute-git-dir 2>/dev/null) ||
+  if [ -e "$recorded/.git" ] && ! dead_git_link "$recorded"; then
+    own_gitdir=$(git_here "$path" rev-parse --absolute-git-dir) ||
+      unknown "could not read which git directory '$path' uses — nothing was changed; do not read or edit it"
+    other_gitdir=$(git_here "$recorded" rev-parse --absolute-git-dir) ||
       unknown "could not read whether '$recorded' is another checkout of '$path' — nothing was changed; do not read or edit '$path'"
     ! same_dir "$own_gitdir" "$other_gitdir" ||
       die "git uses '$recorded' for this submodule, not '$path', so the files in '$path' can be an older version — $remedy"
     return 0
   fi
-  provably_not_dir "$recorded/.git" ||
+  [ -e "$recorded/.git" ] || provably_not_dir "$recorded/.git" ||
     unknown "could not tell whether '$recorded' is another checkout of '$path' — nothing was changed; do not read or edit '$path'"
-  # That folder is gone. Only this script records a path in `config.worktree`, so one found elsewhere is stray. When `git mv`
-  # moved the folder it recorded that itself, and the files here are git's.
+  # That checkout is gone. Only this script records a path in `config.worktree`, so one found elsewhere is stray. When
+  # `git mv` moved the folder it recorded that itself, and the files here are git's.
   git config -f "$mdir/config.worktree" core.worktree >/dev/null 2>&1 || return 0
   shared=$(git config -f "$mdir/config" core.worktree 2>/dev/null) || shared=''
   case "$shared" in '' | /*) ;; *) shared="$mdir/$shared" ;; esac
   ! same_dir "$shared" "$path" || return 0
-  changes=$(unset GIT_DIR GIT_COMMON_DIR && keep_git_env=1 GIT_WORK_TREE=. git --no-replace-objects -C "$path" status --porcelain --untracked-files=no 2>/dev/null) ||
+  remedy="git last used '$recorded' for this submodule, which is gone, and the files in '$path' can be an older version, because %s — $remedy"
+  changes=$(git_here "$path" status --porcelain --untracked-files=no) ||
     unknown "could not read the status of '$path' — nothing was changed; do not read or edit it"
-  [ -z "$changes" ] ||
-    die "git last used '$recorded' for this submodule, which is gone, and the files in '$path' differ from the commit git is at, so they can be an older version — $remedy"
+  [ -z "$changes" ] || die "${remedy/\%s/they differ from the commit git is at}"
+  # `status` cannot see a difference in a file marked skip-worktree or assume-unchanged.
+  changes=$(git_here "$path" ls-files -v) ||
+    unknown "could not read the index flags of '$path' — nothing was changed; do not read or edit it"
+  ! grep -q '^[a-zS]' <<<"$changes" || die "${remedy/\%s/skip-worktree or assume-unchanged can hide a difference}"
+  # A file that the newer commit deleted is only untracked. It is told from build output by the pinned commit having it.
+  pin=$(git rev-parse --verify --quiet ":0:$path") || pin=''
+  while IFS= read -r -d '' file; do
+    [ "$file" != / ] || break
+    [ ! -e "$path/$file" ] && [ ! -L "$path/$file" ] ||
+      die "${remedy/\%s/some are in its pinned commit but not in the commit git is at}"
+  done < <(git_here "$path" diff-tree -r --no-renames --diff-filter=A --name-only -z HEAD "$pin" -- && printf '/\0')
+  [ "$file" = / ] ||
+    unknown "could not compare the commit git is at with the one '$path' is pinned at — nothing was changed; do not read or edit it"
 }
 
 # Move the stray shared core.worktree into each worktree's own per-worktree config. Idempotent.
