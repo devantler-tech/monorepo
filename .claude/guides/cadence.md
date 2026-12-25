@@ -194,8 +194,11 @@ shared role memory separately. Apply the following limits (monorepo#4867):
   implausible free-space value. Follow the [GitHub-only fallback](git-and-worktrees.md#git-safety)
   and use CI to run changed code, except for the small checks below.
 - **Small checks allowed after that `UNKNOWN`** (monorepo#5394): shell tests that start neither Docker
-  nor Go, and `kubectl kustomize` renders. Run one at a time, and only on your own work. They stay well
-  within the workspace's memory. The verdict is still `UNKNOWN`, never a pass: record it as before, and
+  nor Go, and `kubectl kustomize` renders. Run one at a time, and only on your own work. The ones
+  measured stay well within the workspace's memory. `run-affected-tests.sh` runs Go modules too, so use
+  only its `--list` and run a listed shell test by its own path. First check that neither the test nor
+  a script it runs calls `go`, `go-helper-build.sh` or `docker`; if you cannot tell, or the test
+  declares a `test-timeout-seconds` of 180 or more, leave it to CI. The verdict is still `UNKNOWN`, never a pass: record it as before, and
   leave Go builds and tests, image builds, Docker, clusters and full validation to CI. After a `LOW`,
   run none of them. The [trust gate](../../AGENTS.md#trust-gate--who-may-be-auto-driven--pushed-to--have-branch-code-run)
   is unchanged: never run or render an untrusted author's branch.
