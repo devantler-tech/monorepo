@@ -578,6 +578,23 @@ nested_session_is_live() { # <physical session worktree>
   return 1
 }
 
+# github_slug <url> — print the owner/repository a GitHub URL names. Fails for any other URL.
+github_slug() {
+  local url
+  case "$1" in
+  https://github.com/*) url=${1#https://github.com/} ;;
+  ssh://git@github.com/*) url=${1#ssh://git@github.com/} ;;
+  git@github.com:*) url=${1#git@github.com:} ;;
+  *) return 1 ;;
+  esac
+  url=${url%.git}
+  case "$url" in
+  */*/* | /* | */) return 1 ;;
+  */*) printf '%s\n' "$url" ;;
+  *) return 1 ;;
+  esac
+}
+
 # submodule_slug <checkout> <submodule path> — print the owner/repository that the checkout's
 # .gitmodules records for the submodule at that path. Fails unless exactly one entry has that
 # path and its URL is a GitHub one.
@@ -593,17 +610,7 @@ submodule_slug() {
   done < <(git config -f "$file" --get-regexp '^submodule\..*\.path$' 2>/dev/null)
   [ -n "$found" ] || return 1
   url=$(git config -f "$file" --get "$found.url" 2>/dev/null) || return 1
-  case "$url" in
-  https://github.com/*) url=${url#https://github.com/} ;;
-  git@github.com:*) url=${url#git@github.com:} ;;
-  *) return 1 ;;
-  esac
-  url=${url%.git}
-  case "$url" in
-  */*/* | /* | */) return 1 ;;
-  */*) printf '%s\n' "$url" ;;
-  *) return 1 ;;
-  esac
+  github_slug "$url"
 }
 
 # current_submodule_path <repo> <session worktree> <submodule path> — print where <repo> has
@@ -624,18 +631,16 @@ current_submodule_path() {
   printf '%s\n' "$found"
 }
 
-# repository_origin <git-dir> — print the repository's origin in one form: the HTTPS and SSH URLs
-# of a GitHub repository read the same. Reads only the repository's own file, so a machine-wide
-# setting never stands in for a missing origin. Fails when it names none.
+# repository_origin <git-dir> — print the repository's origin. Every URL of one GitHub repository
+# reads the same; any other origin is printed as it is, since /mirror/sub and /mirror/sub.git can
+# be two repositories. Reads only the repository's own file, so a machine-wide setting never
+# stands in for a missing origin. Fails when it names none, and for a linked worktree, whose
+# shared repository may lie anywhere.
 repository_origin() {
   local url
   url=$(git config --file "$1/config" --get remote.origin.url 2>/dev/null) || return 1
-  url=${url%.git}
-  case "$url" in
-  '') return 1 ;;
-  git@github.com:*) url=https://github.com/${url#git@github.com:} ;;
-  esac
-  printf '%s\n' "$url"
+  [ -n "$url" ] || return 1
+  github_slug "$url" || printf '%s\n' "$url"
 }
 
 # handoff_reaped_refs <repo> <session worktree> <nested submodule> — copy the nested

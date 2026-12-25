@@ -1161,7 +1161,7 @@ t_handoff_refuses_an_ambiguous_move() {
   local sess="$root/repo/.claude/worktrees/sess" out rc
   if ! move_nested_submodule "$root" ||
     ! git -C "$root/repo" config -f .gitmodules submodule.twin.path twin ||
-    ! git -C "$root/repo" config -f .gitmodules submodule.twin.url https://github.com/devantler-tech/ksail.git ||
+    ! git -C "$root/repo" config -f .gitmodules submodule.twin.url ssh://git@github.com/devantler-tech/ksail.git ||
     ! git init -q "$root/repo/nested"; then
     bad "$name" "FIXTURE: move"
     rm -rf "$root"
@@ -1186,16 +1186,21 @@ t_handoff_refuses_another_repository() {
   # refs: it may be a leftover folder, and the parent would be deleted after it.
   local name="recovery refs are never handed to a repository with another origin"
   local root variant
-  for variant in listed unlisted; do
+  for variant in listed unlisted suffix; do
     root=$(make_root_with_pushed_inner) || {
       bad "$name" "FIXTURE"
       return
     }
-    local sess="$root/repo/.claude/worktrees/sess" out rc
+    local sess="$root/repo/.claude/worktrees/sess" out rc origin
     # Its own spent worktree would leave the same ref here when it is swept.
     git -C "$root/repo/nested" worktree remove --force .claude/worktrees/spent-sub
     if [ "$variant" = listed ]; then
       git -C "$root/repo/nested" remote set-url origin "$root/main.git"
+    elif [ "$variant" = suffix ]; then
+      # On disk, a name with and without .git can be two repositories.
+      origin=$(git -C "$root/repo/nested" remote get-url origin)
+      case "$origin" in *.git) origin=${origin%.git} ;; *) origin=$origin.git ;; esac
+      git -C "$root/repo/nested" remote set-url origin "$origin"
     else
       git -C "$root/repo" config -f .gitmodules submodule.nested.url https://github.com/devantler-tech/platform.git
       git -C "$root/repo/nested" remote remove origin
