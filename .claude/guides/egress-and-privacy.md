@@ -52,7 +52,7 @@ these are what bound the damage if one ever does. Egress is therefore explicit, 
   no listing, but it carries content and so is bound by the private-source and sanitization rules
   below exactly like any artifact. Outbound content goes only to: `devantler-tech` GitHub artifacts
   (issues, PRs, comments, reviews, pushes); public-safe maintainer asks through the reviewed GitHub digest (last-resort per *Issue-driven*,
-  except a post's non-blocking share ask);
+  except a post's non-blocking share ask and an announcement);
   the interactive ask channel (`AskUserQuestion`);
   **a deployed Journal post's share** (maintainer direction 2026-12-16) — only its public-safe text
   and link, posted to the maintainer's or Devantler Tech's own profile on a social channel (never

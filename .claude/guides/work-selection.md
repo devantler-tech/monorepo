@@ -308,7 +308,7 @@ governs the issue work that follows.) Two rules enforce that:
    and a public-safe ask delivered by the daily bot digest or urgent workflow. Follow the
    [maintainer-channels guide](maintainer-channels.md) for intake, delivery and reply reconciliation.
    This last resort is only for a genuine blocker after trying to resolve it; a post's share ask
-   (maintainer-channels guide) is the one non-blocking exception. Never send status
+   and an announcement (maintainer-channels guide) are the only non-blocking exceptions. Never send status
    messages or repeat an answered ask. The end-of-run report and a standalone mention are not channels.
    Never leave a silent "awaiting maintainer" note and move on to easier work. **"Repo Assist"/`automation` roadmap issues are
    KSail's own roadmap *feature specs* — part of this queue, NOT maintainer-interactive work**; the

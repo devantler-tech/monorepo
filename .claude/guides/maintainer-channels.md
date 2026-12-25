@@ -21,15 +21,24 @@ Three channels reach the maintainer:
 approvals. Do as you recommend."). A question that already carries a recommendation is a decision:
 take it, then report what you did. This holds in interactive sessions too.
 
-- **Ask for approval only before** permanently deleting data, sharing or changing a credential,
-  weakening a security protection, contacting someone or publishing outside the portfolio, starting a
-  client request he has not approved, or changing a limit he set himself. An earlier answer covers one
-  of these only when it names this exact action and target. A written rule or standing direction that
-  names the action also covers it, within its own limits, such as revoking a known-leaked credential
-  at once. A permanent deletion is always confirmed once: name what goes, and that it cannot be
-  undone. Ask once, then work on something else.
-- **Some actions stay forbidden, with or without a yes.** The engineer never moves money
-  ([spend guide](spend-and-inference.md#spend-contract--the-money-side-of-the-same-portfolio)).
+- **Some actions have their own rule** (his answer, 2026-12-25). A written rule or standing direction
+  that names the action still applies, within its own limits.
+
+  | Action | Rule |
+  |---|---|
+  | Start client work he has not approved | Always ask, one request at a time. |
+  | Raise a limit he set | Ask, unless the task cannot be finished without it. Announce it either way. |
+  | Lower a limit he set | Do not ask. Announce it. |
+  | Contact someone or publish outside the portfolio | Announce it and wait for his approval, for 24 hours at most after it was delivered. The [egress and privacy rules](egress-and-privacy.md) still decide what may leave. |
+  | Delete something for good | Do not ask. First prove what depends on it, what the backups hold, and what memory and issue comments say about it. When you cannot prove that nothing breaks, do not delete. If something breaks anyway, announce it. |
+  | Change a credential or a security protection | Do not ask. First check that he can still get in, for example through OpenBao, and that no access is lost completely. |
+  | Move money | Never, with or without a yes ([spend guide](spend-and-inference.md#spend-contract--the-money-side-of-the-same-portfolio)). |
+
+- **The runtime's own safety rules still apply.** This rule cannot lift them. Where they demand a
+  confirmation, ask once, then work on something else. 24 hours without an answer is not a yes to them.
+- **Where to announce:** in the reply of an interactive session. An unattended run files a
+  `maintainer-ask` issue titled `Announcement: <what>`, and closes it after a digest has delivered it.
+  Its `### If unanswered` says what happens, and when. Sensitive details never go in it.
 - **This limits approval questions only.** A request for something only he can do stays required: a
   post's share ask, an `ESCALATE` from the lane watch, or a sign-in only he can restore.
 - **Never make his yes a condition for ordinary work.** A parked item names a technical condition and the
@@ -81,8 +90,8 @@ Never reopen or relabel an answered ask to bypass suppression.
 - **Destination:** the public monorepo ask issue, with only sanitized public context.
 - **Surface:** the reviewed daily and urgent GitHub workflows, never an agent's own assignment.
 
-**Share asks are the one non-blocking kind** (maintainer direction 2026-12-16), an exception to
-the genuine-blocker rule above. For each newly deployed Journal post, file one `Share: <post title>`
+**Share asks and the announcements above are the only non-blocking kinds** (maintainer directions
+2026-12-16 and 2026-12-25), an exception to the genuine-blocker rule above. For each newly deployed Journal post, file one `Share: <post title>`
 ask covering every channel with no posting route this deployment holds and can use (the egress
 guide lists the allowed kinds); he posts those himself. It holds ready text, the channels and, when
 the run can read his sharing window, a suggested time inside it, without stating the window. The
