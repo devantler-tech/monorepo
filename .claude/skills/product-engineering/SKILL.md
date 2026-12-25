@@ -135,8 +135,8 @@ Issues are the unit of work (contract *Issue-driven*) — this is where new work
   criteria, and rough effort. A bug can use reproduction/impact evidence instead of inventing a
   product metric. One concern per issue. Prefer issues a future run (or a contributor) could pick up
   cold.
-- Use the repo's label set only. **Keep two or three open `good first issue` / `help wanted` issues in
-  KSail and in KHoist**, so newcomers never meet an empty list. Such an issue touches one or two
+- Use the repo's label set only. **Keep two or three open `good first issue` issues in KSail and in
+  KHoist** (`help wanted` may be added, but alone it keeps nothing), so newcomers never meet an empty list. Such an issue touches one or two
   files, names the place to start, the test that fails before the change and the command that runs
   it, and needs no cluster, account or key. Add the date line of skip clause (h) in the
   [work selection guide](../../guides/work-selection.md), so that no agent takes it first.
@@ -155,7 +155,9 @@ Issues are the unit of work (contract *Issue-driven*) — this is where new work
    identity** (`renovate[bot]` / `dependabot[bot]`, `app/renovate` / `app/dependabot`) — unlike the
    others that is not a deferral: such an issue is **never actionable at all**, never becomes so, and
    is never selected, worked, or closed (Renovate's Dependency Dashboard is the standing example).
-   ⚠️ (f) matches the **author**, never the `automation` **label** — see the next sentence. Or (g) its
+   ⚠️ (f) matches the **author**, never the `automation` **label** — see the next sentence. Or (h) it is
+   kept for a new contributor: the `good first issue` label **and** an unexpired date line, as the
+   guide's clause (h) defines. Or (g) its
    open native blocking-dependency count is above zero, read on the issue itself and never through the
    blocker nodes' metadata; a closed blocker the issue's own record names is re-verified before work
    builds on it (contract skip clause (g)).

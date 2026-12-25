@@ -920,7 +920,8 @@ backlog. Use the [`product-engineering`](../product-engineering/SKILL.md) skill;
    skip clause (d) — once that date arrives, measuring and recording the decision *is* the actionable
    work), or has an open native blocking-dependency count above zero (contract skip clause (g) — read
    the count on the issue itself, never the blocker nodes' metadata; a closed blocker the issue's own
-   record names is re-verified before work builds on it). A `blocked` label or blocker prose
+   record names is re-verified before work builds on it), or is kept for a new contributor by the
+   `good first issue` label **and** an unexpired date line (contract skip clause (h)). A `blocked` label or blocker prose
    is never sufficient: every blocker is an in-portfolio issue linked as a native dependency (the
    contract's *Every blocker is an issue* rule, including its fresh public-source check of a Wait
    for issue). A label with no open native blocker is not a skip. A **bare `devantler` assignee does
