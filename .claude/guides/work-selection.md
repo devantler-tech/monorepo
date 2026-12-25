@@ -191,12 +191,18 @@ governs the issue work that follows.) Two rules enforce that:
    apply *A closed internal blocker proves nothing by itself* below before building on it; a closed
    blocker the record does not name clears (g) on the open count alone, because identifying it would
    take the read this clause forbids. A missing or malformed summary is UNKNOWN: it is neither a skip
-   nor evidence the issue is unblocked.
-   **Completion check — ownership is not completion (monorepo#2994).** (a)–(g) answer *who* holds an
+   nor evidence the issue is unblocked. Or (h) it is **kept for a new contributor** (monorepo#5636):
+   it carries the `good first issue` label **and** its body has a line
+   `**Kept for a new contributor until:** YYYY-MM-DD` with a UTC date that is today or later. Both
+   are needed; the label alone is never a skip. At most three open issues per repository may be kept,
+   for at most 60 days at a time. (h) never covers live breakage or a critical obligation: remove the
+   label and the line, say so on the issue, and work it. When somebody outside asks to take the
+   issue, answer them and leave it to them. After the date it is ordinary work again.
+   **Completion check — ownership is not completion (monorepo#2994).** (a)–(h) answer *who* holds an
    issue; none of them can see that the work **already shipped**, and the oldest issues are exactly the
    ones most likely to have been delivered by a PR that said only `Part of #N` or never linked them.
    **An issue body is stale by construction once anything ships**, so before starting an issue that
-   clears (a)–(g), check it for delivery:
+   clears (a)–(h), check it for delivery:
    - its **sub-issues** — a closed child named *Decide…*, *Investigate…* or *Spike…* means the
      question the parent asks is already answered; all children closed means the parent is probably done;
    - **merged PRs that reference it**, whatever verb they used — `Part of #N` and a bare mention close

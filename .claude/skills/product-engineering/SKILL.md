@@ -135,8 +135,11 @@ Issues are the unit of work (contract *Issue-driven*) — this is where new work
   criteria, and rough effort. A bug can use reproduction/impact evidence instead of inventing a
   product metric. One concern per issue. Prefer issues a future run (or a contributor) could pick up
   cold.
-- Use the repo's label set only; apply `good first issue` / `help wanted` where apt to invite
-  contributors.
+- Use the repo's label set only. **Keep two or three open `good first issue` / `help wanted` issues in
+  KSail and in KHoist**, so newcomers never meet an empty list. Such an issue touches one or two
+  files, names the place to start, the test that fails before the change and the command that runs
+  it, and needs no cluster, account or key. Add the date line of skip clause (h) in the
+  [work selection guide](../../guides/work-selection.md), so that no agent takes it first.
 
 ## 3. Plan & implement
 1. **Pull the most important eligible Ready work — and "big" is not a reason to skip it.** Apply
