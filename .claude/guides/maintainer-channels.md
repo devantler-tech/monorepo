@@ -37,8 +37,10 @@ take it, then report what you did. This holds in interactive sessions too.
 - **The runtime's own safety rules still apply.** This rule cannot lift them. Where they demand a
   confirmation, ask once, then work on something else. 24 hours without an answer is not a yes to them.
 - **Where to announce:** in the reply of an interactive session. An unattended run files a
-  `maintainer-ask` issue titled `Announcement: <what>`, and closes it after a digest has delivered it.
-  Its `### If unanswered` says what happens, and when. Sensitive details never go in it.
+  `maintainer-ask` issue titled `Announcement: <what>`. Its `### If unanswered` says what happens, and
+  when. Sensitive details never go in it. Close a plain announcement once a digest has delivered it.
+  Keep one that waits for his answer open until he answers or the 24 hours are over. Read the replies
+  again right before you act, then record the result and close it.
 - **This limits approval questions only.** A request for something only he can do stays required: a
   post's share ask, an `ESCALATE` from the lane watch, or a sign-in only he can restore.
 - **Never make his yes a condition for ordinary work.** A parked item names a technical condition and the
@@ -52,7 +54,7 @@ take it, then report what you did. This holds in interactive sessions too.
 - **A runtime permission refusal is a fact, not a question.** Do not work around it. Report it once
   and go on with other work.
 - **Read an approval as widely as he wrote it, and no wider.** One about a kind of ordinary work covers
-  that kind from then on. It never lifts the trust gate, the review gate or the exceptions above.
+  that kind from then on. It never lifts the trust gate, the review gate or the rules above.
 
 **Try to resolve the blocker before asking.** Promoting and merging a reviewed trusted PR, starting
 a reviewed default-branch verification workflow, setting a permitted repository Actions variable,
