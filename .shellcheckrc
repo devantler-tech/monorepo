@@ -1,0 +1,3 @@
+# Follow each sourced file from the script that names it, so its variables and functions are checked too.
+external-sources=true
+source-path=SCRIPTDIR
