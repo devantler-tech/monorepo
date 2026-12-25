@@ -481,6 +481,7 @@ not_remote_held() {
   fi
   if out=$({
     printf '%s\n' "$commits"
+    # shellcheck disable=SC2001 # Prefixes every line, which an expansion cannot do.
     sed 's/^/^/' <<<"$REMOTE_HELD"
   } |
     git -C "$TOPLEVEL" rev-list --no-walk --stdin 2>/dev/null); then
@@ -1280,6 +1281,7 @@ recheck_mutable_gates() {
 # Top-level for the same bash 3.2 reason as count_real_changes below.
 submodule_owned_worktree() {
   local wt=$1 wt_real=$2 subs sub sub_real wts line path path_real
+  # shellcheck disable=SC2016 # Each submodule's own shell expands these.
   subs=$(git -C "$wt" submodule foreach --quiet --recursive \
     'printf "%s\n" "$toplevel/$sm_path"' 2>/dev/null) || return 1
   while IFS= read -r sub; do
@@ -1825,6 +1827,7 @@ resolve_undo_entries() {
     rm -f "$raw"
     return 1
   }
+  # shellcheck disable=SC2094 # A bad record deletes the list and returns at once.
   while IFS= read -r -d '' rec; do
     # rec: `<mode> <sha> <stage>\t<path>`; the path may itself hold tabs.
     meta=${rec%%$'\t'*}
@@ -2064,6 +2067,7 @@ modules_fingerprint() {
     rm -f "$names"
     return 1
   }
+  # shellcheck disable=SC2094 # A failed batch deletes the list and returns at once.
   while IFS= read -r -d '' f; do
     if [ "${#batch[@]}" -gt 0 ] && { [ "${#batch[@]}" -ge 32 ] || [ "$((bytes + ${#f} + 1))" -gt 8192 ]; }; then
       module_fingerprint_batch "$names.records" "$names.hashes" "${batch[@]}" ||
@@ -2405,6 +2409,7 @@ checkout_matches_index() {
   entries=$all
   entries=$(awk -F'\t' '$1 ~ /^100(644|755) /' <<<"$entries") || return 2
   [ -n "$entries" ] || return 0
+  # shellcheck disable=SC2001 # Edits every line, which an expansion cannot do.
   paths=$(sed 's/^[^	]*	//' <<<"$entries")
   want=$(awk '{ print $2 }' <<<"$entries")
   # A missing file makes hash-object fail, which is a difference, not an unreadable index.
@@ -4319,6 +4324,7 @@ module_files_kb() {
     REMOTE_MODULE_FAILED=1
     return 1
   fi
+  # shellcheck disable=SC2094 # A failed read deletes the list and returns at once.
   while IFS= read -r -d '' f; do
     sz=$(wc -c <"$f" 2>/dev/null) || {
       rm -f "$list"
@@ -4558,6 +4564,7 @@ salvage_write() {
       SALVAGE_NOTE="cannot commit the working tree"
       return 1
     }
+  # shellcheck disable=SC2015 # Any failed ref write must report and return.
   git -C "$TOPLEVEL" update-ref "$base/head" "$sha" "" 2>/dev/null &&
     git -C "$TOPLEVEL" update-ref "$base/index" "$idx_commit" "" 2>/dev/null &&
     git -C "$TOPLEVEL" update-ref "$base/worktree" "$wt_commit" "" 2>/dev/null ||
