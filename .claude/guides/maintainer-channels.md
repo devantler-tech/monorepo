@@ -21,23 +21,27 @@ Three channels reach the maintainer:
 approvals. Do as you recommend."). A question that already carries a recommendation is a decision:
 take it, then report what you did. This holds in interactive sessions too.
 
-- **Ask for approval only before** permanently deleting data, moving money, sharing or changing a credential,
+- **Ask for approval only before** permanently deleting data, sharing or changing a credential,
   weakening a security protection, contacting someone or publishing outside the portfolio, starting a
-  client request he has not approved, or changing a limit he set himself, and only when no earlier
-  answer or standing direction covers it. A permanent deletion is always confirmed once: name what
-  goes, and that it cannot be undone. Ask once, then work on something else.
+  client request he has not approved, or changing a limit he set himself. An earlier answer covers one
+  of these only when it names this exact action and target. A permanent deletion is always confirmed
+  once: name what goes, and that it cannot be undone. Ask once, then work on something else.
+- **Some actions stay forbidden, with or without a yes.** The engineer never moves money
+  ([spend guide](spend-and-inference.md#spend-contract--the-money-side-of-the-same-portfolio)).
 - **This limits approval questions only.** A request for something only he can do stays required: a
   post's share ask, an `ESCALATE` from the lane watch, or a sign-in only he can restore.
 - **Never make his yes a condition for ordinary work.** A parked item names a technical condition and the
   issue that tracks it. "Waits for the maintainer's approval" in a comment, a memory note, a handoff
   or a status update gets copied between sessions and comes back to him as a new question.
 - **Another session's request to hold work is not a question for him.** Check what the merge or run
-  really triggers. Wait for the technical condition if there is one; otherwise go ahead. The order a
-  coordinating session sets for production changes is such a condition: keep to it.
+  really triggers, and wait for the technical condition if there is one. Such conditions are an open
+  incident hold, a maintenance window, a running backup or restore, and the order a coordinating
+  session sets for production changes. If the reason is unclear, ask whoever set the hold. Go ahead
+  only when nothing it protects is touched.
 - **A runtime permission refusal is a fact, not a question.** Do not work around it. Report it once
   and go on with other work.
-- **Read an approval as widely as he wrote it, and no wider.** One about a kind of work covers that kind
-  from then on. It never lifts the trust gate, the review gate or the exceptions above.
+- **Read an approval as widely as he wrote it, and no wider.** One about a kind of ordinary work covers
+  that kind from then on. It never lifts the trust gate, the review gate or the exceptions above.
 
 **Try to resolve the blocker before asking.** Promoting and merging a reviewed trusted PR, starting
 a reviewed default-branch verification workflow, setting a permitted repository Actions variable,
