@@ -190,7 +190,7 @@ the reminder defers to the user's instructions here: in any run dispatched by a 
 Interactive sessions keep the footer, because it is exactly what identifies them. Quoting the literal
 inline in prose is not a marker line and stays harmless.
 🔴 **This is ENFORCED on every pull request, so the collision cannot silently return.** The
-`Guard PR body disclosure-marker collision` job runs
+`PR body contracts` check (`pr-body.yaml`) runs
 [`pr-ownership-disclosure.sh --enforce`](../scripts/pr-ownership-disclosure.sh) against the PR
 body and **fails when it carries BOTH literals** — the exact state that makes a routine PR classify
 as the maintainer's own interactive work. It carries no paths filter, because the collision is a
