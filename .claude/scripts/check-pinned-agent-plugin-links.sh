@@ -13,4 +13,7 @@ workspace=$(pwd -P)
 workspace_pattern=$(printf '%s' "${workspace// /%20}" | sed 's/[][\\.^$*+?(){}|]/\\&/g')
 pattern="^file://$workspace_pattern/libraries/agent-plugins/(.*)"
 target="https://github.com/devantler-tech/agent-plugins/blob/$revision/\$1"
+# The shared workflow puts its link checker here. It fails only for links that are wrong, not for
+# a site that is briefly down. Elsewhere the folder does not exist and the normal lychee runs.
+export PATH="/github/runner_temp/tolerate-unavailable-sites:$PATH"
 exec lychee --remap "$pattern $target" "$@"

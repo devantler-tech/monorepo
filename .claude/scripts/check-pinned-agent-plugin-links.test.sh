@@ -21,10 +21,11 @@ mkdir -p "$workspace" "$scratch/bin"
 cat >"$scratch/bin/lychee" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$@"
+printf '%s\n' "${PATH%%:*}" >"$FIRST_ON_PATH"
 exit "${LYCHEE_STATUS:-0}"
 STUB
 chmod +x "$scratch/bin/lychee"
-export PATH="$scratch/bin:$PATH"
+export PATH="$scratch/bin:$PATH" FIRST_ON_PATH="$scratch/first-on-path"
 cd "$workspace"
 git init --quiet
 git config user.name 'CI Fixture'
@@ -52,6 +53,11 @@ expected_target="https://github.com/devantler-tech/agent-plugins/blob/$pin/\$1"
 expected_suffix="$expected_path $expected_target"$'\n--format\ndetailed\nlink fixture.md'
 if [[ "$status" != 2 || "$output" != "$expected_prefix"*"$expected_suffix" ]]; then
   printf '%s\n' 'Expected Lychee to receive the committed pin and all scan arguments, and keep its failure status.' >&2
+  exit 1
+fi
+
+if [[ "$(<"$FIRST_ON_PATH")" != /github/runner_temp/tolerate-unavailable-sites ]]; then
+  printf '%s\n' 'Expected the shared link checker to come first when it is installed.' >&2
   exit 1
 fi
 
