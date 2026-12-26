@@ -453,6 +453,20 @@ downstream ceiling immediately before claiming and again before moving Ready to 
 full implementation, review, merge or verification stage stops new starts and calls for helping it.
 Do not move active work upstream to manufacture capacity. Limits are ceilings, not fill targets.
 
+**Check a few started cards every run.** Each kagent Engineer run takes the three open non-Epic cards
+in In Progress and In Review whose newest status note is oldest, and compares each with its pull
+request, its blocker and production. Then it does what fits:
+
+- Every criterion is met: record the evidence and close the issue.
+- The pull request is open, green and its review requested: move the card to In Review. A failed
+  trial or a finding that needs new code moves it back to In Progress.
+- The blocker has closed: remove the block, or link the real reason for waiting.
+- Otherwise: leave the card where it is, and edit its status note (or write the first one) to name
+  what is done, the next step, the open issue it waits for and any fixed date.
+
+Never close or move a card only to get below a ceiling. Leave a card alone while its issue has a
+live claim or its pull request had a push in the last hour.
+
 **A Ready card that carries a resume condition is started work waiting for its next check, not new
 work** (monorepo#4109; the [board guide](issues-and-board.md#every-issue-belongs-on-the-board)
 defines the return from Verifying). The condition is the issue body's `**Measure on:**` date (skip
