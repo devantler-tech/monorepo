@@ -68,7 +68,7 @@ trap 'rm -rf "$tmp"' EXIT
 case "${1:-}" in
   unbound) echo "${DELIBERATELY_UNSET_VAR}" ;;
   clean)   : ;;
-  seterr)  false ;;
+  command_error)  false ;;
   code)    exit 3 ;;
 esac
 EOF
@@ -93,7 +93,7 @@ trap cleanup EXIT
 case "${1:-}" in
   unbound) echo "${DELIBERATELY_UNSET_VAR}" ;;
   clean)   : ;;
-  seterr)  false ;;
+  command_error)  false ;;
   code)    exit 3 ;;
 esac
 canonical_finished=1
@@ -136,16 +136,16 @@ fi
 # Control: the same abort with NO trap at all must be non-zero on every bash.
 # If this ever reported 0, the fixture would not be aborting and every result
 # above and below it would be vacuous.
-cat >"$tmp/notrap.sh" <<'EOF'
+cat >"$tmp/no_trap.sh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 tmp="$(mktemp -d)"
 echo "${DELIBERATELY_UNSET_VAR}"
 EOF
-chmod +x "$tmp/notrap.sh"
-notrap_unbound="$(status_of "$tmp/notrap.sh" unbound)"
-echo "control: same abort with no trap installed: exit ${notrap_unbound}"
-if [ "$notrap_unbound" -ne 0 ]; then
+chmod +x "$tmp/no_trap.sh"
+no_trap_unbound="$(status_of "$tmp/no_trap.sh" unbound)"
+echo "control: same abort with no trap installed: exit ${no_trap_unbound}"
+if [ "$no_trap_unbound" -ne 0 ]; then
   pass "control — the fixture really does abort, so the measurement above is about the trap"
 else
   fail "control — the fixture did not abort; every other result here is vacuous"
@@ -166,7 +166,7 @@ fi
 
 # The sentinel must not break the statuses that already worked, or scripts
 # converted to this shape would start lying in the other direction.
-for arm in "clean 0" "seterr 1" "code 3"; do
+for arm in "clean 0" "command_error 1" "code 3"; do
   name="${arm%% *}"
   want="${arm##* }"
   got="$(status_of "$tmp/canonical.sh" "$name")"
@@ -232,7 +232,7 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$script_dir/../.." && pwd)"
 mkdir -p "$tmp/converted/projects" "$tmp/converted/backups" \
   "$tmp/converted/plugins/marketplaces/devantler-plugins"
-git init -q "$tmp/converted/lockrepo"
+git init -q "$tmp/converted/lock-repo"
 printf 'memory line\n' >"$tmp/converted/memory.md"
 printf 'replacement line\n' >"$tmp/converted/replacement.md"
 printf '{"scheduledTasks":[{"id":"alpha","enabled":true,"lastRunAt":1,"createdAt":0,"cronExpression":"0 * * * *"}]}\n' \
@@ -264,7 +264,8 @@ memory-hygiene.sh|
 go-helper-build.test.sh||exit:1
 automation-memory-read.sh|--file $tmp/converted/memory.md
 automation-memory-read.test.sh|
-memory-rewrite.sh|--file $tmp/converted/memory.md --from $tmp/converted/replacement.md --backup-dir $tmp/converted/backups
+memory-rewrite.sh|--file $tmp/converted/memory.md --from $tmp/converted/replacement.md \
+--backup-dir $tmp/converted/backups
 hypothesis-id-reserve.test.sh|
 review-lane-health.sh|--now 1
 test-partitions.sh|--suite $tmp/canonical.sh|exit:2
@@ -280,11 +281,12 @@ unsigned-commit-report.sh|
 board-add.sh|
 portal-view.sh|
 pr-body-contract.sh|check --repo devantler-tech/monorepo --body-file $tmp/converted/memory.md
-plugin-definition-refresh.sh|--cli /usr/bin/true --repo-root $tmp/converted --gitlink 0000000000000000000000000000000000000000 --plugins-root $tmp/converted/plugins
+plugin-definition-refresh.sh|--cli /usr/bin/true --repo-root $tmp/converted \
+--gitlink 0000000000000000000000000000000000000000 --plugins-root $tmp/converted/plugins
 safe-clone.sh|devantler-tech/monorepo $tmp/converted/clone-destination
 shared-checkout-freshness.sh|
 worktree-claim.sh|check $tmp/converted/absent-worktree cleanup-trap-test
-branch-op-lock.sh|run $tmp/converted/lockrepo -- true
+branch-op-lock.sh|run $tmp/converted/lock-repo -- true
 agent-issue-board-sweep.sh|--author cleanup-trap-test
 board-add.test.sh|
 portal-view.test.sh|
@@ -383,6 +385,7 @@ codex-worktree-retention.sh|dry-run 7
 codex-worktree-retention.test.sh|
 codex-evidence-retention.sh|dry-run 14
 codex-evidence-retention.test.sh|
+codex-lane-cleanup-hook.test.sh|
 worktree-cleanup.test.sh|--run-cases $tmp/converted/memory.md $tmp/converted/cleanup-receipt
 worktree-cleanup-all.test.sh|--run-cases $tmp/converted/memory.md $tmp/converted/orchestrator-receipt
 agent-role-delivery-contract.test.sh|
@@ -396,10 +399,15 @@ lint-go-modules.test.sh|
 # This trap is installed only inside a real submodule synchronization transaction.
 # The generic pre-trap harness must not perform those checkouts merely to reach it.
 # Exceptions remain explicit reviewed obligations, not evidence of an injected abort.
-excepted_scripts='submodule-init.sh|The --sync handler is installed after Git/submodule transactions; reaching it needs its dedicated isolation fixtures rather than the generic pre-trap harness.
-worktree-claim.sh:2|origin_redirects is a process-substitution probe whose caller requires its final checked marker; an abort without the marker is refused independently of exit status. The generic harness cannot reach this nested Git probe.
-branch-op-lock.test.sh:2|This subshell deliberately installs a marker-writing trap to test preservation of the caller trap; the enclosing test checks the marker rather than trusting subshell exit status.
-branch-op-lock.test.sh:3|This subshell deliberately installs an ancestor marker trap to test that an inner shell leaves it dormant; the enclosing test checks marker timing rather than trusting subshell exit status.'
+excepted_scripts="submodule-init.sh|The --sync handler is installed after Git/submodule transactions; \
+reaching it needs its dedicated isolation fixtures rather than the generic pre-trap harness.
+worktree-claim.sh:2|origin_redirects is a process-substitution probe whose caller requires its final \
+checked marker; an abort without the marker is refused independently of exit status. The generic harness \
+cannot reach this nested Git probe.
+branch-op-lock.test.sh:2|This subshell deliberately installs a marker-writing trap to test preservation \
+of the caller trap; the enclosing test checks the marker rather than trusting subshell exit status.
+branch-op-lock.test.sh:3|This subshell deliberately installs an ancestor marker trap to test that an \
+inner shell leaves it dormant; the enclosing test checks marker timing rather than trusting subshell exit status."
 printf '%s\n' "$converted_scripts" >"$tmp/injected"
 # The second handler is exercised by the lifted spend fixture below, after the first-trap loop.
 printf '%s\n' 'agent-role-delivery-contract.test.sh:2|Lifted spend handler injected below.' >>"$tmp/injected"
@@ -499,9 +507,10 @@ else
   reached="$tmp/nested-spend.reached"
   rm -f "$reached"
   rc=0
-  err="$(env -u CLEANUP_TRAP_TEST_UNSET_VAR CLEANUP_TRAP_TEST_REACHED="$reached" "$BASH" "$nested" 2>&1 >/dev/null)" || rc=$?
+  err="$(env -u CLEANUP_TRAP_TEST_UNSET_VAR CLEANUP_TRAP_TEST_REACHED="$reached" \
+    "$BASH" "$nested" 2>&1 >/dev/null)" || rc=$?
   if [ ! -f "$reached" ]; then
-    fail "spend cases handler: the fixture stopped before its trap line (exit ${rc}), so this result proves nothing: ${err}"
+    fail "spend cases handler: the fixture stopped before its trap line (exit ${rc}), test did not run: ${err}"
   elif [ "$rc" -eq 0 ]; then
     fail "spend cases handler: a \`set -u\` abort inside the subshell reported a CLEAN PASS"
   elif [ "$naive_unbound" -eq 0 ] && ! grep -q 'aborted before' <<<"$err"; then

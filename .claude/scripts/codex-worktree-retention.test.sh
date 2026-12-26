@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-inputs: .claude/scripts/codex-retention-fixture.shlib .claude/scripts/test-fixture-lib.shlib
 # test-inputs: .claude/scripts/codex-evidence-retention.sh .claude/scripts/codex-evidence-retention.test.sh
 # test-inputs: .claude/scripts/build-cache-reclaim.sh .claude/scripts/build-cache-reclaim.test.sh
 # test-inputs: .claude/scripts/cleanup-trap-census-go/go.mod
@@ -16,29 +17,15 @@ set -uo pipefail
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 impl="${script_dir}/codex-worktree-retention.sh"
 
-failures=0
-fail() {
-  printf 'FAIL: %s\n' "$*" >&2
-  failures=$((failures + 1))
-}
-ok() { printf 'ok: %s\n' "$*"; }
+# shellcheck source=.claude/scripts/test-fixture-lib.shlib
+source "$script_dir/test-fixture-lib.shlib" || exit 2
+# shellcheck source=.claude/scripts/codex-retention-fixture.shlib
+source "$script_dir/codex-retention-fixture.shlib" || exit 2
 
-tmp=$(mktemp -d) || {
-  echo 'cannot create a temp dir' >&2
-  exit 2
-}
+failures=0
+tmp=$(retention_fixture_dir) || exit 2
 tests_finished=0
-# shellcheck disable=SC2329 # Invoked indirectly by the EXIT trap.
-cleanup() {
-  local status=$?
-  rm -rf -- "$tmp"
-  if [ "$tests_finished" != 1 ]; then
-    echo "FAIL: the suite aborted before finishing (status ${status})" >&2
-    exit 1
-  fi
-}
-trap cleanup EXIT
-tmp=$(cd -P -- "$tmp" && pwd -P) || exit 2
+trap 'test_fixture_exit "$?" "$tmp" "$tests_finished" codex-worktree-retention.test.sh' EXIT
 
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid
@@ -47,20 +34,8 @@ export GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 home="${tmp}/codex"
 root="${home}/worktrees"
 bin="${tmp}/bin"
-mkdir -p "$root" "$bin" || exit 2
-stamp=$(date -v-30d +%Y%m%d%H%M 2>/dev/null || date -d '30 days ago' +%Y%m%d%H%M)
-
-# age <path> makes everything at or below <path> look 30 days old (links included, not followed).
-age() { find "$1" -exec touch -h -t "$stamp" {} + 2>/dev/null; }
-
-# Stub lsof: prints `n<path>` for every line of $bin/open, or fails when $bin/lsof-fail exists.
-cat >"${bin}/lsof" <<EOF
-#!/bin/sh
-[ -e '${bin}/lsof-fail' ] && exit 1
-printf 'p1\nn/dev/null\n'
-[ -f '${bin}/open' ] && sed 's/^/n/' '${bin}/open'
-exit 0
-EOF
+prepare_retention_tools "$bin" || exit 2
+mkdir -p "$root" || exit 2
 # Stub gh: answers `pr list ... --head <branch>` with 1 for branches listed in $bin/prs, 0
 # otherwise, or fails when $bin/gh-fail exists.
 cat >"${bin}/gh" <<EOF
@@ -229,7 +204,8 @@ grep -qF 'removed=4 ' <<<"$out" || fail "7: apply did not count four removals: $
 out=$(CODEX_WORKTREE_RETENTION_HOME="${tmp}/no-codex" CODEX_WORKTREE_RETENTION_LSOF="${bin}/lsof" \
   CODEX_WORKTREE_RETENTION_GH="${bin}/gh" bash "$impl" apply 2>&1)
 rc=$?
-{ [ "$rc" -eq 0 ] && grep -qF 'no Codex worktrees at ' <<<"$out"; } || fail "8: a missing root was not a clean no-op: $out"
+{ [ "$rc" -eq 0 ] && grep -qF 'no Codex worktrees at ' <<<"$out"; } ||
+  fail "8: a missing root was not a clean no-op: $out"
 
 # 9. With no gh on PATH (as under the LaunchAgent that runs the clean-up), gh is found where
 # Homebrew installs it, so a checkout on a branch is judged instead of staying UNKNOWN
@@ -280,10 +256,10 @@ for where in brew local; do
   rm -f "${tmp}/${where}/gh"
 done
 # A gh on PATH is still used when neither fixed folder holds one.
-mkdir -p "${tmp}/pathgh"
-cp "${bin}/gh" "${tmp}/pathgh/gh"
+mkdir -p "${tmp}/path-gh"
+cp "${bin}/gh" "${tmp}/path-gh/gh"
 fixture9
-out=$(run9 PATH="${tmp}/pathgh:${tools}")
+out=$(run9 PATH="${tmp}/path-gh:${tools}")
 rc=$?
 { [ "$rc" -eq 0 ] && [ ! -e "${home9}/worktrees/branch" ]; } || fail "9: gh on PATH was not used: $out"
 # The found gh is really asked: an open pull request on the branch still keeps the folder.
@@ -293,7 +269,8 @@ printf 'main\n' >"${bin}/prs"
 fixture9
 out=$(run9)
 rc=$?
-{ [ "$rc" -eq 0 ] && [ -d "${home9}/worktrees/branch" ]; } || fail "9: an open pull request did not keep the folder: $out"
+{ [ "$rc" -eq 0 ] && [ -d "${home9}/worktrees/branch" ]; } ||
+  fail "9: an open pull request did not keep the folder: $out"
 mv "${tmp}/prs.saved" "${bin}/prs"
 
 # 10. A linked worktree whose folder is old but whose index, HEAD or HEAD reflog (kept in its
@@ -363,7 +340,8 @@ arch12="${tmp}/archive12"
 repo12="${tmp}/repo12"
 other12="${tmp}/other12"
 mkdir -p "$root12" "$arch12" || exit 2
-git clone -q "$remote" "$repo12" && git -C "$repo12" remote set-url origin https://github.com/devantler-tech/fixture.git || exit 2
+git clone -q "$remote" "$repo12" &&
+  git -C "$repo12" remote set-url origin https://github.com/devantler-tech/fixture.git || exit 2
 git clone -q "$remote" "$other12" || exit 2
 run12() {
   CODEX_WORKTREE_RETENTION_HOME="$home12" CODEX_WORKTREE_RETENTION_LSOF="${bin}/lsof" \
@@ -385,14 +363,15 @@ admin12=$(git -C "$linked12/repo" rev-parse --absolute-git-dir) || exit 2
 mkdir -p "$detached12" && git -C "$repo12" worktree add -q --detach "$detached12/repo" main &&
   git -C "$detached12/repo" commit -q --allow-empty -m 'detached unpushed' &&
   printf 'staged\n' >"$detached12/repo/staged-file" && git -C "$detached12/repo" add staged-file || exit 2
-dadmin12=$(git -C "$detached12/repo" rev-parse --absolute-git-dir) || exit 2
-dhead12=$(git -C "$detached12/repo" rev-parse HEAD) || exit 2
+detached_admin12=$(git -C "$detached12/repo" rev-parse --absolute-git-dir) || exit 2
+detached_head12=$(git -C "$detached12/repo" rev-parse HEAD) || exit 2
 clone_into "$corrupt12" && git -C "$corrupt12/repo" switch -q -c codex/feature-12b &&
   printf 'work\n' >"$corrupt12/repo/new-file" && printf 'not an index\n' >"$corrupt12/repo/.git/index" || exit 2
 mkdir -p "$gone12/repo" && printf 'gitdir: %s\n' "${tmp}/removed-repo/.git/worktrees/gone" >"$gone12/repo/.git" &&
   printf 'work\n' >"$gone12/repo/file" || exit 2
 clone_into "$young12" && printf 'work\n' >"$young12/repo/new-file" || exit 2
-clone_into "$pr12" && git -C "$pr12/repo" switch -q -c codex/feature-12 && printf 'work\n' >"$pr12/repo/new-file" || exit 2
+clone_into "$pr12" &&
+  git -C "$pr12/repo" switch -q -c codex/feature-12 && printf 'work\n' >"$pr12/repo/new-file" || exit 2
 git -C "$pr12/repo" update-ref refs/remotes/origin/codex/feature-12 HEAD || exit 2
 printf 'codex/feature-1\ncodex/feature-12\ncodex/feature-12b\n' >"${bin}/prs"
 mkdir -p "$foreign12/repo" && printf 'gitdir: %s\n' "${other12}/.git" >"$foreign12/repo/.git" || exit 2
@@ -400,13 +379,14 @@ mkdir -p "$foreign12/repo" && printf 'gitdir: %s\n' "${other12}/.git" >"$foreign
 # one then wins on every shared file; the young clone keeps its own files at 2 days.
 find "$young12" -exec touch -h -t "$two_days" {} +
 for d in "$dirty12" "$linked12" "$gone12" "$pr12" "$foreign12" "$detached12" "$corrupt12"; do age "$d"; done
-age "$admin12" && age "$dadmin12" && age "${other12}/.git"
+age "$admin12" && age "$detached_admin12" && age "${other12}/.git"
 
 # Without the archive folder those folders are kept, as before.
 out=$(CODEX_WORKTREE_RETENTION_HOME="$home12" CODEX_WORKTREE_RETENTION_LSOF="${bin}/lsof" \
   CODEX_WORKTREE_RETENTION_GH="${bin}/gh" bash "$impl" apply 24h 2>&1)
 for d in "$dirty12" "$linked12" "$gone12"; do [ -d "$d" ] || fail "12: ${d} went without an archive: $out"; done
-grep -qF "kept ${dirty12}: uncommitted changes" <<<"$out" || fail "12: without an archive the dirty clone was not kept: $out"
+grep -qF "kept ${dirty12}: uncommitted changes" <<<"$out" ||
+  fail "12: without an archive the dirty clone was not kept: $out"
 
 # A dry run names what it would archive and writes nothing.
 out=$(run12 bash "$impl" dry-run 24h)
@@ -449,7 +429,9 @@ chmod +x "${bin}/bad-zstd"
 out=$(run12 env CODEX_WORKTREE_RETENTION_ZSTD="${bin}/bad-zstd" bash "$impl" apply 24h)
 rc=$?
 if [ "$rc" -ne 2 ] || [ ! -d "$dirty12" ] ||
-  ! grep -qF "${dirty12} holds work (uncommitted changes) and was not archived: the archive could not be read back" <<<"$out"; then
+  ! grep -qF \
+    "${dirty12} holds work (uncommitted changes) and was not archived: the archive could not be read back" \
+    <<<"$out"; then
   fail "12: an unreadable archive did not keep the folder as UNKNOWN: $out"
 fi
 [ -z "$(find "$arch12" -name '*.tar.zst' -print)" ] || fail '12: an unverified archive was left behind'
@@ -458,11 +440,14 @@ out=$(run12 env CODEX_WORKTREE_RETENTION_ZSTD="${bin}/bad-zstd" bash "$impl" app
 rc=$?
 rm -f "${bin}/zstd-t-fail"
 if [ "$rc" -ne 2 ] || [ ! -d "$dirty12" ] ||
-  ! grep -qF "${dirty12} holds work (uncommitted changes) and was not archived: the archive failed its integrity test" <<<"$out"; then
+  ! grep -qF \
+    "${dirty12} holds work (uncommitted changes) and was not archived: the archive failed its integrity test" \
+    <<<"$out"; then
   fail "12: an archive that failed its integrity test did not keep the folder as UNKNOWN: $out"
 fi
 grep -qF 'examined=8 ' <<<"$out" || fail "12: a failed archive check stopped the run: $out"
-[ -z "$(find "$arch12" -name '*.tar.zst' -print)" ] || fail '12: an archive that failed its integrity test was left behind'
+[ -z "$(find "$arch12" -name '*.tar.zst' -print)" ] ||
+  fail '12: an archive that failed its integrity test was left behind'
 
 # An archive another run already published under a folder's name is neither replaced nor removed.
 day12="${arch12}/$(date -u +%Y-%m-%d)"
@@ -493,9 +478,12 @@ day12=$(find "$arch12" -mindepth 1 -maxdepth 1 -type d -print)
 [ "$(grep -c 'REMOVED:entries=' "${day12}/manifest.tsv")" -eq 4 ] || fail '12: the manifest does not hold four removals'
 # The registration folder outside the task folder went into the archive, and the repository no
 # longer lists the removed worktree.
-grep -qF "${linked12};${admin12}" "${day12}/manifest.tsv" || fail '12: the linked worktree was archived without its registration'
-grep -qF "$linked12" <<<"$(git -C "$repo12" worktree list --porcelain)" && fail '12: the archived worktree is still registered'
-git -C "$repo12" rev-parse -q --verify refs/heads/codex/linked12 >/dev/null || fail '12: the branch of the archived worktree is gone'
+grep -qF "${linked12};${admin12}" "${day12}/manifest.tsv" ||
+  fail '12: the linked worktree was archived without its registration'
+grep -qF "$linked12" <<<"$(git -C "$repo12" worktree list --porcelain)" &&
+  fail '12: the archived worktree is still registered'
+git -C "$repo12" rev-parse -q --verify refs/heads/codex/linked12 >/dev/null ||
+  fail '12: the branch of the archived worktree is gone'
 # Each archive restores the work it held.
 restore12="${tmp}/restore12"
 mkdir -p "$restore12"
@@ -505,35 +493,36 @@ for f in "${day12}"/*.tar.zst; do zstd -dcq "$f" | tar -C "$restore12" -xf - || 
 # What a linked worktree held that no remote has is kept in its repository by a ref the manifest
 # names, and survives the repository's garbage collection once the registration is pruned: its
 # unpushed commit and its staged file.
-dref12="refs/codex-archive/${day12##*/}/detached/${dadmin12##*/}"
-lref12="refs/codex-archive/${day12##*/}/linked/${admin12##*/}"
-if ! grep -qF "$dref12" "${day12}/manifest.tsv" || ! grep -qF "$lref12" "${day12}/manifest.tsv"; then
+detached_ref12="refs/codex-archive/${day12##*/}/detached/${detached_admin12##*/}"
+linked_ref12="refs/codex-archive/${day12##*/}/linked/${admin12##*/}"
+if ! grep -qF "$detached_ref12" "${day12}/manifest.tsv" || ! grep -qF "$linked_ref12" "${day12}/manifest.tsv"; then
   fail "12: the manifest does not name the refs that keep the linked worktrees' commits"
 fi
 if ! git -C "$repo12" reflog expire --expire-unreachable=now --all || ! git -C "$repo12" gc -q --prune=now; then
   fail '12: gc failed'
 fi
-git -C "$repo12" merge-base --is-ancestor "$dhead12" "$dref12" 2>/dev/null ||
+git -C "$repo12" merge-base --is-ancestor "$detached_head12" "$detached_ref12" 2>/dev/null ||
   fail "12: the detached worktree's unpushed commit did not survive garbage collection"
-[ "$(git -C "$repo12" show "${dref12}:staged-file" 2>/dev/null)" = staged ] ||
+[ "$(git -C "$repo12" show "${detached_ref12}:staged-file" 2>/dev/null)" = staged ] ||
   fail "12: the detached worktree's staged file did not survive garbage collection"
-git -C "$repo12" rev-parse -q --verify "$lref12" >/dev/null || fail "12: no ref keeps the linked worktree's unpushed commit"
+git -C "$repo12" rev-parse -q --verify "$linked_ref12" >/dev/null ||
+  fail "12: no ref keeps the linked worktree's unpushed commit"
 [ -z "$(git -C "$repo12" for-each-ref 'refs/codex-archive/*/dirty' 'refs/codex-archive/*/gone')" ] ||
   fail '12: refs were made for folders without a linked worktree'
 # The archive holds them too, as a bundle that restores into a fresh clone of the remote, without
 # the repository the worktree belonged to.
 fresh12="${tmp}/fresh12"
 git clone -q "$remote" "$fresh12" || exit 2
-dbundle12=''
+detached_bundle12=''
 while IFS= read -r b; do
-  if grep -qF " ${dref12}" <<<"$(git bundle list-heads "$b" 2>/dev/null)"; then dbundle12=$b; fi
+  if grep -qF " ${detached_ref12}" <<<"$(git bundle list-heads "$b" 2>/dev/null)"; then detached_bundle12=$b; fi
 done < <(find "$restore12" -path '*/codex-archive-bundles/*.bundle' -print)
-if [ -z "$dbundle12" ]; then
+if [ -z "$detached_bundle12" ]; then
   fail "12: the archive holds no bundle of the detached worktree's commits"
-elif ! git -C "$fresh12" fetch -q "$dbundle12" "${dref12}:refs/restored" 2>/dev/null; then
+elif ! git -C "$fresh12" fetch -q "$detached_bundle12" "${detached_ref12}:refs/restored" 2>/dev/null; then
   fail '12: the bundle does not restore into a fresh clone of the remote'
 else
-  git -C "$fresh12" merge-base --is-ancestor "$dhead12" refs/restored 2>/dev/null ||
+  git -C "$fresh12" merge-base --is-ancestor "$detached_head12" refs/restored 2>/dev/null ||
     fail "12: the restored bundle lacks the detached worktree's unpushed commit"
   [ "$(git -C "$fresh12" show refs/restored:staged-file 2>/dev/null)" = staged ] ||
     fail "12: the restored bundle lacks the detached worktree's staged file"
@@ -546,21 +535,24 @@ chmod a-w "${day12}/manifest.tsv"
 out=$(run12 bash "$impl" apply 24h)
 rc=$?
 chmod u+w "${day12}/manifest.tsv"
-if [ "$rc" -ne 2 ] || ! grep -qF "UNKNOWN: the manifest of ${day12} has no row for ${late12} (archive ${day12}/late.tar.zst" <<<"$out" ||
+if [ "$rc" -ne 2 ] ||
+  ! grep -qF "UNKNOWN: the manifest of ${day12} has no row for ${late12} (archive ${day12}/late.tar.zst" <<<"$out" ||
   [ ! -f "${day12}/late.tar.zst" ]; then
   fail "12: an unwritten manifest row did not leave the run UNKNOWN with the archive named: $out"
 fi
 # A checkout git cannot read whose HEAD file names no full object is not taken for a detached one:
 # its open pull-request rule cannot be settled, so it is kept and the run is UNKNOWN.
-badhead12="${root12}/bad-head"
-clone_into "$badhead12" && printf 'work\n' >"$badhead12/repo/new-file" && printf 'abc\n' >"$badhead12/repo/.git/HEAD" &&
-  age "$badhead12" || exit 2
+bad_head12="${root12}/bad-head"
+clone_into "$bad_head12" &&
+  printf 'work\n' >"$bad_head12/repo/new-file" && printf 'abc\n' >"$bad_head12/repo/.git/HEAD" &&
+  age "$bad_head12" || exit 2
 out=$(run12 bash "$impl" apply 24h)
 rc=$?
-if [ "$rc" -ne 2 ] || [ ! -d "$badhead12" ] || ! grep -qF "UNKNOWN: a checkout under ${badhead12} could not be judged; kept" <<<"$out"; then
+if [ "$rc" -ne 2 ] || [ ! -d "$bad_head12" ] ||
+  ! grep -qF "UNKNOWN: a checkout under ${bad_head12} could not be judged; kept" <<<"$out"; then
   fail "12: a malformed HEAD was taken for a detached one: $out"
 fi
-rm -rf "$badhead12"
+rm -rf "$bad_head12"
 [ "$failures" -eq 0 ] && ok '12: folders holding work are archived, verified and removed after 3 idle days'
 
 # 13. Two runs at once (the hook's run and a manual or backstop one can always overlap) lose
@@ -571,7 +563,8 @@ root13="${home13}/worktrees"
 arch13="${tmp}/archive13"
 repo13="${tmp}/repo13"
 mkdir -p "$root13" "$arch13" || exit 2
-git clone -q "$remote" "$repo13" && git -C "$repo13" remote set-url origin https://github.com/devantler-tech/fixture.git || exit 2
+git clone -q "$remote" "$repo13" &&
+  git -C "$repo13" remote set-url origin https://github.com/devantler-tech/fixture.git || exit 2
 run13() {
   CODEX_WORKTREE_RETENTION_HOME="$home13" CODEX_WORKTREE_RETENTION_LSOF="${bin}/lsof" \
     CODEX_WORKTREE_RETENTION_GH="${bin}/gh" CODEX_WORKTREE_RETENTION_ARCHIVE_DIR="$arch13" \
@@ -582,7 +575,8 @@ for i in 1 2 3 4 5 6; do
 done
 for i in 1 2; do
   mkdir -p "${root13}/w${i}" && git -C "$repo13" worktree add -q --detach "${root13}/w${i}/repo" main &&
-    printf 'work w%s\n' "$i" >"${root13}/w${i}/repo/work-w${i}" && git -C "${root13}/w${i}/repo" add "work-w${i}" || exit 2
+    printf 'work w%s\n' "$i" >"${root13}/w${i}/repo/work-w${i}" &&
+    git -C "${root13}/w${i}/repo" add "work-w${i}" || exit 2
 done
 age "$root13" && age "${repo13}/.git/worktrees"
 run13 >"${tmp}/run13a" &
@@ -596,10 +590,14 @@ rc=$?
 [ "$rc" -eq 0 ] || fail "13: the run after two overlapping ones exited ${rc}: $(cat "${tmp}/run13c")"
 [ -z "$(ls -A "$root13")" ] || fail "13: folders are left after the overlapping runs and one more: $(ls -A "$root13")"
 day13=$(find "$arch13" -mindepth 1 -maxdepth 1 -type d -print)
-[ -z "$(find "$arch13" -name '.*' -print)" ] || fail "13: a temporary archive file was left behind: $(find "$arch13" -name '.*')"
+[ -z "$(find "$arch13" -name '.*' -print)" ] ||
+  fail "13: a temporary archive file was left behind: $(find "$arch13" -name '.*')"
 restore13="${tmp}/restore13"
 for i in 1 2 3 4 5 6 w1 w2; do
-  case "$i" in w*) task="$i" file="${root13}/${i}/repo/work-${i}" ;; *) task="c${i}" file="${root13}/c${i}/repo/work-${i}" ;; esac
+  case "$i" in
+  w*) task="$i" file="${root13}/${i}/repo/work-${i}" ;;
+  *) task="c${i}" file="${root13}/c${i}/repo/work-${i}" ;;
+  esac
   found=0
   for f in "${day13}/${task}".*tar.zst "${day13}/${task}.tar.zst"; do
     [ -f "$f" ] || continue
@@ -653,17 +651,18 @@ grep -qF "$(printf '%s\t' "${root14}/c1")" "${day14}/manifest.tsv" 2>/dev/null |
 home15="${tmp}/home15"
 root15="${home15}/worktrees"
 arch15="${tmp}/archive15"
-subremote15="${tmp}/sub15.git"
-superremote15="${tmp}/super15.git"
+sub_remote15="${tmp}/sub15.git"
+super_remote15="${tmp}/super15.git"
 repo15="${tmp}/repo15"
 mkdir -p "$root15" "$arch15" || exit 2
-git init -q --bare -b main "$subremote15" && git init -q --bare -b main "$superremote15" || exit 2
-git init -q -b main "${tmp}/subseed15" && git -C "${tmp}/subseed15" commit -q --allow-empty -m sub &&
-  git -C "${tmp}/subseed15" push -q "$subremote15" main || exit 2
-git init -q -b main "${tmp}/superseed15" &&
-  git -C "${tmp}/superseed15" -c protocol.file.allow=always submodule add -q "$subremote15" sub &&
-  git -C "${tmp}/superseed15" commit -q -m super && git -C "${tmp}/superseed15" push -q "$superremote15" main || exit 2
-git clone -q "$superremote15" "$repo15" || exit 2
+git init -q --bare -b main "$sub_remote15" && git init -q --bare -b main "$super_remote15" || exit 2
+git init -q -b main "${tmp}/sub-seed15" && git -C "${tmp}/sub-seed15" commit -q --allow-empty -m sub &&
+  git -C "${tmp}/sub-seed15" push -q "$sub_remote15" main || exit 2
+git init -q -b main "${tmp}/super-seed15" &&
+  git -C "${tmp}/super-seed15" -c protocol.file.allow=always submodule add -q "$sub_remote15" sub &&
+  git -C "${tmp}/super-seed15" commit -q -m super &&
+  git -C "${tmp}/super-seed15" push -q "$super_remote15" main || exit 2
+git clone -q "$super_remote15" "$repo15" || exit 2
 # wt15 <task> adds a detached linked worktree of repo15 at <task>/repo and populates its submodule.
 wt15() {
   mkdir -p "$1" && git -C "$repo15" worktree add -q --detach "$1/repo" main &&
@@ -673,17 +672,18 @@ branch15="${root15}/branch"     # the submodule's repository holds a branch no r
 outside15="${root15}/outside"   # the submodule's repository has a worktree outside the folder: kept
 clean15="${root15}/clean"       # the submodule's repository holds nothing unpushed: removed
 unread15="${root15}/unreadable" # git cannot read the worktree; its submodule has a worktree outside: kept
-outwt15="${tmp}/outside15-wt"
-unreadwt15="${tmp}/unreadable15-wt"
+outside_tree15="${tmp}/outside15-wt"
+unreadable_tree15="${tmp}/unreadable15-wt"
 wt15 "$branch15" && wt15 "$outside15" && wt15 "$clean15" && wt15 "$unread15" || exit 2
 case "$(git -C "$branch15/repo/sub" rev-parse --path-format=absolute --git-common-dir)" in
 "${repo15}/.git/worktrees/"*/modules/sub) ;;
 *) fail '15: the fixture submodule does not keep its repository in the registration folder' ;;
 esac
-git -C "$branch15/repo/sub" switch -q -c local-work && git -C "$branch15/repo/sub" commit -q --allow-empty -m 'local only' &&
+git -C "$branch15/repo/sub" switch -q -c local-work &&
+  git -C "$branch15/repo/sub" commit -q --allow-empty -m 'local only' &&
   git -C "$branch15/repo/sub" switch -q --detach HEAD~1 || exit 2
-git -C "$outside15/repo/sub" worktree add -q --detach "$outwt15" HEAD &&
-  git -C "$unread15/repo/sub" worktree add -q --detach "$unreadwt15" HEAD || exit 2
+git -C "$outside15/repo/sub" worktree add -q --detach "$outside_tree15" HEAD &&
+  git -C "$unread15/repo/sub" worktree add -q --detach "$unreadable_tree15" HEAD || exit 2
 age "$root15" && age "${repo15}/.git/worktrees"
 out=$(CODEX_WORKTREE_RETENTION_HOME="$home15" CODEX_WORKTREE_RETENTION_LSOF="${bin}/lsof" \
   CODEX_WORKTREE_RETENTION_GH="${bin}/gh" bash "$impl" apply 24h 2>&1)
@@ -715,12 +715,16 @@ done
 [ "$found15" -eq 1 ] || fail "15: the archive does not hold the submodule's local branch"
 grep -qF "kept ${outside15}: repository of a worktree outside the folder" <<<"$out" ||
   fail "15: with an archive, a worktree of the submodule's repository outside the folder did not keep it: ${out}"
-grep -qF "kept ${unread15}: git cannot read a checkout in it (not archived: repository of a worktree outside the folder)" <<<"$out" ||
+grep -qF \
+  "kept ${unread15}: git cannot read a checkout in it (not archived: repository of a worktree outside the folder)" \
+  <<<"$out" ||
   fail "15: the archive took a folder whose submodule's repository has a worktree outside it: ${out}"
-for w in "$outwt15" "$unreadwt15"; do
-  git -C "$w" rev-parse -q --verify HEAD >/dev/null 2>&1 || fail "15: the submodule's worktree ${w} outside the folder is broken"
+for w in "$outside_tree15" "$unreadable_tree15"; do
+  git -C "$w" rev-parse -q --verify HEAD >/dev/null 2>&1 ||
+    fail "15: the submodule's worktree ${w} outside the folder is broken"
 done
-[ "$failures" -eq 0 ] && ok '15: a repository in a pruned registration folder is judged as one that goes with the folder'
+[ "$failures" -eq 0 ] &&
+  ok '15: a repository in a pruned registration folder is judged as one that goes with the folder'
 
 tests_finished=1
 if [ "$failures" -gt 0 ]; then
