@@ -247,6 +247,7 @@ bot-pr-adaptation-push.sh|
 business-site-publication.test.sh||exit:2
 ci-job-wiring.sh|$repo_root/.github/workflows/ci.yaml
 disk-preflight.sh|
+small-go-test.sh|./pkg/a
 gnu-only-syntax-guard.sh|
 maintainer-comment-candidates.sh|
 pr-worktree-holder.sh|--input -|exit:2
