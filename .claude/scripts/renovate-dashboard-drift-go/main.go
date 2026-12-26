@@ -176,9 +176,8 @@ type finding struct {
 // errRootAbsent marks the one findConfigs failure that means "nothing was read
 // here", as opposed to "something here could not be understood".
 //
-// The distinction decides the verdict for an UNDECLARED root: absent is the
-// ordinary state of most of the portfolio and is reported as uninspected, while
-// any other error is a real finding that must not be filed under it.
+// An absent undeclared root usually means CI did not check it out. Any other
+// read error is a finding and must fail the check.
 var errRootAbsent = errors.New("not checked out")
 
 func main() {
@@ -199,10 +198,10 @@ func run(root string, stdout, stderr io.Writer) int {
 	}
 
 	var (
-		drift       []finding
-		unusable    []finding
-		checked     []string
-		uninspected []string
+		drift         []finding
+		unusable      []finding
+		checked       []string
+		notCheckedOut []string
 	)
 
 	// Every declared root must be present, checked out, and still carrying
@@ -267,32 +266,29 @@ func run(root string, stdout, stderr io.Writer) int {
 			// Not checked out. That is NOT the same as having no config —
 			// nothing was read — so it is reported alongside the pass rather
 			// than counted as clean.
-			uninspected = append(uninspected, r)
+			notCheckedOut = append(notCheckedOut, r)
 
 			continue
 		}
 
 		if err != nil {
-			// Present but not understandable: a real finding, never filed
-			// under "uninspected".
+			// A read failure must fail the check even for an undeclared root.
 			unusable = append(unusable, finding{root: r, msg: err.Error()})
 
 			continue
 		}
 
 		if len(paths) == 0 {
-			// "No config found" only means something if the root was actually
-			// checked out. git materialises every gitlink as an EMPTY directory
-			// when it checks out the tree, so an uninitialised submodule stats
-			// fine and yields no config — indistinguishable from a clean one,
-			// and it is the state most of the portfolio is in whenever this
-			// runs.
-			if !isCheckedOut(root, r) {
-				uninspected = append(uninspected, r)
+			// Git leaves an empty directory for a missing checkout. Only a
+			// missing .git entry justifies reporting that the check skipped it.
+			_, err := os.Stat(filepath.Join(root, r, ".git"))
+			switch {
+			case errors.Is(err, os.ErrNotExist):
+				notCheckedOut = append(notCheckedOut, r)
+			case err != nil:
+				unusable = append(unusable, finding{path: r + "/.git", msg: err.Error()})
 			}
 
-			// Otherwise: checked out and genuinely config-less. A repository
-			// without a Renovate config cannot enable a dashboard.
 			continue
 		}
 
@@ -313,7 +309,8 @@ func run(root string, stdout, stderr io.Writer) int {
 	}
 
 	if len(unusable) > 0 {
-		fmt.Fprintln(stderr, "::error::renovate-dashboard-drift: could not verify every declared config; treating that as a failure rather than a pass")
+		fmt.Fprintln(stderr, "::error::renovate-dashboard-drift: could not verify every declared config; "+
+			"treating that as a failure rather than a pass")
 
 		return 2
 	}
@@ -323,7 +320,8 @@ func run(root string, stdout, stderr io.Writer) int {
 	}
 
 	sort.Strings(checked)
-	fmt.Fprintf(stdout, "renovate-dashboard-drift: %d config(s) checked, all resolve to a disabled Dependency Dashboard:\n", len(checked))
+	fmt.Fprintf(stdout, "renovate-dashboard-drift: %d config(s) checked, "+
+		"all resolve to a disabled Dependency Dashboard:\n", len(checked))
 
 	for _, p := range checked {
 		fmt.Fprintf(stdout, "  ok  %s\n", p)
@@ -332,12 +330,14 @@ func run(root string, stdout, stderr io.Writer) int {
 	// A pass covers what was read, and most of the portfolio is usually not
 	// checked out. Saying so is the difference between "no undeclared config
 	// exists" and "none was found where I looked" — only the second is true.
-	if len(uninspected) > 0 {
-		sort.Strings(uninspected)
-		fmt.Fprintf(stdout, "%d mapped repositor%s NOT inspected (not checked out here), so an undeclared config in one would not have been seen:\n",
-			len(uninspected), plural(len(uninspected), "y was", "ies were"))
+	if len(notCheckedOut) > 0 {
+		sort.Strings(notCheckedOut)
+		count := len(notCheckedOut)
+		fmt.Fprintf(stdout, "%d mapped %s NOT inspected (not checked out here), "+
+			"so an undeclared config in one would not have been seen:\n",
+			count, plural(count, "repository was", "repositories were"))
 
-		for _, r := range uninspected {
+		for _, r := range notCheckedOut {
 			fmt.Fprintf(stdout, "  --  %s\n", r)
 		}
 	}
@@ -401,10 +401,8 @@ func findConfigs(root, rel string) ([]string, error) {
 
 	info, err := os.Stat(dir)
 	if err != nil {
-		// Only a genuinely missing directory is the ordinary "not checked out"
-		// state. A permission error, an I/O error, or a path whose parent is not
-		// a directory means the root is there and could not be read — reporting
-		// that as merely uninspected would let a real failure pass.
+		// Missing directories are expected for submodules. A permission error
+		// or a file in place of a parent directory means the read failed.
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, fmt.Errorf("%w (%v)", errRootAbsent, err)
 		}
@@ -441,7 +439,8 @@ func findConfigs(root, rel string) ([]string, error) {
 			// Neither present nor absent: Renovate cannot read a directory as
 			// config, and neither can this check, so it must not be resolved
 			// silently in either direction.
-			return nil, fmt.Errorf("has a directory at the Renovate config location %s, so its config could not be determined", loc)
+			return nil, fmt.Errorf("has a directory at the Renovate config location %s, "+
+				"so its config could not be determined", loc)
 		}
 
 		found = append(found, loc)
@@ -457,35 +456,18 @@ func findConfigs(root, rel string) ([]string, error) {
 	}
 
 	if len(found) > 1 {
-		return nil, fmt.Errorf("has %d Renovate config files (%s); Renovate errors on more than one", len(found), strings.Join(found, ", "))
+		return nil, fmt.Errorf("has %d Renovate config files (%s); Renovate errors on more than one",
+			len(found), strings.Join(found, ", "))
 	}
 
 	return found, nil
 }
 
-// isCheckedOut reports whether a submodule root actually has content, as
-// opposed to being the empty directory git leaves for an uninitialised gitlink.
-//
-// The signal is the `.git` entry: git writes one (a file pointing at the real
-// gitdir) into every checked-out submodule, and an uninitialised gitlink has
-// nothing at all. Existence of the DIRECTORY proves nothing, which is the trap
-// this exists to avoid.
-//
-// Anything ambiguous resolves to "not checked out", because that direction only
-// over-reports what was skipped; the opposite direction silently claims coverage.
-func isCheckedOut(root, rel string) bool {
-	_, err := os.Stat(filepath.Join(root, rel, ".git"))
-
-	return err == nil
-}
-
 // packageJSONConfig reports whether a package.json carries a "renovate" key,
 // which Renovate reads as a config location.
 //
-// A missing package.json is simply not a config. An UNPARSEABLE one is an error:
-// it cannot be ruled out as a config location, and "I could not tell" must never
-// resolve to "there is nothing here" in a check whose whole value is that a
-// config nobody looked at fails loudly.
+// A missing file is harmless. A file we cannot parse might contain Renovate
+// settings, so the caller must report the error.
 func packageJSONConfig(path string) (bool, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -531,10 +513,8 @@ func resolveDashboard(root, rel string) (dashboardState, error) {
 		return dashboardDisabled, err
 	}
 
-	// Decode the top level first. `null` is valid JSON and unmarshals into the
-	// struct WITHOUT error, leaving every field zero — which would resolve to a
-	// comfortable "disabled" for a file carrying no configuration at all. So the
-	// top-level value has to be proven to be an object before it is read.
+	// Decoding null into a struct succeeds and leaves all fields at zero.
+	// Require an object before interpreting the dashboard setting.
 	var top any
 	if err := json.Unmarshal(stripped, &top); err != nil {
 		return dashboardDisabled, fmt.Errorf(
@@ -619,6 +599,22 @@ func presetKey(preset string) string {
 	return preset
 }
 
+// quotedEnd returns the index after the matching quote. Keep an unterminated
+// string intact so the JSON decoder can report it, even if it ends in a backslash.
+func quotedEnd(src []byte, start int) int {
+	quote := src[start]
+	for i := start + 1; i < len(src); i++ {
+		switch src[i] {
+		case '\\':
+			i++ // The next byte cannot close the string.
+		case quote:
+			return i + 1
+		}
+	}
+
+	return len(src)
+}
+
 // stripJSON5 removes // and /* */ comments and trailing commas, leaving string
 // literals untouched.
 //
@@ -630,34 +626,12 @@ func presetKey(preset string) string {
 func stripJSON5(src []byte) ([]byte, error) {
 	out := make([]byte, 0, len(src))
 
-	var (
-		inString bool
-		quote    byte
-		escaped  bool
-	)
-
 	for i := 0; i < len(src); i++ {
 		c := src[i]
-
-		if inString {
-			out = append(out, c)
-
-			switch {
-			case escaped:
-				escaped = false
-			case c == '\\':
-				escaped = true
-			case c == quote:
-				inString = false
-			}
-
-			continue
-		}
-
 		if c == '"' || c == '\'' {
-			inString, quote = true, c
-
-			out = append(out, c)
+			end := quotedEnd(src, i)
+			out = append(out, src[i:end]...)
+			i = end - 1
 
 			continue
 		}
@@ -693,12 +667,9 @@ func stripJSON5(src []byte) ([]byte, error) {
 							" verify a document it had to repair first")
 				}
 
-				// A block comment is token-SEPARATING whitespace in JSON5, so it
-				// leaves a space behind. Deleting it outright welds the tokens
-				// either side together: `f/**/alse` would become the keyword
-				// `false`, turning a document Renovate rejects into one that
-				// parses — repaired and then certified, the failure mode this
-				// whole file exists to avoid.
+				// JSON5 treats a block comment as whitespace. Without the
+				// separator, a comment inside the keyword false could turn
+				// invalid input into an apparently disabled dashboard.
 				out = append(out, ' ')
 
 				i++ // land on the '/' so the loop's i++ moves past it
@@ -719,33 +690,12 @@ func stripJSON5(src []byte) ([]byte, error) {
 func removeTrailingCommas(src []byte) []byte {
 	out := make([]byte, 0, len(src))
 
-	var (
-		inString bool
-		escaped  bool
-	)
-
 	for i := 0; i < len(src); i++ {
 		c := src[i]
-
-		if inString {
-			out = append(out, c)
-
-			switch {
-			case escaped:
-				escaped = false
-			case c == '\\':
-				escaped = true
-			case c == '"':
-				inString = false
-			}
-
-			continue
-		}
-
 		if c == '"' {
-			inString = true
-
-			out = append(out, c)
+			end := quotedEnd(src, i)
+			out = append(out, src[i:end]...)
+			i = end - 1
 
 			continue
 		}
