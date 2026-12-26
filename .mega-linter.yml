@@ -1,4 +1,8 @@
 ---
+# The vulnerability, shell and spelling checks take almost five minutes each on a cold runner, and
+# five minutes is the default limit. A check that is cut off fails the required scan.
+LINTER_TIMEOUT_SECONDS: 600
+
 # Include sourced Bash libraries in shell and duplication scans.
 BASH_SHELLCHECK_FILE_EXTENSIONS: [".sh", ".bash", ".dash", ".ksh", ".shlib"]
 BASH_SHFMT_FILE_EXTENSIONS: [".sh", ".bash", ".dash", ".ksh", ".shlib"]

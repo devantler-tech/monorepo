@@ -1159,8 +1159,6 @@ jobs:
       - name: Check every digest file
         run: bash .claude/scripts/maintainer-digest.sh check docs/digests/*.md
 
-  # Read native startup metadata after unconditional admission checks (#4788).
-  # No checkout or candidate code receives this narrowly scoped token.
   lint-repository:
     name: Lint the whole repository
     # The merge queue only takes pull requests that already passed this scan.
@@ -1176,6 +1174,8 @@ jobs:
         BASH_SHELLCHECK COPYPASTE_JSCPD EDITORCONFIG_EDITORCONFIG_CHECKER
         MARKDOWN_MARKDOWN_TABLE_FORMATTER SPELL_CSPELL
 
+  # Read native startup metadata after unconditional admission checks (#4788).
+  # No checkout or candidate code receives this narrowly scoped token.
   workflow-startup:
     name: Check workflow startup
     runs-on: ubuntu-24.04-arm
