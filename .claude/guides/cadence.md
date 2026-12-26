@@ -194,16 +194,25 @@ shared role memory separately. Apply the following limits (monorepo#4867):
   implausible free-space value. Follow the [GitHub-only fallback](git-and-worktrees.md#git-safety)
   and use CI to run changed code, except for the small checks below.
 - **Small checks allowed after that `UNKNOWN`** (monorepo#5394): shell tests that start neither Docker
-  nor Go, and `kubectl kustomize` renders. Run one at a time, and only on your own work. The ones
-  measured stay well within the workspace's memory. `run-affected-tests.sh` runs Go modules too, so use
+  nor Go, `kubectl kustomize` renders, and the small Go tests below. Run one at a time, and only on your
+  own work. The ones measured stay well within the workspace's memory. `run-affected-tests.sh` runs Go modules too, so use
   only its `--list` and run a listed shell test by its own path. First check that neither the test nor
   any script it runs, directly or through another script, calls `go`, `go-helper-build.sh` or `docker`.
   If you cannot tell, or the test declares a `test-timeout-seconds` of 180 or more, leave it to CI. Stop
   a check after 300 seconds, the runner's default, and leave it to CI. The verdict is still `UNKNOWN`,
-  never a pass: record it as before, and leave Go builds and tests, image builds, Docker, clusters and
-  full validation to CI. After a `LOW`, run none of them. The
+  never a pass: record it as before, and leave other Go builds and tests, image builds, Docker, clusters
+  and full validation to CI. After a `LOW`, run none of them. The
   [trust gate](../../AGENTS.md#trust-gate--who-may-be-auto-driven--pushed-to--have-branch-code-run) is
   unchanged: never run or render an untrusted author's branch.
+- **Small Go tests** (monorepo#5394) run through `small-go-test-go`, with `TMPDIR` in the workspace:
+  `go run -C <checkout>/.claude/scripts/small-go-test-go . <module directory> ./pkg/client/kustomize`.
+  Downloads, build cache and processes share the worker's memory, and going over it ends the whole run,
+  so never call `go test` directly. The program stops a test at 2 GiB. Its last line is the verdict:
+  `PASS` and `FAIL` are about the code; `STOPPED` and `UNKNOWN` are not, so leave that test to CI and
+  don't repeat it. Name single packages; `./...` only fits small modules such as KTurbine and this
+  repository's helpers. In KSail, leaf packages such as the one above fit, while
+  `pkg/svc/provisioner/cluster/k3d` and `pkg/cli/cmd/cluster` don't. Packages with dependencies also
+  need the module servers to be reachable (devantler-tech/platform#8752).
 - `worktree-lane-sweep.sh` accepts the host lanes. Keep that sweep on the host, since kagent creates a
   fresh workspace for every run.
 - `sibling-lane-watch.sh` depends on the host transcripts. Use the host result to decide whether a
