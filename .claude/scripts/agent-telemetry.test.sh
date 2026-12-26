@@ -5025,12 +5025,13 @@ EOF
   check "a build AFTER a PR checkout IS flagged" "$OUT" "npm ci"
 
   # The scratch file must never hold raw credentials, even though stdout is redacted.
-  mkdir -p "$FIX/tmpleak"
-  cat >"$FIX/tmpleak/s.jsonl" <<'EOF'
+  local scratch_input="$FIX/reliability-input"
+  mkdir -p "$scratch_input"
+  cat >"$scratch_input/s.jsonl" <<'EOF'
 {"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"git push"}}]}}
 {"type":"user","timestamp":"__NOW__","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":[{"type":"text","text":"fatal: creds __GHPE__"}]}]}}
 EOF
-  subst "$FIX/tmpleak/s.jsonl"
+  subst "$scratch_input/s.jsonl"
   # Keep a second link to each scratch file. The miner removes the original
   # names before it returns, so a search of TMPDIR alone cannot detect leaks.
   local scratch="$FIX/reliability-tmp" watch="$FIX/reliability-watch" real_mktemp file
@@ -5051,7 +5052,7 @@ printf '%s\n' "$path"
 EOF
   if chmod +x "$watch/mktemp" &&
     PATH="$watch:$PATH" REAL_MKTEMP="$real_mktemp" WATCH="$watch" \
-      TMPDIR="$scratch" CLAUDE_PROJECTS_DIR="$FIX/tmpleak" CODEX_HOME="$FIX/nocodex" \
+      TMPDIR="$scratch" CLAUDE_PROJECTS_DIR="$scratch_input" CODEX_HOME="$FIX/nocodex" \
       MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
       bash "$TARGET" --since-days 3650 --section reliability >/dev/null 2>&1; then
     check_temp_cleanup "scratch file is cleaned up on exit" "$scratch" '*agtel_*'
@@ -5059,7 +5060,7 @@ EOF
     bad "scratch file is cleaned up on exit" "could not run the reliability fixture"
     return
   fi
-  if [ -z "$S_GHPE" ] || ! grep -F -- "$S_GHPE" "$FIX/tmpleak/s.jsonl" >/dev/null; then
+  if [ -z "$S_GHPE" ] || ! grep -F -- "$S_GHPE" "$scratch_input/s.jsonl" >/dev/null; then
     bad "$label" "fixture did not contain the test token"
     return
   fi
