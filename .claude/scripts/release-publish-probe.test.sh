@@ -79,9 +79,15 @@ expect "a failed read is unknown" 2 "UNKNOWN read-failed" "${tmp}/missing.json"
 
 rc=0
 PATH="${tmp}/bin:${PATH}" bash "${tool}" --org x >/dev/null 2>&1 || rc=$?
-[ "${rc}" = 2 ] || { echo "FAIL an argument is a usage error: exit ${rc}"; failures=$((failures + 1)); }
+[ "${rc}" = 2 ] || {
+  echo "FAIL an argument is a usage error: exit ${rc}"
+  failures=$((failures + 1))
+}
 
 grep -Fq "\`.claude/scripts/release-publish-probe.sh\`" "${here}/../guides/work-selection.md" ||
-  { echo "FAIL the rung 0 guide does not tell a run to use the probe"; failures=$((failures + 1)); }
+  {
+    echo "FAIL the rung 0 guide does not tell a run to use the probe"
+    failures=$((failures + 1))
+  }
 
 [ "${failures}" = 0 ]
