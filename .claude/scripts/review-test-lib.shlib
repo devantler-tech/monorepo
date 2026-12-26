@@ -1,0 +1,67 @@
+# shellcheck shell=bash
+# Review tests share the same invalid registries and exact verdict checks (#5396).
+# Each caller initializes checks and failures and supplies its own private stderr path.
+expect_review_output() {
+  local name=$1 want_rc=$2 want=$3 stderr=$4 got rc=0
+  shift 4
+  checks=$((checks + 1))
+  got=$("$@" 2>"$stderr") || rc=$?
+  if [[ $rc != "$want_rc" || $got != "$want" ]]; then
+    printf "FAIL %s: want rc=%s '%s', got rc=%s '%s' (%s)\n" \
+      "$name" "$want_rc" "$want" "$rc" "$got" "$(cat "$stderr")" >&2
+    failures=$((failures + 1))
+  else
+    printf 'ok   %s\n' "$name"
+  fi
+}
+
+prepare_review_registries() {
+  local registry=$1 destination=$2
+  jq 'del(.instances["kagent-cluster"])' "$registry" >"$destination/registry-without.json"
+  jq '.instances["kagent-cluster"].furtherAuthors += [
+    {cli: "app/new", rest: "new[bot]", graphql: "new", search: "app/new"}
+  ]' "$registry" >"$destination/registry-with.json"
+}
+
+# Both consumers must reject the same corruptions, but check different command outputs.
+# Keep the count in the calling shell so each test can verify it ran every case.
+check_invalid_registries() {
+  local registry=$1 broken=$2 fault program
+  faults=0
+  while IFS='|' read -r fault program; do
+    rm -f -- "$broken"
+    case "$fault" in
+    missing) ;;
+    empty) : >"$broken" ;;
+    truncated) printf '%s' "$program" >"$broken" ;;
+    "two documents") cat "$registry" "$registry" >"$broken" ;;
+    "a list") jq -s . "$registry" >"$broken" ;;
+    *) jq "${program#*| }" "$registry" >"$broken" ;;
+    esac
+    check_registry_fault "$fault" "$broken"
+    faults=$((faults + 1))
+  done <<'FAULTS'
+missing|
+empty|
+truncated|{"version": 1, "instances":
+two documents|$ok $ok
+a list|[$ok]
+another version|$ok | .version = 2
+no version|$ok | del(.version)
+no instances|$ok | del(.instances)
+instances as a list|$ok | .instances |= [.[]]
+no instance at all|$ok | .instances = {}
+an instance that is a string|$ok | .instances["claude-local"] = "devantler"
+an instance without authors|$ok | del(.instances["codex-local"].authors)
+authors as a string|$ok | .instances["codex-local"].authors = "devantler"
+an author without rest|$ok | del(.instances["codex-local"].authors.rest)
+an empty rest|$ok | .instances["codex-local"].authors.rest = ""
+a rest that is a number|$ok | .instances["codex-local"].authors.rest = 7
+an author without graphql|$ok | del(.instances["codex-local"].authors.graphql)
+further authors false|$ok | .instances["kagent-cluster"].furtherAuthors = false
+further authors as an object|$ok | .instances["kagent-cluster"].furtherAuthors |= {a: .[0]}
+a further author that is a string|$ok | .instances["kagent-cluster"].furtherAuthors += ["botantler-1[bot]"]
+a further author without rest|$ok | del(.instances["kagent-cluster"].furtherAuthors[0].rest)
+a further author with an empty rest|$ok | .instances["kagent-cluster"].furtherAuthors[0].rest = ""
+FAULTS
+}

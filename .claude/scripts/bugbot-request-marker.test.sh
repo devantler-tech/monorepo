@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-inputs: .claude/scripts/review-test-lib.shlib .claude/scripts/test-fixture-lib.shlib
 # test-inputs: .claude/guides/** .claude/plugin-consumption/agent-instances.json
 # test-inputs: .claude/scripts/comment-disclosure-drift-go/**
 # test-inputs: .claude/scripts/comment-disclosure-drift.sh
@@ -21,18 +22,13 @@ set -euo pipefail
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 check="${script_dir}/bugbot-request-marker.sh"
 composer="${script_dir}/review-request-comment.sh"
-tmp="$(mktemp -d)"
-bugbot_marker_test_finished=0
-cleanup() {
-  local rc=$?
-  rm -rf "$tmp"
-  if [ "$bugbot_marker_test_finished" != 1 ] && [ "$rc" -eq 0 ]; then
-    echo "bugbot-request-marker.test: aborted before finishing; reporting failure rather than a clean pass" >&2
-    rc=1
-  fi
-  exit "$rc"
-}
-trap cleanup EXIT
+# shellcheck source=.claude/scripts/review-test-lib.shlib
+source "$script_dir/review-test-lib.shlib" || exit 2
+# shellcheck source=.claude/scripts/test-fixture-lib.shlib
+source "$script_dir/test-fixture-lib.shlib" || exit 2
+tmp=$(test_fixture_directory) || exit 1
+completed=0
+trap 'test_fixture_exit "$?" "$tmp" "$completed" bugbot-request-marker.test.sh' EXIT
 
 sha='0123456789abcdef0123456789abcdef01234567'
 old='89abcdef0123456789abcdef0123456789abcdef'
@@ -87,11 +83,14 @@ expect "marker without the disclosure is unpaired" 1 "marker=https://example.tes
 expect "a marker behind other text on the first line is unpaired" 1 "reason=undisclosed-marker" \
   "$(payload "$(comment 1 devantler "$issue_a" "note"$'\n'"${disclosure}"$'\n'"${marker}")" "$trigger")"
 expect "a CodeRabbit marker is not a Bugbot marker" 1 "reason=no-marker" \
-  "$(payload "$(comment 1 devantler "$issue_a" "${disclosure}"$'\n'"<!-- review-request-head: ${sha} provider=cr -->")" "$trigger")"
+  "$(payload "$(comment 1 devantler "$issue_a" \
+    "${disclosure}"$'\n'"<!-- review-request-head: ${sha} provider=cr -->")" "$trigger")"
 expect "an abbreviated sha is not a marker" 1 "reason=no-marker" \
-  "$(payload "$(comment 1 devantler "$issue_a" "${disclosure}"$'\n'"<!-- review-request-head: ${sha:0:10} provider=bugbot -->")" "$trigger")"
+  "$(payload "$(comment 1 devantler "$issue_a" \
+    "${disclosure}"$'\n'"<!-- review-request-head: ${sha:0:10} provider=bugbot -->")" "$trigger")"
 expect "two different Bugbot markers are ambiguous" 1 "reason=ambiguous-marker" \
-  "$(payload "$(comment 1 devantler "$issue_a" "${disclosure}"$'\n'"${marker}"$'\n'"<!-- review-request-head: ${old} provider=bugbot -->")" "$trigger")"
+  "$(payload "$(comment 1 devantler "$issue_a" \
+    "${disclosure}"$'\n'"${marker}"$'\n'"<!-- review-request-head: ${old} provider=bugbot -->")" "$trigger")"
 expect "another author's marker never pairs" 1 "reason=no-marker" \
   "$(payload "$(comment 1 someone "$issue_a" "${disclosure}"$'\n'"${marker}")" "$trigger")"
 expect "another author's comment in between is ignored" 0 "paired=1" \
@@ -109,14 +108,16 @@ expect "an undisclosed marker does not replace an authenticated one" 0 "stale-he
     "$(comment 4 devantler "$issue_a" '@cursor review')")" --head "$sha"
 expect "a newer ambiguous marker ends the window" 1 "marker=https://example.test/c/3 reason=ambiguous-marker" \
   "$(payload "$paired_disclosure" \
-    "$(comment 3 devantler "$issue_a" "${disclosure}"$'\n'"${marker}"$'\n'"<!-- review-request-head: ${old} provider=bugbot -->")" \
+    "$(comment 3 devantler "$issue_a" \
+      "${disclosure}"$'\n'"${marker}"$'\n'"<!-- review-request-head: ${old} provider=bugbot -->")" \
     "$(comment 4 devantler "$issue_a" '@cursor review')")"
 expect "a second trigger does not reuse the first one's marker" 1 "triggers=2 paired=1 unpaired=1" \
   "$(payload "$paired_disclosure" "$trigger" "$(comment 3 devantler "$issue_a" '@cursor review')")"
 expect "a marker in another discussion does not pair" 1 "reason=no-marker" \
   "$(payload "$paired_disclosure" "$(comment 2 devantler "$issue_b" '@cursor review')")"
 expect "CRLF bodies are normalised" 0 "paired=1" \
-  "$(payload "$(comment 1 devantler "$issue_a" "${disclosure}"$'\r\n'"${marker}"$'\r\n')" "$(comment 2 devantler "$issue_a" $'@cursor review\r')")"
+  "$(payload "$(comment 1 devantler "$issue_a" "${disclosure}"$'\r\n'"${marker}"$'\r\n')" \
+    "$(comment 2 devantler "$issue_a" $'@cursor review\r')")"
 
 # --- every shape that starts Bugbot is a trigger (monorepo#3520) ----------------------
 # Measured on monorepo#3949, 2026-10-07: Bugbot started 8 seconds after a comment that OPENED with
@@ -143,7 +144,8 @@ expect "a footer trigger does not reuse the bare trigger's marker" 1 "triggers=2
   "$(payload "$paired_disclosure" "$trigger" "$(comment 3 devantler "$issue_a" "@cursor review${footer}")")"
 expect "a bare trigger does not reuse the footer trigger's marker" 1 "triggers=2 paired=1 unpaired=1" \
   "$(payload "$paired_disclosure" "$footer_trigger" "$(comment 3 devantler "$issue_a" '@cursor review')")"
-expect "--head holds a footer trigger to the current head" 1 "STALE-HEAD https://example.test/c/2 marker=${sha} head=${old}" \
+expect "--head holds a footer trigger to the current head" 1 \
+  "STALE-HEAD https://example.test/c/2 marker=${sha} head=${old}" \
   "$(payload "$paired_disclosure" "$footer_trigger")" --head "$old"
 # Only five shapes were measured, so every OTHER first line that names the command is counted:
 # the costly error is a live request read as none, and Bugbot reads the raw body, so how Markdown
@@ -232,9 +234,14 @@ expect "another registered author's pair does not end this author's window" 0 "t
     "$(comment 2 'botantler-1[bot]' "$issue_a" "${disclosure}"$'\n'"${marker}")" \
     "$(comment 3 'botantler-1[bot]' "$issue_a" '@cursor review')" \
     "$(comment 4 devantler "$issue_a" '@cursor review')")"
-for lookalike in someone devantler-tech-engineering 'devantler-tech-engineering[bot]' botantler-1 botantler-2 app/botantler-1 \
-  'botantler-1[bot] ' ' botantler-1[bot]' 'Botantler-1[bot]' 'botantler-3[bot]' 'botantler-10[bot]' 'xbotantler-1[bot]' \
-  'botantler-1[bot]x' 'botantler-1bot' DEVANTLER devantler2 'devantler[bot]' 'coderabbitai[bot]' 'github-actions[bot]'; do
+registered_bot='botantler-1[bot]'
+prefixed_login="x${registered_bot}"
+for lookalike in someone devantler-tech-engineering 'devantler-tech-engineering[bot]' \
+  botantler-1 botantler-2 app/botantler-1 \
+  'botantler-1[bot] ' ' botantler-1[bot]' 'Botantler-1[bot]' \
+  'botantler-3[bot]' 'botantler-10[bot]' "$prefixed_login" \
+  'botantler-1[bot]x' 'botantler-1bot' \
+  DEVANTLER devantler2 'devantler[bot]' 'coderabbitai[bot]' 'github-actions[bot]'; do
   expect "an unregistered login's pair counts for nothing (${lookalike})" 0 "triggers=0 paired=0" \
     "$(pair_by "$lookalike" "$lookalike")"
   expect "an unregistered login's marker pairs no one's trigger (${lookalike})" 1 "reason=no-marker" \
@@ -249,60 +256,25 @@ done
 expect "a CLI-shaped comment by anyone else is another author's" 0 "triggers=0" \
   '[{"id": 2, "body": "@cursor review", "author": {"login": "someone"}}]'
 # The registry is the single source: what it does not list is refused, what it adds is accepted.
-jq 'del(.instances["kagent-cluster"])' "$shipped_registry" >"$tmp/registry-without.json"
-jq '.instances["kagent-cluster"].furtherAuthors += [{cli: "app/new", rest: "new[bot]", graphql: "new", search: "app/new"}]' \
-  "$shipped_registry" >"$tmp/registry-with.json"
+prepare_review_registries "$shipped_registry" "$tmp"
 AGENT_INSTANCES_FILE="$tmp/registry-without.json" expect "an instance the registry drops is refused" 0 "triggers=0" \
   "$(pair_by 'botantler-1[bot]' 'botantler-1[bot]')"
 AGENT_INSTANCES_FILE="$tmp/registry-with.json" expect "a further author the registry adds is accepted" 0 "paired=1" \
   "$(pair_by 'new[bot]' 'new[bot]')"
 expect "and is refused while the registry does not list it" 0 "triggers=0" "$(pair_by 'new[bot]' 'new[bot]')"
 # A registry that cannot be read whole authenticates no one, so the answer is UNKNOWN, not clean.
-faults=0
-while IFS='|' read -r fault program; do
-  broken="$tmp/registry-broken.json"
-  rm -f "$broken"
-  case "$fault" in
-  missing) ;;
-  empty) : >"$broken" ;;
-  truncated) printf '%s' "$program" >"$broken" ;;
-  "two documents") cat "$shipped_registry" "$shipped_registry" >"$broken" ;;
-  "a list") jq -s . "$shipped_registry" >"$broken" ;;
-  *) jq "${program#*| }" "$shipped_registry" >"$broken" ;;
-  esac
-  faults=$((faults + 1))
-  AGENT_INSTANCES_FILE="$broken" expect "an unreadable registry is UNKNOWN (${fault})" 2 "instance registry is unreadable" \
-    "$(payload "$paired_disclosure" "$trigger")"
-done <<'FAULTS'
-missing|
-empty|
-truncated|{"version": 1, "instances":
-two documents|$ok $ok
-a list|[$ok]
-another version|$ok | .version = 2
-no version|$ok | del(.version)
-no instances|$ok | del(.instances)
-instances as a list|$ok | .instances |= [.[]]
-no instance at all|$ok | .instances = {}
-an instance that is a string|$ok | .instances["claude-local"] = "devantler"
-an instance without authors|$ok | del(.instances["codex-local"].authors)
-authors as a string|$ok | .instances["codex-local"].authors = "devantler"
-an author without rest|$ok | del(.instances["codex-local"].authors.rest)
-an empty rest|$ok | .instances["codex-local"].authors.rest = ""
-a rest that is a number|$ok | .instances["codex-local"].authors.rest = 7
-an author without graphql|$ok | del(.instances["codex-local"].authors.graphql)
-further authors false|$ok | .instances["kagent-cluster"].furtherAuthors = false
-further authors as an object|$ok | .instances["kagent-cluster"].furtherAuthors |= {a: .[0]}
-a further author that is a string|$ok | .instances["kagent-cluster"].furtherAuthors += ["botantler-1[bot]"]
-a further author without rest|$ok | del(.instances["kagent-cluster"].furtherAuthors[0].rest)
-a further author with an empty rest|$ok | .instances["kagent-cluster"].furtherAuthors[0].rest = ""
-FAULTS
+check_registry_fault() {
+  AGENT_INSTANCES_FILE="$2" expect "an unreadable registry is UNKNOWN ($1)" 2 \
+    "instance registry is unreadable" "$(payload "$paired_disclosure" "$trigger")"
+}
+check_invalid_registries "$shipped_registry" "$tmp/registry-broken.json"
 [ "$faults" -eq 22 ] || bad "fixture: ${faults} registry faults ran, expected 22"
 
 # --- current head -------------------------------------------------------------------
 expect "--head matching the last trigger passes" 0 "stale-head=0" \
   "$(payload "$paired_disclosure" "$trigger")" --head "$sha"
-expect "--head differing from the last trigger's marker is stale" 1 "STALE-HEAD https://example.test/c/2 marker=${sha} head=${old}" \
+expect "--head differing from the last trigger's marker is stale" 1 \
+  "STALE-HEAD https://example.test/c/2 marker=${sha} head=${old}" \
   "$(payload "$paired_disclosure" "$trigger")" --head "$old"
 expect "only the last trigger is held to --head" 0 "triggers=2 paired=2 unpaired=0 stale-head=0" \
   "$(payload \
@@ -347,7 +319,9 @@ lanes_fixture="${tmp}/review-lanes.flat"
 tr '\n' ' ' <"${guides}/review-lanes.md" | tr -s ' ' >"${lanes_fixture}"
 lanes_flat="$(<"${lanes_fixture}")"
 contract_error() { # contract_error <flattened review-lanes text> — prints the first missing clause
-  local flat="$1" clause
+  local flat="$1" clause marker_rule
+  marker_rule="\`bugbot-request-marker.sh\` leaves out that shape alone: it counts every comment"
+  marker_rule+=" whose first line names the command, measured or not, and requires its marker"
   # shellcheck disable=SC2016 # backticks are literal Markdown in the clauses, not substitutions
   for clause in \
     '**Bugbot starts on a comment that OPENS with the command; text AFTER it voids nothing**' \
@@ -359,7 +333,7 @@ contract_error() { # contract_error <flattened review-lanes text> — prints the
     '| a disclosure line, then `@cursor review` alone on its own line | none in 137 s |' \
     '**Post only the exact bare body anyway**' \
     'These five rows are all that was measured.' \
-    '`bugbot-request-marker.sh` leaves out that shape alone: it counts every comment whose first line names the command, measured or not, and requires its marker' \
+    "$marker_rule" \
     'checks that pairing for every comment on a PR whose first line names `@cursor review`'; do
     case "${flat}" in
     *"${clause}"*) ;;
@@ -384,7 +358,8 @@ if [ "${mutated}" = "${lanes_flat}" ] || [[ "$(contract_error "${mutated}")" != 
 else
   echo "  ok   control: a guide that reverts the rule is rejected"
 fi
-mutated="$(sed 's/(more text on the same line) | started 8 s later/(more text on the same line) | none/g' "${lanes_fixture}")"
+mutated="$(sed 's/(more text on the same line) | started 8 s later/(more text on the same line) | none/g' \
+  "${lanes_fixture}")"
 if [ "${mutated}" = "${lanes_flat}" ] || [[ "$(contract_error "${mutated}")" != *'more text on the same line'* ]]; then
   bad "control: the contract check did not reject a guide that lost a measured row"
 else
@@ -394,9 +369,9 @@ stale_rc=0
 stale="$(grep -n -i -E 'bugbot exact-matches|exact-matches the whole' "${guides}"/*.md)" || stale_rc=$?
 if [ "${stale_rc}" -gt 1 ]; then
   bad "could not read the guides for the refuted premise (grep exit ${stale_rc})"
-elif [ -n "${stale}" ] && ! grep -q 'Until then this section said Bugbot exact-matches the whole body' <<<"${stale}"; then
+elif [[ -n $stale && $stale != *'Until then this section said Bugbot exact-matches the whole body'* ]]; then
   bad "a guide still states the refuted exact-match premise: ${stale}"
-elif [ "$(grep -c . <<<"${stale}")" -gt 1 ]; then
+elif [[ $stale == *$'\n'* ]]; then
   bad "the refuted exact-match premise survives beside its correction: ${stale}"
 else
   echo "  ok   no guide states the refuted exact-match premise"
@@ -406,7 +381,8 @@ fi
 composed_disclosure="$("$composer" --provider bugbot --head "$sha" --part disclosure)"
 composed_trigger="$("$composer" --provider bugbot --part trigger)"
 expect "the composer's Bugbot pair passes at its head" 0 "triggers=1 paired=1 unpaired=0 stale-head=0" \
-  "$(payload "$(comment 1 devantler "$issue_a" "$composed_disclosure")" "$(comment 2 devantler "$issue_a" "$composed_trigger")")" \
+  "$(payload "$(comment 1 devantler "$issue_a" "$composed_disclosure")" \
+    "$(comment 2 devantler "$issue_a" "$composed_trigger")")" \
   --head "$sha"
 expect "the composer's trigger alone is unpaired" 1 "reason=no-marker" \
   "$(payload "$(comment 2 devantler "$issue_a" "$composed_trigger")")"
@@ -449,4 +425,4 @@ if [ "$fails" -ne 0 ]; then
   exit 1
 fi
 echo "bugbot-request-marker.test: all assertions passed"
-bugbot_marker_test_finished=1
+completed=1
