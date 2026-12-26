@@ -724,6 +724,38 @@ add_sub_wt() {
   age_tree "$wt"
 }
 
+# The first lsof call takes the initial snapshot. On later calls, run the supplied
+# fixture while its target is absent, then pass through to the real lsof.
+write_lsof_recheck_hook() {
+  local root=$1 target=$2 real_lsof
+  real_lsof=$(command -v lsof) || return 1
+  mkdir -p "$root/shim" || return 1
+  {
+    printf '#!/usr/bin/env bash\nflag=%q\ntarget=%q\nreal_lsof=%q\n' "$root/lsof-calls" "$target" "$real_lsof"
+    cat <<'SHIM'
+if [ -e "$flag" ] && [ ! -e "$target" ]; then
+SHIM
+    cat
+    cat <<'SHIM'
+fi
+: >"$flag"
+exec "$real_lsof" "$@"
+SHIM
+  } >"$root/shim/lsof" || return 1
+  chmod +x "$root/shim/lsof"
+}
+
+# A nested worktree must be invisible to status in the submodule and its parent.
+seed_nested_worktree_remote() {
+  local root=$1 seed="$1/seed"
+  git init -q -b main "$seed" &&
+    printf '.claude/worktrees/\n' >"$seed/.gitignore" &&
+    git -C "$seed" add .gitignore &&
+    git -C "$seed" -c user.email=t@t.t -c user.name=t commit -qm base &&
+    git init -q --bare -b main "$root/sub.git" &&
+    git -C "$seed" push -q "$root/sub.git" main
+}
+
 t_keeps_submodule_owned_worktree_created_during_the_sweep() {
   # #2588 review: the initial scan is not enough. A submodule-owned worktree created
   # after it — and before removal — must still stop the reap. The lsof shim creates it
@@ -732,55 +764,37 @@ t_keeps_submodule_owned_worktree_created_during_the_sweep() {
   local name="KEEPs a submodule-owned worktree created during the sweep"
   local root
   root=$(make_repo)
-  local seed
-  seed=$(mktemp -d)
-  git init -q -b main "$seed/s" && git -C "$seed/s" config user.email t@t.t &&
-    git -C "$seed/s" config user.name t
-  printf '.claude/worktrees/\n' >"$seed/s/.gitignore"
-  git -C "$seed/s" add .gitignore && git -C "$seed/s" commit -qm base
-  git init -q --bare -b main "$root/sub.git" && git -C "$seed/s" push -q "$root/sub.git" main
-
-  add_wt "$root" spent pushed # control: plain spent worktree
-  if ! add_sub_wt "$root" late "$root/sub.git"; then
+  if ! seed_nested_worktree_remote "$root" ||
+    ! add_wt "$root" spent pushed || # control: plain spent worktree
+    ! add_sub_wt "$root" late "$root/sub.git"; then
     bad "$name" "FIXTURE: build failed"
-    rm -rf "$root" "$seed"
+    rm -rf "$root"
     return
   fi
   local p="$root/repo/.claude/worktrees/late"
   local nested="$p/sub/.claude/worktrees/subwt"
 
-  local real_lsof
-  real_lsof=$(command -v lsof) || real_lsof=
-  if [ -z "$real_lsof" ]; then
-    bad "$name" "FIXTURE: no lsof on PATH to pass through to"
-    rm -rf "$root" "$seed"
+  if ! write_lsof_recheck_hook "$root" "$nested" <<SHIM
+git -C "$p/sub" worktree add -q -b wip "$nested" main >/dev/null 2>&1 &&
+  echo "sole copy" > "$nested/precious.txt"
+SHIM
+  then
+    bad "$name" "FIXTURE: could not install lsof hook"
+    rm -rf "$root"
     return
   fi
-  local shim="$root/shim" flag="$root/lsof-calls"
-  mkdir -p "$shim"
-  cat >"$shim/lsof" <<SHIM
-#!/usr/bin/env bash
-# First call is the initial snapshot; every later one is a pre-removal re-check.
-if [ -e "$flag" ] && [ ! -e "$nested" ]; then
-  git -C "$p/sub" worktree add -q -b wip "$nested" main >/dev/null 2>&1 &&
-    echo "sole copy" > "$nested/precious.txt"
-fi
-: > "$flag"
-exec "$real_lsof" "\$@"
-SHIM
-  chmod +x "$shim/lsof"
-
-  local out
-  out=$(PATH="$shim:$PATH" "$SUT" "$root/repo" "$root/manifest.tsv" apply 24 2>&1)
+  local out expected
+  expected='^KEEP  *late .*submodule-owned worktree appeared during the sweep (sub/\.claude/worktrees/subwt)'
+  out=$(PATH="$root/shim:$PATH" run "$root" apply)
   if [ ! -e "$nested/precious.txt" ]; then
     bad "$name" "FIXTURE: the shim never created the nested worktree, or it was deleted: $out"
-  elif grep -q '^KEEP  *late .*submodule-owned worktree appeared during the sweep (sub/\.claude/worktrees/subwt)' <<<"$out" &&
+  elif grep -q "$expected" <<<"$out" &&
     [ -d "$p" ] && [ ! -d "$root/repo/.claude/worktrees/spent" ]; then
     ok "$name"
   else
     bad "$name" "$out"
   fi
-  rm -rf "$root" "$seed"
+  rm -rf "$root"
 }
 
 t_keeps_parent_of_a_submodule_owned_worktree() {
@@ -789,26 +803,19 @@ t_keeps_parent_of_a_submodule_owned_worktree() {
   # and reaping the candidate deleted it with the only copy of its uncommitted work.
   local root
   root=$(make_repo)
-  local seed
-  seed=$(mktemp -d)
-  git init -q -b main "$seed/s" && git -C "$seed/s" config user.email t@t.t &&
-    git -C "$seed/s" config user.name t
-  printf '.claude/worktrees/\n' >"$seed/s/.gitignore"
-  git -C "$seed/s" add .gitignore && git -C "$seed/s" commit -qm base
-  git init -q --bare -b main "$root/sub.git" && git -C "$seed/s" push -q "$root/sub.git" main
-
-  add_wt "$root" spent pushed                       # control: plain spent worktree
-  if ! add_sub_wt "$root" subctl "$root/sub.git" || # control: submodule, no nested wt
+  if ! seed_nested_worktree_remote "$root" ||
+    ! add_wt "$root" spent pushed ||               # control: plain spent worktree
+    ! add_sub_wt "$root" subctl "$root/sub.git" || # control: submodule, no nested wt
     ! add_sub_wt "$root" subown "$root/sub.git"; then
     bad "KEEPs a worktree that contains a submodule-owned worktree" "FIXTURE: build failed"
-    rm -rf "$root" "$seed"
+    rm -rf "$root"
     return
   fi
   local p="$root/repo/.claude/worktrees/subown"
   local nested="$p/sub/.claude/worktrees/subwt"
   git -C "$p/sub" worktree add -q -b wip "$nested" main || {
     bad "KEEPs a worktree that contains a submodule-owned worktree" "FIXTURE: nested add failed"
-    rm -rf "$root" "$seed"
+    rm -rf "$root"
     return
   }
   echo "sole copy" >"$nested/precious.txt"
@@ -824,7 +831,7 @@ t_keeps_parent_of_a_submodule_owned_worktree() {
   if grep -qF "$nested_real" <<<"$registered"; then
     bad "KEEPs a worktree that contains a submodule-owned worktree" \
       "FIXTURE: parent repo registers the nested worktree — the old gate would pass"
-    rm -rf "$root" "$seed"
+    rm -rf "$root"
     return
   fi
   local st
@@ -832,7 +839,7 @@ t_keeps_parent_of_a_submodule_owned_worktree() {
   if [ -n "$st" ]; then
     bad "KEEPs a worktree that contains a submodule-owned worktree" \
       "FIXTURE: candidate is not clean, an earlier gate would mask this one: [$st]"
-    rm -rf "$root" "$seed"
+    rm -rf "$root"
     return
   fi
 
@@ -845,7 +852,7 @@ t_keeps_parent_of_a_submodule_owned_worktree() {
   else
     bad "KEEPs a worktree that contains a submodule-owned worktree" "$out"
   fi
-  rm -rf "$root" "$seed"
+  rm -rf "$root"
 }
 
 t_aborts_when_the_manifest_cannot_be_written() {
@@ -864,6 +871,14 @@ t_aborts_when_the_manifest_cannot_be_written() {
     bad "aborts nonzero when the restore manifest cannot be written" "rc=$rc $out"
   fi
   rm -rf "$root"
+}
+
+manifest_counts() {
+  awk -F'\t' '
+    $5 == "pending" { pending++ }
+    $5 == "reaped" { reaped++ }
+    END { print pending+0, reaped+0 }
+  ' "$1/manifest.tsv"
 }
 
 t_no_reaped_row_when_removal_is_aborted_after_recording() {
@@ -910,20 +925,20 @@ done
 exec "$real_rm" "\$@"
 SHIM
   chmod +x "$shim/git" "$shim/rm"
-  local rc
+  local rc pending_rows reaped_rows
   PATH="$shim:$PATH" "$SUT" "$root/repo" "$root/manifest.tsv" apply 24 >/dev/null 2>&1
   rc=$?
-  local pending_rows reaped_rows
-  pending_rows=$(awk -F'\t' '$5=="pending"' "$root/manifest.tsv" 2>/dev/null | wc -l | tr -d ' ')
-  reaped_rows=$(awk -F'\t' '$5=="reaped"' "$root/manifest.tsv" 2>/dev/null | wc -l | tr -d ' ')
+  read -r pending_rows reaped_rows < <(manifest_counts "$root")
   # rc must be NON-ZERO: a removal that fails after every gate passed is an
   # infrastructure failure, not an ordinary KEEP, and must not report a healthy sweep.
   if [ -d "$root/repo/.claude/worktrees/stuck" ] && [ "$rc" -ne 0 ] &&
     [ "${pending_rows:-0}" -eq 1 ] && [ "${reaped_rows:-0}" -eq 0 ]; then
     ok "a removal that fails after all gates exits non-zero, leaving 'pending' only"
   else
+    local dir=GONE
+    if [ -d "$root/repo/.claude/worktrees/stuck" ]; then dir=present; fi
     bad "a removal that fails after all gates exits non-zero, leaving 'pending' only" \
-      "rc=$rc dir=$([ -d "$root/repo/.claude/worktrees/stuck" ] && echo present || echo GONE) pending=$pending_rows reaped=$reaped_rows [$(cat "$root/manifest.tsv" 2>/dev/null)]"
+      "rc=$rc dir=$dir pending=$pending_rows reaped=$reaped_rows [$(cat "$root/manifest.tsv" 2>/dev/null)]"
   fi
   rm -rf "$root"
 }
@@ -953,12 +968,10 @@ done
 exec /usr/bin/grep "$@"
 SHIM
   chmod +x "$shim/grep"
-  local rc
+  local rc pending_rows reaped_rows
   PATH="$shim:$PATH" "$SUT" "$root/repo" "$root/manifest.tsv" apply 24 >/dev/null 2>&1
   rc=$?
-  local pending_rows reaped_rows
-  pending_rows=$(awk -F'\t' '$5=="pending"' "$root/manifest.tsv" 2>/dev/null | wc -l | tr -d ' ')
-  reaped_rows=$(awk -F'\t' '$5=="reaped"' "$root/manifest.tsv" 2>/dev/null | wc -l | tr -d ' ')
+  read -r pending_rows reaped_rows < <(manifest_counts "$root")
   # Directory gone + a durable `pending` row + NON-ZERO exit. The pending row must be
   # present: without it the deletion would be entirely unrecorded, which is the state
   # the pre-delete durability rule exists to prevent.
@@ -966,8 +979,10 @@ SHIM
     [ "${pending_rows:-0}" -eq 1 ]; then
     ok "a failed completion record after removal exits non-zero and stays reconcilable"
   else
+    local dir=GONE
+    if [ -d "$root/repo/.claude/worktrees/gone" ]; then dir=present; fi
     bad "a failed completion record after removal exits non-zero and stays reconcilable" \
-      "rc=$rc dir=$([ -d "$root/repo/.claude/worktrees/gone" ] && echo present || echo GONE) pending=$pending_rows reaped=$reaped_rows"
+      "rc=$rc dir=$dir pending=$pending_rows reaped=$reaped_rows"
   fi
   rm -rf "$root"
 }
@@ -1352,10 +1367,8 @@ git_shim() {
   printf '%s\n' "$root/shim"
 }
 
-t_unknown_when_the_origin_comparison_fails() {
-  # origin answered, but the ancestry comparison itself failed: the worktree is kept and the
-  # sweep must not report it as abandoned work with exit 0.
-  local name="KEEPs and exits UNKNOWN when the comparison against origin fails"
+check_unknown_origin() {
+  local name=$1 injection=$2
   local root shim out rc
   root=$(make_repo)
   reflog_fixture "$root" held 1 >/dev/null || {
@@ -1363,7 +1376,7 @@ t_unknown_when_the_origin_comparison_fails() {
     rm -rf "$root"
     return
   }
-  shim=$(git_shim "$root" 'case " $* " in *" rev-list --no-walk --stdin "*) exit 128 ;; esac')
+  shim=$(git_shim "$root" "$injection")
   out=$(PATH="$shim:$PATH" run "$root")
   rc=$?
   if [ "$rc" -eq 2 ] && grep -q 'UNKNOWN — could not establish which reflog-only commits origin holds' <<<"$out" &&
@@ -1373,6 +1386,14 @@ t_unknown_when_the_origin_comparison_fails() {
     bad "$name" "rc=$rc $out"
   fi
   rm -rf "$root"
+}
+
+t_unknown_when_the_origin_comparison_fails() {
+  # origin answered, but the ancestry comparison itself failed: the worktree is kept and the
+  # sweep must not report it as abandoned work with exit 0.
+  local name="KEEPs and exits UNKNOWN when the comparison against origin fails"
+  check_unknown_origin "$name" \
+    'case " $* " in *" rev-list --no-walk --stdin "*) exit 128 ;; esac'
 }
 
 t_origin_read_keeps_the_configured_ssh_command() {
@@ -1446,30 +1467,29 @@ t_origin_read_deadline_holds_when_term_is_ignored() {
 t_unknown_when_the_advertisement_cannot_be_parsed() {
   # origin answered with lines that name no object id: that is not an empty remote.
   local name="KEEPs and exits UNKNOWN when origin answers with nothing it can read"
-  local root shim out rc
-  root=$(make_repo)
-  reflog_fixture "$root" held 1 >/dev/null || {
-    bad "$name" "FIXTURE"
-    rm -rf "$root"
-    return
-  }
-  shim=$(git_shim "$root" 'case " $* " in *" ls-remote "*) echo "not an advertisement"; exit 0 ;; esac')
-  out=$(PATH="$shim:$PATH" run "$root")
-  rc=$?
-  if [ "$rc" -eq 2 ] && grep -q 'UNKNOWN — could not establish which reflog-only commits origin holds' <<<"$out" &&
-    grep -q 'KEEP .*held .*reflog or pseudo-ref holds commit' <<<"$out"; then
+  check_unknown_origin "$name" \
+    'case " $* " in *" ls-remote "*) echo "not an advertisement"; exit 0 ;; esac'
+}
+
+check_late_reflog() {
+  local name=$1 wt=$2 out=$3 expected=$4 late
+  late=$(git -C "$wt" rev-parse 'HEAD@{1}' 2>/dev/null)
+  if [ ! -d "$wt" ]; then
+    bad "$name" "worktree removed: $out"
+  elif [ "$(git -C "$wt" log -1 --format=%s "$late" 2>/dev/null)" != late ]; then
+    bad "$name" "FIXTURE: no late reflog commit: $out"
+  elif grep -q "$expected" <<<"$out"; then
     ok "$name"
   else
-    bad "$name" "rc=$rc $out"
+    bad "$name" "$out"
   fi
-  rm -rf "$root"
 }
 
 t_keeps_a_plain_reap_whose_reflog_changed_during_the_sweep() {
   # A commit made and reset away after the scan leaves HEAD and status unchanged; only the
   # reflog shows it, and the removal would delete the reflog.
   local name="KEEPs a spent worktree that gained a reflog-only commit during the sweep"
-  local root wt shim out late
+  local root wt shim out
   root=$(make_repo)
   add_wt "$root" spent pushed || {
     bad "$name" "FIXTURE"
@@ -1477,23 +1497,15 @@ t_keeps_a_plain_reap_whose_reflog_changed_during_the_sweep() {
     return
   }
   wt="$root/repo/.claude/worktrees/spent"
-  shim=$(lsof_hook_shim "$root" 2 "git -C '$wt' commit -q --allow-empty -m late >/dev/null 2>&1 && git -C '$wt' reset -q --soft HEAD~1") ||
+  shim=$(lsof_hook_shim "$root" 2 \
+    "git -C '$wt' commit -q --allow-empty -m late >/dev/null 2>&1 && git -C '$wt' reset -q --soft HEAD~1") ||
     {
       bad "$name" "FIXTURE: no lsof"
       rm -rf "$root"
       return
     }
   out=$(PATH="$shim:$PATH" run "$root" apply)
-  late=$(git -C "$wt" rev-parse 'HEAD@{1}' 2>/dev/null)
-  if [ ! -d "$wt" ]; then
-    bad "$name" "worktree removed: $out"
-  elif [ "$(git -C "$wt" log -1 --format=%s "$late" 2>/dev/null)" != late ]; then
-    bad "$name" "FIXTURE: no late reflog commit: $out"
-  elif grep -q 'KEEP .*spent .*changed during the sweep' <<<"$out"; then
-    ok "$name"
-  else
-    bad "$name" "$out"
-  fi
+  check_late_reflog "$name" "$wt" "$out" 'KEEP .*spent .*changed during the sweep'
   rm -rf "$root"
 }
 
@@ -2406,7 +2418,7 @@ t_salvage_keeps_work_written_after_the_snapshot() {
   }
   local wt="$root/repo/.claude/worktrees/aband"
   local shim="$root/shim"
-  write_third_call_lsof_hook "$root" bash -c 'printf "%s\n" "written late" >"$1"' _ "$wt/late.txt" || {
+  write_third_call_lsof_hook "$root" bash -c "printf '%s\\n' 'written late' >\"\$1\"" _ "$wt/late.txt" || {
     bad "$name" "FIXTURE: lsof hook"
     rm -rf "$root"
     return
@@ -2704,7 +2716,8 @@ t_salvage_keeps_a_reflog_commit_made_after_the_snapshot() {
     return
   }
   local wt="$root/repo/.claude/worktrees/aband" shim
-  shim=$(lsof_hook_shim "$root" 3 "git -C '$wt' commit -qm late >/dev/null 2>&1 && git -C '$wt' reset -q --soft HEAD~1") ||
+  shim=$(lsof_hook_shim "$root" 3 \
+    "git -C '$wt' commit -qm late >/dev/null 2>&1 && git -C '$wt' reset -q --soft HEAD~1") ||
     {
       bad "$name" "FIXTURE: no lsof"
       rm -rf "$root"
@@ -2712,17 +2725,8 @@ t_salvage_keeps_a_reflog_commit_made_after_the_snapshot() {
     }
   local out
   out=$(PATH="$shim:$PATH" run_salvage "$root" apply 1)
-  local late
-  late=$(git -C "$wt" rev-parse 'HEAD@{1}' 2>/dev/null)
-  if [ ! -d "$wt" ]; then
-    bad "$name" "worktree removed: $out"
-  elif [ "$(git -C "$wt" log -1 --format=%s "$late" 2>/dev/null)" != late ]; then
-    bad "$name" "FIXTURE: no late reflog commit: $out"
-  elif grep -q 'KEEP .*aband .*reflog-only commit appeared after the salvage snapshot' <<<"$out"; then
-    ok "$name"
-  else
-    bad "$name" "$out"
-  fi
+  check_late_reflog "$name" "$wt" "$out" \
+    'KEEP .*aband .*reflog-only commit appeared after the salvage snapshot'
   rm -rf "$root"
 }
 
@@ -2790,6 +2794,14 @@ t_salvage_dry_run_keeps_a_conflicted_index() {
   rm -rf "$root"
 }
 
+# These fixtures each expect exactly one saved snapshot.
+salvage_base() {
+  local ref
+  ref=$(git -C "$1/repo" for-each-ref --format='%(refname)' 'refs/salvaged/*/head') || return 1
+  [[ -n $ref && $ref != *$'\n'* ]] || return 1
+  printf '%s\n' "${ref%/head}"
+}
+
 t_salvage_preserves_ignored_tracked_paths() {
   # A force-added ignored file edited after staging, and a `rm --cached` file now ignored:
   # `add -A` from HEAD skips both, so their working-tree bytes would die with the removal.
@@ -2809,12 +2821,9 @@ t_salvage_preserves_ignored_tracked_paths() {
   echo edited >"$wt/file.txt"
   git -C "$wt" rm -q --cached file.txt
   age_tree "$wt"
-  local out
+  local out base problems=""
   out=$(run_salvage "$root" apply 1)
-  local base
-  base=$(git -C "$root/repo" for-each-ref --format='%(refname)' 'refs/salvaged/*/head' | sed 's#/head$##')
-  local problems=""
-  [ -n "$base" ] || problems="$problems no-salvage-ref"
+  base=$(salvage_base "$root") || problems=" no-salvage-ref"
   [ "$(git -C "$root/repo" show "$base/index:forced.log" 2>/dev/null)" = v1 ] || problems="$problems staged-forced"
   [ "$(git -C "$root/repo" show "$base/worktree:forced.log" 2>/dev/null)" = v2 ] || problems="$problems unstaged-forced"
   [ "$(git -C "$root/repo" show "$base/worktree:file.txt" 2>/dev/null)" = edited ] || problems="$problems rm-cached"
@@ -2851,18 +2860,20 @@ t_salvage_leaves_untracked_tool_noise_out() {
   echo nested >"$wt/sub/.codex/keep"
   echo real >"$wt/real.txt" # the one real edit
   age_tree "$wt"
-  local out
+  local out base problems=""
   out=$(WORKTREE_SALVAGE_MAX_KB=8 run_salvage "$root" apply 1)
-  local base
-  base=$(git -C "$root/repo" for-each-ref --format='%(refname)' 'refs/salvaged/*/head' | sed 's#/head$##')
-  local problems=""
-  [ -n "$base" ] || problems="$problems no-salvage-ref"
+  base=$(salvage_base "$root") || problems=" no-salvage-ref"
   [ "$(git -C "$root/repo" show "$base/worktree:real.txt" 2>/dev/null)" = real ] || problems="$problems real-edit"
-  [ "$(git -C "$root/repo" show "$base/worktree:.agents/tracked" 2>/dev/null)" = v2 ] || problems="$problems tracked-agents-edit"
-  git -C "$root/repo" cat-file -e "$base/worktree:.agents/doomed" 2>/dev/null && problems="$problems tracked-deletion-lost"
-  [ "$(git -C "$root/repo" show "$base/worktree:sub/.codex/keep" 2>/dev/null)" = nested ] || problems="$problems nested-codex"
-  git -C "$root/repo" cat-file -e "$base/worktree:.codex/cache/blob.bin" 2>/dev/null && problems="$problems cache-captured"
-  git -C "$root/repo" cat-file -e "$base/worktree:.agents/untracked" 2>/dev/null && problems="$problems agents-noise-captured"
+  [ "$(git -C "$root/repo" show "$base/worktree:.agents/tracked" 2>/dev/null)" = v2 ] ||
+    problems="$problems tracked-agents-edit"
+  git -C "$root/repo" cat-file -e "$base/worktree:.agents/doomed" 2>/dev/null &&
+    problems="$problems tracked-deletion-lost"
+  [ "$(git -C "$root/repo" show "$base/worktree:sub/.codex/keep" 2>/dev/null)" = nested ] ||
+    problems="$problems nested-codex"
+  git -C "$root/repo" cat-file -e "$base/worktree:.codex/cache/blob.bin" 2>/dev/null &&
+    problems="$problems cache-captured"
+  git -C "$root/repo" cat-file -e "$base/worktree:.agents/untracked" 2>/dev/null &&
+    problems="$problems agents-noise-captured"
   [ ! -e "$wt" ] || problems="$problems not-reaped"
   if [ -z "$problems" ]; then ok "$name"; else bad "$name" "$problems :: $out"; fi
   rm -rf "$root"
@@ -2884,14 +2895,12 @@ t_salvage_keeps_file_shaped_noise_names() {
   echo notes >"$wt/.codex"
   ln -s file.txt "$wt/.agents"
   age_tree "$wt"
-  local out
+  local out base problems=""
   out=$(run_salvage "$root" apply 1)
-  local base
-  base=$(git -C "$root/repo" for-each-ref --format='%(refname)' 'refs/salvaged/*/head' | sed 's#/head$##')
-  local problems=""
-  [ -n "$base" ] || problems="$problems no-salvage-ref"
+  base=$(salvage_base "$root") || problems=" no-salvage-ref"
   [ "$(git -C "$root/repo" show "$base/worktree:.codex" 2>/dev/null)" = notes ] || problems="$problems file-lost"
-  [ "$(git -C "$root/repo" cat-file -p "$base/worktree:.agents" 2>/dev/null)" = file.txt ] || problems="$problems symlink-lost"
+  [ "$(git -C "$root/repo" cat-file -p "$base/worktree:.agents" 2>/dev/null)" = file.txt ] ||
+    problems="$problems symlink-lost"
   [ ! -e "$wt" ] || problems="$problems not-reaped"
   if [ -z "$problems" ]; then ok "$name"; else bad "$name" "$problems :: $out"; fi
   rm -rf "$root"
@@ -4358,7 +4367,7 @@ t_keeps_a_desktop_marker_written_after_the_manifest_row() {
   local wt="$root/repo/.claude/worktrees/aband" admin
   admin=$(git -C "$wt" rev-parse --absolute-git-dir)
   local shim="$root/shim"
-  write_third_call_lsof_hook "$root" bash -c ': >"$1"' _ "$admin/claude-desktop-worktree" || {
+  write_third_call_lsof_hook "$root" touch "$admin/claude-desktop-worktree" || {
     bad "$name" "FIXTURE: lsof hook"
     rm -rf "$root"
     return
@@ -4581,6 +4590,18 @@ write_fetch_head_commit() {
   printf '%s\n' "$commit"
 }
 
+check_saved_commit() {
+  local name=$1 root=$2 wt=$3 commit=$4 out
+  age_tree "$wt"
+  out=$(run_salvage "$root" apply 1)
+  if grep -q "^SALVAGED .*${wt##*/} " <<<"$out" && [ ! -e "$wt" ] &&
+    [ -n "$(git -C "$root/repo" for-each-ref --format='%(objectname)' "refs/salvaged/*/reflog/$commit")" ]; then
+    ok "$name"
+  else
+    bad "$name" "$out :: $(git -C "$root/repo" for-each-ref refs/salvaged)"
+  fi
+}
+
 t_salvage_preserves_a_commit_only_fetch_head_names() {
   # FETCH_HEAD sits in the admin directory the removal deletes and is not a reflog.
   local name="salvage preserves a commit only FETCH_HEAD names"
@@ -4598,15 +4619,7 @@ t_salvage_preserves_a_commit_only_fetch_head_names() {
     return
   }
   echo draft >"$wt/untracked.txt"
-  age_tree "$wt"
-  local out
-  out=$(run_salvage "$root" apply 1)
-  if grep -q '^SALVAGED .*fetched ' <<<"$out" && [ ! -e "$wt" ] &&
-    [ -n "$(git -C "$root/repo" for-each-ref --format='%(objectname)' "refs/salvaged/*/reflog/$c")" ]; then
-    ok "$name"
-  else
-    bad "$name" "$out :: $(git -C "$root/repo" for-each-ref refs/salvaged)"
-  fi
+  check_saved_commit "$name" "$root" "$wt" "$c"
   rm -rf "$root"
 }
 
@@ -5214,25 +5227,16 @@ t_new_work_during_the_sweep_resets_the_salvage_age() {
   }
   local p="$root/repo/.claude/worktrees/fresh"
   age_tree "$p"
-  local real_lsof
-  real_lsof=$(command -v lsof) || real_lsof=
-  if [ -z "$real_lsof" ]; then
-    bad "$name" "FIXTURE: no lsof on PATH to pass through to"
+  if ! write_lsof_recheck_hook "$root" "$p/today.txt" <<'SHIM'
+echo today > "$target"
+SHIM
+  then
+    bad "$name" "FIXTURE: could not install lsof hook"
     rm -rf "$root"
     return
   fi
-  local shim="$root/shim" flag="$root/lsof-calls"
-  mkdir -p "$shim"
-  cat >"$shim/lsof" <<SHIM
-#!/usr/bin/env bash
-# First call is the initial snapshot; every later one is a pre-removal re-check.
-if [ -e "$flag" ] && [ ! -e "$p/today.txt" ]; then echo today > "$p/today.txt"; fi
-: > "$flag"
-exec "$real_lsof" "\$@"
-SHIM
-  chmod +x "$shim/lsof"
   local out
-  out=$(PATH="$shim:$PATH" run_salvage "$root" apply 1)
+  out=$(PATH="$root/shim:$PATH" run_salvage "$root" apply 1)
   if [ ! -e "$p/today.txt" ]; then
     bad "$name" "FIXTURE: the shim never wrote the new file, or it was deleted: $out"
   elif grep -q '^KEEP  *fresh .*work changed during the sweep' <<<"$out"; then
@@ -5296,15 +5300,7 @@ t_salvage_preserves_the_old_side_of_a_reflog_entry() {
     rm -rf "$root"
     return
   fi
-  age_tree "$wt"
-  local out
-  out=$(run_salvage "$root" apply 1)
-  if grep -q '^SALVAGED .*oldside ' <<<"$out" && [ ! -e "$wt" ] &&
-    [ -n "$(git -C "$root/repo" for-each-ref --format='%(objectname)' "refs/salvaged/*/reflog/$c")" ]; then
-    ok "$name"
-  else
-    bad "$name" "$out :: $(git -C "$root/repo" for-each-ref refs/salvaged)"
-  fi
+  check_saved_commit "$name" "$root" "$wt" "$c"
   rm -rf "$root"
 }
 
@@ -5433,6 +5429,21 @@ t_salvage_keeps_an_unknown_admin_log() {
   rm -rf "$root"
 }
 
+wait_for_fifo_sweep() {
+  local pid=$1 fifo=$2 i=0
+  while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 60 ]; do
+    sleep 1
+    i=$((i + 1))
+  done
+  if kill -0 "$pid" 2>/dev/null; then
+    kill "$pid" 2>/dev/null
+    : >"$fifo" &
+    sleep 1
+    return 1
+  fi
+  return 0
+}
+
 t_a_fifo_fetch_head_keeps_without_blocking() {
   # Reading a FIFO blocks for a writer; the sweep must refuse it instead of hanging.
   local name="a FIFO FETCH_HEAD keeps the worktree without blocking the sweep"
@@ -5451,17 +5462,9 @@ t_a_fifo_fetch_head_keeps_without_blocking() {
     return
   }
   age_tree "$wt"
-  local out pid i=0
+  local out
   run_salvage "$root" dry-run 1 >"$root/out.txt" &
-  pid=$!
-  while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 60 ]; do
-    sleep 1
-    i=$((i + 1))
-  done
-  if kill -0 "$pid" 2>/dev/null; then
-    kill "$pid" 2>/dev/null
-    : >"$admin/FETCH_HEAD" &
-    sleep 1
+  if ! wait_for_fifo_sweep "$!" "$admin/FETCH_HEAD"; then
     bad "$name" "sweep blocked on the FIFO"
     rm -rf "$root"
     return
@@ -5580,17 +5583,8 @@ t_a_fifo_mutex_ref_keeps_without_blocking() {
   fi
   echo draft >"$wt/untracked.txt"
   age_tree "$wt"
-  local pid i=0
   run_salvage "$root" dry-run 1 >"$root/out.txt" 2>&1 &
-  pid=$!
-  while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 60 ]; do
-    sleep 1
-    i=$((i + 1))
-  done
-  if kill -0 "$pid" 2>/dev/null; then
-    kill "$pid" 2>/dev/null
-    : >"$admin/refs/worktree/claim-locks/$h" &
-    sleep 1
+  if ! wait_for_fifo_sweep "$!" "$admin/refs/worktree/claim-locks/$h"; then
     bad "$name" "sweep blocked on the FIFO"
     rm -rf "$root"
     return
@@ -5899,6 +5893,25 @@ t_salvage_keeps_when_a_pseudo_ref_commit_is_unreadable() {
   rm -rf "$root"
 }
 
+prepare_portfolio_draft() {
+  local root=$1 wt=$2
+  portfolio_origin "$root" "$wt" &&
+    echo draft >"$wt/untracked.txt" &&
+    age_tree "$wt"
+}
+
+check_submodule_keep() {
+  local name=$1 root=$2 wt=$3 reason=$4 out
+  local module='submodule repositories salvage cannot clear \(modules/[a-z]+:'
+  out=$(run_salvage "$root" dry-run 1)
+  if grep -Eq "KEEP .*${wt##*/} .*$module $reason" <<<"$out" &&
+    ! grep -q "^SALVAGE .*${wt##*/} " <<<"$out"; then
+    ok "$name"
+  else
+    bad "$name" "$out"
+  fi
+}
+
 t_salvage_keeps_a_submodule_annotated_tag() {
   # The tag's target commit is on a remote, so a commit-only check passes, but the tag
   # object (its message) exists only in the repository the removal deletes.
@@ -5911,25 +5924,13 @@ t_salvage_keeps_a_submodule_annotated_tag() {
     return
   }
   local wt="$root/repo/.claude/worktrees/subtag"
-  git -C "$wt/sub" tag -a v-local -m "only here" || {
-    bad "$name" "FIXTURE"
+  if ! git -C "$wt/sub" tag -a v-local -m "only here" ||
+    ! prepare_portfolio_draft "$root" "$wt"; then
+    bad "$name" "FIXTURE: submodule draft"
     rm -rf "$root"
     return
-  }
-  portfolio_origin "$root" "$wt" || {
-    bad "$name" "FIXTURE: origin"
-    rm -rf "$root"
-    return
-  }
-  echo draft >"$wt/untracked.txt"
-  age_tree "$wt"
-  local out
-  out=$(run_salvage "$root" dry-run 1)
-  if grep -Eq 'KEEP .*subtag .*submodule repositories salvage cannot clear \(modules/[a-z]+: it holds a tag its remote lacks' <<<"$out" && ! grep -q '^SALVAGE .*subtag ' <<<"$out"; then
-    ok "$name"
-  else
-    bad "$name" "$out"
   fi
+  check_submodule_keep "$name" "$root" "$wt" 'it holds a tag its remote lacks'
   rm -rf "$root"
 }
 
@@ -6393,6 +6394,17 @@ t_salvage_keeps_a_double_dot_admin_entry() {
   rm -rf "$root"
 }
 
+leave_tag_in_reflog() {
+  local repo=$1 tag log
+  git -C "$repo" tag -a v-reflog -m "only here" &&
+    tag=$(git -C "$repo" rev-parse v-reflog) &&
+    git -C "$repo" update-ref --create-reflog refs/tags/held "$tag" &&
+    git -C "$repo" update-ref refs/tags/held HEAD &&
+    git -C "$repo" tag -d v-reflog >/dev/null &&
+    log=$(git -C "$repo" rev-parse --absolute-git-dir) &&
+    grep -q "^[0-9a-f]* $tag " "$log/logs/refs/tags/held"
+}
+
 t_salvage_keeps_a_submodule_tag_only_a_reflog_names() {
   # The branch now points at a commit, but its reflog still names the tag object it held.
   local name="salvage KEEPs a submodule whose reflog is the only reference to a tag object"
@@ -6403,26 +6415,15 @@ t_salvage_keeps_a_submodule_tag_only_a_reflog_names() {
     rm -rf "$root"
     return
   }
-  local wt="$root/repo/.claude/worktrees/subrltag" t
-  if ! git -C "$wt/sub" tag -a v-reflog -m "only here" ||
-    ! t=$(git -C "$wt/sub" rev-parse v-reflog) ||
-    ! git -C "$wt/sub" update-ref --create-reflog refs/tags/held "$t" ||
-    ! git -C "$wt/sub" update-ref refs/tags/held HEAD ||
-    ! git -C "$wt/sub" tag -d v-reflog >/dev/null ||
-    ! grep -q "^[0-9a-f]* $t " "$(git -C "$wt/sub" rev-parse --absolute-git-dir)/logs/refs/tags/held"; then
+  local wt="$root/repo/.claude/worktrees/subrltag"
+  if ! leave_tag_in_reflog "$wt/sub"; then
     bad "$name" "FIXTURE"
     rm -rf "$root"
     return
   fi
   echo draft >"$wt/untracked.txt"
   age_tree "$wt"
-  local out
-  out=$(run_salvage "$root" dry-run 1)
-  if grep -Eq 'KEEP .*subrltag .*submodule repositories salvage cannot clear \(modules/[a-z]+: a reflog of it names an object that is not a commit' <<<"$out" && ! grep -q '^SALVAGE .*subrltag ' <<<"$out"; then
-    ok "$name"
-  else
-    bad "$name" "$out"
-  fi
+  check_submodule_keep "$name" "$root" "$wt" 'a reflog of it names an object that is not a commit'
   rm -rf "$root"
 }
 
@@ -6832,18 +6833,12 @@ t_salvage_admits_a_submodule_reaped_pin() {
   }
   local wt="$root/repo/.claude/worktrees/subpin" h
   h=$(git -C "$wt/sub" rev-parse HEAD)
-  git -C "$wt/sub" update-ref "refs/reaped/$h" "$h" || {
-    bad "$name" "FIXTURE"
+  if ! git -C "$wt/sub" update-ref "refs/reaped/$h" "$h" ||
+    ! prepare_portfolio_draft "$root" "$wt"; then
+    bad "$name" "FIXTURE: submodule draft"
     rm -rf "$root"
     return
-  }
-  portfolio_origin "$root" "$wt" || {
-    bad "$name" "FIXTURE: origin"
-    rm -rf "$root"
-    return
-  }
-  echo draft >"$wt/untracked.txt"
-  age_tree "$wt"
+  fi
   local out
   out=$(run_salvage "$root" dry-run 1)
   if grep -q '^SALVAGE .*subpin ' <<<"$out" && ! grep -q 'it holds the ref refs/reaped/' <<<"$out"; then
@@ -6872,21 +6867,16 @@ t_salvage_keeps_a_submodule_reaped_ref_naming_another_commit() {
     rm -rf "$root"
     return
   }
-  git -C "$wt/sub" update-ref "refs/reaped/$other" "$h" || {
-    bad "$name" "FIXTURE"
+  if ! git -C "$wt/sub" update-ref "refs/reaped/$other" "$h" ||
+    ! prepare_portfolio_draft "$root" "$wt"; then
+    bad "$name" "FIXTURE: submodule draft"
     rm -rf "$root"
     return
-  }
-  portfolio_origin "$root" "$wt" || {
-    bad "$name" "FIXTURE: origin"
-    rm -rf "$root"
-    return
-  }
-  echo draft >"$wt/untracked.txt"
-  age_tree "$wt"
+  fi
   local out
   out=$(run_salvage "$root" dry-run 1)
-  if grep -Eq "KEEP .*subpinx .*it holds the ref refs/reaped/$other" <<<"$out" && ! grep -q '^SALVAGE .*subpinx ' <<<"$out"; then
+  if grep -Eq "KEEP .*subpinx .*it holds the ref refs/reaped/$other" <<<"$out" &&
+    ! grep -q '^SALVAGE .*subpinx ' <<<"$out"; then
     ok "$name"
   else
     bad "$name" "$out"
@@ -6927,13 +6917,9 @@ t_salvage_keeps_a_tag_a_symlinked_submodule_reflog_names() {
     rm -rf "$root"
     return
   }
-  local wt="$root/repo/.claude/worktrees/subrlsym" t g
+  local wt="$root/repo/.claude/worktrees/subrlsym" g
   g=$(git -C "$wt/sub" rev-parse --absolute-git-dir)
-  if ! git -C "$wt/sub" tag -a v-reflog -m "only here" ||
-    ! t=$(git -C "$wt/sub" rev-parse v-reflog) ||
-    ! git -C "$wt/sub" update-ref --create-reflog refs/tags/held "$t" ||
-    ! git -C "$wt/sub" update-ref refs/tags/held HEAD ||
-    ! git -C "$wt/sub" tag -d v-reflog >/dev/null ||
+  if ! leave_tag_in_reflog "$wt/sub" ||
     ! mv "$g/logs/refs/tags/held" "$root/held.log" ||
     ! ln -s "$root/held.log" "$g/logs/refs/tags/held"; then
     bad "$name" "FIXTURE"
@@ -6942,13 +6928,7 @@ t_salvage_keeps_a_tag_a_symlinked_submodule_reflog_names() {
   fi
   echo draft >"$wt/untracked.txt"
   age_tree "$wt"
-  local out
-  out=$(run_salvage "$root" dry-run 1)
-  if grep -Eq 'KEEP .*subrlsym .*submodule repositories salvage cannot clear \(modules/[a-z]+: a ref or reflog of it is not a plain file' <<<"$out" && ! grep -q '^SALVAGE .*subrlsym ' <<<"$out"; then
-    ok "$name"
-  else
-    bad "$name" "$out"
-  fi
+  check_submodule_keep "$name" "$root" "$wt" 'a ref or reflog of it is not a plain file'
   rm -rf "$root"
 }
 

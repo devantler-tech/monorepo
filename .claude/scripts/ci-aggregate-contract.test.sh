@@ -93,7 +93,8 @@ yq -o=json '.' "$workflow" | jq -e '
 yq -o=json '.' "$action" | jq -e '
   .runs.using == "composite" and
   (.runs.steps | length) == 2 and
-  all(.runs.steps[]; .uses == null and .shell == "bash" and .if == null and (.["continue-on-error"] // false) == false) and
+  all(.runs.steps[];
+    .uses == null and .shell == "bash" and .if == null and (.["continue-on-error"] // false) == false) and
   .runs.steps[0].env == {
     "GH_TOKEN":"${{ github.token }}",
     "CANDIDATE_REPOSITORY":"${{ github.repository }}",
@@ -104,7 +105,8 @@ yq -o=json '.' "$action" | jq -e '
 ' >/dev/null || fail "candidate collection must remain an API-only data read before the actual checker"
 jq -e '. == {version:1,"timeout-minutes":10}' "$root/.github/pr-admission.json" >/dev/null ||
   fail "shared admission must retain a bounded product-owned execution budget"
-[[ "$(yq -r '.jobs.validate."timeout-minutes"' "$workflow")" == "$(jq -r '."timeout-minutes"' "$root/.github/pr-admission.json")" ]] ||
+budget=$(jq -er '."timeout-minutes"' "$root/.github/pr-admission.json")
+[[ "$(yq -r '.jobs.validate."timeout-minutes"' "$workflow")" == "$budget" ]] ||
   fail "the workflow timeout must match the shared admission budget"
 # #4788/#4789: inspect startup metadata after admission without giving the final
 # aggregate a token. The separate reader executes only the pinned maintained action.
@@ -113,6 +115,8 @@ cat >"$tmp/startup.jq" <<'JQ'
 $jobs["workflow-startup"] as $reader |
 $jobs["affected-tests"] as $tests |
 $jobs["affected-plan"] as $plan |
+$jobs["lint-repository"] as $lint |
+($lint.with["linters-with-open-findings"] // "" | [splits("\\s+") | select(length > 0)]) as $open |
 $jobs.status as $status |
 ($status.steps[0].uses) as $aggregate |
 ($status.steps[0].with["job-results"]) as $results |
@@ -135,11 +139,30 @@ $reader.steps[0].with == {
   "job-results":"success"
 } and
 $status.permissions == {} and
+$status.name == "CI - Required Checks" and
+($status | has("continue-on-error") | not) and
+($status.steps[0] | keys == ["name", "uses", "with"]) and
 $status["runs-on"] == "ubuntu-24.04-arm" and
 $status.if == "always()" and
 ($status.needs | map(select(. == "workflow-startup")) | length) == 1 and
 ($status.needs | map(select(. == "affected-plan")) | length) == 1 and
 ($status.needs | map(select(. == "affected-tests")) | length) == 1 and
+# #5396: both the PR and the queued merge must pass a whole-repository scan.
+(.on | has("merge_group") and has("pull_request")) and
+(.on.pull_request | keys == ["types"]) and
+(.on.pull_request.types | contains(["opened", "synchronize", "reopened"])) and
+($status.needs | index("lint-repository") != null) and
+($lint.uses | test("^devantler-tech/[.]github/[.]github/workflows/validate-megalinter[.]yaml@[0-9a-f]{40}$")) and
+($lint | keys == ["name", "permissions", "uses", "with"]) and
+$lint.permissions == {contents:"read"} and
+$lint.with.flavor == "cupcake" and
+($lint.with | keys - ["flavor", "linters-with-open-findings", "required-linters"] == []) and
+$lint.with["required-linters"] == "BASH_SHELLCHECK" and
+($open - ["COPYPASTE_JSCPD", "EDITORCONFIG_EDITORCONFIG_CHECKER"] == []) and
+# The aggregate reads one line and permits skips for path-filtered jobs.
+($results | contains("\n") | not) and
+($results | contains("${{ needs.lint-repository.result }}")) and
+($results | contains("${{ needs.lint-repository.result == 'success' && 'success' || 'failure' }}")) and
 $plan.permissions == {contents:"read"} and
 $plan.outputs.matrix == "${{ steps.affected.outputs.matrix }}" and
 ($plan | has("if") or has("continue-on-error") | not) and
@@ -161,8 +184,29 @@ $tests.strategy.matrix == {include:"${{ fromJSON(needs.affected-plan.outputs.mat
 JQ
 yq -o=json '.' "$root/.github/workflows/ci.yaml" >"$tmp/startup.json"
 jq -e -f "$tmp/startup.jq" "$tmp/startup.json" >/dev/null ||
-  fail "read-only startup inspection and affected tests must gate the credential-free aggregate"
+  fail "startup inspection, affected tests and full lint must gate both PRs and queued merges"
+jq 'del(.jobs["lint-repository"].with["linters-with-open-findings"])' "$tmp/startup.json" |
+  jq -e -f "$tmp/startup.jq" >/dev/null || fail "clearing all remaining exceptions must be allowed"
 for mutation in \
+  'del(.on.merge_group)' \
+  'del(.on.pull_request)' \
+  '.on.pull_request.types = ["opened"]' \
+  '.on.pull_request.paths = ["docs/**"]' \
+  'del(.jobs["lint-repository"].with["required-linters"])' \
+  '.jobs["lint-repository"].with["required-linters"] = ""' \
+  '.jobs["lint-repository"].with["required-linters"] = "SPELL_CSPELL"' \
+  '.jobs["lint-repository"].with["required-linters"] = "BASH_SHELLCHECK BASH_SHELLCHECK"' \
+  '.jobs["lint-repository"].with["required-linters"] = ["BASH_SHELLCHECK"]' \
+  '.jobs["lint-repository"].with["linters-with-open-findings"] += " BASH_SHELLCHECK"' \
+  '.jobs["lint-repository"].with["linters-with-open-findings"] += " SPELL_CSPELL"' \
+  '.jobs["lint-repository"].if = "github.event_name == \u0027pull_request\u0027"' \
+  '.jobs["lint-repository"]["continue-on-error"] = true' \
+  '.jobs["lint-repository"].permissions.contents = "write"' \
+  '.jobs["lint-repository"].with.flavor = "go"' \
+  '.jobs["lint-repository"].with["catalogue-fixture"] = true' \
+  '.jobs.status.needs |= map(select(. != "lint-repository"))' \
+  '.jobs.status.steps[0].with["job-results"] |= sub("needs[.]lint-repository[.]result =="; "github.ref ==")' \
+  '.jobs.status.steps[0].with["job-results"] |= "success\n" + .' \
   'del(.jobs["workflow-startup"])' \
   '.jobs["workflow-startup"]["runs-on"] = "ubuntu-latest"' \
   '.jobs["workflow-startup"].needs = ["changes"]' \
@@ -180,6 +224,10 @@ for mutation in \
   'del(.jobs["affected-plan"].outputs.matrix)' \
   '(.jobs["affected-plan"].steps[] | select(.id == "affected"))."continue-on-error" = true' \
   '.jobs.status.permissions.actions = "read"' \
+  '.jobs.status.name = "Optional"' \
+  '.jobs.status["continue-on-error"] = true' \
+  '.jobs.status.steps[0].if = "false"' \
+  '.jobs.status.steps[0]["continue-on-error"] = true' \
   '.jobs.status["runs-on"] = "ubuntu-latest"' \
   '.jobs.status.needs |= map(select(. != "affected-tests"))' \
   '.jobs.status.needs |= map(select(. != "workflow-startup"))' \

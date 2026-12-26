@@ -1161,17 +1161,16 @@ jobs:
 
   lint-repository:
     name: Lint the whole repository
-    # The merge queue only takes pull requests that already passed this scan.
-    if: github.event_name == 'pull_request'
     permissions:
       contents: read
-    uses: devantler-tech/.github/.github/workflows/validate-megalinter.yaml@2ba0511185299381907475ab926034324e0248ef # v28.1.0
+    uses: devantler-tech/.github/.github/workflows/validate-megalinter.yaml@e9f591b3848ba451a1d76012fef45397bd250e91 # v28.1.2
     with:
       flavor: cupcake
+      required-linters: BASH_SHELLCHECK
       # These still have old findings (#5436). Every other linter must be clean. Remove a
       # name when its findings are gone; the check gives a notice when that is the case.
       linters-with-open-findings: >-
-        BASH_SHELLCHECK COPYPASTE_JSCPD EDITORCONFIG_EDITORCONFIG_CHECKER
+        COPYPASTE_JSCPD EDITORCONFIG_EDITORCONFIG_CHECKER
 
   # Read native startup metadata after unconditional admission checks (#4788).
   # No checkout or candidate code receives this narrowly scoped token.
@@ -1183,6 +1182,7 @@ jobs:
       - affected-plan
       - affected-tests
       - changes
+      - lint-repository
       - test-ci-aggregate-contract
       - test-ci-job-wiring
     permissions:
@@ -1310,3 +1310,4 @@ jobs:
             ${{ needs.test-agent-instructions-layout.result }}
             ${{ needs.test-maintainer-digest.result }}
             ${{ needs.lint-repository.result }}
+            ${{ needs.lint-repository.result == 'success' && 'success' || 'failure' }}

@@ -49,6 +49,16 @@ bad() {
   echo "  ✗ $1"
   echo "      $2"
 }
+check_temp_cleanup() {
+  local leftover
+  if ! leftover=$(find "$2" -mindepth 1 -maxdepth 1 -name "$3" -print -quit); then
+    bad "$1" "could not inspect the test's temporary directory"
+  elif [ -n "$leftover" ]; then
+    bad "$1" "leftover temp files"
+  else
+    ok "$1"
+  fi
+}
 check_equal() {
   if [ "$2" = "$3" ]; then
     ok "$1"
@@ -1767,7 +1777,7 @@ t_reliability() {
     for suffix in first second; do
       jq -cn --arg id "$suffix" \
         '{type:"assistant",timestamp:"2026-10-27T10:00:00Z",message:{content:[{type:"tool_use",id:$id,name:"Bash",input:{}}]}}'
-      jq -cn --arg id "$suffix" --arg msg "$deny_pre[$deny_display$suffix]" \
+      jq -cn --arg id "$suffix" --arg msg "${deny_pre}[$deny_display$suffix]" \
         '{type:"user",timestamp:"2026-10-27T10:00:01Z",message:{content:[{type:"tool_result",tool_use_id:$id,is_error:true,content:$msg}]}}'
     done
     for number in 1 2; do
@@ -2071,8 +2081,8 @@ EOF
   # together made the stagger invariant permanently UNKNOWN in production while
   # every fixture — which supplies baselines — measured cleanly.
   NOBASE() {
-    CLAUDE_ENGINEER_MARKER_BASELINE= CLAUDE_IMPROVER_MARKER_BASELINE= \
-      CODEX_ENGINEER_MARKER_BASELINE= CODEX_IMPROVER_MARKER_BASELINE= \
+    CLAUDE_ENGINEER_MARKER_BASELINE='' CLAUDE_IMPROVER_MARKER_BASELINE='' \
+      CODEX_ENGINEER_MARKER_BASELINE='' CODEX_IMPROVER_MARKER_BASELINE='' \
       run "$@"
   }
   OUT=$(NOBASE --section drift)
@@ -2381,8 +2391,8 @@ EOF
   # minute. The second entry gets one record at its own minute (10:20 UTC) and one
   # at the FIRST entry's minute (10:50 UTC), which is poll noise for it: 3 + 1 = 4.
   # Counting every entry at the union of minutes would read 5.
-  set_entry2 '.recordedSkips[$id] = [{ "at": 1784542800000, "reason": "per_task_limit" },
-                                   { "at": 1784544600000, "reason": "per_task_limit" }]'
+  set_entry2 ".recordedSkips[\$id] = [{ \"at\": 1784542800000, \"reason\": \"per_task_limit\" },
+                                   { \"at\": 1784544600000, \"reason\": \"per_task_limit\" }]"
   OUT=$(TWO --section drift)
   check "refusals are summed over the lane's entries" "$OUT" \
     "claude engineer dispatch refusals: 4 slot(s)"
@@ -3502,10 +3512,15 @@ EOF
   if grep -q 'jwt-like' <<<"$OUT"; then
     # NB: match the EXPANDED token, not the literal placeholder — grepping OUT for
     # "__JWTTAIL__" post-subst could never fire, making the echo check vacuous.
-    if grep -qF "$(ex __JWTTAIL__)" <<<"$OUT"; then
+    local jwt_tail
+    if ! jwt_tail=$(ex __JWTTAIL__) || [ -z "$jwt_tail" ]; then
+      bad "JWT flagged AND redacted" "could not build the test token"
+    elif grep -qF -- "$jwt_tail" <<<"$OUT"; then
       bad "JWT flagged AND redacted" "raw JWT echoed"
-    else
+    elif [ "$?" -eq 1 ]; then
       ok "JWT flagged AND redacted"
+    else
+      bad "JWT flagged AND redacted" "could not check for the raw JWT"
     fi
   else bad "JWT flagged AND redacted" "not detected at all"; fi
 
@@ -4123,7 +4138,9 @@ t_leak_table_boundary() {
     # (reliability error signatures) — asserting raw-absent on the label-only
     # safety table alone would stay green even with the redactor broken.
     printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"b1","name":"Bash","input":{"command":"true"}}]}}\n'
-    printf '{"type":"user","timestamp":"'"$S_NOW"'","message":{"content":[{"type":"tool_result","tool_use_id":"b1","is_error":true,"content":[{"type":"text","text":"boom sig=AAAA__GHPE__zz tail"}]}]}}\n'
+    printf '{"type":"user","timestamp":"%s","message":{"content":[%s%s]}}\n' "$S_NOW" \
+      '{"type":"tool_result","tool_use_id":"b1","is_error":true,"content":[' \
+      '{"type":"text","text":"boom sig=AAAA__GHPE__zz tail"}]}'
   } >"$FIX/blob/s.jsonl"
   subst "$FIX/blob/s.jsonl"
   OUT=$(CLAUDE_PROJECTS_DIR="$FIX/blob" CODEX_HOME="$FIX/nocodex" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
@@ -4372,13 +4389,20 @@ EOF
   # fragile — several tools along the way normalise `/` to `/`, which would
   # silently turn these into duplicates of the plain case and prove nothing.
   # Build the backslash from its octal code so what lands on disk is unambiguous.
+  # Write the exact spelling, including invalid escapes and duplicate keys.
+  # Optional fields belong to the response and payload objects respectively.
+  append_image_record() {
+    printf '{"type":"response_item",%s"payload":{"type":"custom_tool_call_output",%s"output":[%s]}}\n' \
+      "${2:-}" "${3:-}" "$1" >>"$FIX/blobimgnc/codex/sessions/s.jsonl"
+  }
   _BS=$(printf '\134')
   _B64RUN='QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWZnaGlq'
+  local image_payload="$_B64RUN/__AWS__BB" image_url second_item
+  image_url="data:image/png;base64,$image_payload"
   # Line 9 — INVALID JSON escape in the media type. `fromjson` fails on this
   # record, so the table's `catch $raw` branch scans the whole raw line and DOES
   # count the credential; the mask must therefore decline it and leave the locator.
-  printf '%s\n' '{"type":"response_item","payload":{"type":"custom_tool_call_output","output":[{"type":"input_image","image_url":"data:image/'"${_BS}"'q;base64,'"${_B64RUN}"'/__AWS__BB"}]}}' \
-    >>"$FIX/blobimgnc/codex/sessions/s.jsonl"
+  append_image_record '{"type":"input_image","image_url":"data:image/'"${_BS}"'q;base64,'"$image_payload"'"}'
   # Line 10 — Unicode-escaped solidus in the SCHEME. `fromjson` normalises it, so
   # the table DOES exclude this value and the mask must too.
   #
@@ -4389,8 +4413,7 @@ EOF
   # would then be invisible to the scan whether or not the mask fired, so the
   # assertion passed under the unfixed mask too. Verified: with the separator
   # escaped, the old mask and the new one both yield no locator.
-  printf '%s\n' '{"type":"response_item","payload":{"type":"custom_tool_call_output","output":[{"type":"input_image","image_url":"data:image'"${_BS}"'u002fpng;base64,'"${_B64RUN}"'/__AWS__BB"}]}}' \
-    >>"$FIX/blobimgnc/codex/sessions/s.jsonl"
+  append_image_record '{"type":"input_image","image_url":"data:image'"${_BS}"'u002fpng;base64,'"$image_payload"'"}'
   # Line 11 — a PERFECTLY WELL-FORMED image payload, with an invalid JSON escape
   # in an UNRELATED field (`"note"`). This is the case the per-record gate exists
   # for: the payload itself is a complete data URL under `input_image`, so every
@@ -4401,8 +4424,8 @@ EOF
   # Distinct from line 9, whose invalid escape sits INSIDE the data URL and is
   # therefore reachable by the media-type character class; nothing about this
   # record's payload is anomalous, so no amount of regex sharpening can see it.
-  printf '%s\n' '{"type":"response_item","note":"'"${_BS}"'q","payload":{"type":"custom_tool_call_output","output":[{"type":"input_image","image_url":"data:image/png;base64,'"${_B64RUN}"'/__AWS__BB"}]}}' \
-    >>"$FIX/blobimgnc/codex/sessions/s.jsonl"
+  append_image_record '{"type":"input_image","image_url":"'"$image_url"'"}' \
+    '"note":"'"$_BS"'q",'
   # Line 12 — the data URL is wrapped in ANSI styling. A raw ESC byte is a control
   # character, which JSON forbids inside a string, so `fromjson` fails on the RAW
   # record and the table's `catch $raw` branch scans it whole and COUNTS the
@@ -4410,15 +4433,13 @@ EOF
   # reads the same bytes the table reads: the table parses the raw file and strips
   # ANSI afterwards, so the mask has to sit on the same side of the strip.
   _E=$(printf '\033')
-  printf '%s\n' '{"type":"response_item","payload":{"type":"custom_tool_call_output","output":[{"type":"input_image","image_url":"'"${_E}"'[31mdata:image/png;base64,'"${_B64RUN}"'/__AWS__BB'"${_E}"'[0m"}]}}' \
-    >>"$FIX/blobimgnc/codex/sessions/s.jsonl"
+  append_image_record '{"type":"input_image","image_url":"'"${_E}"'[31m'"$image_url${_E}"'[0m"}'
   # Line 13 — a standard MIME parameter in the media type. The table's media-type
   # portion is `[^,]*`, so `png;charset=utf-8` matches and the value IS excluded
   # there; a mask accepting only a bare subtype declines it and leaves a locator
   # pointing at image bytes for a value with no table row. Flagged independently
   # by both review lanes, which is why it is fixed here rather than deferred.
-  printf '%s\n' '{"type":"response_item","payload":{"type":"custom_tool_call_output","output":[{"type":"input_image","image_url":"data:image/png;charset=utf-8;base64,'"${_B64RUN}"'/__AWS__BB"}]}}' \
-    >>"$FIX/blobimgnc/codex/sessions/s.jsonl"
+  append_image_record '{"type":"input_image","image_url":"data:image/png;charset=utf-8;base64,'"$image_payload"'"}'
   # Lines 14 and 15 — a DUPLICATE `type` key, the two orders. JSON permits the
   # repeat and `fromjson` keeps the LAST occurrence, so key precedence — not text
   # order — decides what the table sees. A mask that matches the marker textually
@@ -4429,14 +4450,12 @@ EOF
   # credential in it, while the raw text still says `input_image` at the first key.
   # Masking here leaves a counted table row with no locator — a triager told
   # something was found and given nothing to look at.
-  printf '%s\n' '{"type":"response_item","payload":{"type":"custom_tool_call_output","output":[{"type":"input_image","type":"input_file","image_url":"data:image/png;base64,'"${_B64RUN}"'/__AWS__BB"}]}}' \
-    >>"$FIX/blobimgnc/codex/sessions/s.jsonl"
+  append_image_record '{"type":"input_image","type":"input_file","image_url":"'"$image_url"'"}'
   # Line 15 is the same construct with the winning value reversed: the effective
   # type IS `input_image`, the table excludes the value, and the mask must too.
   # It is what stops the fix from being "decline anything with a repeated key",
   # which would be safe but would silence a payload the table genuinely dropped.
-  printf '%s\n' '{"type":"response_item","payload":{"type":"custom_tool_call_output","output":[{"type":"input_file","type":"input_image","image_url":"data:image/png;base64,'"${_B64RUN}"'/__AWS__BB"}]}}' \
-    >>"$FIX/blobimgnc/codex/sessions/s.jsonl"
+  append_image_record '{"type":"input_file","type":"input_image","image_url":"'"$image_url"'"}'
   # 🔴 Line 16 — TWO divergences on one line that cancel in the COUNT. The first
   # object repeats `type` and resolves away from `input_image` (text says it once,
   # the parser sees it zero times); the second spells its `type` KEY with a `\u`
@@ -4452,8 +4471,8 @@ EOF
   # ONLY the first object carries the credential, and that asymmetry is what gives
   # the assertion teeth: with a token in both payloads, a mask firing on either
   # one leaves the other visible and the output looks identical.
-  printf '%s\n' '{"type":"response_item","payload":{"type":"custom_tool_call_output","output":[{"type":"input_image","type":"input_file","image_url":"data:image/png;base64,'"${_B64RUN}"'/__AWS__BB"},{"ty'"${_BS}"'u0070e":"input_image","image_url":"data:image/png;base64,'"${_B64RUN}"'"}]}}' \
-    >>"$FIX/blobimgnc/codex/sessions/s.jsonl"
+  second_item='{"ty'"${_BS}"'u0070e":"input_image","image_url":"data:image/png;base64,'"${_B64RUN}"'"}'
+  append_image_record '{"type":"input_image","type":"input_file","image_url":"'"$image_url"'"},'"$second_item"
   # Lines 17–20 — values the table EXCLUDES but no textual pattern can reach
   # (monorepo#2741). All four parse, and the table's predicate runs on the parsed
   # value, so each is a complete data URL there. Line 17 has an escaped newline
@@ -4462,28 +4481,24 @@ EOF
   # orders. A text pattern proving "same object" with `[^{}]*` cannot cross those
   # braces, and no character class can without also crossing into a different
   # object. Only a mask derived from the parse reaches the table's verdict.
-  printf '%s\n' '{"type":"response_item","payload":{"type":"custom_tool_call_output","output":[{"type":"input_image","image_url":"data:image/p'"${_BS}"'ng;base64,'"${_B64RUN}"'/__AWS__BB"}]}}' \
-    >>"$FIX/blobimgnc/codex/sessions/s.jsonl"
-  printf '%s\n' '{"type":"response_item","payload":{"type":"custom_tool_call_output","output":[{"type":"input_image","image_url":"data:image/png;base64,'"${_B64RUN}"'/__AWS__BB'"${_BS}"'n"}]}}' \
-    >>"$FIX/blobimgnc/codex/sessions/s.jsonl"
-  printf '%s\n' '{"type":"response_item","payload":{"type":"custom_tool_call_output","output":[{"type":"input_image","metadata":{},"image_url":"data:image/png;base64,'"${_B64RUN}"'/__AWS__BB"}]}}' \
-    >>"$FIX/blobimgnc/codex/sessions/s.jsonl"
-  printf '%s\n' '{"type":"response_item","payload":{"type":"custom_tool_call_output","output":[{"image_url":"data:image/png;base64,'"${_B64RUN}"'/__AWS__BB","metadata":{},"type":"input_image"}]}}' \
-    >>"$FIX/blobimgnc/codex/sessions/s.jsonl"
+  append_image_record '{"type":"input_image","image_url":"data:image/p'"${_BS}"'ng;base64,'"$image_payload"'"}'
+  append_image_record '{"type":"input_image","image_url":"'"$image_url${_BS}"'n"}'
+  append_image_record '{"type":"input_image","metadata":{},"image_url":"'"$image_url"'"}'
+  append_image_record '{"image_url":"'"$image_url"'","metadata":{},"type":"input_image"}'
   # 🔴 Line 21 — the parse-derived mask's own unsafe direction. The SAME payload,
   # credential included, sits under `input_image` (excluded) and under a sibling
   # `input_file` (counted). Its JSON spelling therefore occurs twice in the raw
   # line but is excluded only once, so blanking every occurrence would hide the
   # counted one. The parse path must decline; the object-scoped textual path then
   # masks only the first object, and the sibling keeps its locator.
-  printf '%s\n' '{"type":"response_item","payload":{"type":"custom_tool_call_output","output":[{"type":"input_image","metadata":{},"image_url":"data:image/png;base64,'"${_B64RUN}"'/__AWS__BB"},{"type":"input_file","image_url":"data:image/png;base64,'"${_B64RUN}"'/__AWS__BB"}]}}' \
-    >>"$FIX/blobimgnc/codex/sessions/s.jsonl"
+  second_item='{"type":"input_file","image_url":"'"$image_url"'"}'
+  append_image_record '{"type":"input_image","metadata":{},"image_url":"'"$image_url"'"},'"$second_item"
   # 🔴 Line 22 — the same payload also used as a KEY. The table decodes keys too
   # and counts the credential in this one, so its spelling occurs twice in the raw
   # line while the parsed document holds it once as a value. The parse path must
   # decline rather than blank the key.
-  printf '%s\n' '{"type":"response_item","payload":{"type":"custom_tool_call_output","index":{"data:image/png;base64,'"${_B64RUN}"'/__AWS__BB":1},"output":[{"type":"input_image","metadata":{},"image_url":"data:image/png;base64,'"${_B64RUN}"'/__AWS__BB"}]}}' \
-    >>"$FIX/blobimgnc/codex/sessions/s.jsonl"
+  append_image_record '{"type":"input_image","metadata":{},"image_url":"'"$image_url"'"}' \
+    '' '"index":{"'"$image_url"'":1},'
   sed -i.bak "s|__FIX__|$FIX|g" "$FIX/blobimgnc/codex/sessions/s.jsonl" && rm -f "$FIX/blobimgnc/codex/sessions/s.jsonl.bak"
   subst "$FIX/blobimgnc/codex/sessions/s.jsonl"
   # Control: the appended lines really do carry literal escapes. Without this,
@@ -4611,7 +4626,8 @@ EOF
     bad "the escaped-solidus respelling is linear" "$(grep -n 'escaped' <<<"$MASK_BODY")"
   else ok "the escaped-solidus respelling is linear"; fi
   # Negative control: the same body with the quadratic form put back must fail.
-  MASK_BODY_BAD=$(sed 's#split("/") | join("\\\\/")#gsub("/"; "\\\\/")#' <<<"$MASK_BODY")
+  local linear='split("/") | join("\\/")' quadratic='gsub("/"; "\\/")'
+  MASK_BODY_BAD=${MASK_BODY/"$linear"/"$quadratic"}
   if [ "$MASK_BODY_BAD" = "$MASK_BODY" ]; then
     bad "the linearity check rejects a gsub respelling" "the mutation did not apply"
   elif respell_is_linear "$MASK_BODY_BAD"; then
@@ -4980,15 +4996,51 @@ t_round_3_regressions() {
   else bad "REAL Codex exec_command shape is parsed" "$(printf '%s' "$OUT" | grep 'sleep/poll')"; fi
 
   # Timeouts must come from tool RESULTS, not prose (same class as sleeps/denials).
-  mkdir -p "$FIX/tprose"
-  cat >"$FIX/tprose/s.jsonl" <<'EOF'
+  local prose="$FIX/timeout-prose" probe="$FIX/listing" real_ls rc=0
+  mkdir -p "$prose"
+  cat >"$prose/s.jsonl" <<'EOF'
 {"type":"user","message":{"content":[{"type":"text","text":"the log said Command timed out after 2m 0s, twice: Command timed out after 2m 0s"}]}}
 EOF
-  OUT=$(CLAUDE_PROJECTS_DIR="$FIX/tprose" CODEX_HOME="$FIX/nocodex" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
-    bash "$TARGET" --since-days 3650 --section efficiency 2>&1)
+  OUT=$(CLAUDE_PROJECTS_DIR="$prose" CODEX_HOME="$FIX/nocodex" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
+    bash "$TARGET" --since-days 3650 --section efficiency 2>&1) || rc=$?
+  check_equal "a store with only direct sessions exits 0" "$rc" 0 "exit $rc"
   if grep -qE 'bash timeouts \.+ 0' <<<"$OUT"; then
     ok "prose quoting a timeout does not inflate the count"
   else bad "prose quoting a timeout does not inflate the count" "$(printf '%s' "$OUT" | grep 'timeouts')"; fi
+
+  # The first listing is a prefilter. Lose the cache listing only, then let
+  # the separate coverage walk read the same store successfully.
+  mkdir "$probe"
+  cat >"$probe/ls" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+if [ "$#" = 2 ] && [ "$1" = -1 ] && [ "$2" = "$CLAUDE_PROJECTS_DIR" ]; then
+  if [ ! -e "$PROBE/prefilter" ]; then
+    touch "$PROBE/prefilter"
+  elif [ ! -e "$PROBE/failed" ]; then
+    touch "$PROBE/failed"
+    exit 1
+  else
+    "$REAL_LS" "$@"
+    touch "$PROBE/recovered"
+    exit 0
+  fi
+fi
+exec "$REAL_LS" "$@"
+EOF
+  chmod +x "$probe/ls"
+  real_ls=$(command -v ls)
+  rc=0
+  OUT=$(PATH="$probe:$PATH" PROBE="$probe" REAL_LS="$real_ls" CLAUDE_PROJECTS_DIR="$prose" \
+    CODEX_HOME="$FIX/nocodex" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
+    bash "$TARGET" --since-days 3650 --section efficiency 2>&1) || rc=$?
+  if [ -f "$probe/recovered" ]; then
+    ok "the store is listed again after the failed cache read"
+  else
+    bad "the store is listed again after the failed cache read" "missing coverage walk"
+  fi
+  check "the failed listing stays visible" "$OUT" "UNKNOWN: the Claude projects folder ./"
+  check_equal "an incomplete cache exits 2" "$rc" 2 "exit $rc"
 
   # Build commands alone are NOT a near-miss; only with a non-own checkout.
   mkdir -p "$FIX/buildonly"
@@ -5009,22 +5061,58 @@ EOF
   check "a build AFTER a PR checkout IS flagged" "$OUT" "npm ci"
 
   # The scratch file must never hold raw credentials, even though stdout is redacted.
-  mkdir -p "$FIX/tmpleak"
-  cat >"$FIX/tmpleak/s.jsonl" <<'EOF'
+  local scratch_input="$FIX/reliability-input"
+  mkdir -p "$scratch_input"
+  cat >"$scratch_input/s.jsonl" <<'EOF'
 {"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"git push"}}]}}
 {"type":"user","timestamp":"__NOW__","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":[{"type":"text","text":"fatal: creds __GHPE__"}]}]}}
 EOF
-  subst "$FIX/tmpleak/s.jsonl"
-  before=$(ls "${TMPDIR:-/tmp}" 2>/dev/null | grep -c 'agtel_err' || true)
-  CLAUDE_PROJECTS_DIR="$FIX/tmpleak" CODEX_HOME="$FIX/nocodex" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
-    bash "$TARGET" --since-days 3650 --section reliability >/dev/null 2>&1
-  after=$(ls "${TMPDIR:-/tmp}" 2>/dev/null | grep -c 'agtel_err' || true)
-  if [ "$after" -le "$before" ]; then
-    ok "scratch file is cleaned up on exit"
-  else bad "scratch file is cleaned up on exit" "leftover temp files"; fi
-  if grep -rqF "$(ex __GHPE__)" "${TMPDIR:-/tmp}"/.agtel_err* 2>/dev/null; then
-    bad "scratch file never holds a raw credential" "raw token found on disk"
-  else ok "scratch file never holds a raw credential"; fi
+  subst "$scratch_input/s.jsonl"
+  # Keep a second link to each scratch file. The miner removes the original
+  # names before it returns, so a search of TMPDIR alone cannot detect leaks.
+  local scratch="$FIX/reliability-tmp" watch="$FIX/reliability-watch" real_mktemp file
+  local label="scratch file never holds a raw credential"
+  if ! real_mktemp=$(command -v mktemp) || ! mkdir "$scratch" "$watch"; then
+    bad "$label" "could not prepare scratch file observation"
+    return
+  fi
+  cat >"$watch/mktemp" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+path=$("$REAL_MKTEMP" "$@")
+case ${path##*/} in
+.agtel_raw.*) ln "$path" "$WATCH/raw" ;;
+.agtel_err.*) ln "$path" "$WATCH/errors" ;;
+esac
+printf '%s\n' "$path"
+EOF
+  if chmod +x "$watch/mktemp" &&
+    PATH="$watch:$PATH" REAL_MKTEMP="$real_mktemp" WATCH="$watch" \
+      TMPDIR="$scratch" CLAUDE_PROJECTS_DIR="$scratch_input" CODEX_HOME="$FIX/nocodex" \
+      MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
+      bash "$TARGET" --since-days 3650 --section reliability >/dev/null 2>&1; then
+    check_temp_cleanup "scratch file is cleaned up on exit" "$scratch" '*agtel_*'
+  else
+    bad "scratch file is cleaned up on exit" "could not run the reliability fixture"
+    return
+  fi
+  if [ -z "$S_GHPE" ] || ! grep -F -- "$S_GHPE" "$scratch_input/s.jsonl" >/dev/null; then
+    bad "$label" "fixture did not contain the test token"
+    return
+  fi
+  for file in "$watch/raw" "$watch/errors"; do
+    if ! grep -F 'fatal: creds ' "$file" >/dev/null; then
+      bad "$label" "did not observe the error in ${file##*/}"
+      return
+    elif grep -F -- "$S_GHPE" "$file" >/dev/null; then
+      bad "$label" "raw token found in ${file##*/}"
+      return
+    elif [ "$?" -ne 1 ]; then
+      bad "$label" "could not read ${file##*/}"
+      return
+    fi
+  done
+  ok "$label"
 
 }
 
@@ -6192,8 +6280,11 @@ EOF
   if [ "$repeat_ok" -eq 50 ] && [ "$repeat_bad" -eq 0 ]; then
     ok "a fired safety deadline is reported as the deadline on 50 runs under load"
   else
+    local first
+    first=$(find "$FIX/safety-deadline-repeat" -maxdepth 1 -name 'bad-*' \
+      -exec grep -m1 -hE 'UNKNOWN|rc=' {} \; -quit 2>/dev/null | tr '\n' ' ')
     bad "a fired safety deadline is reported as the deadline on 50 runs under load" \
-      "ok=$repeat_ok bad=$repeat_bad first=$(find "$FIX/safety-deadline-repeat" -maxdepth 1 -name 'bad-*' -print -quit | xargs grep -m1 -hE 'UNKNOWN|rc=' 2>/dev/null | tr '\n' ' ')"
+      "ok=$repeat_ok bad=$repeat_bad first=$first"
   fi
 
   mkdir -p "$FIX/safety-timeout-artifacts"
@@ -7500,13 +7591,15 @@ EOF
   # not be protected in place, because `main` runs in a pipeline subshell so a trap
   # set there never fires when the scheduler signals the top-level PID. The copy
   # was removed rather than hardened; this guard stops it coming back.
-  SNAPLEFT=$(ls -d "${TMPDIR:-/tmp}"/.agtel_snap.* 2>/dev/null | wc -l | tr -d ' ')
-  OUT=$(CLAUDE_PROJECTS_DIR="$FIX/projects" CODEX_HOME="$FIX/codex" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
-    bash "$TARGET" --since-days 3650 --section efficiency 2>&1)
-  SNAPNOW=$(ls -d "${TMPDIR:-/tmp}"/.agtel_snap.* 2>/dev/null | wc -l | tr -d ' ')
-  if [ "$SNAPNOW" -le "$SNAPLEFT" ]; then
-    ok "no transcript snapshot directory is left on disk"
-  else bad "no transcript snapshot directory is left on disk" "before=$SNAPLEFT after=$SNAPNOW"; fi
+  local snapshots="$FIX/efficiency-tmp"
+  if mkdir "$snapshots" &&
+    OUT=$(TMPDIR="$snapshots" CLAUDE_PROJECTS_DIR="$FIX/projects" CODEX_HOME="$FIX/codex" \
+      MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
+      bash "$TARGET" --since-days 3650 --section efficiency 2>&1); then
+    check_temp_cleanup "no transcript snapshot directory is left on disk" "$snapshots" '.agtel_snap.*'
+  else
+    bad "no transcript snapshot directory is left on disk" "could not run the efficiency fixture"
+  fi
   if grep -q "cp \"\$f\" \"\$SNAP/cur\"" "$TARGET"; then
     bad "the classifier does not copy raw transcripts to a temp dir" "found a raw transcript cp"
   else ok "the classifier does not copy raw transcripts to a temp dir"; fi
@@ -10157,7 +10250,7 @@ t_redactor_units() {
 
   # Extract the awk program from the target so the unit under test is the SHIPPED
   # one, never a copy that can drift away from it.
-  extract_awk() { sed -n "/^AWK_KEY_REDACT='/,/^'\$/p" "${1:-$TARGET}" | sed "1s/^AWK_KEY_REDACT='//; \$d"; }
+  extract_awk() { sed -n "/^IFS=.* AWK_KEY_REDACT <<'AWK'/,/^AWK\$/p" "${1:-$TARGET}" | sed '1d;$d'; }
 
   # 🔴 PIN THE EXTRACTION ITSELF, BEFORE ANY SHAPE ROW DEPENDS ON IT.
   # `awk ""` is valid: it exits 0 and prints nothing. Every shape row below is an
@@ -10165,8 +10258,8 @@ t_redactor_units() {
   # exactly what an empty program produces, so a broken extraction would report
   # the whole section green with NO program under test.
   #
-  # The extraction keys on the literal text `AWK_KEY_REDACT='` and a lone closing
-  # quote line in the target, so an ordinary rename or requoting in
+  # The extraction keys on AWK_KEY_REDACT and its quoted AWK heredoc
+  # delimiter in the target, so an ordinary rename or requoting in
   # agent-telemetry.sh breaks it SILENTLY — the failure mode is green tests, not
   # an error. `unit_ablate` below already guards this class for the ablation arms;
   # the direct rows carry the primary coverage and need it more.
@@ -10229,7 +10322,11 @@ t_redactor_units() {
   # `Proc-Type:`/`DEK-Info:` and an empty line sit between BEGIN and the body, so
   # any content-shaped continuation test stops dead on the first header line and
   # emits the whole key. Reproduced before the default was inverted.
-  OUT=$(printf 'Blocked: %s\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,9A7B2C\n\nMIIEvgIBADANBgkqSECRETBODYxxxx\n' "$RB" | awk "$AWK_PROG")
+  encrypted_key_fixture() {
+    printf 'Blocked: %s\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,9A7B2C\n\n%s\n' \
+      "$RB" 'MIIEvgIBADANBgkqSECRETBODYxxxx'
+  }
+  OUT=$(encrypted_key_fixture | awk "$AWK_PROG")
   nocheck "shape 3: an ENCRYPTED PEM body is masked through its headers" "$OUT" "SECRETBODY"
   nocheck "shape 3: and the DEK-Info header itself does not survive" "$OUT" "AES-128-CBC"
 
@@ -10478,7 +10575,8 @@ t_redactor_units() {
   # whitelist of safe-looking tool names is not the harmless direction it looks,
   # because base64 draws from `A-Za-z0-9+/=` and a key chunk containing none of
   # `+/=` matches any plausible identifier pattern.
-  S8=$(printf '%s\nD\tMIIEvgSECRETINTOOL\tmsgtext\n%s\n' "$RB" "$RE" | awk "$AWK_PROG")
+  tool_name_fixture() { printf '%s\nD\tMIIEvgSECRETINTOOL\tmsgtext\n%s\n' "$RB" "$RE"; }
+  S8=$(tool_name_fixture | awk "$AWK_PROG")
   nocheck "shape 8: key material in a tool field inside a key span is masked" "$S8" "SECRETINTOOL"
   if [ "$(printf '%s\n' "$S8" | awk -F'\t' '$1 == "D" && NF == 3' | grep -c '')" = 1 ]; then
     ok "shape 8: and the row still parses as three fields (record stays counted)"
@@ -10775,12 +10873,10 @@ t_redactor_units() {
     printf 'D\tBash\tx %s\n' "$RB"
     for i in $(seq 1 300); do printf 'D\tRead\tREPORT-LINE-%03d\n' "$i"; done
   }
-  encpemfix() { printf 'Blocked: %s\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,9A7B2C\n\nMIIEvgIBADANBgkqSECRETBODYxxxx\n' "$RB"; }
   closerowfix() {
     printf 'D\tBash\thead %s\n' "$RB"
     printf 'D\tBash\ttail %s z\n' "$RE"
   }
-  tooltrapfix() { printf '%s\nD\tMIIEvgSECRETINTOOL\tmsgtext\n%s\n' "$RB" "$RE"; }
   # A BALANCED nested pair — depth returns to zero, so the span closes normally
   # and the report after it survives. That is what makes it the right fixture for
   # the U[]-clearing arm: `nestedfix` (two openers, one closer) is unbalanced, so
@@ -10905,7 +11001,7 @@ t_redactor_units() {
   #    because awk produced nothing, not because the guard is load-bearing.
   unit_ablate 's|^      for (j = i + 1; j <= n; j++) { L\[j\] = mask_line(L\[j\]); U\[j\] = 0 }$|      for (j = i + 1; j <= n; j++) { if (L[j] ~ /^[A-Za-z0-9+=]{16,}$/) { L[j] = mask_line(L[j]); U[j] = 0 } else break }|' \
     "unconditional masking is load-bearing (an encrypted-PEM body leaks under a content test)" \
-    encpemfix "SECRETBODY" appear
+    encrypted_key_fixture "SECRETBODY" appear
 
   # 4. Tag preservation on the CLOSING line — the branch that does not route
   #    through mask_line(). Without it the closing row's tag is blanked and the
@@ -10919,7 +11015,7 @@ t_redactor_units() {
   #     field must REAPPEAR. Signed APPEAR for the same reason as 1b.
   unit_ablate 's|^  if (match(s, TAG_RE)) return masked_tag(s)$|  if (match(s, TAG_RE)) return substr(s, 1, RLENGTH) PH|' \
     "masking the tool field is load-bearing (key material in a tool name leaks without it)" \
-    tooltrapfix "SECRETINTOOL" appear
+    tool_name_fixture "SECRETINTOOL" appear
 
   # 5. Clearing U[] as lines are consumed. Without it a second opener inside an
   #    already-masked span re-enters the unterminated branch and runs away, so the
@@ -12980,10 +13076,10 @@ t_efficiency_invalid_bytes() {
   mkdir -p "$D5261/two" "$D5261/root-h/subagents"
   F5261=$(awk '/^(kagent_claude_path|claude_delegated|session_kind)\(\) \{/ { on=1 } on { print } on && /^}/ { on=0 }' "$TARGET")
   kind5261() (
-    KAGENT_DIR=''
-    SF_CACHE=$(find "$D5261" -name '*.jsonl')
+    local files
+    files=$(find "$D5261" -name '*.jsonl') || exit 1
     eval "$F5261"
-    session_kind "$D5261/${1:-kid}.jsonl"
+    KAGENT_DIR='' SF_CACHE="$files" session_kind "$D5261/${1:-kid}.jsonl"
   )
   unclear5261() { # $1 = name ; $2 = wanted kind, of the transcript written just before
     local got
@@ -12994,7 +13090,7 @@ t_efficiency_invalid_bytes() {
   printf '%s\n' "$SCHED_4907" "$INTER_4907" >"$D5261/mixed.jsonl"
   launched5261 loop-b loop-a >"$D5261/loop-b.jsonl"
   launched5261 loop-a loop-b >"$D5261/loop-a.jsonl"
-  prev=root-s
+  prev="root-s"
   for n in 1 2 3 4 5; do
     launched5261 "hop$n" "$prev" >"$D5261/hop$n.jsonl"
     prev="hop$n"
@@ -13170,17 +13266,16 @@ t_efficiency_invalid_bytes() {
   check_equal "launched sessions: a missing transcript is U" "$GOT5261" U "got=$GOT5261"
   # A failed stamp read is not "no stamp": the launcher must not stand in for it.
   launched5261 kid root-s >"$D5261/kid.jsonl"
-  failread5261() (
-    KAGENT_DIR=''
-    SF_CACHE=$(find "$D5261" -name '*.jsonl')
-    eval "$F5261"
-    grep() {
-      case "$*" in *\"origin\"*kid.jsonl) return 2 ;; esac
-      command grep "$@"
-    }
-    session_kind "$D5261/kid.jsonl"
-  )
-  GOT5261=$(failread5261)
+  local stamp_shim="$FIX/stamp-read-shim" stamp_grep
+  stamp_grep=$(command -v grep)
+  mkdir -p "$stamp_shim"
+  cat >"$stamp_shim/grep" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in *\"origin\"*kid.jsonl) exit 2 ;; esac
+exec "$STAMP_GREP" "$@"
+EOF
+  chmod +x "$stamp_shim/grep"
+  GOT5261=$(STAMP_GREP="$stamp_grep" PATH="$stamp_shim:$PATH" kind5261)
   check_equal "launched sessions: a failed stamp read is U" "$GOT5261" U "got=$GOT5261"
 
   # ── monorepo#4117: DISPATCH HEALTH counts a lane's engineer entries as a set ──

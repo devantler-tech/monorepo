@@ -329,9 +329,7 @@ check "half-written lock IS stale once past TTL" "0" \
 rm -rf "$stale_lockdir"
 run_rc=0
 # The wrapped command SUCCEEDS but leaves a stray file, so `rmdir` fails and release returns 3.
-# Passing the absolute lockdir as $0 keeps this about the release path rather than about how the
-# inner shell resolves a relative git-common-dir.
-branch_op_lock_run "$stale_repo" -- bash -c ': >"$0/stray-file"' "$stale_lockdir" >/dev/null 2>&1 || run_rc=$?
+branch_op_lock_run "$stale_repo" -- touch "$stale_lockdir/stray-file" >/dev/null 2>&1 || run_rc=$?
 check "run propagates a failed release (leaked lock)" "3" "$run_rc"
 rm -rf "$stale_lockdir"
 

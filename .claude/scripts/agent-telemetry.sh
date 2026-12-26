@@ -452,7 +452,7 @@ run_safety_early() (
   kill -TERM -- "-$watchdog_pid" 2>/dev/null || true
   wait "$watchdog_pid" 2>/dev/null || watchdog_rc=$?
   watchdog_pid=''
-  early_cleanup_async "$worker_tmp" || true
+  early_cleanup
   worker_tmp=''
   if [ "$watchdog_rc" -eq 0 ]; then
     exit 124
@@ -981,6 +981,15 @@ report_kagent_instance() {
   [ "$KAGENT_STATE" != unknown ] || return 2
 }
 
+# Standalone and full reports pass the same fetch result to their own workers.
+kagent_worker_handoff() {
+  if [ -n "$1" ]; then
+    export AGENT_TELEMETRY_KAGENT_FETCHED="$1"
+  else
+    export AGENT_TELEMETRY_KAGENT_UNFETCHED=no-scratch-folder
+  fi
+}
+
 # One bounded worker per runtime scope. Each scope's report is emitted only when
 # ITS worker completed; a scope that timed out or failed is UNKNOWN by name and
 # forces exit 2, so a partial reading can never pass for a whole one.
@@ -1055,7 +1064,7 @@ run_safety_early_and_emit() (
   # cannot hold the report), and the scopes get what is left.
   if [ "$standalone" = 1 ] && [ "$KAGENT_STORES_MODE" = read ]; then
     if [ -z "$KAGENT_TMP" ]; then
-      export AGENT_TELEMETRY_KAGENT_UNFETCHED=no-scratch-folder
+      kagent_worker_handoff ''
     else
       WINDOW_SINCE=$(window_since_now) || WINDOW_SINCE=''
       kagent_fetch_limit=$((SAFETY_TIMEOUT_SECONDS > 1 ? SAFETY_TIMEOUT_SECONDS / 2 : 1))
@@ -1063,7 +1072,7 @@ run_safety_early_and_emit() (
       kagent_fetch_bounded "$kagent_fetch_limit"
       kagent_fetch_wall=$((SECONDS - kagent_fetch_wall))
       if [ -f "$KAGENT_TMP/state" ]; then
-        export AGENT_TELEMETRY_KAGENT_FETCHED="$KAGENT_TMP"
+        kagent_worker_handoff "$KAGENT_TMP"
       fi
     fi
     SAFETY_SCOPE_LIMIT=$((SAFETY_TIMEOUT_SECONDS - (SECONDS - section_t0)))
@@ -1306,7 +1315,7 @@ outcome_authorized_repositories() {
   grep -Fq '](.claude/guides/egress-and-privacy.md)' <<<"$indexed" || return 1
   grep -Fxq '## Portfolio scope — visibility and archived repositories' "$selection" || return 1
   grep -Fq '**Archived repositories are outside the active portfolio.**' "$selection" || return 1
-  grep -Fq '**The census is the live org, not this table.** Every non-archived `devantler-tech` repository is' "$selection" || return 1
+  grep -Fq "**The census is the live org, not this table.** Every non-archived \`devantler-tech\` repository is" "$selection" || return 1
   grep -Fxq '## Professional-work repository boundary — hard exclusion' "$privacy" || return 1
   grep -Fq '**categorically out of scope**.' "$privacy" || return 1
   grep -Fq '**The single exception is a product of this portfolio**' "$privacy" || return 1
@@ -1840,9 +1849,9 @@ phrase_class_keys() {
       # to 64 x 512 bytes. Longer or excess phrases still take the full digest
       # path; every occurrence is emitted, including after cache saturation.
       if [ "$cached" -lt 64 ] && [ "${#ph}" -le 512 ]; then
-        cached_phrases[$cached]="$ph"
-        cached_digests[$cached]="$digest"
-        cached_displays[$cached]="$display"
+        cached_phrases[cached]="$ph"
+        cached_digests[cached]="$digest"
+        cached_displays[cached]="$display"
         cached=$((cached + 1))
       fi
     fi
@@ -2268,7 +2277,10 @@ emit_credential_hits() {
 # 🔑 THE GOVERNING ASYMMETRY: a miss DISCLOSES A KEY, an over-mask costs report
 # lines inside a window we control. So no branch here asks what a line looks
 # like. Narrow classification is right for a parser and wrong for a redactor.
-AWK_KEY_REDACT='
+# A quoted heredoc keeps awk escapes literal even on Bash 3.2. read -d ''
+# reaches EOF without a NUL, so require the final closing brace on that path.
+IFS= read -r -d '' AWK_KEY_REDACT <<'AWK' || [[ $AWK_KEY_REDACT == *$'\n}\n' ]] || exit 2
+
 # TAG_RE matches the `D<TAB>tool<TAB>` row prefix. It is built from an explicit
 # tab CHARACTER rather than written as the literal /^D\t[^\t]*\t/, because POSIX
 # does not define `\t` INSIDE A BRACKET EXPRESSION. Every awk this runs on today
@@ -2566,7 +2578,7 @@ END {
   }
   for (i = 1; i <= n; i++) print L[i]
 }
-'
+AWK
 
 # Redact credential-shaped strings from ANYTHING this script prints.
 # Every emitted line originates in a transcript, and a failed tool result can
@@ -2615,9 +2627,9 @@ redact() {
       -e 's/(gh[pousr]_[A-Za-z0-9]{4})[A-Za-z0-9]+/\1…<redacted>/g' \
       -e 's/(AKIA[0-9A-Z]{4})[0-9A-Z]+/\1…<redacted>/g' \
       -e 's/(xox[baprs]-[A-Za-z0-9]{4})[A-Za-z0-9-]+/\1…<redacted>/g' \
-      -e 's/-----BEGIN ([!-,.-`{-~ ]([!-,.-`{-~ ]|-[!-,.-`{-~ ])*)? *PRIVATE KEY( BLOCK)?-----([^-]|-[^-])*(-----END ([!-,.-`{-~ ]([!-,.-`{-~ ]|-[!-,.-`{-~ ])*)? *PRIVATE KEY( BLOCK)?-----)?/<redacted-private-key>/g' \
-      -e 's/-----(BEGIN|END) ([!-,.-`{-~ ]([!-,.-`{-~ ]|-[!-,.-`{-~ ])*)? *PRIVATE KEY( BLOCK)?-----/<redacted-private-key>/g' \
-      -e 's/(-----BEGIN ([!-,.-`{-~ ]([!-,.-`{-~ ]|-[!-,.-`{-~ ])*)? *PRIVATE KEY( BLOCK)?-----)[^-]*/\1<redacted-key-material>/g' \
+      -e $'s/-----BEGIN ([!-,.-`{-~ ]([!-,.-`{-~ ]|-[!-,.-`{-~ ])*)? *PRIVATE KEY( BLOCK)?-----([^-]|-[^-])*(-----END ([!-,.-`{-~ ]([!-,.-`{-~ ]|-[!-,.-`{-~ ])*)? *PRIVATE KEY( BLOCK)?-----)?/<redacted-private-key>/g' \
+      -e $'s/-----(BEGIN|END) ([!-,.-`{-~ ]([!-,.-`{-~ ]|-[!-,.-`{-~ ])*)? *PRIVATE KEY( BLOCK)?-----/<redacted-private-key>/g' \
+      -e $'s/(-----BEGIN ([!-,.-`{-~ ]([!-,.-`{-~ ]|-[!-,.-`{-~ ])*)? *PRIVATE KEY( BLOCK)?-----)[^-]*/\\1<redacted-key-material>/g' \
       -e 's/(eyJ[A-Za-z0-9_-]{6})[A-Za-z0-9_.-]{20,}/\1…<redacted-jwt>/g' \
       -e 's/((secret|token|password|passwd|api[_-]?key)["'"'"']?[[:space:]]*[:=][[:space:]]*["'"'"']?)[^"'"'"'[:space:],}]{8,}/\1<redacted>/gI'
 }
@@ -2646,7 +2658,7 @@ sha256_digest() {
 # form), each time reporting a real leak as "clean". The test suite asserts a
 # sample of EVERY numbered shape is both detected AND redacted; add to both
 # lists together or the test fails.
-CRED_RE='(github_pat_[A-Za-z0-9_]{20,}|gh[pousr]_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{12,}|-----BEGIN ([!-,.-`{-~ ]([!-,.-`{-~ ]|-[!-,.-`{-~ ])*)? *PRIVATE KEY( BLOCK)?-----|xox[baprs]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|(secret|token|password|passwd|api[_-]?key)["'"'"']?[[:space:]]*[:=][[:space:]]*["'"'"']?[^"'"'"'[:space:],}]{8,})'
+CRED_RE=$'(github_pat_[A-Za-z0-9_]{20,}|gh[pousr]_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{12,}|-----BEGIN ([!-,.-`{-~ ]([!-,.-`{-~ ]|-[!-,.-`{-~ ])*)? *PRIVATE KEY( BLOCK)?-----|xox[baprs]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}|(secret|token|password|passwd|api[_-]?key)["'"'"']?[[:space:]]*[:=][[:space:]]*["'"'"']?[^"'"'"'[:space:],}]{8,})'
 
 # TABLE variant of CRED_RE — identical shapes, but the prefix-identified ones
 # (gh?_ / github_pat_ / AKIA / xox / eyJ) are BOUNDARY-ANCHORED: the char before
@@ -2665,7 +2677,7 @@ CRED_RE='(github_pat_[A-Za-z0-9_]{20,}|gh[pousr]_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{1
 # between the detector and redact() has already broken twice; a second hand-kept
 # copy of this alternation would be the third.
 CRED_PREFIX_SHAPES_RE='(github_pat_[A-Za-z0-9_]{20,}\**|gh[pousr]_[A-Za-z0-9]{16,}\**|AKIA[0-9A-Z]{12,}\**|xox[baprs]-[A-Za-z0-9-]{10,}\**|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})'
-CRED_TABLE_RE='((^|[^A-Za-z0-9_-])'"$CRED_PREFIX_SHAPES_RE"'|-----BEGIN ([!-,.-`{-~ ]([!-,.-`{-~ ]|-[!-,.-`{-~ ])*)? *PRIVATE KEY( BLOCK)?-----|(secret|token|password|passwd|api[_-]?key)["'"'"']?[[:space:]]*[:=][[:space:]]*["'"'"']?[^"'"'"'[:space:],}]{8,})'
+CRED_TABLE_RE='((^|[^A-Za-z0-9_-])'"$CRED_PREFIX_SHAPES_RE"$'|-----BEGIN ([!-,.-`{-~ ]([!-,.-`{-~ ]|-[!-,.-`{-~ ])*)? *PRIVATE KEY( BLOCK)?-----|(secret|token|password|passwd|api[_-]?key)["'"'"']?[[:space:]]*[:=][[:space:]]*["'"'"']?[^"'"'"'[:space:],}]{8,})'
 
 # BLOB-EMBEDDED EVIDENCE (#2522). The boundary anchor above rejects a token
 # preceded by [A-Za-z0-9_-]. It cannot reject one whose boundary char is `+`,
@@ -2953,7 +2965,7 @@ CRED_MASK_RESPELL_RE='"type"[[:space:]]*:[[:space:]]*"[^"]*\\u|"[^"]*\\u[^"]*"[[
 #     false high-signal `aws-access-key-id` row about three times a week. The
 #     `thinking` text beside it, a `signature` on any other block type, and a
 #     value that is not pure base64 all stay counted.
-CRED_EXCLUDED_PAYLOAD_DEF='
+CRED_EXCLUDED_PAYLOAD_DEF=$'
         def excluded_payload_entry($parent):
           if ((.value | type) != "string") then false
           elif (($parent.type? // "") == "input_image" and .key == "image_url")
@@ -3099,7 +3111,7 @@ NEVER_RAN_RE='^[[:space:]]*(<tool_use_error>)?[[:space:]]*('"$NEVER_RAN_SHAPES"'
 # non-string | absent), and the `.content`/`.output` of a result (string | array
 # | scalar). At every one of them the rule is the same: **coerce, never drop.**
 # `scalar_text` is that rule, and it is why no position needs its own guard.
-JQ_SHAPE_DEFS='
+JQ_SHAPE_DEFS=$'
 def scalar_text: if type=="string" then . else tostring end;
 def content_blocks:
   (.message.content? // empty)
@@ -3166,9 +3178,9 @@ def output_text:
 def usable_ts:
   type=="string"
   and (. as $o
-       | (try ((sub("\\.[0-9]+Z$";"Z")) | fromdateiso8601 | todateiso8601)
+       | (try ((sub("\\\\.[0-9]+Z$";"Z")) | fromdateiso8601 | todateiso8601)
           catch null) as $r
-       | $r != null and $r == ($o | sub("\\.[0-9]+Z$";"Z")));
+       | $r != null and $r == ($o | sub("\\\\.[0-9]+Z$";"Z")));
 '
 
 # tool_use ids whose result shows the call never ran, resolved once per file.
@@ -3220,7 +3232,7 @@ denied_ids() {
 # other store is opened, and at most four launches are followed.
 session_kind() {
   local root="$1" origins rc kind up hop
-  local stamp='if .type=="user" then .origin elif .type=="attachment" then .attachment.origin? else empty end
+  local stamp=$'if .type=="user" then .origin elif .type=="attachment" then .attachment.origin? else empty end
     | select(. != null) | if type=="object" then .kind as $k
         | if $k=="human" then "I"
           elif $k=="task-notification" and .subkind=="scheduled-trigger" then "S"
@@ -3430,22 +3442,6 @@ strip_heredocs() {
     }'
 }
 
-# Text emitted by a real tool RESULT (both schemas). Used for outcome signals
-# that must never be grepped from raw transcript prose, because prose can then
-# fabricate the metric.
-tool_result_text() {
-  local f="$1"
-  jq -r "$JQ_SHAPE_DEFS"'
-    .. | objects
-    | (
-        (select(.type=="tool_result") | block_text),
-        (select(.type=="function_call_output" or .type=="custom_tool_call_output")
-         | output_text)
-      )
-    | select(type=="string") | select(length > 0)
-  ' "$f" 2>/dev/null
-}
-
 # FAILURE text only — errored results. Every metric that counts something going
 # WRONG (timeouts, two-writer races, push collisions) must use this, not the
 # unfiltered helper: a SUCCESSFUL command that prints a prior log containing
@@ -3541,7 +3537,7 @@ newest_first() {
 # the two cannot drift apart on the professional-work boundary; each applies
 # its own filter and cap to this list (monorepo#2613).
 scoped_session_paths() {
-  local store_admission=0
+  local store_admission=0 dirs
   # Filter PROJECT DIRECTORIES first, then walk only the in-scope ones. The
   # contract forbids discovering or enumerating excluded repositories at all —
   # so walking and statting every *.jsonl on the host and filtering afterwards
@@ -3553,13 +3549,15 @@ scoped_session_paths() {
   case "$store_admission" in 2) return 2 ;; 3) return 0 ;; esac
   # A selected store root may hold direct sessions and separate project stores.
   # Only its session layout and independently admitted project names are walked.
+  dirs=$(ls -1 "$CLAUDE_PROJECTS" 2>/dev/null) || return 2
   {
     if [ "$store_admission" = 0 ]; then
       claude_session_listing "$CLAUDE_PROJECTS" |
         while IFS= read -r f; do stat_mtime "$f"; done
     fi
-    ls -1 "$CLAUDE_PROJECTS" 2>/dev/null |
-      grep -E "^($PORTFOLIO_DIR_RE)$" |
+    # A store with no matching project names can still hold direct sessions.
+    printf '%s\n' "$dirs" |
+      { grep -E "^($PORTFOLIO_DIR_RE)$" || [ "$?" -eq 1 ]; } |
       while IFS= read -r d; do
         claude_project_in_window "$d" || continue
         claude_project_authorized "$d" || continue
@@ -3832,7 +3830,8 @@ root_session_files() {
 }
 
 session_files() {
-  scoped_session_paths | head -n "$MAX_FILES"
+  # Read the complete stream so the cap cannot cause a failed write under pipefail.
+  scoped_session_paths | awk -v limit="$MAX_FILES" 'NR <= limit'
 }
 
 # The Codex instance's own transcripts. Its schema differs from Claude's
@@ -4309,11 +4308,8 @@ codex_unreadable_folders() {
   done
 }
 
-# The same check for the Claude projects store (monorepo#4331). The walk above
-# (session_files, root_session_files) discards the errors of its `ls` and `find`,
-# so a project folder, a session's `subagents/` folder or a transcript it cannot
-# open simply drops out, and every section that reads the walk printed a clean,
-# smaller count — the delegated share read 0% with one session folder locked.
+# The same check for the Claude projects store (monorepo#4331). A path listing
+# alone cannot show whether every selected transcript can be opened.
 # Tag each unavailable in-scope folder: U for an unreadable source or an admission
 # that could not be determined, G for a removed worktree holding a transcript with
 # no acceptable cwd, N for a transcript recording no cwd in a store that still has
@@ -4422,7 +4418,6 @@ CX_ARCHIVED=0
 CX_GONE=0
 CX_UNCHECKED=0
 CX_UNREADABLE=''
-ALL_CACHE=''
 # Set by the safety worker for each Codex transcript it reads from a window cut
 # (#3830): the tail path and the source lines before it, and the tails whose
 # skipped history held a checkout. One per line.
@@ -4464,11 +4459,17 @@ cx_line_base() {
 # shares this cutoff, so a boundary record vanished from the metric AND its
 # control together — invisible, and in the under-reporting direction.
 populate_session_cache() {
-  local cl_walk=''
-  [ "$SAFETY_SCOPE" = codex ] || claude_window_stores_prepare
-  [ "$SAFETY_SCOPE" = codex ] || SF_CACHE="$(session_files)"
-  [ "$SAFETY_SCOPE" = codex ] || cl_walk="$(claude_unavailable_folders)"
-  CL_UNREADABLE=$(printf '%s\n' "$cl_walk" | awk '/^U / { print substr($0, 3) }')
+  local cl_walk='' cache_failed=0
+  if [ "$SAFETY_SCOPE" != codex ]; then
+    claude_window_stores_prepare
+    SF_CACHE=$(session_files) || cache_failed=1
+    cl_walk=$(claude_unavailable_folders)
+  fi
+  # A successful second walk cannot restore paths missing from the cache.
+  CL_UNREADABLE=$(printf '%s\n' "$cl_walk" | awk -v failed="$cache_failed" '
+    /^U / { print substr($0, 3); if ($0 == "U .") root = 1 }
+    END { if (failed && !root) print "." }
+  ')
   CL_GONE=$(printf '%s\n' "$cl_walk" | grep -c '^G ' || true)
   CL_NO_CWD=$(printf '%s\n' "$cl_walk" | grep -c '^N ' || true)
   SF_COUNT=$(printf '%s' "$SF_CACHE" | grep -c . || true)
@@ -4502,10 +4503,6 @@ populate_session_cache() {
     "$CODEX_HOME/sessions/"*) CX_LIVE=$((CX_LIVE + 1)) ;;
     esac
   done <<<"$CX_CACHE"
-  ALL_CACHE="$(
-    printf '%s\n%s' "$SF_CACHE" "$CX_CACHE" | grep -c . >/dev/null 2>&1
-    printf '%s\n%s' "$SF_CACHE" "$CX_CACHE"
-  )"
 }
 
 # Where a Codex transcript's records enter the window (monorepo#3830). The file
@@ -4891,9 +4888,9 @@ main() {
     fi
   fi
   if [ "$SAFETY_WORKER" = 0 ] && [ -n "$KAGENT_TMP" ] && [ -f "$KAGENT_TMP/state" ]; then
-    export AGENT_TELEMETRY_KAGENT_FETCHED="$KAGENT_TMP"
+    kagent_worker_handoff "$KAGENT_TMP"
   elif [ "$SAFETY_WORKER" = 0 ] && [ "$KAGENT_STATE" = unknown ] && [ "$KAGENT_REASON" = no-scratch-folder ]; then
-    export AGENT_TELEMETRY_KAGENT_UNFETCHED=no-scratch-folder
+    kagent_worker_handoff ''
   fi
   # An unreadable Codex folder makes every Codex figure below incomplete: name it
   # and carry it to the exit status (.claude/scripts/AGENTS.md: a failed read is
@@ -6182,7 +6179,7 @@ DH_UNKNOWN_IDS
       # class, AND the wait-target split below. Duplicating the regex is how two
       # counts drift apart and stop summing — the exact failure that broke
       # redactor parity six times.
-      SLEEP_RE='(^|[;&|(]|&&|\|\||[[:space:]](do|then|else)[[:space:]])[[:space:]]*sleep[[:space:]]+["'"'"']?[$0-9{]'
+      SLEEP_RE="(^|[;&|(]|&&|\\|\\||[[:space:]](do|then|else)[[:space:]])[[:space:]]*sleep[[:space:]]+[\"']?[\$0-9{]"
       # Heredoc state is reset at each COMMAND boundary here too, exactly as the
       # wait-target pass does it. Without the marker an unterminated heredoc in one
       # command swallowed every LATER command in the same class — so this counter
@@ -6365,7 +6362,7 @@ DH_UNKNOWN_IDS
       # rejects outright ("illegal primary in regular expression"). ENVIRON hands
       # the string over verbatim, which is what keeps ONE regex definition usable
       # by both grep -E and awk instead of forcing a second, drifting copy.
-      export SLEEP_RE REMOTE_RE FETCH_RE LOCALHOST_RE TASK_SEGMENT_RE TASK_OUTPUT_PATH_RE DETACH_RE LOOP_RE
+      export SLEEP_RE="$SLEEP_RE" REMOTE_RE FETCH_RE LOCALHOST_RE TASK_SEGMENT_RE TASK_OUTPUT_PATH_RE DETACH_RE LOOP_RE
       WT=$(boundary_lines | strip_heredocs $'\003\004' | LC_ALL=C awk '
       BEGIN { sre = ENVIRON["SLEEP_RE"]; rre = ENVIRON["REMOTE_RE"]
               fre = ENVIRON["FETCH_RE"]; lhre = ENVIRON["LOCALHOST_RE"]
@@ -7275,7 +7272,7 @@ DH_UNKNOWN_IDS
       # joins an unterminated live-session record to the next file.
       # `excluded_payload_entry` comes from CRED_EXCLUDED_PAYLOAD_DEF, shared with
       # cred_mask_excluded_payloads so the table and the mask cannot drift apart.
-      CRED_DECODE_FILTER="$CRED_EXCLUDED_PAYLOAD_DEF"'
+      CRED_DECODE_FILTER="$CRED_EXCLUDED_PAYLOAD_DEF"$'
         # Most transcript keys are ASCII. Compiling the same case-insensitive
         # regex for every field dominates the decoder on the live corpus
         # (#3830). Substring checks are equivalent for ASCII keys; retain the
@@ -7300,7 +7297,7 @@ DH_UNKNOWN_IDS
                  | select(((.value | type) == "string")
                           and (.key | credential_key)
                           and (excluded_payload_entry($parent) | not))
-                 | "\(.key)=\(.value)"),
+                 | "\\(.key)=\\(.value)"),
                 (to_entries[]
                  | select(excluded_payload_entry($parent) | not)
                  | .value
@@ -7316,7 +7313,7 @@ DH_UNKNOWN_IDS
             $raw | fromjson | decoded_strings
           ) catch $raw
       '
-      export CRED_DECODE_FILTER
+      export CRED_DECODE_FILTER="$CRED_DECODE_FILTER"
       # 🔴 DECODE EXACTLY ONCE. One jq startup per session dominated the live
       # seven-day runtime, which is why the batching above exists — so deriving
       # the blob-evidence set (#2522) from a SECOND decode pass would silently
@@ -7440,13 +7437,23 @@ DH_UNKNOWN_IDS
       # pipefail in each leg: a bound or sort that dies part-way (out of memory,
       # no temp space) must fail the leg, not hand back a shorter set that reads
       # as fewer credentials.
-      cred_blob_leg() {
-        set -o pipefail
-        cred_blob_matches | cred_normalise | sed 's/^/B /'
-      }
-      cred_plain_leg() {
-        set -o pipefail
-        cred_plain_matches | cred_normalise | sed 's/^/P /'
+      cred_leg() {
+        case "$1" in
+        script)
+          # awk starts the readers through /bin/sh. Ship one Bash definition
+          # with both entry points so the readers share the same normaliser.
+          declare -f cred_grep cred_normalise cred_bound cred_blob_matches cred_plain_matches cred_leg
+          ;;
+        blob)
+          set -o pipefail
+          cred_blob_matches | cred_normalise | sed 's/^/B /'
+          ;;
+        plain)
+          set -o pipefail
+          cred_plain_matches | cred_normalise | sed 's/^/P /'
+          ;;
+        *) return 2 ;;
+        esac
       }
       # 🔴 THE RAW MATCHES ARE NEVER HELD (#2980). They used to be captured whole
       # into one variable and then partitioned, so the scan's resident set grew
@@ -7476,8 +7483,10 @@ DH_UNKNOWN_IDS
       # itself failed, never the command's exit status. Both legs are opened in
       # BEGIN, so a corpus with no matches at all still runs them (on empty input)
       # and still proves they completed.
-      CRED_BLOB_LEG_SH="$(declare -f cred_grep cred_normalise cred_bound cred_blob_matches cred_blob_leg); cred_blob_leg && echo BOK"
-      CRED_PLAIN_LEG_SH="$(declare -f cred_grep cred_normalise cred_bound cred_plain_matches cred_plain_leg); cred_plain_leg && echo POK"
+      local leg_program
+      leg_program=$(cred_leg script) || return 2
+      CRED_BLOB_LEG_SH="$leg_program; cred_leg blob && echo BOK"
+      CRED_PLAIN_LEG_SH="$leg_program; cred_leg plain && echo POK"
       export CRED_BLOB_LEG_SH CRED_PLAIN_LEG_SH CRED_BLOB_ANCHORED_RE CRED_BLOB_STRIP_RE CRED_VALUE_MAX
       # The EXTRACTION is part of the proof too: a batch that cannot read a
       # transcript, or a jq that dies, feeds the legs a shorter stream they would
@@ -7488,7 +7497,7 @@ DH_UNKNOWN_IDS
       cred_sets=$(
         printf '%s\n%s\n' "$SF_CACHE" "$CX_CACHE" | grep -v '^$' | tr '\n' '\000' |
           xargs -0 -n "$CREDENTIAL_SCAN_BATCH_FILES" bash -c \
-            'set -o pipefail; awk "{ print }" "$@" | jq -Rr "$CRED_DECODE_FILTER" --' _ 2>/dev/null |
+            "set -o pipefail; awk '{ print }' \"\$@\" | jq -Rr \"\$CRED_DECODE_FILTER\" --" _ 2>/dev/null |
           sed -E "s/$(printf '\033')\[[0-9;:]*[A-Za-z]//g" |
           cred_candidate_lines |
           grep -ahoEi "$CRED_TABLE_SCAN_RE" 2>/dev/null |
