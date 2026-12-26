@@ -1172,7 +1172,6 @@ jobs:
       # name when its findings are gone; the check gives a notice when that is the case.
       linters-with-open-findings: >-
         BASH_SHELLCHECK COPYPASTE_JSCPD EDITORCONFIG_EDITORCONFIG_CHECKER
-        SPELL_CSPELL
 
   # Read native startup metadata after unconditional admission checks (#4788).
   # No checkout or candidate code receives this narrowly scoped token.
