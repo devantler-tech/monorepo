@@ -156,7 +156,8 @@ $status.if == "always()" and
 ($lint | keys == ["name", "permissions", "uses", "with"]) and
 $lint.permissions == {contents:"read"} and
 $lint.with.flavor == "cupcake" and
-($lint.with | keys - ["flavor", "linters-with-open-findings"] == []) and
+($lint.with | keys - ["flavor", "linters-with-open-findings", "required-linters"] == []) and
+$lint.with["required-linters"] == "BASH_SHELLCHECK" and
 ($open - ["COPYPASTE_JSCPD", "EDITORCONFIG_EDITORCONFIG_CHECKER"] == []) and
 # The aggregate reads one line and permits skips for path-filtered jobs.
 ($results | contains("\n") | not) and
@@ -191,6 +192,11 @@ for mutation in \
   'del(.on.pull_request)' \
   '.on.pull_request.types = ["opened"]' \
   '.on.pull_request.paths = ["docs/**"]' \
+  'del(.jobs["lint-repository"].with["required-linters"])' \
+  '.jobs["lint-repository"].with["required-linters"] = ""' \
+  '.jobs["lint-repository"].with["required-linters"] = "SPELL_CSPELL"' \
+  '.jobs["lint-repository"].with["required-linters"] = "BASH_SHELLCHECK BASH_SHELLCHECK"' \
+  '.jobs["lint-repository"].with["required-linters"] = ["BASH_SHELLCHECK"]' \
   '.jobs["lint-repository"].with["linters-with-open-findings"] += " BASH_SHELLCHECK"' \
   '.jobs["lint-repository"].with["linters-with-open-findings"] += " SPELL_CSPELL"' \
   '.jobs["lint-repository"].if = "github.event_name == \u0027pull_request\u0027"' \

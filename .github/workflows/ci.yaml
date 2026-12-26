@@ -1163,9 +1163,10 @@ jobs:
     name: Lint the whole repository
     permissions:
       contents: read
-    uses: devantler-tech/.github/.github/workflows/validate-megalinter.yaml@2ba0511185299381907475ab926034324e0248ef # v28.1.0
+    uses: devantler-tech/.github/.github/workflows/validate-megalinter.yaml@e9f591b3848ba451a1d76012fef45397bd250e91 # v28.1.2
     with:
       flavor: cupcake
+      required-linters: BASH_SHELLCHECK
       # These still have old findings (#5436). Every other linter must be clean. Remove a
       # name when its findings are gone; the check gives a notice when that is the case.
       linters-with-open-findings: >-
