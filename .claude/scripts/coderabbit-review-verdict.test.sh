@@ -28,13 +28,6 @@ fixtures="${here}/fixtures"
 hint_fixture="${fixtures}/coderabbit-review-body-hint-prefix-2819.txt"
 outside_fixture="${fixtures}/coderabbit-review-body-outside-diff-2748.txt"
 icon_fixture="${fixtures}/coderabbit-review-body-icon-titles-5091.txt"
-# The findings layout (monorepo#5360), trimmed from real bodies with their markers and structure
-# kept: platform#7883 review 6372070955 and monorepo#5485 review 6372644179 (2026-12-16),
-# agent-plugins#756 reviews 6249780675 (2026-12-08) and 6315056386 (2026-12-12).
-layout_arch_fixture="${fixtures}/coderabbit-review-body-findings-layout-architecture-5360.txt"
-layout_inline_fixture="${fixtures}/coderabbit-review-body-findings-layout-inline-5360.txt"
-layout_groups_fixture="${fixtures}/coderabbit-review-body-findings-layout-groups-5360.txt"
-layout_outside_fixture="${fixtures}/coderabbit-review-body-findings-layout-outside-diff-5360.txt"
 head="0123456789abcdef0123456789abcdef01234567"
 other="89abcdef0123456789abcdef0123456789abcdef"
 
@@ -54,13 +47,72 @@ trap on_exit EXIT
 failures=0
 checks=0
 
-for f in "${hint_fixture}" "${outside_fixture}" "${icon_fixture}" "${layout_arch_fixture}" \
-  "${layout_inline_fixture}" "${layout_groups_fixture}" "${layout_outside_fixture}"; do
+require_fixture() {
+  local f=$1
   [ -s "${f}" ] || {
     echo "FAIL fixture missing or empty: ${f}" >&2
     exit 1
   }
+}
+for f in "${hint_fixture}" "${outside_fixture}" "${icon_fixture}"; do
+  require_fixture "$f"
 done
+
+# The provider repeats the same picture markup and nested detail lists.
+# Expand fixed fields as text. A trailing backslash continues a long line.
+render_review_part() {
+  awk '
+    BEGIN { assets = "https://storage.googleapis.com/coderabbit_public_assets/" }
+    function badge(style, label, width,    url) {
+      url = assets "review-finding-badges-v1/" style "/" tolower(label)
+      return "<picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"" url "-dark.svg\" />" \
+        "<source media=\"(prefers-color-scheme: light)\" srcset=\"" url ".svg\" />" \
+        "<img width=\"" width "\" height=\"16\" alt=\"" label "\" src=\"" url ".svg\" /></picture>"
+    }
+    function icon(name, size,    url, dark) {
+      url = assets "review-comment-icons-v1/" name
+      if (name != "info") dark = "<source media=\"(prefers-color-scheme: dark)\" srcset=\"" url "-dark.svg\">"
+      return "<picture>" dark "<img src=\"" url ".svg\" width=\"" size "\" height=\"" size \
+        "\" align=\"absmiddle\" alt=\"\"></picture>"
+    }
+    $0 == "{{/details}}" { print "</dd>\n</dl>\n</details>"; next }
+    match($0, /[{][{](badge|icon|details) [a-zA-Z0-9 -]+[}][}]/) {
+      split(substr($0, RSTART + 2, RLENGTH - 4), fields)
+      image = fields[1] == "badge" ? badge(fields[2], fields[3], fields[4]) : icon(fields[2], fields[3])
+      $0 = substr($0, 1, RSTART - 1) image substr($0, RSTART + RLENGTH)
+      if (fields[1] == "details") $0 = "<details>\n<summary>" $0 "</summary>\n<dl>\n<dd>\n<br>"
+    }
+    sub(/\\$/, "") { printf "%s", $0; next }
+    { print }
+  ' "$1"
+}
+
+# These trimmed reviews preserve the original markers and section order (monorepo#5360).
+# Sources include platform#7883 review 6372070955 and monorepo#5485 review 6372644179 (2026-12-16),
+# and agent-plugins#756 reviews 6249780675 (2026-12-08) and 6315056386 (2026-12-12).
+# Each review has its own findings and notes. All four share the prompt and status details.
+assemble_layout() {
+  local variant=$1 expected=$2 part path
+  for part in "$variant" prompt "$variant-notes" footer; do
+    path="$fixtures/coderabbit-findings-5360/$part.txt"
+    require_fixture "$path"
+    if [ "$part" != "$variant" ]; then printf '\n'; fi
+    render_review_part "$path"
+  done >"$tmp/$variant.txt"
+  # Compare with the checksum and byte count of the original unsplit review.
+  if [ "$(cksum <"$tmp/$variant.txt")" != "$expected" ]; then
+    echo "FAIL reconstructed review differs from the saved $variant sample" >&2
+    exit 1
+  fi
+}
+assemble_layout architecture "31307658 5728"
+assemble_layout inline "3169183540 5821"
+assemble_layout groups "3631568253 7163"
+assemble_layout outside-diff "2543275753 7195"
+layout_arch_fixture="$tmp/architecture.txt"
+layout_inline_fixture="$tmp/inline.txt"
+layout_groups_fixture="$tmp/groups.txt"
+layout_outside_fixture="$tmp/outside-diff.txt"
 
 payload() { # payload <body> [commit_id] [author]
   jq -n --arg body "$1" --arg commit "${2:-${head}}" --arg author "${3:-coderabbitai[bot]}" \
@@ -98,7 +150,8 @@ expect "real outside-diff review is a review with a finding" 1 "FINDINGS 1" "$(p
 expect "finding-free review behind the hint prefix is green" 0 "GREEN" "$(payload "${clean}")"
 
 # Identity and head binds.
-expect "another author is never a CodeRabbit review" 1 "NONE not-coderabbit" "$(payload "${clean}" "${head}" "coderabbitai")"
+expect "another author is never a CodeRabbit review" \
+  1 "NONE not-coderabbit" "$(payload "${clean}" "${head}" "coderabbitai")"
 expect "a review of another head is not this head's green" 1 "NONE other-head" "$(payload "${clean}" "${other}")"
 
 # Positive identification.
@@ -135,7 +188,8 @@ quoted="${clean}
 <summary>🧹 Nitpick comments (2)</summary>
 </blockquote></details>
 </blockquote></details>"
-expect "a summary quoted inside the informational section is not a finding, but never green" 1 "NONE hidden-finding-sections" "$(payload "${quoted}")"
+expect "a summary quoted inside the informational section is not a finding, but never green" \
+  1 "NONE hidden-finding-sections" "$(payload "${quoted}")"
 expect "a finding section after the informational section still counts" 1 "FINDINGS 4" "$(payload "${quoted}
 <details>
 <summary>🧹 Nitpick comments (4)</summary><blockquote>
@@ -179,11 +233,13 @@ The template opens a <details> block here.
 <summary>🧹 Nitpick comments (2)</summary><blockquote>
 </blockquote></details>
 The template closes it with </details> here."
-expect "a real section hidden by balanced quoted tags never reads green" 1 "NONE hidden-finding-sections" "$(payload "${hidden_real}")"
+expect "a real section hidden by balanced quoted tags never reads green" \
+  1 "NONE hidden-finding-sections" "$(payload "${hidden_real}")"
 
 # The icon format (monorepo#5091): "<picture>…</picture> <Category> comments: N". A finding section
 # in it counts, the informational one does not, and the real review it was taken from reads zero.
-icon="<picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"x-dark.svg\"><img src=\"x.svg\" width=\"16\" height=\"16\" align=\"absmiddle\" alt=\"\"></picture>"
+icon='<picture><source media="(prefers-color-scheme: dark)" srcset="x-dark.svg">'
+icon+='<img src="x.svg" width="16" height="16" align="absmiddle" alt=""></picture>'
 icon_nitpick="${clean}
 <details>
 <summary>${icon} Nitpick comments: 2</summary><blockquote>
@@ -199,7 +255,8 @@ icon_info="${clean}
 expect "the icon-format informational section is not a finding" 0 "GREEN" "$(payload "${icon_info}")"
 expect "only the exact icon-format informational title is excluded" 1 "FINDINGS 2" "$(payload "${clean}
 <summary>${icon} Security comments: 2</summary>")"
-expect "a finding title quoted inside the icon-format informational section is never green" 1 "NONE hidden-finding-sections" "$(payload "${clean}
+expect "a finding title quoted inside the icon-format informational section is never green" \
+  1 "NONE hidden-finding-sections" "$(payload "${clean}
 <details>
 <summary>${icon} Additional comments: 1</summary><blockquote>
 <summary>${icon} Nitpick comments: 2</summary>
@@ -212,10 +269,12 @@ odd_title="${clean}
 <details>
 <summary>🧹 Nitpick comments [2]</summary><blockquote>
 </blockquote></details>"
-expect "an unparsable section count is UNKNOWN, never zero" 2 "UNKNOWN unparsable-section-title" "$(payload "${odd_title}")"
+expect "an unparsable section count is UNKNOWN, never zero" \
+  2 "UNKNOWN unparsable-section-title" "$(payload "${odd_title}")"
 expect "an unparsable icon-format section count is UNKNOWN" 2 "UNKNOWN unparsable-section-title" "$(payload "${clean}
 <summary>${icon} Nitpick comments</summary>")"
-for odd in "Nitpick comments 2" "Nitpick comments - 2" "Nitpick comments (two)" "Nitpick comments(2)" "Nitpick comments"; do
+for odd in "Nitpick comments 2" "Nitpick comments - 2" \
+  "Nitpick comments (two)" "Nitpick comments(2)" "Nitpick comments"; do
   expect "an unparsable count is UNKNOWN: ${odd}" 2 "UNKNOWN unparsable-section-title" "$(payload "${clean}
 <summary>🧹 ${odd}</summary>")"
 done
@@ -294,7 +353,8 @@ layout_section="${layout_arch}
 </blockquote></details>"
 expect "a marked finding in a counted section is counted once" 1 "FINDINGS 3" "$(payload "${layout_section}")"
 # Negative controls: the layout comment identifies a review but never makes it green.
-layout_unmarked="$(sed -E 's/<!-- (actionable-inline:[0-9a-f]+|actionable-architecture-row:start|cr-comment:v1:[0-9a-f]+) -->//g' "${layout_inline_fixture}")"
+finding_marker='actionable-inline:[0-9a-f]+|actionable-architecture-row:start|cr-comment:v1:[0-9a-f]+'
+layout_unmarked="$(sed -E "s/<!-- ($finding_marker) -->//g" "${layout_inline_fixture}")"
 checks=$((checks + 1))
 if grep -Fq 'actionable-findings-layout:v1' <<<"${layout_unmarked}" &&
   ! grep -Eq 'actionable-inline|actionable-architecture-row|cr-comment' <<<"${layout_unmarked}"; then
@@ -315,8 +375,8 @@ layout_prose_first="Thanks for the update.
 expect "a layout comment further in is not a review" 1 "NONE not-a-review" "$(payload "${layout_prose_first}")"
 layout_v2="$(sed 's/actionable-findings-layout:v1/actionable-findings-layout:v2/' "${layout_inline_fixture}")"
 expect "another layout version is UNKNOWN, not an absent review" 2 "UNKNOWN unknown-layout" "$(payload "${layout_v2}")"
-# A did-not-run marker cannot vouch for findings whose markers went uncounted (a respelt marker).
-layout_notrun="<!-- actionable-findings-layout:v1 -->
+# A did-not-run marker cannot rule out findings with an unfamiliar marker.
+layout_not_run="<!-- actionable-findings-layout:v1 -->
 
 ## Review comments
 
@@ -324,8 +384,10 @@ layout_notrun="<!-- actionable-findings-layout:v1 -->
 
 > ## Review limit reached"
 expect "a did-not-run marker in an uncounted layout review is still UNKNOWN" 2 "UNKNOWN uncounted-findings" \
-  "$(payload "${layout_notrun}")"
-layout_spaced="$(sed 's/<!-- actionable-findings-layout:v1 -->/<!--actionable-findings-layout:v1-->/' "${layout_inline_fixture}")"
+  "$(payload "${layout_not_run}")"
+layout_spaced="$(
+  sed 's/<!-- actionable-findings-layout:v1 -->/<!--actionable-findings-layout:v1-->/' "${layout_inline_fixture}"
+)"
 expect "another spelling of the layout comment is UNKNOWN, not an absent review" 2 "UNKNOWN unknown-layout" \
   "$(payload "${layout_spaced}")"
 
@@ -381,15 +443,18 @@ ablate "sections read from the full body" '[$lead | scan("<details' '[$body | sc
   "$(payload "${metadata_section}")" "GREEN"
 ablate "comment strip by byte offset" \
   'if test("^<!--[\\s\\S]*?-->") then sub("^<!--[\\s\\S]*?-->"; "") | strip else . end' \
-  'if startswith("<!--") and contains("-->") then (split("-->")[0] | utf8bytelength) as $i | (.[$i + 3:] | strip) else . end' \
+  'if startswith("<!--") and contains("-->") then
+    (split("-->")[0] | utf8bytelength) as $i | (.[$i + 3:] | strip) else . end' \
   "$(payload "${multibyte_comment}")" "GREEN"
-ablate "no balance check" '($walk.d == 0 and $walk.skip == null and ($walk.under | not)) as $balanced' 'true as $balanced' \
+ablate "no balance check" \
+  '($walk.d == 0 and $walk.skip == null and ($walk.under | not)) as $balanced' 'true as $balanced' \
   "$(payload "${unbalanced}")" "NONE unbalanced-sections"
 ablate "no underflow check" ' and ($walk.under | not)) as $balanced' ') as $balanced' \
   "$(payload "${underflow}")" "NONE unbalanced-sections"
 ablate "no empty-container check" 'elif ($lead | length) == 0 then "NONE empty-container"' \
   'elif false then "NONE empty-container"' "$(payload "")" "NONE empty-container"
-ablate "unanchored marker" 'test("^\\*\\*Actionable comments posted: [0-9]+\\*\\*")' 'test("\\*\\*Actionable comments posted: [0-9]+\\*\\*")' \
+ablate "unanchored marker" \
+  'test("^\\*\\*Actionable comments posted: [0-9]+\\*\\*")' 'test("\\*\\*Actionable comments posted: [0-9]+\\*\\*")' \
   "$(payload "Thanks. **Actionable comments posted: 0**")" "NONE not-a-review"
 ablate "no outside-diff shape" ') as $outside' ' and false) as $outside' \
   "$(payload "${outside_body}")" "FINDINGS 1"
@@ -403,7 +468,8 @@ The retry path logs Review failed when the upstream call errors.")" "GREEN"
 ablate "no informational exclusion" 'elif ($t | informational) then' 'elif false then' \
   "$(payload "${clean}
 <summary>🔇 Additional comments (3)</summary>")" "GREEN"
-ablate "old-shape-only section count" 'comments(?: \\(([0-9]+)\\)|: ([0-9]+))</summary>$' 'comments \\(([0-9]+)\\)</summary>$' \
+ablate "old-shape-only section count" \
+  'comments(?: \\(([0-9]+)\\)|: ([0-9]+))</summary>$' 'comments \\(([0-9]+)\\)</summary>$' \
   "$(payload "${icon_nitpick}")" "FINDINGS 2"
 ablate "unparsable titles read as zero" 'elif $walk.odd > 0 then' 'elif false then' \
   "$(payload "${odd_title}")" "UNKNOWN unparsable-section-title"
@@ -412,7 +478,8 @@ ablate "unparsable titles read as zero" 'elif $walk.odd > 0 then' 'elif false th
 # that it is counted as FINDINGS instead.
 ablate "icon titles not tokenised" '<summary>(?:<picture>.*?</picture>)?[^<]*</summary>' '<summary>[^<]*</summary>' \
   "$(payload "${icon_nitpick}")" "FINDINGS 2"
-ablate "no icon-format informational exclusion" ' or test("^<summary><picture>.*?</picture>\\s*Additional comments: [0-9]+</summary>$")' '' \
+ablate "no icon-format informational exclusion" \
+  ' or test("^<summary><picture>.*?</picture>\\s*Additional comments: [0-9]+</summary>$")' '' \
   "$(payload "${icon_info}")" "GREEN"
 ablate "no skip inside the informational section" '(if .d > 0 then .skip = .d else . end)' '.' \
   "$(payload "${quoted}")" "NONE hidden-finding-sections"
@@ -430,7 +497,8 @@ ablate "findings survive a did-not-run marker" 'elif $n > 0 then "FINDINGS \($n)
 # monorepo#5360. Without the layout rule the real 2026-12-16 body reads as no review: the defect.
 ablate "no findings-layout identification" '($marker or $outside or $layout | not)' '($marker or $outside | not)' \
   "$(payload "${layout_arch}")" "FINDINGS 1"
-ablate "layout comment matched anywhere" '($body | leading) as $comments' '[$body | scan("<!--[\\s\\S]*?-->")] as $comments' \
+ablate "layout comment matched anywhere" \
+  '($body | leading) as $comments' '[$body | scan("<!--[\\s\\S]*?-->")] as $comments' \
   "$(payload "${layout_prose_first}")" "NONE not-a-review"
 ablate "inline markers not counted" '<!-- (?:actionable-inline:[0-9a-f]+|' '<!-- (?:' \
   "$(payload "${layout_both}")" "FINDINGS 3"
@@ -441,18 +509,22 @@ ablate "outside-diff markers not counted" '|cr-comment:v1:[0-9a-f]+) -->' ') -->
 ablate "informational markers counted" 'then (if .skip == null then .marks += 1 else . end)' 'then (.marks += 1)' \
   "$(payload "${layout_info}")" "FINDINGS 2"
 # Older layouts put `cr-comment` on section-counted findings too, so a sum counts them twice.
-ablate "markers added to section counts in an older layout" '([$actionable + $sections, $walk.marks] | max) as $n' '($actionable + $sections + $walk.marks) as $n' \
+count_rule='([$actionable + $sections, $walk.marks] | max) as $n'
+sum_rule='($actionable + $sections + $walk.marks) as $n'
+ablate "markers added to section counts in an older layout" "$count_rule" "$sum_rule" \
   "$(payload "${outside_body}")" "FINDINGS 1"
-ablate "markers added to section counts" '([$actionable + $sections, $walk.marks] | max) as $n' '($actionable + $sections + $walk.marks) as $n' \
+ablate "markers added to section counts" "$count_rule" "$sum_rule" \
   "$(payload "${layout_section}")" "FINDINGS 3"
-ablate "an unmarked layout review reads green" 'elif $layout then "UNKNOWN uncounted-findings"' 'elif false then "UNKNOWN uncounted-findings"' \
+ablate "an unmarked layout review reads green" \
+  'elif $layout then "UNKNOWN uncounted-findings"' 'elif false then "UNKNOWN uncounted-findings"' \
   "$(payload "${layout_unmarked}")" "UNKNOWN uncounted-findings"
 ablate "another layout version reads as no review" 'elif $any_layout and ($layout | not) then' 'elif false then' \
   "$(payload "${layout_v2}")" "UNKNOWN unknown-layout"
 ablate "another layout spelling reads as no review" 'any(test("^<!--\\s*actionable-findings-layout"))' \
   'any(startswith("<!-- actionable-findings-layout:"))' "$(payload "${layout_spaced}")" "UNKNOWN unknown-layout"
 ablate "a did-not-run marker discards uncounted layout findings" 'elif $layout then "UNKNOWN uncounted-findings"' \
-  'elif $layout and ($notrun | not) then "UNKNOWN uncounted-findings"' "$(payload "${layout_notrun}")" "UNKNOWN uncounted-findings"
+  'elif $layout and ($notrun | not) then "UNKNOWN uncounted-findings"' \
+  "$(payload "${layout_not_run}")" "UNKNOWN uncounted-findings"
 
 completed=1
 if [ "${failures}" -gt 0 ]; then

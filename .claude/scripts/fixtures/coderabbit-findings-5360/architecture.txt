@@ -1,0 +1,30 @@
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- actionable-findings-layout:v1 -->
+
+## Review comments
+
+#### Architecture Findings
+
+<dl><dd>
+
+<details>
+<summary>&nbsp;&nbsp;<sub>{{badge compact-v1 Trivial 38}}\
+</sub> · Two manifests that must change together can roll out apart…</summary>
+
+<dl><dd>
+
+<!-- actionable-architecture-row:start -->
+
+<!-- severity:trivial -->
+
+<div>Two manifests that must change together can roll out apart, so a run can start against a half-applied pair \
+and stop before it does any work.</div>
+
+<!-- actionable-architecture-row:end -->
+
+</dd></dl>
+
+</details>
+
+</dd></dl>
