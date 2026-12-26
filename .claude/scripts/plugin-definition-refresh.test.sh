@@ -2,6 +2,7 @@
 # test-inputs: .claude/guides/** .claude/scripts/contract-text.sh
 # test-inputs: .claude/scripts/go-helper-build.sh .claude/scripts/plugin-definition-currency-go/**
 # test-inputs: .claude/scripts/plugin-definition-currency.sh .github/workflows/ci.yaml AGENTS.md
+# test-inputs: .claude/scripts/test-fixture-lib.shlib
 # plugin-definition-refresh.test.sh — contract test for plugin-definition-refresh.sh
 #
 # The defect under test (measured 2026-08-16, monorepo#2856):
@@ -22,6 +23,8 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=.claude/scripts/test-fixture-lib.shlib
+source "$HERE/test-fixture-lib.shlib" || exit 2
 SCRIPT="$HERE/plugin-definition-refresh.sh"
 
 # The fixtures commit, and a commit inherits the caller's global configuration. Where that turns on
@@ -52,8 +55,11 @@ bad() {
 # stub CLI that records every invocation and moves the clone on `marketplace update`.
 # write_manifest <dir> <target-version> <unrelated-version> [<extra target-entry JSON members>]
 write_manifest() {
-  printf '{"name":"devantler-plugins","metadata":{"version":"%s-%s"},"plugins":[{"name":"agentic-engineering","source":"./plugins/agentic-engineering","version":"%s"%s},{"name":"frontend-design","source":"./plugins/frontend-design","version":"%s"}]}\n' \
-    "$2" "$3" "$2" "${4:+,$4}" "$3" >"$1/.claude-plugin/marketplace.json" ||
+  local name=devantler-plugins
+  local target='{"name":"agentic-engineering","source":"./plugins/agentic-engineering"'
+  local other='{"name":"frontend-design","source":"./plugins/frontend-design"'
+  printf '{"name":"%s","metadata":{"version":"%s-%s"},"plugins":[%s,"version":"%s"%s},%s,"version":"%s"}]}\n' \
+    "$name" "$2" "$3" "$target" "$2" "${4:+,$4}" "$other" "$3" >"$1/.claude-plugin/marketplace.json" ||
     {
       printf 'FIXTURE FAILURE: write manifest\n' >&2
       exit 9
@@ -71,7 +77,7 @@ commit_on() {
     }
 }
 make_fixture() {
-  ROOT="$(mktemp -d)"
+  ROOT="$(test_fixture_directory)" || exit 9
   CONSUMER="$ROOT/consumer"
   BIN="$ROOT/bin"
   PLUGINS="$ROOT/plugins"
@@ -81,7 +87,7 @@ make_fixture() {
   # point it at a checkout equal to the pin while both CLI commands still selected the runtime
   # marketplace by name. The fixture therefore uses the same path the script computes.
   MK="$PLUGINS/marketplaces/devantler-plugins"
-  mkdir -p "$MK" "$CONSUMER" "$BIN" "$PLUGINS" "$INSTALLED"
+  mkdir -p "$MK" "$CONSUMER" "$BIN" "$PLUGINS" "$INSTALLED" || exit 9
 
   # Every setup command is checked. An unguarded fixture does not fail the suite — it leaves the
   # assertions running against a tree that was never built, which is how three cases in this file
@@ -235,6 +241,10 @@ run() {
     --verify-cmd "$VERIFY" "$@" 2>&1
 }
 
+applied_state() {
+  if [ -e "$ROOT/APPLIED" ]; then echo yes; else echo no; fi
+}
+
 cleanup() { [ -n "${ROOT:-}" ] && rm -rf "$ROOT"; }
 refresh_test_finished=0
 # bash 3.2 can report a set -u abort inside an EXIT trap as exit 0, so require completion. The
@@ -264,11 +274,13 @@ set_gitlink "$MK_NEW"
 g mkdir -p "$CONSUMER/.claude/plugin-consumption" "$CONSUMER/libraries"
 asset_sha="$(shasum -a 256 "$MK/plugins/agentic-engineering/scripts/check.sh" | awk '{print $1}')"
 declaration="$CONSUMER/.claude/plugin-consumption/agentic-engineering.desired-state.json"
-printf '{"spec":{"source":{"requiredRuntimeAssets":[{"path":"scripts/check.sh","sha256":"%s","executable":true}]}}}\n' "$asset_sha" >"$declaration"
+printf '{"spec":{"source":{"requiredRuntimeAssets":[{"path":"scripts/check.sh","sha256":"%s","executable":true}]}}}\n' \
+  "$asset_sha" >"$declaration" || exit 9
 g git -C "$CONSUMER" add .claude/plugin-consumption/agentic-engineering.desired-state.json
 g git -C "$CONSUMER" commit -qm adopted-declaration
 adopted="$(git -C "$CONSUMER" rev-parse HEAD)"
-jq '.spec.source.requiredRuntimeAssets += [{path:"scripts/future.sh",sha256:("0" * 64),executable:true}]' "$declaration" >"$ROOT/rollout.json" || exit 9
+jq '.spec.source.requiredRuntimeAssets += [{path:"scripts/future.sh",sha256:("0" * 64),executable:true}]' \
+  "$declaration" >"$ROOT/rollout.json" || exit 9
 g mv "$ROOT/rollout.json" "$declaration"
 g git -C "$CONSUMER" add .claude/plugin-consumption/agentic-engineering.desired-state.json
 g git -C "$CONSUMER" update-index --cacheinfo "160000,$MK_OLD,libraries/agent-plugins"
@@ -282,7 +294,10 @@ control_rc=$?
 if [ "$rc" -eq 2 ] && [ -e "$ROOT/APPLIED" ] && grep -q 'VERIFICATION IS UNKNOWN' <<<"$out" &&
   [ "$control_rc" -eq 2 ] && grep -q "required runtime asset 'scripts/future.sh' is absent" <<<"$control_out"; then
   ok "C1 control: a pin without consumer context reads the incompatible rollout declaration"
-else bad "C1 control: a pin without consumer context reads the incompatible rollout declaration" "exit $rc, out: $out"; fi
+else
+  bad "C1 control: a pin without consumer context reads the incompatible rollout declaration" \
+    "exit $rc, out: $out"
+fi
 g rm "$ROOT/APPLIED"
 out="$(STUB_MARKETPLACE_TARGET="$MK_NEW" run --adopted-ref "$adopted" 2>&1)"
 rc=$?
@@ -355,7 +370,10 @@ out="$(STUB_MARKETPLACE_TARGET="$B_HEAD" run 2>&1)"
 rc=$?
 if [ "$rc" -eq 0 ] && [ -e "$ROOT/APPLIED" ] && grep -q -- "--gitlink $MK_NEW" "$VERIFY_LOG"; then
   ok "B1 applies when only an unrelated plugin moved past the pin, and verifies against the pin"
-else bad "B1 applies when only an unrelated plugin moved past the pin, and verifies against the pin" "exit $rc, out: $out"; fi
+else
+  bad "B1 applies when only an unrelated plugin moved past the pin, and verifies against the pin" \
+    "exit $rc, out: $out"
+fi
 cleanup
 
 # B2 — the load-bearing negative control: the target subtree moved.
@@ -390,7 +408,7 @@ set_gitlink "$MK_NEW"
 git -C "$MK" checkout -q "$MK_NEW"
 printf '{"name":"devantler-plugins","plugins":[{"name":"frontend-design","source":"./plugins/frontend-design"}]}\n' \
   >"$MK/.claude-plugin/marketplace.json"
-B_HEAD="$(move_past_pin "$MK_NEW" delisted)" || exit 9
+B_HEAD="$(move_past_pin "$MK_NEW" removed)" || exit 9
 out="$(STUB_MARKETPLACE_TARGET="$B_HEAD" run 2>&1)"
 rc=$?
 if [ "$rc" -eq 1 ] && [ ! -e "$ROOT/APPLIED" ] && grep -q 'no longer lists' <<<"$out"; then
@@ -398,26 +416,31 @@ if [ "$rc" -eq 1 ] && [ ! -e "$ROOT/APPLIED" ] && grep -q 'no longer lists' <<<"
 else bad "B4 refuses (exit 1) when the marketplace no longer lists the target plugin" "exit $rc, out: $out"; fi
 cleanup
 
+# Make a pin present only in a side clone, with the same target plugin subtree.
+make_side_fixture() {
+  make_fixture
+  SIDE="$ROOT/side"
+  g git -c advice.detachedHead=false clone -q "$MK" "$SIDE"
+  g git -C "$SIDE" config user.email t@t
+  g git -C "$SIDE" config user.name t
+  g git -C "$SIDE" checkout -q "$MK_NEW"
+  echo fd-side >"$SIDE/plugins/frontend-design/s.md" || exit 9
+  PIN_SIDE="$(commit_on "$SIDE" side-only)" || exit 9
+  [ -n "$PIN_SIDE" ] || exit 9
+  set_gitlink "$PIN_SIDE"
+}
+
 # B5 — the runtime clone is shallow, so the pin may be absent from it. A pin found nowhere is
 # UNKNOWN; the same pin read from the consumer's submodule decides the gate.
-make_fixture
-SIDE="$ROOT/side"
-git -c advice.detachedHead=false clone -q "$MK" "$SIDE" || {
-  printf 'FIXTURE FAILURE: clone side\n' >&2
-  exit 9
-}
-git -C "$SIDE" config user.email t@t
-git -C "$SIDE" config user.name t
-git -C "$SIDE" checkout -q "$MK_NEW" || exit 9
-echo fd-side >"$SIDE/plugins/frontend-design/s.md"
-PIN_SIDE="$(commit_on "$SIDE" side-only)"
-[ -n "$PIN_SIDE" ] || exit 9
-set_gitlink "$PIN_SIDE"
+make_side_fixture
 out="$(STUB_MARKETPLACE_TARGET="$MK_NEW" run 2>&1)"
 rc=$?
 if [ "$rc" -eq 2 ] && [ ! -e "$ROOT/APPLIED" ]; then
   ok "B5 is UNKNOWN (exit 2) when the pin is in neither the clone nor the consumer's submodule"
-else bad "B5 is UNKNOWN (exit 2) when the pin is in neither the clone nor the consumer's submodule" "exit $rc, out: $out"; fi
+else
+  bad "B5 is UNKNOWN (exit 2) when the pin is in neither the clone nor the consumer's submodule" \
+    "exit $rc, out: $out"
+fi
 git -c advice.detachedHead=false clone -q "$SIDE" "$CONSUMER/libraries/agent-plugins" || {
   printf 'FIXTURE FAILURE: clone submodule\n' >&2
   exit 9
@@ -426,25 +449,16 @@ out="$(STUB_MARKETPLACE_TARGET="$MK_NEW" run 2>&1)"
 rc=$?
 if [ "$rc" -eq 0 ] && [ -e "$ROOT/APPLIED" ]; then
   ok "B5b reads the pin from the consumer's submodule and applies an identical target subtree"
-else bad "B5b reads the pin from the consumer's submodule and applies an identical target subtree" "exit $rc, out: $out"; fi
+else
+  bad "B5b reads the pin from the consumer's submodule and applies an identical target subtree" \
+    "exit $rc, out: $out"
+fi
 cleanup
 
 # B5c — a per-run worktree leaves the submodule unpopulated, but the superproject's shared submodule
 # object store holds the pin (monorepo#4934). Its config carries a `core.worktree` that does not
 # exist here, so it must be read as a git dir, never through `-C`.
-make_fixture
-SIDE="$ROOT/side"
-git -c advice.detachedHead=false clone -q "$MK" "$SIDE" || {
-  printf 'FIXTURE FAILURE: clone side\n' >&2
-  exit 9
-}
-git -C "$SIDE" config user.email t@t
-git -C "$SIDE" config user.name t
-git -C "$SIDE" checkout -q "$MK_NEW" || exit 9
-echo fd-side >"$SIDE/plugins/frontend-design/s.md"
-PIN_SIDE="$(commit_on "$SIDE" side-only)"
-[ -n "$PIN_SIDE" ] || exit 9
-set_gitlink "$PIN_SIDE"
+make_side_fixture
 SHARED="$CONSUMER/.git/modules/libraries/agent-plugins"
 git clone -q --bare "$SIDE" "$SHARED" || {
   printf 'FIXTURE FAILURE: clone shared store\n' >&2
@@ -460,7 +474,10 @@ out="$(STUB_MARKETPLACE_TARGET="$MK_NEW" run 2>&1)"
 rc=$?
 if [ "$rc" -eq 0 ] && [ -e "$ROOT/APPLIED" ]; then
   ok "B5c reads the pin from the superproject's shared submodule store and applies an identical target subtree"
-else bad "B5c reads the pin from the superproject's shared submodule store and applies an identical target subtree" "exit $rc, out: $out"; fi
+else
+  bad "B5c reads the pin from the superproject's shared submodule store and applies an identical target subtree" \
+    "exit $rc, out: $out"
+fi
 cleanup
 
 # B6 — a symlink keeps the subtree's tree id while the bytes it installs change: Claude Code
@@ -498,30 +515,19 @@ cleanup
 # B8 — a failed read of the marketplace subtree is UNKNOWN, never "absent" (which would say NOT-ON-PIN
 # and point the caller at a gitlink bump). The pin is read from the consumer's submodule, as on a
 # shallow runtime clone, and every object read inside the marketplace clone fails.
-make_fixture
-SIDE="$ROOT/side"
-git -c advice.detachedHead=false clone -q "$MK" "$SIDE" || {
-  printf 'FIXTURE FAILURE: clone side\n' >&2
-  exit 9
-}
-git -C "$SIDE" config user.email t@t
-git -C "$SIDE" config user.name t
-git -C "$SIDE" checkout -q "$MK_NEW" || exit 9
-echo fd-side >"$SIDE/plugins/frontend-design/s.md"
-PIN_SIDE="$(commit_on "$SIDE" side-only)"
-[ -n "$PIN_SIDE" ] || exit 9
-set_gitlink "$PIN_SIDE"
+make_side_fixture
 git -c advice.detachedHead=false clone -q "$SIDE" "$CONSUMER/libraries/agent-plugins" || exit 9
-mkdir -p "$ROOT/gitshim"
-cat >"$ROOT/gitshim/git" <<SHIM
+mkdir -p "$ROOT/git-shim"
+cat >"$ROOT/git-shim/git" <<SHIM
 #!/usr/bin/env bash
 if [ "\$1" = -C ] && [ "\$2" = "$MK" ] && [ "\$4" = cat-file ]; then exit 128; fi
 exec "$(command -v git)" "\$@"
 SHIM
-chmod +x "$ROOT/gitshim/git"
-out="$(PATH="$ROOT/gitshim:$PATH" STUB_MARKETPLACE_TARGET="$MK_NEW" run 2>&1)"
+chmod +x "$ROOT/git-shim/git"
+out="$(PATH="$ROOT/git-shim:$PATH" STUB_MARKETPLACE_TARGET="$MK_NEW" run 2>&1)"
 rc=$?
-if [ "$rc" -eq 2 ] && [ ! -e "$ROOT/APPLIED" ] && grep -q "cannot read the 'agentic-engineering' subtree" <<<"$out"; then
+if [ "$rc" -eq 2 ] && [ ! -e "$ROOT/APPLIED" ] &&
+  grep -q "cannot read the 'agentic-engineering' subtree" <<<"$out"; then
   ok "B8 reports a failed marketplace read as UNKNOWN (exit 2), not as an absent subtree"
 else bad "B8 reports a failed marketplace read as UNKNOWN (exit 2), not as an absent subtree" "exit $rc, out: $out"; fi
 cleanup
@@ -535,7 +541,8 @@ mkdir -p "$MK/:/plugins/agentic-engineering/agents" || exit 9
 echo reviewed >"$MK/:/plugins/agentic-engineering/agents/a.md"
 write_manifest "$MK" 1.0.1 1.0.0
 sed 's|"source":"./plugins/agentic-engineering"|"source":"./:/plugins/agentic-engineering"|' \
-  "$MK/.claude-plugin/marketplace.json" >"$MK/.claude-plugin/m.tmp" && mv "$MK/.claude-plugin/m.tmp" "$MK/.claude-plugin/marketplace.json"
+  "$MK/.claude-plugin/marketplace.json" >"$MK/.claude-plugin/m.tmp" || exit 9
+g mv "$MK/.claude-plugin/m.tmp" "$MK/.claude-plugin/marketplace.json"
 git -C "$MK" --literal-pathspecs add -- ':' >/dev/null 2>&1 || exit 9
 B_PIN="$(commit_on "$MK" magic-source)"
 [ -n "$B_PIN" ] || exit 9
@@ -548,7 +555,10 @@ out="$(STUB_MARKETPLACE_TARGET="$B_HEAD" run 2>&1)"
 rc=$?
 if [ "$rc" -eq 2 ] && [ ! -e "$ROOT/APPLIED" ] && grep -q 'is not a plain relative path' <<<"$out"; then
   ok "B9 refuses a source path git would read as pathspec magic (exit 2), never comparing a decoy"
-else bad "B9 refuses a source path git would read as pathspec magic (exit 2), never comparing a decoy" "exit $rc, out: $out"; fi
+else
+  bad "B9 refuses a source path git would read as pathspec magic (exit 2), never comparing a decoy" \
+    "exit $rc, out: $out"
+fi
 cleanup
 
 # ── A2 — the safe case: marketplace latest == pin ⇒ apply ──────────────────────────────────────
@@ -558,7 +568,10 @@ STUB_MARKETPLACE_TARGET="$MK_NEW" run >/dev/null 2>&1
 rc=$?
 if [ -e "$ROOT/APPLIED" ] && [ "$rc" -eq 0 ]; then
   ok "A2 invokes 'plugin update' when the marketplace carries exactly the pin"
-else bad "A2 invokes 'plugin update' when the marketplace carries exactly the pin" "exit was $rc, applied=$([ -e "$ROOT/APPLIED" ] && echo yes || echo no)"; fi
+else
+  bad "A2 invokes 'plugin update' when the marketplace carries exactly the pin" \
+    "exit was $rc, applied=$(applied_state)"
+fi
 cleanup
 
 # ── A3 — a runtime-local mutation is backed up BEFORE it happens ───────────────────────────────
@@ -626,10 +639,11 @@ out="$(STUB_MARKETPLACE_TARGET="$MK_NEW" run --marketplace staging 2>&1)"
 rc=$?
 # Assert the REASON, not merely the code: exit 2 covers eight distinct conditions, so a regression
 # that exits 2 earlier for an unrelated reason would keep this green while the guard never ran.
-if [ "$rc" -eq 2 ] && [ ! -e "$ROOT/APPLIED" ] && grep -q 'refusing to gate on one marketplace and install from another' <<<"$out"; then
+if [ "$rc" -eq 2 ] && [ ! -e "$ROOT/APPLIED" ] &&
+  grep -q 'refusing to gate on one marketplace and install from another' <<<"$out"; then
   ok "A12 refuses (exit 2, named reason) when --marketplace and --plugin-id name different marketplaces"
 else bad "A12 refuses (exit 2, named reason) when --marketplace and --plugin-id name different marketplaces" \
-  "exit was $rc, applied=$([ -e "$ROOT/APPLIED" ] && echo yes || echo no), out=$(printf '%s' "$out" | tr '\n' '|')"; fi
+  "exit was $rc, applied=$(applied_state), out=$(printf '%s' "$out" | tr '\n' '|')"; fi
 cleanup
 
 # ── A13 — an unqualified plugin id is UNKNOWN, never a silent default ──────────────────────────
@@ -640,7 +654,7 @@ rc=$?
 if [ "$rc" -eq 2 ] && [ ! -e "$ROOT/APPLIED" ] && grep -q 'is not marketplace-qualified' <<<"$out"; then
   ok "A13 refuses (exit 2, named reason) when the plugin id is not marketplace-qualified"
 else bad "A13 refuses (exit 2, named reason) when the plugin id is not marketplace-qualified" \
-  "exit was $rc, applied=$([ -e "$ROOT/APPLIED" ] && echo yes || echo no), out=$(printf '%s' "$out" | tr '\n' '|')"; fi
+  "exit was $rc, applied=$(applied_state), out=$(printf '%s' "$out" | tr '\n' '|')"; fi
 cleanup
 
 # ── A14 — a malformed registry after the apply is UNKNOWN, never a verdict in either direction ─
@@ -656,7 +670,7 @@ rc=$?
 if [ -e "$ROOT/APPLIED" ] && [ "$rc" -eq 2 ] && grep -q 'APPLIED, BUT UNVERIFIED — the registry' <<<"$out"; then
   ok "A14 exits 2 (UNKNOWN, named reason) after applying when the registry is malformed"
 else bad "A14 exits 2 (UNKNOWN, named reason) after applying when the registry is malformed" \
-  "exit was $rc, applied=$([ -e "$ROOT/APPLIED" ] && echo yes || echo no), out=$(printf '%s' "$out" | tr '\n' '|')"; fi
+  "exit was $rc, applied=$(applied_state), out=$(printf '%s' "$out" | tr '\n' '|')"; fi
 cleanup
 
 # ── A15 — refresh → read → apply is serialized against an overlapping run ──────────────────────
@@ -673,7 +687,7 @@ rc=$?
 if [ "$rc" -eq 2 ] && [ ! -e "$ROOT/APPLIED" ] && grep -q 'holds .* after' <<<"$out"; then
   ok "A15 exits 2 (UNKNOWN, named reason) rather than applying while a LIVE run holds the lock"
 else bad "A15 exits 2 (UNKNOWN, named reason) rather than applying while a LIVE run holds the lock" \
-  "exit was $rc, applied=$([ -e "$ROOT/APPLIED" ] && echo yes || echo no), out=$(printf '%s' "$out" | tr '\n' '|')"; fi
+  "exit was $rc, applied=$(applied_state), out=$(printf '%s' "$out" | tr '\n' '|')"; fi
 rm -f "$PLUGINS/.plugin-definition-refresh.lock/pid"
 rmdir "$PLUGINS/.plugin-definition-refresh.lock" 2>/dev/null || true
 cleanup
@@ -692,7 +706,7 @@ rc=$?
 if [ "$rc" -eq 2 ] && [ ! -e "$ROOT/APPLIED" ] && grep -q 'holds .* after' <<<"$out"; then
   ok "A15c does not steal a freshly-created lock that has not published its owner yet"
 else bad "A15c does not steal a freshly-created lock that has not published its owner yet" \
-  "exit was $rc, applied=$([ -e "$ROOT/APPLIED" ] && echo yes || echo no), out=$(printf '%s' "$out" | tr '\n' '|')"; fi
+  "exit was $rc, applied=$(applied_state), out=$(printf '%s' "$out" | tr '\n' '|')"; fi
 rmdir "$PLUGINS/.plugin-definition-refresh.lock" 2>/dev/null || true
 cleanup
 
@@ -728,7 +742,7 @@ rc=$?
 if [ "$rc" -eq 0 ] && [ -e "$ROOT/APPLIED" ]; then
   ok "A15b reaps a lock whose owner process is gone, rather than parking forever"
 else bad "A15b reaps a lock whose owner process is gone, rather than parking forever" \
-  "exit was $rc, applied=$([ -e "$ROOT/APPLIED" ] && echo yes || echo no)"; fi
+  "exit was $rc, applied=$(applied_state)"; fi
 cleanup
 
 # ── A16 — the lock is RELEASED on a normal apply, so the next run is not parked ────────────────
@@ -755,7 +769,8 @@ done
 echo other >"$PLUGINS/installed_plugins.json.bak-20260101T000000Z-someone-else"
 PLUGIN_REFRESH_BACKUP_KEEP=2 STUB_MARKETPLACE_TARGET="$MK_NEW" run >/dev/null 2>&1
 rc=$?
-kept="$(find "$PLUGINS" -maxdepth 1 -name 'installed_plugins.json.bak-*-plugin-definition-refresh' 2>/dev/null | wc -l | tr -d ' ')"
+kept="$(find "$PLUGINS" -maxdepth 1 -name 'installed_plugins.json.bak-*-plugin-definition-refresh' 2>/dev/null |
+  wc -l | tr -d ' ')" || exit 9
 oldest_gone=yes
 [ -e "$PLUGINS/installed_plugins.json.bak-20260101T000000Z-plugin-definition-refresh" ] && oldest_gone=no
 # Name the survivors, never just count them: with KEEP=2 the run's own fresh backup takes one slot,
@@ -779,12 +794,11 @@ cleanup
 # ── A17 — INT/TERM must TERMINATE the run, not merely clean up and resume ──────────────────────
 # A bash handler that returns normally resumes at the point of interruption, so a combined
 # `trap release_lock EXIT INT TERM` would surrender the lock and then carry on into 'plugin update'
-# — an unserialized apply, which is the very thing the lock exists to prevent.
+# without holding the lock.
 # ── A17b — BEHAVIOURAL: a TERM while holding the lock must terminate, not resume ───────────────
 # A17 below asserts the trap lines; this asserts what they are for. The script is signalled while it
 # holds the lock inside the refresh, and must (a) not go on to apply, and (b) leave no lock behind.
-# A handler that merely released and returned would resume into 'plugin update' — an unserialized
-# apply with the lock already surrendered.
+# A handler that merely released and returned would resume the update without holding the lock.
 make_fixture
 set_gitlink "$MK_NEW"
 STUB_MARKETPLACE_TARGET="$MK_NEW" STUB_REFRESH_SLEEP=5 CLAUDE_CLI="$BIN/claude" "$SCRIPT" \
@@ -811,7 +825,7 @@ else
   if [ "$trc" -eq 143 ] && [ ! -e "$ROOT/APPLIED" ] && [ ! -d "$lockdir" ]; then
     ok "A17b a TERM while holding the lock terminates without applying and releases the lock"
   else bad "A17b a TERM while holding the lock terminates without applying and releases the lock" \
-    "exit was $trc, applied=$([ -e "$ROOT/APPLIED" ] && echo yes || echo no), lock_left=$([ -d "$lockdir" ] && echo yes || echo no)"; fi
+    "exit was $trc, applied=$(applied_state), lock_left=$([ -d "$lockdir" ] && echo yes || echo no)"; fi
 fi
 cleanup
 
@@ -843,7 +857,7 @@ rc=$?
 if [ "$rc" -eq 2 ] && [ ! -e "$ROOT/APPLIED" ] && grep -q 'is not clean at' <<<"$out"; then
   ok "A18 refuses (exit 2) when the marketplace worktree is dirty at the pinned commit"
 else bad "A18 refuses (exit 2) when the marketplace worktree is dirty at the pinned commit" \
-  "exit was $rc, applied=$([ -e "$ROOT/APPLIED" ] && echo yes || echo no), out=$(printf '%s' "$out" | tr '\n' '|')"; fi
+  "exit was $rc, applied=$(applied_state), out=$(printf '%s' "$out" | tr '\n' '|')"; fi
 cleanup
 
 # ── A18b — a clean FILTER defeats status and the index; only the byte check catches it ─────────
@@ -865,10 +879,11 @@ if [ -n "$(git -C "$MK" status --porcelain)" ]; then
 else
   out="$(STUB_MARKETPLACE_TARGET="$MK_NEW" run 2>&1)"
   rc=$?
-  if [ "$rc" -eq 2 ] && [ ! -e "$ROOT/APPLIED" ] && grep -q 'differ from the blobs of the gated revision' <<<"$out"; then
+  if [ "$rc" -eq 2 ] && [ ! -e "$ROOT/APPLIED" ] &&
+    grep -q 'differ from the blobs of the gated revision' <<<"$out"; then
     ok "A18b refuses (exit 2) when a clean filter hides differing bytes from status and the index"
   else bad "A18b refuses (exit 2) when a clean filter hides differing bytes from status and the index" \
-    "exit was $rc, applied=$([ -e "$ROOT/APPLIED" ] && echo yes || echo no), out=$(printf '%s' "$out" | tr '\n' '|')"; fi
+    "exit was $rc, applied=$(applied_state), out=$(printf '%s' "$out" | tr '\n' '|')"; fi
 fi
 cleanup
 
@@ -891,13 +906,11 @@ g git -C "$SUB" add s
 g git -C "$SUB" commit -qm sub
 SUB_SHA="$(git -C "$SUB" rev-parse HEAD)"
 g git -C "$MK" checkout -q "$MK_NEW"
-# ANSI-C quoting, NOT double quotes: bash does not expand \xNN inside "…", so `"na\xc3\xafve"` is
-# the literal 12-character ASCII name `na\xc3\xafve`. That name is still C-quoted by git (it contains
-# backslashes), so the case passed while testing something other than what it claimed. $'…' emits the
-# actual UTF-8 bytes.
-NONASCII=$'na\xc3\xafve'
-printf 'x\n' >"$MK/$NONASCII"
-git -C "$MK" add -- "$NONASCII" ||
+# A backslash in a double-quoted byte escape used to trigger Git quoting by itself.
+# Use the actual UTF-8 bytes for the letter ï so this exercises a non-ASCII name.
+NON_ASCII=$'na\xc3\xaf've
+printf 'x\n' >"$MK/$NON_ASCII"
+git -C "$MK" add -- "$NON_ASCII" ||
   {
     printf 'FIXTURE FAILURE: could not add the non-ASCII name\n' >&2
     exit 9
@@ -935,7 +948,7 @@ sl_count="$(git -C "$MK" ls-tree -r HEAD | awk '$1=="120000"' | wc -l | tr -d ' 
 quoted="$(git -C "$MK" ls-tree -r --name-only HEAD | grep -c '^"' | tr -d ' ')"
 if [ "$gl_count" != "1" ] || [ "$sl_count" != "2" ] || [ "$quoted" -lt 1 ] ||
   [ -n "$(git -C "$MK" status --porcelain)" ]; then
-  bad "A18c fixture precondition: one gitlink, two symlinks (one newline-terminated), a C-quoted name and a clean worktree" \
+  bad "A18c fixture precondition: one gitlink, two symlinks (one ending in a newline), a quoted name and clean tree" \
     "gitlinks=$gl_count symlinks=$sl_count quoted-names=$quoted status=[$(git -C "$MK" status --porcelain)]"
 else
   out="$(STUB_MARKETPLACE_TARGET="$MK_SUB" run 2>&1)"
@@ -943,7 +956,7 @@ else
   if [ "$rc" -eq 0 ] && [ -e "$ROOT/APPLIED" ]; then
     ok "A18c a gitlink, a symlink and a non-ASCII name do not make a clean marketplace refuse"
   else bad "A18c a gitlink, a symlink and a non-ASCII name do not make a clean marketplace refuse" \
-    "exit was $rc, applied=$([ -e "$ROOT/APPLIED" ] && echo yes || echo no), out=$(printf '%s' "$out" | tr '\n' '|')"; fi
+    "exit was $rc, applied=$(applied_state), out=$(printf '%s' "$out" | tr '\n' '|')"; fi
 fi
 cleanup
 
@@ -980,7 +993,7 @@ rc=$?
 if [ "$rc" -eq 2 ] && [ -e "$ROOT/APPLIED" ] && grep -q 'VERIFICATION IS UNKNOWN' <<<"$out"; then
   ok "A18e preserves the verifier's UNKNOWN (exit 2) instead of reporting a false drift"
 else bad "A18e preserves the verifier's UNKNOWN (exit 2) instead of reporting a false drift" \
-  "exit was $rc, applied=$([ -e "$ROOT/APPLIED" ] && echo yes || echo no), out=$(printf '%s' "$out" | tr '\n' '|')"; fi
+  "exit was $rc, applied=$(applied_state), out=$(printf '%s' "$out" | tr '\n' '|')"; fi
 cleanup
 
 # ── C — the clone can move AFTER the gate, and nothing ungated may be applied (monorepo#3783) ──
@@ -989,32 +1002,41 @@ cleanup
 # apply. `plugin update` installs whatever the clone holds, so every read after the gate must be
 # bound to the revision the gate approved, and HEAD must be read again right before the apply.
 # Each shim stands in for that auto-update by moving the clone at one fixed point, once.
+move_clone_on_list() {
+  local target=$1
+  REAL_GIT="$(command -v git)" || exit 9
+  g mkdir -p "$ROOT/git-shim"
+  cat >"$ROOT/git-shim/git" <<SHIM || exit 9
+#!/usr/bin/env bash
+if [ "\${1:-}" = -C ] && [ "\${2:-}" = "$MK" ] && [ "\${3:-}" = ls-files ] && [ ! -e "$ROOT/MOVED" ]; then
+  : > "$ROOT/MOVED"
+  "$REAL_GIT" -C "$MK" checkout -q "$target"
+fi
+exec "$REAL_GIT" "\$@"
+SHIM
+  g chmod +x "$ROOT/git-shim/git"
+}
 
 # C1 — moved BEFORE the byte check. A worktree compared against the HEAD it just moved to always
 # matches, so a check that reads the live HEAD passes and the run installs the moved revision. The
 # reason is asserted: it must be the byte check that refuses, against the gated revision.
 make_fixture
 set_gitlink "$MK_NEW"
-REAL_GIT="$(command -v git)"
-mkdir -p "$ROOT/gitshim"
-cat >"$ROOT/gitshim/git" <<SHIM
-#!/usr/bin/env bash
-if [ "\${1:-}" = -C ] && [ "\${2:-}" = "$MK" ] && [ "\${3:-}" = ls-files ] && [ ! -e "$ROOT/MOVED" ]; then
-  : > "$ROOT/MOVED"
-  "$REAL_GIT" -C "$MK" checkout -q "$MK_OLD"
-fi
-exec "$REAL_GIT" "\$@"
-SHIM
-chmod +x "$ROOT/gitshim/git"
-out="$(PATH="$ROOT/gitshim:$PATH" STUB_MARKETPLACE_TARGET="$MK_NEW" run 2>&1)"
+move_clone_on_list "$MK_OLD"
+out="$(PATH="$ROOT/git-shim:$PATH" STUB_MARKETPLACE_TARGET="$MK_NEW" run 2>&1)"
 rc=$?
+label="C1 the byte check reads"
+label+=" the gated revision, so a clone moved after the gate is UNKNOWN (exit 2) and never applied"
 if [ ! -e "$ROOT/MOVED" ]; then
-  bad "C1 fixture precondition: the clone must move after the gate" "the shim never fired; out=$(printf '%s' "$out" | tr '\n' '|')"
+  bad "C1 fixture precondition: the clone must move after the gate" \
+    "the shim never fired; out=$(printf '%s' "$out" | tr '\n' '|')"
 elif [ "$rc" -eq 2 ] && [ ! -e "$ROOT/APPLIED" ] && ! grep -q '^plugin update ' "$CLI_LOG" &&
   grep -q "differ from the blobs of the gated revision $MK_NEW" <<<"$out"; then
-  ok "C1 the byte check reads the gated revision, so a clone moved after the gate is UNKNOWN (exit 2) and never applied"
-else bad "C1 the byte check reads the gated revision, so a clone moved after the gate is UNKNOWN (exit 2) and never applied" \
-  "exit was $rc, applied=$([ -e "$ROOT/APPLIED" ] && echo yes || echo no), out=$(printf '%s' "$out" | tr '\n' '|')"; fi
+  ok "$label"
+else
+  bad "$label" \
+    "exit was $rc, applied=$(applied_state), out=$(printf '%s' "$out" | tr '\n' '|')"
+fi
 cleanup
 
 # C1b — the same move, to a revision that only DELETES a file. C1's two revisions hold the same file
@@ -1030,27 +1052,22 @@ git -C "$MK" rm -q plugins/frontend-design/s.md || {
   exit 9
 }
 MK_DEL="$(move_past_pin "$MK_NEW" file-deleted)" || exit 9
-REAL_GIT="$(command -v git)"
-mkdir -p "$ROOT/gitshim"
-cat >"$ROOT/gitshim/git" <<SHIM
-#!/usr/bin/env bash
-if [ "\${1:-}" = -C ] && [ "\${2:-}" = "$MK" ] && [ "\${3:-}" = ls-files ] && [ ! -e "$ROOT/MOVED" ]; then
-  : > "$ROOT/MOVED"
-  "$REAL_GIT" -C "$MK" checkout -q "$MK_DEL"
-fi
-exec "$REAL_GIT" "\$@"
-SHIM
-chmod +x "$ROOT/gitshim/git"
-out="$(PATH="$ROOT/gitshim:$PATH" STUB_MARKETPLACE_TARGET="$MK_NEW" run 2>&1)"
+move_clone_on_list "$MK_DEL"
+out="$(PATH="$ROOT/git-shim:$PATH" STUB_MARKETPLACE_TARGET="$MK_NEW" run 2>&1)"
 rc=$?
+label="C1b the byte check lists"
+label+=" the gated revision's files, so a move that only deletes one is refused by the byte check itself"
 if [ ! -e "$ROOT/MOVED" ] || [ -e "$MK/plugins/frontend-design/s.md" ]; then
-  bad "C1b fixture precondition: the clone must move, after the gate, to a revision without the file" "out=$(printf '%s' "$out" | tr '\n' '|')"
+  bad "C1b fixture precondition: the clone must move, after the gate, to a revision without the file" \
+    "out=$(printf '%s' "$out" | tr '\n' '|')"
 elif [ "$rc" -eq 2 ] && [ ! -e "$ROOT/APPLIED" ] && ! grep -q '^plugin update ' "$CLI_LOG" &&
   grep -q '1 marketplace file(s) could not be byte-verified' <<<"$out" &&
   ! grep -q 'marketplace bytes ....... verified against' <<<"$out"; then
-  ok "C1b the byte check lists the gated revision's files, so a move that only deletes one is refused by the byte check itself"
-else bad "C1b the byte check lists the gated revision's files, so a move that only deletes one is refused by the byte check itself" \
-  "exit was $rc, applied=$([ -e "$ROOT/APPLIED" ] && echo yes || echo no), out=$(printf '%s' "$out" | tr '\n' '|')"; fi
+  ok "$label"
+else
+  bad "$label" \
+    "exit was $rc, applied=$(applied_state), out=$(printf '%s' "$out" | tr '\n' '|')"
+fi
 cleanup
 
 # C2 — moved AFTER the byte check, at the last step before the apply (the registry backup's
@@ -1059,8 +1076,8 @@ cleanup
 make_fixture
 set_gitlink "$MK_NEW"
 REAL_DATE="$(command -v date)"
-mkdir -p "$ROOT/dateshim"
-cat >"$ROOT/dateshim/date" <<SHIM
+mkdir -p "$ROOT/date-shim"
+cat >"$ROOT/date-shim/date" <<SHIM
 #!/usr/bin/env bash
 if [ ! -e "$ROOT/MOVED" ]; then
   : > "$ROOT/MOVED"
@@ -1068,18 +1085,20 @@ if [ ! -e "$ROOT/MOVED" ]; then
 fi
 exec "$REAL_DATE" "\$@"
 SHIM
-chmod +x "$ROOT/dateshim/date"
-out="$(PATH="$ROOT/dateshim:$PATH" STUB_MARKETPLACE_TARGET="$MK_NEW" run 2>&1)"
+chmod +x "$ROOT/date-shim/date"
+out="$(PATH="$ROOT/date-shim:$PATH" STUB_MARKETPLACE_TARGET="$MK_NEW" run 2>&1)"
 rc=$?
 if [ ! -e "$ROOT/MOVED" ]; then
-  bad "C2 fixture precondition: the clone must move between the byte check and the apply" "the shim never fired; out=$(printf '%s' "$out" | tr '\n' '|')"
+  bad "C2 fixture precondition: the clone must move between the byte check and the apply" \
+    "the shim never fired; out=$(printf '%s' "$out" | tr '\n' '|')"
 elif ! grep -q "marketplace bytes ....... verified against $MK_NEW" <<<"$out"; then
-  bad "C2 fixture precondition: the byte check must have passed before the clone moved" "out=$(printf '%s' "$out" | tr '\n' '|')"
+  bad "C2 fixture precondition: the byte check must have passed before the clone moved" \
+    "out=$(printf '%s' "$out" | tr '\n' '|')"
 elif [ "$rc" -eq 2 ] && [ ! -e "$ROOT/APPLIED" ] && ! grep -q '^plugin update ' "$CLI_LOG" &&
   grep -q "moved from $MK_NEW to $MK_OLD after the gate" <<<"$out"; then
   ok "C2 a clone that moved after every check is UNKNOWN (exit 2), and 'plugin update' is never called"
 else bad "C2 a clone that moved after every check is UNKNOWN (exit 2), and 'plugin update' is never called" \
-  "exit was $rc, applied=$([ -e "$ROOT/APPLIED" ] && echo yes || echo no), out=$(printf '%s' "$out" | tr '\n' '|')"; fi
+  "exit was $rc, applied=$(applied_state), out=$(printf '%s' "$out" | tr '\n' '|')"; fi
 cleanup
 
 # ── E — the apply itself can install an UNGATED revision, and that is never a success ──────────
@@ -1098,7 +1117,8 @@ apply_moved() {
   out="$(STUB_MARKETPLACE_TARGET="$MK_NEW" STUB_APPLY_MOVE="$head" run 2>&1)"
   rc=$?
   if [ "$(git -C "$MK" rev-parse HEAD)" != "$head" ] || [ ! -e "$ROOT/APPLIED" ]; then
-    bad "$label fixture precondition: 'plugin update' must have run and moved the clone" "out=$(printf '%s' "$out" | tr '\n' '|')"
+    bad "$label fixture precondition: 'plugin update' must have run and moved the clone" \
+      "out=$(printf '%s' "$out" | tr '\n' '|')"
   elif [ "$rc" -eq "$want_rc" ] && grep -qF -- "$want_line" <<<"$out" &&
     ! grep -q 'APPLIED — the runtime install now points at the pinned revision' <<<"$out"; then
     ok "$label (exit $want_rc), naming it, and never reports the apply as on the pin"
@@ -1116,15 +1136,20 @@ apply_moved "E1 an apply that installed an added hooks file is NOT the gated rev
 if grep -q 'APPLIED, BUT NOT THE GATED REVISION — 1 installed file(s) differ' <<<"$out" &&
   grep -q 'THE UNGATED REVISION IS INSTALLED' <<<"$out"; then
   ok "E1b says plainly that the ungated revision is installed and counts the differing files"
-else bad "E1b says plainly that the ungated revision is installed and counts the differing files" "out=$(printf '%s' "$out" | tr '\n' '|')"; fi
+else
+  bad "E1b says plainly that the ungated revision is installed and counts the differing files" \
+    "out=$(printf '%s' "$out" | tr '\n' '|')"
+fi
 cleanup
 
 # E2 — the moved-to revision CHANGES the plugin manifest.
 make_fixture
 set_gitlink "$MK_NEW"
 git -C "$MK" checkout -q "$MK_NEW"
-echo '{"name":"agentic-engineering","hooks":"./elsewhere.json"}' >"$MK/plugins/agentic-engineering/.claude-plugin/plugin.json"
-apply_moved "E2 an apply that installed a changed plugin manifest is NOT the gated revision" 1 'changed  .claude-plugin/plugin.json'
+echo '{"name":"agentic-engineering","hooks":"./elsewhere.json"}' \
+  >"$MK/plugins/agentic-engineering/.claude-plugin/plugin.json" || exit 9
+apply_moved "E2 an apply that installed a changed plugin manifest is NOT the gated revision" \
+  1 'changed  .claude-plugin/plugin.json'
 cleanup
 
 # E3 — the moved-to revision DELETES a file.
@@ -1144,7 +1169,8 @@ make_fixture
 set_gitlink "$MK_NEW"
 git -C "$MK" checkout -q "$MK_NEW"
 echo fd3 >"$MK/plugins/frontend-design/s.md"
-apply_moved "E4 a clone that moved during the apply is UNKNOWN even when the installed files match" 2 'APPLIED, BUT THE MARKETPLACE MOVED'
+apply_moved "E4 a clone that moved during the apply is UNKNOWN even when the installed files match" \
+  2 'APPLIED, BUT THE MARKETPLACE MOVED'
 cleanup
 
 # E5 — the control: the apply installs exactly the gated revision. The runtime's own `.in_use` marker
@@ -1169,7 +1195,10 @@ out="$(STUB_MARKETPLACE_TARGET="$MK_NEW" STUB_APPLY_EXTRA=".orphaned_at" run 2>&
 rc=$?
 if [ "$rc" -eq 0 ] && [ -e "$INSTALLED/.orphaned_at" ]; then
   ok "E6 allows the runtime's top-level .orphaned_at marker"
-else bad "E6 allows the runtime's top-level .orphaned_at marker" "exit was $rc, out=$(printf '%s' "$out" | tr '\n' '|')"; fi
+else
+  bad "E6 allows the runtime's top-level .orphaned_at marker" \
+    "exit was $rc, out=$(printf '%s' "$out" | tr '\n' '|')"
+fi
 cleanup
 make_fixture
 set_gitlink "$MK_NEW"
@@ -1177,7 +1206,10 @@ out="$(STUB_MARKETPLACE_TARGET="$MK_NEW" STUB_APPLY_EXTRA="skills/.in_use/hook.s
 rc=$?
 if [ "$rc" -eq 1 ] && grep -qF 'extra    skills/.in_use/hook.sh' <<<"$out"; then
   ok "E6b a marker name below the top level is an extra file (exit 1), not an allowance"
-else bad "E6b a marker name below the top level is an extra file (exit 1), not an allowance" "exit was $rc, out=$(printf '%s' "$out" | tr '\n' '|')"; fi
+else
+  bad "E6b a marker name below the top level is an extra file (exit 1), not an allowance" \
+    "exit was $rc, out=$(printf '%s' "$out" | tr '\n' '|')"
+fi
 cleanup
 
 # E7 — `plugin update` exits 0 having installed nothing: every gated file is missing.
@@ -1187,7 +1219,10 @@ out="$(STUB_MARKETPLACE_TARGET="$MK_NEW" STUB_APPLY_NOOP=1 run 2>&1)"
 rc=$?
 if [ "$rc" -eq 1 ] && grep -q '3 installed file(s) differ' <<<"$out" && grep -qF 'missing  agents/a.md' <<<"$out"; then
   ok "E7 an apply that installed nothing is exit 1, naming the missing files"
-else bad "E7 an apply that installed nothing is exit 1, naming the missing files" "exit was $rc, out=$(printf '%s' "$out" | tr '\n' '|')"; fi
+else
+  bad "E7 an apply that installed nothing is exit 1, naming the missing files" \
+    "exit was $rc, out=$(printf '%s' "$out" | tr '\n' '|')"
+fi
 cleanup
 
 # ── D — the app-bundle fallback finds the CLI in the layout releases install (monorepo#3783) ───
@@ -1203,7 +1238,7 @@ make_bundle_fixture() {
   BUNDLE_BASE="$FAKE_HOME/Library/Application Support/Claude/claude-code"
   BUNDLE_LOG="$ROOT/bundle.log"
   : >"$BUNDLE_LOG"
-  mkdir -p "$BUNDLE_BASE" "$ROOT/toolbin"
+  mkdir -p "$BUNDLE_BASE" "$ROOT/tool-bin"
   # A PATH on which `claude` does not resolve. A tool the script needs may share a directory with
   # it, so anything that stops resolving once that directory is dropped is linked in privately.
   PATH_NO_CLAUDE=""
@@ -1216,13 +1251,13 @@ make_bundle_fixture() {
   IFS="$old_ifs"
   for tool in bash git jq perl; do
     PATH="$PATH_NO_CLAUDE" command -v "$tool" >/dev/null 2>&1 && continue
-    ln -s "$(command -v "$tool")" "$ROOT/toolbin/$tool" ||
+    ln -s "$(command -v "$tool")" "$ROOT/tool-bin/$tool" ||
       {
         printf 'FIXTURE FAILURE: link %s\n' "$tool" >&2
         exit 9
       }
   done
-  PATH_NO_CLAUDE="$ROOT/toolbin:$PATH_NO_CLAUDE"
+  PATH_NO_CLAUDE="$ROOT/tool-bin:$PATH_NO_CLAUDE"
   if PATH="$PATH_NO_CLAUDE" command -v claude >/dev/null 2>&1; then
     printf 'FIXTURE FAILURE: claude still resolves on the stripped PATH\n' >&2
     exit 9
@@ -1333,7 +1368,8 @@ make_bundle_fixture
 out="$(STUB_MARKETPLACE_TARGET="$MK_NEW" env -u HOME -u CLAUDE_CLI PATH="$PATH_NO_CLAUDE" \
   "$SCRIPT" --repo-root "$CONSUMER" --plugins-root "$PLUGINS" --verify-cmd "$VERIFY" 2>&1)"
 rc=$?
-if [ "$rc" -eq 2 ] && [ ! -e "$ROOT/APPLIED" ] && grep -qF "\$HOME is unset so the app bundle cannot be located" <<<"$out"; then
+if [ "$rc" -eq 2 ] && [ ! -e "$ROOT/APPLIED" ] &&
+  grep -qF "\$HOME is unset so the app bundle cannot be located" <<<"$out"; then
   ok "D6b exits 2, naming the reason, when the app bundle is needed and \$HOME is unset"
 else bad "D6b exits 2, naming the reason, when the app bundle is needed and \$HOME is unset" \
   "exit was $rc, out=$(printf '%s' "$out" | tr '\n' '|')"; fi
@@ -1369,7 +1405,8 @@ set_gitlink "$MK_NEW"
 mkdir -p "$ROOT/dir-cli/claude"
 out="$(STUB_MARKETPLACE_TARGET="$MK_NEW" run --cli "$ROOT/dir-cli/claude" 2>&1)"
 rc=$?
-if [ "$rc" -eq 2 ] && [ ! -e "$ROOT/APPLIED" ] && grep -qF "'$ROOT/dir-cli/claude' (from --cli or \$CLAUDE_CLI) is not an executable file" <<<"$out"; then
+if [ "$rc" -eq 2 ] && [ ! -e "$ROOT/APPLIED" ] &&
+  grep -qF "'$ROOT/dir-cli/claude' (from --cli or \$CLAUDE_CLI) is not an executable file" <<<"$out"; then
   ok "D7b refuses a named CLI that is a directory (exit 2, named reason)"
 else bad "D7b refuses a named CLI that is a directory (exit 2, named reason)" \
   "exit was $rc, out=$(printf '%s' "$out" | tr '\n' '|')"; fi
@@ -1386,7 +1423,7 @@ rc=$?
 if [ "$rc" -eq 2 ] && [ ! -e "$ROOT/APPLIED" ]; then
   ok "A19 --dry-run exits 2 (no verdict) and never applies"
 else bad "A19 --dry-run exits 2 (no verdict) and never applies" \
-  "exit was $rc, applied=$([ -e "$ROOT/APPLIED" ] && echo yes || echo no)"; fi
+  "exit was $rc, applied=$(applied_state)"; fi
 cleanup
 
 # ── A20 — the CLI's exit 0 is not the verdict; an independent check decides ────────────────────
@@ -1401,7 +1438,7 @@ rc=$?
 if [ "$rc" -eq 1 ] && [ -e "$ROOT/APPLIED" ]; then
   ok "A20 exits 1 when the post-apply check still does not report CURRENT"
 else bad "A20 exits 1 when the post-apply check still does not report CURRENT" \
-  "exit was $rc, applied=$([ -e "$ROOT/APPLIED" ] && echo yes || echo no)"; fi
+  "exit was $rc, applied=$(applied_state)"; fi
 cleanup
 
 # ── A21 — an unavailable verifier is UNKNOWN, never a success verdict ──────────────────────────
@@ -1416,7 +1453,7 @@ rc=$?
 if [ "$rc" -eq 2 ] && [ -e "$ROOT/APPLIED" ]; then
   ok "A21 exits 2 (UNKNOWN) after applying when the post-apply verifier is unavailable"
 else bad "A21 exits 2 (UNKNOWN) after applying when the post-apply verifier is unavailable" \
-  "exit was $rc, applied=$([ -e "$ROOT/APPLIED" ] && echo yes || echo no)"; fi
+  "exit was $rc, applied=$(applied_state)"; fi
 cleanup
 
 # ── A6 — no hardcoded claude-code version directory ────────────────────────────────────────────
@@ -1425,7 +1462,10 @@ cleanup
 # script exists to close.
 if ! grep -Eq 'claude-code/[0-9]+\.[0-9]+\.[0-9]+' "$SCRIPT"; then
   ok "A6 does not hardcode a claude-code version directory"
-else bad "A6 does not hardcode a claude-code version directory" "$(grep -Eon 'claude-code/[0-9]+\.[0-9]+\.[0-9]+' "$SCRIPT" | head -1)"; fi
+else
+  bad "A6 does not hardcode a claude-code version directory" \
+    "$(grep -Eon 'claude-code/[0-9]+\.[0-9]+\.[0-9]+' "$SCRIPT" | head -1)"
+fi
 
 # ── A7 — the pin is resolved with --no-replace-objects ─────────────────────────────────────────
 # AGENTS.md *Git safety*: a refs/replace entry makes HEAD:<path> resolve through a replacement
@@ -1438,7 +1478,10 @@ else bad "A6 does not hardcode a claude-code version directory" "$(grep -Eon 'cl
 # while the rationale was documented. An assertion a comment can satisfy tests the prose.
 if grep -Eq -- '--no-replace-objects[^\n]*rev-parse|rev-parse[^\n]*--no-replace-objects' "$SCRIPT"; then
   ok "A7 resolves the pinned revision with --no-replace-objects"
-else bad "A7 resolves the pinned revision with --no-replace-objects" "the gate can be pointed at an unreviewed revision"; fi
+else
+  bad "A7 resolves the pinned revision with --no-replace-objects" \
+    "the gate can be pointed at an unreviewed revision"
+fi
 
 # ── A8 — the restart semantics are stated on the applying path ─────────────────────────────────
 # `plugin update` says "restart required to apply". The applying run keeps executing the OLD
@@ -1454,7 +1497,10 @@ set_gitlink "$MK_NEW"
 out="$(STUB_MARKETPLACE_TARGET="$MK_NEW" run 2>&1)"
 if grep -qi 'restart' <<<"$out"; then
   ok "A8 states that the applying run still executes the previous definition"
-else bad "A8 states that the applying run still executes the previous definition" "$(printf '%s' "$out" | tail -3 | tr '\n' '|')"; fi
+else
+  bad "A8 states that the applying run still executes the previous definition" \
+    "$(printf '%s' "$out" | tail -3 | tr '\n' '|')"
+fi
 cleanup
 
 # ── A9–A11 — the CONTRACT carries the rule, not just this script ───────────────────────────────
@@ -1478,12 +1524,20 @@ if [ -r "$CONSTITUTION" ]; then
   # The hazard, not merely the gate: without it the refusal reads as over-caution and the next
   # reader "fixes" it by dropping the gate — which is precisely the fail-open.
   case "$section" in
-  *"installs the MARKETPLACE LATEST"*) ok "A10 the contract states that plugin update installs the marketplace latest" ;;
-  *) bad "A10 the contract states that plugin update installs the marketplace latest" "the reason for the gate is unrecorded" ;;
+  *"installs the MARKETPLACE LATEST"*)
+    ok "A10 the contract states that plugin update installs the marketplace latest"
+    ;;
+  *)
+    bad "A10 the contract states that plugin update installs the marketplace latest" \
+      "the reason for the gate is unrecorded"
+    ;;
   esac
   case "$section" in
   *"requires a restart"*) ok "A11 the contract states the restart semantics of an apply" ;;
-  *) bad "A11 the contract states the restart semantics of an apply" "an apply-time exit 0 could be read as 'this run is current'" ;;
+  *)
+    bad "A11 the contract states the restart semantics of an apply" \
+      "an apply-time exit 0 could be read as 'this run is current'"
+    ;;
   esac
   # The gate approves a revision; the contract has to say the apply is bound to it, or the next
   # reader takes the script's own lock for the whole protection and drops the re-read as redundant.
@@ -1491,7 +1545,10 @@ if [ -r "$CONSTITUTION" ]; then
   *"never the live \`HEAD\`"*"read again immediately before the apply"*"a clone that moved is \`2\`, never an apply"*)
     ok "A23 the contract binds the byte check and the apply to the gated revision"
     ;;
-  *) bad "A23 the contract binds the byte check and the apply to the gated revision" "a clone moved after the gate is not covered by the contract" ;;
+  *)
+    bad "A23 the contract binds the byte check and the apply to the gated revision" \
+      "a clone moved after the gate is not covered by the contract"
+    ;;
   esac
   # And it must not claim more than that. The apply itself can install an ungated revision; what is
   # guaranteed is a non-zero exit afterwards. A contract that reads as prevention teaches the next
@@ -1500,7 +1557,10 @@ if [ -r "$CONSTITUTION" ]; then
   *"detected afterwards, not prevented"*"whole installed plugin directory"*"the ungated revision is already installed"*)
     ok "A24 the contract states that an ungated install is detected after the apply, not prevented"
     ;;
-  *) bad "A24 the contract states that an ungated install is detected after the apply, not prevented" "the contract overstates what the gate guarantees" ;;
+  *)
+    bad "A24 the contract states that an ungated install is detected after the apply, not prevented" \
+      "the contract overstates what the gate guarantees"
+    ;;
   esac
 else
   bad "A9-A11 the definition-and-plugin guide is unreadable at $CONSTITUTION"
@@ -1516,59 +1576,85 @@ stale_install() {
     exit 9
   fi
 }
-registry_with() { printf '{"version":2,"plugins":{"agentic-engineering@devantler-plugins":[%s]}}\n' "$1" \
-  >"$PLUGINS/installed_plugins.json" || {
-  printf 'FIXTURE FAILURE: registry\n' >&2
-  exit 9
-}; }
+registry_with() {
+  local IFS=,
+  printf '{"version":2,"plugins":{"agentic-engineering@devantler-plugins":[%s]}}\n' "$*" \
+    >"$PLUGINS/installed_plugins.json" || {
+    printf 'FIXTURE FAILURE: registry\n' >&2
+    exit 9
+  }
+}
 # E8 — other checkouts' stale project records are not compared; the user record decides.
 make_fixture
 stale_install
 set_gitlink "$MK_NEW"
-registry_with "{\"scope\":\"user\",\"installPath\":\"$INSTALLED\"},{\"scope\":\"project\",\"projectPath\":\"$ROOT/other-worktree\",\"installPath\":\"$ROOT/stale\"},{\"scope\":\"project\",\"projectPath\":\"$ROOT/third-worktree\",\"installPath\":\"$ROOT/stale\"}"
+registry_with \
+  "{\"scope\":\"user\",\"installPath\":\"$INSTALLED\"}" \
+  "{\"scope\":\"project\",\"projectPath\":\"$ROOT/other-worktree\",\"installPath\":\"$ROOT/stale\"}" \
+  "{\"scope\":\"project\",\"projectPath\":\"$ROOT/third-worktree\",\"installPath\":\"$ROOT/stale\"}"
 out="$(STUB_MARKETPLACE_TARGET="$MK_NEW" run 2>&1)"
 rc=$?
 if [ "$rc" -eq 0 ] && ! grep -q 'differ from' <<<"$out"; then
   ok "E8 compares only the install that applies to this checkout, not other worktrees' stale records"
-else bad "E8 compares only the install that applies to this checkout, not other worktrees' stale records" "exit was $rc, out=$(printf '%s' "$out" | tr '\n' '|')"; fi
+else
+  bad "E8 compares only the install that applies to this checkout, not other worktrees' stale records" \
+    "exit was $rc, out=$(printf '%s' "$out" | tr '\n' '|')"
+fi
 cleanup
 # E8b — this checkout's project record outranks the user record (the user install, updated by the
 # same apply, is compared as well; monorepo#4959).
 make_fixture
 stale_install
 set_gitlink "$MK_NEW"
-registry_with "{\"scope\":\"user\",\"installPath\":\"$ROOT/stale\"},{\"scope\":\"project\",\"projectPath\":\"$CONSUMER/\",\"installPath\":\"$INSTALLED\"}"
+registry_with \
+  "{\"scope\":\"user\",\"installPath\":\"$ROOT/stale\"}" \
+  "{\"scope\":\"project\",\"projectPath\":\"$CONSUMER/\",\"installPath\":\"$INSTALLED\"}"
 out="$(STUB_USER_INSTALL="$ROOT/stale" STUB_MARKETPLACE_TARGET="$MK_NEW" run 2>&1)"
 rc=$?
 if [ "$rc" -eq 0 ]; then
   ok "E8b this checkout's project record outranks the user-scope record"
-else bad "E8b this checkout's project record outranks the user-scope record" "exit was $rc, out=$(printf '%s' "$out" | tr '\n' '|')"; fi
+else
+  bad "E8b this checkout's project record outranks the user-scope record" \
+    "exit was $rc, out=$(printf '%s' "$out" | tr '\n' '|')"
+fi
 cleanup
 # E8c — the applicable install is still compared: a stale one for this checkout is exit 1.
 make_fixture
 stale_install
 set_gitlink "$MK_NEW"
-registry_with "{\"scope\":\"user\",\"installPath\":\"$INSTALLED\"},{\"scope\":\"project\",\"projectPath\":\"$CONSUMER\",\"installPath\":\"$ROOT/stale\"}"
+registry_with \
+  "{\"scope\":\"user\",\"installPath\":\"$INSTALLED\"}" \
+  "{\"scope\":\"project\",\"projectPath\":\"$CONSUMER\",\"installPath\":\"$ROOT/stale\"}"
 out="$(STUB_MARKETPLACE_TARGET="$MK_NEW" run 2>&1)"
 rc=$?
 if [ "$rc" -eq 1 ] && grep -qF 'changed  agents/a.md' <<<"$out"; then
   ok "E8c a stale install that applies to this checkout is still NOT the gated revision (exit 1)"
-else bad "E8c a stale install that applies to this checkout is still NOT the gated revision (exit 1)" "exit was $rc, out=$(printf '%s' "$out" | tr '\n' '|')"; fi
+else
+  bad "E8c a stale install that applies to this checkout is still NOT the gated revision (exit 1)" \
+    "exit was $rc, out=$(printf '%s' "$out" | tr '\n' '|')"
+fi
 cleanup
 # E8d — two distinct installs in the deciding tier are UNKNOWN; identical paths count once.
 make_fixture
 stale_install
 set_gitlink "$MK_NEW"
-registry_with "{\"scope\":\"project\",\"projectPath\":\"$CONSUMER\",\"installPath\":\"$INSTALLED\"},{\"scope\":\"local\",\"projectPath\":\"$CONSUMER\",\"installPath\":\"$ROOT/stale\"}"
+registry_with \
+  "{\"scope\":\"project\",\"projectPath\":\"$CONSUMER\",\"installPath\":\"$INSTALLED\"}" \
+  "{\"scope\":\"local\",\"projectPath\":\"$CONSUMER\",\"installPath\":\"$ROOT/stale\"}"
 out="$(STUB_MARKETPLACE_TARGET="$MK_NEW" run 2>&1)"
 rc=$?
 if [ "$rc" -eq 2 ] && grep -q 'names 2 distinct installs' <<<"$out"; then
   ok "E8d two distinct installs that apply to this checkout are UNKNOWN (exit 2)"
-else bad "E8d two distinct installs that apply to this checkout are UNKNOWN (exit 2)" "exit was $rc, out=$(printf '%s' "$out" | tr '\n' '|')"; fi
+else
+  bad "E8d two distinct installs that apply to this checkout are UNKNOWN (exit 2)" \
+    "exit was $rc, out=$(printf '%s' "$out" | tr '\n' '|')"
+fi
 cleanup
 make_fixture
 set_gitlink "$MK_NEW"
-registry_with "{\"scope\":\"user\",\"installPath\":\"$INSTALLED\"},{\"scope\":\"user\",\"installPath\":\"$INSTALLED\"}"
+registry_with \
+  "{\"scope\":\"user\",\"installPath\":\"$INSTALLED\"}" \
+  "{\"scope\":\"user\",\"installPath\":\"$INSTALLED\"}"
 out="$(STUB_MARKETPLACE_TARGET="$MK_NEW" run 2>&1)"
 rc=$?
 if [ "$rc" -eq 0 ]; then
@@ -1584,32 +1670,46 @@ update_lines() { grep '^plugin update ' "$CLI_LOG" | tr '\n' '|'; }
 # E9 — a project record for this checkout: the user scope first, then this checkout's scope.
 make_fixture
 set_gitlink "$MK_NEW"
-registry_with "{\"scope\":\"user\",\"installPath\":\"$INSTALLED\"},{\"scope\":\"project\",\"projectPath\":\"$CONSUMER\",\"installPath\":\"$INSTALLED\"}"
+registry_with \
+  "{\"scope\":\"user\",\"installPath\":\"$INSTALLED\"}" \
+  "{\"scope\":\"project\",\"projectPath\":\"$CONSUMER\",\"installPath\":\"$INSTALLED\"}"
 out="$(cd "$ROOT" && STUB_MARKETPLACE_TARGET="$MK_NEW" run 2>&1)"
 rc=$?
-pwds="$(sort -u "$ROOT/cli.pwd" 2>/dev/null | tr '\n' '|')"
-want="plugin update agentic-engineering@devantler-plugins --scope user|plugin update agentic-engineering@devantler-plugins --scope project|"
-if [ "$rc" -eq 0 ] && [ "$(update_lines)" = "$want" ] && [ "$pwds" = "$CONSUMER|" ]; then
+update_dirs="$(sort -u "$ROOT/cli.pwd" 2>/dev/null | tr '\n' '|')"
+want="plugin update agentic-engineering@devantler-plugins --scope user|"
+want+="plugin update agentic-engineering@devantler-plugins --scope project|"
+if [ "$rc" -eq 0 ] && [ "$(update_lines)" = "$want" ] && [ "$update_dirs" = "$CONSUMER|" ]; then
   ok "E9 the apply updates the user scope and then this checkout's project scope"
-else bad "E9 the apply updates the user scope and then this checkout's project scope" "exit $rc, updates=$(update_lines), pwds=$pwds, out=$(printf '%s' "$out" | tr '\n' '|')"; fi
+else
+  bad "E9 the apply updates the user scope and then this checkout's project scope" \
+    "exit $rc, updates=$(update_lines), update_dirs=$update_dirs, out=$(printf '%s' "$out" | tr '\n' '|')"
+fi
 cleanup
 # E9e — the user install the apply updated is compared too: one that is not the gated revision is
 # exit 1 even when this checkout's own install matches.
 make_fixture
 stale_install
 set_gitlink "$MK_NEW"
-registry_with "{\"scope\":\"user\",\"installPath\":\"$ROOT/stale\"},{\"scope\":\"project\",\"projectPath\":\"$CONSUMER\",\"installPath\":\"$INSTALLED\"}"
+registry_with \
+  "{\"scope\":\"user\",\"installPath\":\"$ROOT/stale\"}" \
+  "{\"scope\":\"project\",\"projectPath\":\"$CONSUMER\",\"installPath\":\"$INSTALLED\"}"
 out="$(STUB_MARKETPLACE_TARGET="$MK_NEW" run 2>&1)"
 rc=$?
 if [ "$rc" -eq 1 ] && grep -qF 'changed  agents/a.md' <<<"$out"; then
   ok "E9e an updated user install that is not the gated revision is exit 1"
-else bad "E9e an updated user install that is not the gated revision is exit 1" "exit $rc, out=$(printf '%s' "$out" | tr '\n' '|')"; fi
+else
+  bad "E9e an updated user install that is not the gated revision is exit 1" \
+    "exit $rc, out=$(printf '%s' "$out" | tr '\n' '|')"
+fi
 cleanup
 # E9f — two distinct user installs beside this checkout's record are UNKNOWN, never compared as one.
 make_fixture
 stale_install
 set_gitlink "$MK_NEW"
-registry_with "{\"scope\":\"user\",\"installPath\":\"$INSTALLED\"},{\"scope\":\"user\",\"installPath\":\"$ROOT/stale\"},{\"scope\":\"project\",\"projectPath\":\"$CONSUMER\",\"installPath\":\"$INSTALLED\"}"
+registry_with \
+  "{\"scope\":\"user\",\"installPath\":\"$INSTALLED\"}" \
+  "{\"scope\":\"user\",\"installPath\":\"$ROOT/stale\"}" \
+  "{\"scope\":\"project\",\"projectPath\":\"$CONSUMER\",\"installPath\":\"$INSTALLED\"}"
 out="$(STUB_MARKETPLACE_TARGET="$MK_NEW" run 2>&1)"
 rc=$?
 if [ "$rc" -eq 2 ] && grep -q 'names 2 distinct installs' <<<"$out"; then
@@ -1620,47 +1720,67 @@ cleanup
 # checkout's own install verifies.
 make_fixture
 set_gitlink "$MK_NEW"
-registry_with "{\"scope\":\"user\"},{\"scope\":\"project\",\"projectPath\":\"$CONSUMER\",\"installPath\":\"$INSTALLED\"}"
+registry_with \
+  "{\"scope\":\"user\"}" \
+  "{\"scope\":\"project\",\"projectPath\":\"$CONSUMER\",\"installPath\":\"$INSTALLED\"}"
 out="$(STUB_MARKETPLACE_TARGET="$MK_NEW" run 2>&1)"
 rc=$?
 if [ "$rc" -eq 2 ] && grep -q 'names no usable user install' <<<"$out"; then
   ok "E9g an updated user scope with no usable install path is UNKNOWN (exit 2)"
-else bad "E9g an updated user scope with no usable install path is UNKNOWN (exit 2)" "exit $rc, out=$(printf '%s' "$out" | tr '\n' '|')"; fi
+else
+  bad "E9g an updated user scope with no usable install path is UNKNOWN (exit 2)" \
+    "exit $rc, out=$(printf '%s' "$out" | tr '\n' '|')"
+fi
 cleanup
 # E9h — the currency check runs for the updated user install too (it also checks file modes), and a
 # user install it rejects is exit 1 naming that install.
 make_fixture
 set_gitlink "$MK_NEW"
-registry_with "{\"scope\":\"user\",\"installPath\":\"$INSTALLED\"},{\"scope\":\"project\",\"projectPath\":\"$CONSUMER\",\"installPath\":\"$INSTALLED\"}"
+registry_with \
+  "{\"scope\":\"user\",\"installPath\":\"$INSTALLED\"}" \
+  "{\"scope\":\"project\",\"projectPath\":\"$CONSUMER\",\"installPath\":\"$INSTALLED\"}"
 out="$(STUB_MARKETPLACE_TARGET="$MK_NEW" run 2>&1)"
 rc=$?
 if [ "$rc" -eq 0 ] && [ "$(grep -c -- '' "$VERIFY_LOG")" -eq 2 ] &&
   ! grep -q -- '--installed' <<<"$(head -1 "$VERIFY_LOG")" &&
   grep -qF -- "--installed $INSTALLED" <<<"$(sed -n 2p "$VERIFY_LOG")"; then
   ok "E9h the currency check runs for this checkout and then for the updated user install"
-else bad "E9h the currency check runs for this checkout and then for the updated user install" "exit $rc, verify=$(tr '\n' '|' <"$VERIFY_LOG")"; fi
+else
+  bad "E9h the currency check runs for this checkout and then for the updated user install" \
+    "exit $rc, verify=$(tr '\n' '|' <"$VERIFY_LOG")"
+fi
 printf '#!/usr/bin/env bash\ncase " $* " in *" --installed "*) exit 1 ;; esac\nexit 0\n' >"$BIN/verify-user-bad"
 chmod +x "$BIN/verify-user-bad"
-out="$(STUB_MARKETPLACE_TARGET="$MK_NEW" CLAUDE_CLI="$BIN/claude" "$SCRIPT" --repo-root "$CONSUMER" --plugins-root "$PLUGINS" --verify-cmd "$BIN/verify-user-bad" 2>&1)"
+out="$(STUB_MARKETPLACE_TARGET="$MK_NEW" CLAUDE_CLI="$BIN/claude" "$SCRIPT" \
+  --repo-root "$CONSUMER" --plugins-root "$PLUGINS" --verify-cmd "$BIN/verify-user-bad" 2>&1)"
 rc=$?
 if [ "$rc" -eq 1 ] && grep -q 'user-scope install new sessions inherit' <<<"$out"; then
   ok "E9h a user install the currency check rejects is exit 1, named"
-else bad "E9h a user install the currency check rejects is exit 1, named" "exit $rc, out=$(printf '%s' "$out" | tr '\n' '|')"; fi
+else
+  bad "E9h a user install the currency check rejects is exit 1, named" \
+    "exit $rc, out=$(printf '%s' "$out" | tr '\n' '|')"
+fi
 cleanup
 # E9i — a relative --cli path still reaches the CLI after the update changes directory.
 make_fixture
 set_gitlink "$MK_NEW"
-out="$(cd "$ROOT" && STUB_MARKETPLACE_TARGET="$MK_NEW" "$SCRIPT" --cli ./bin/claude --repo-root "$CONSUMER" --plugins-root "$PLUGINS" --verify-cmd "$VERIFY" 2>&1)"
+out="$(cd "$ROOT" && STUB_MARKETPLACE_TARGET="$MK_NEW" "$SCRIPT" --cli ./bin/claude \
+  --repo-root "$CONSUMER" --plugins-root "$PLUGINS" --verify-cmd "$VERIFY" 2>&1)"
 rc=$?
 if [ "$rc" -eq 0 ] && [ -e "$ROOT/APPLIED" ]; then
   ok "E9i a relative --cli path still applies from this checkout"
-else bad "E9i a relative --cli path still applies from this checkout" "exit $rc, out=$(printf '%s' "$out" | tr '\n' '|')"; fi
+else
+  bad "E9i a relative --cli path still applies from this checkout" \
+    "exit $rc, out=$(printf '%s' "$out" | tr '\n' '|')"
+fi
 cleanup
 # E9b — only a user record (no record for this checkout): the user scope alone; other worktrees'
 # project records are never updated from here.
 make_fixture
 set_gitlink "$MK_NEW"
-registry_with "{\"scope\":\"user\",\"installPath\":\"$INSTALLED\"},{\"scope\":\"project\",\"projectPath\":\"$ROOT/other-worktree\",\"installPath\":\"$ROOT/stale\"}"
+registry_with \
+  "{\"scope\":\"user\",\"installPath\":\"$INSTALLED\"}" \
+  "{\"scope\":\"project\",\"projectPath\":\"$ROOT/other-worktree\",\"installPath\":\"$ROOT/stale\"}"
 out="$(STUB_MARKETPLACE_TARGET="$MK_NEW" run 2>&1)"
 rc=$?
 if [ "$rc" -eq 0 ] && [ "$(update_lines)" = "plugin update agentic-engineering@devantler-plugins --scope user|" ]; then
@@ -1687,11 +1807,15 @@ case " \$* " in *" --scope "*) printf '%s\n' "\$*" >> "$CLI_LOG"; exit 1 ;; esac
 exec "$BIN/claude" "\$@"
 STUB
 chmod +x "$BIN/claude-fail-scoped"
-out="$(STUB_MARKETPLACE_TARGET="$MK_NEW" CLAUDE_CLI="$BIN/claude-fail-scoped" "$SCRIPT" --repo-root "$CONSUMER" --plugins-root "$PLUGINS" --verify-cmd "$VERIFY" 2>&1)"
+out="$(STUB_MARKETPLACE_TARGET="$MK_NEW" CLAUDE_CLI="$BIN/claude-fail-scoped" "$SCRIPT" \
+  --repo-root "$CONSUMER" --plugins-root "$PLUGINS" --verify-cmd "$VERIFY" 2>&1)"
 rc=$?
 if [ "$rc" -eq 2 ] && grep -q "failed after the gate passed" <<<"$out"; then
   ok "E9d a failed scoped update is UNKNOWN (exit 2), never a verdict"
-else bad "E9d a failed scoped update is UNKNOWN (exit 2), never a verdict" "exit $rc, out=$(printf '%s' "$out" | tr '\n' '|')"; fi
+else
+  bad "E9d a failed scoped update is UNKNOWN (exit 2), never a verdict" \
+    "exit $rc, out=$(printf '%s' "$out" | tr '\n' '|')"
+fi
 cleanup
 
 printf '\n  %d passed, %d failed\n\n' "$pass" "$fail"
