@@ -349,6 +349,24 @@ interactive session): agents merge it themselves when it is handled safely and f
   question for the maintainer either. Ask the contributor to split it out, or write that part yourself on
   your own branch.
 
+**Drive the last part yourself: the friendly takeover** (maintainer direction, 2026-12-26,
+[#5686](https://github.com/devantler-tech/monorepo/issues/5686#issuecomment-8103973065)). A contributor
+brings a working change that is close to what we want. Bringing it up to our standard and into `main`
+is our work, and nobody has to guess what we would find perfect.
+
+- **Help with a review first.** Put everything in one review, and ask only for what the contributor is
+  best placed to change.
+- **Updating from `main` is ours from the start.** Don't ask the contributor for it.
+- **Take over** when what is left is our own standard, such as lint, wording, a missing test or a
+  conflict, when a second review would ask for more changes, or when the review has had no answer for
+  two days.
+- **How:** use the `contribution/<number>` branch described below and add your commits on top of theirs,
+  so they stay named as an author. Say on the original, in a friendly sentence or two, what you change
+  and why.
+- **What stays:** the complete read of their commit, the ban on running it locally, an independent
+  review and green checks on the final commit, and the recorded evaluation. In World at Ruin the
+  contributor has signed the CLA first, because the check on our branch may only see our App.
+
 **When a required analysis never starts for a fork**
 ([#5686](https://github.com/devantler-tech/monorepo/issues/5686)): GitHub's default code scanning
 [leaves out pull requests from forks](https://docs.github.com/en/code-security/concepts/code-scanning/setup-types),
@@ -356,20 +374,21 @@ and its Code Quality analysis did not start for the forks we watched. Our rulese
 The rule stays, with no exception and no bypass. The same commit gets a branch in our repository
 instead:
 
-1. **Only when everything else is met at that exact commit,** and it changes none of the classes above.
-   Our own CI then runs it with the repository's rights, shortly before `main` would. The complete read
-   comes first for that reason.
-2. Create the branch `contribution/<number>` at the contributor's exact commit, with no commit of your
-   own. Open a draft pull request from it that names the original and thanks the author.
-   **Without a merge queue, `main` only takes a branch that is up to date.** Start when the contributor's
-   branch is, and hold other merges in that repository until the contribution is in. Once `main` changes a
-   workflow file, GitHub refuses to let our App update the fork, so the contributor or `devantler` has to.
+1. **Read the complete commit first,** and take only one that changes none of the classes above. Our own CI
+   then runs it with the repository's rights, shortly before `main` would. Everything else is met at that
+   commit too, unless this is a takeover: then your commits bring what is left.
+2. Create the branch `contribution/<number>` at the contributor's exact commit. Open a draft pull request
+   from it that names the original and thanks the author. Only updates from `main` and the commits of a
+   takeover go on top.
 3. **It stays outside code, whoever opened the pull request.** Never check it out, build or run it
    locally, and never use the review exemption for programmed bots. When the contributor pushes again,
-   start over at the new commit.
-4. Wait for this branch's own runs: the fork's earlier results are on the same commit and look the same.
-   When every required check has passed on that commit, promote and merge it like any other. Check that
-   the commit on `main` credits the contributor, then close the original with the link and thanks.
+   read the new commit and start over from it.
+4. Without a merge queue, `main` only takes a branch that is up to date. Update yours with
+   `gh pr update-branch <n>` shortly before the merge, and hold other merges in that repository until it
+   is in.
+5. Wait for this branch's own runs: the fork's earlier results are on the same commit and look the same.
+   When every required check has passed on the latest commit, promote and merge it like any other. Check
+   that the commit on `main` credits the contributor, then close the original with the link and thanks.
 
 **So how does an external PR satisfy the third readiness condition?** *Autonomy* requires a draft to be
 **tried and evaluated as a user** before promotion, and the paragraph above forbids exactly the local
@@ -402,9 +421,9 @@ it, state that it has no runtime surface and why — on the same author bind. An
 code path still owes the CI reading.
 
 **When a change HAS a reachable code path and no check reaches it, that is a blocker to name — never a
-condition to wave.** The honest terminal state is then **parked on a named blocker**: say so on the PR
-and ask the contributor for the missing coverage. The two wrong moves are promoting on a build-only
-green and reaching for the local execution the guardrail forbids. Writing the missing check
+condition to wave.** The honest terminal state is then **parked on a named blocker**: say so on the PR,
+and ask for the missing coverage in your review or add it in a takeover. The two wrong moves are
+promoting on a build-only green and reaching for the local execution the guardrail forbids. Writing the missing check
 **yourself, on your own branch against `main`**, is legitimate and often the best answer — it is your
 code rather than theirs, and once it merges the contribution becomes observable.
 
