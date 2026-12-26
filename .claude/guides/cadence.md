@@ -151,8 +151,10 @@ from Claude Code's own rate-limit events and skips a run that is ahead of the we
 pacing* does on the host. Then it moves to the Claude row's pace.
 
 **The OpenAI API runs faster to use the remaining December grant; the subscription cadence is unchanged.**
-Every provider of a role shares its memory, and a run waits while another holds it, so the schedules
-stagger the providers' start times:
+Runs that share a memory store take turns: a run waits ten minutes while another holds the store, then
+gives up. The Engineer has one store for its Claude providers and one for its OpenAI providers, so one of
+each can work at the same time (monorepo#5687). The Improver has one for all its providers. Within a
+store, the schedules stagger the start times:
 
 - Recheck `openai-api` usage after two full days and adjust to the remaining grant and its expiry.
   Recalculate the pace for a full credit cycle rather than carrying the December catch-up pace forward.
@@ -181,11 +183,18 @@ day and one Improver run a week, about 35 runs a month. A changed pace changes t
 in the platform, and here the AGENTS.md row and this section's table.
 
 **Every kagent run is a whole run of its role**, with no focus runs. The harness restores the role's memory
-into the folder `LANE_MEMORY_DIR` names before the run and saves it once the run's turn has succeeded, one
-store for each role, which every provider shares ([durable memory](durable-memory.md)). So a run takes no
+into the folder `LANE_MEMORY_DIR` names before the run and saves it once the run's turn has succeeded
+([durable memory](durable-memory.md)). So a run takes no
 lease and uploads no memory itself. A run whose turn does not succeed saves no memory: what it learned is
 lost with its sandbox, and the next run starts from the last saved memory. A run whose turn succeeded can
 still end in an error after the save, such as a failed lease release; its memory stays saved.
+
+**A Claude and an OpenAI Engineer often work at the same time.** They write to the same `kagent/*`
+namespace and share one draft limit, so an own draft can be the other's current work. Hold the claim
+before you change anything: `agent-claim/<issue>` for an issue, `agent-claim/<pr-number>` for fixes on an
+open pull request, your lane's own included ([claim protocol](claim-protocol.md)). When the claim is held,
+take the next item. Neither sees the other's memory, so what the other must know goes on the issue or
+pull request.
 
 **Pre-flight checks in the kagent sandbox.** Each run starts with a fresh workspace and restores
 shared role memory separately. Apply the following limits (monorepo#4867):
@@ -239,11 +248,12 @@ by its UTC start time: `runs/<UTC date>/report-<HHMMSS>.md`,
 `runs/<UTC date>/transcript-<HHMMSS>.jsonl.gz`, and its subagents' transcripts in
 `runs/<UTC date>/transcript-<HHMMSS>/agent-<id>.jsonl.gz`. The report is plain Markdown and written
 last, so a run listed without one is still uploading or failed to. Each role store has a read-only
-reader, the Service `agentic-engineer-lane-store-reader` or `agent-improver-lane-store-reader`, read at
-`/api/v1/namespaces/agentic-engineer/services/<role>-lane-store-reader/proxy/runs/`.
+reader, the Service `<store>-lane-store-reader`, read at
+`/api/v1/namespaces/agentic-engineer/services/<store>-lane-store-reader/proxy/runs/`.
 [`kagent-lane-runs.sh`](../scripts/kagent-lane-runs.sh) reads them through the Kubernetes API, using
 the context `prod-kube-context.sh` resolves. `--store` picks the store: `agentic-engineer` (the
-default) or `agent-improver`. The lane's first store is retired, and its runs before 2026-12-06 are
+default, the Claude providers' Engineer runs), `agentic-engineer-openai` (the OpenAI providers') or
+`agent-improver`. The lane's first store is retired, and its runs before 2026-12-06 are
 not kept. `list` prints a store's run dates, and `list <date>` lists the runs on that UTC date.
 Pass a selector from that list to `report`, `transcript`, or `subagents`: `<date>/<HHMMSS>`, or
 the date alone for that date's first run. Pass a filename from `subagents` to
@@ -263,11 +273,12 @@ parse exits `2`, never an empty list. The other checks treat the lane like this:
   `job-schedule-agents.yaml` before runs reach it (devantler-tech/platform#7977). It exits `1`
   (`NOT-PRODUCING`) when that run is overdue or left no report, and `2` when it cannot tell. A run
   listed without its report reads as `NOT-PRODUCING`. The verdict
-  counts the runs of every provider, so one provider that stops, such as `claude-api` once a month's
+  counts the runs of both Claude providers, so one that stops, such as `claude-api` once a month's
   credit is used up, does not make it `NOT-PRODUCING`. The same line ends with the `agent-improver`
   store judged the same way, as `improver=<verdict>` and fields that start with `improver_`, or
-  `improver=NOT-SCHEDULED` while the row's improver cell is `—`. That part never changes the verdict
-  or the exit. While this table row says `suspended`, the verdict is `NOT-SCHEDULED` with exit `2`, and
+  `improver=NOT-SCHEDULED` while the row's improver cell is `—`. Last comes the
+  `agentic-engineer-openai` store in the same form, as `openai=<verdict>` and `openai_` fields. Neither
+  part changes the verdict or the exit. While this table row says `suspended`, the verdict is `NOT-SCHEDULED` with exit `2`, and
   no store is read: the lane is neither producing nor down. `sibling-lane-watch.sh` watches only the
   host lanes.
 - **Drift:** `agent-telemetry.sh --section drift` reads this row as the lane's schedules summed: the
@@ -275,10 +286,10 @@ parse exits `2`, never an empty list. The other checks treat the lane like this:
   them as `UNOBSERVED` because the schedules are not on this host, and keeps them out of the local start
   figures. Any other cell shape is `UNKNOWN`, including runs a week without runs a day: such a store would
   stay empty longer than the two days *Liveness* allows. It is never a `MATCH`, and never `DRIFT`.
-- **Telemetry:** the transcript sections of `agent-telemetry.sh` read the runs in both role stores
+- **Telemetry:** the transcript sections of `agent-telemetry.sh` read the runs in every role store
   through `kagent-lane-runs.sh`, from the UTC date before the window's first: a run is filed by the
   date it started and can end after midnight. `--max-files` caps the lane's transcript files as one
-  set, main and subagent, across both stores, newest run first, and the banner prints the cap and the
+  set, main and subagent, across the stores, newest run first, and the banner prints the cap and the
   runs it left out. The stores are read once a report, in one kube context, and the safety workers
   take that fetch. Claude Code transcripts join the Claude figures and Codex transcripts the Codex
   figures, and the banner names `kagent-cluster: OBSERVED` with the runs per store, harness and
