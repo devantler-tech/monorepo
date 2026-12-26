@@ -1,0 +1,21 @@
+# shellcheck shell=bash
+# The two submodule tests need the same Git settings and reliable checks for absent output (#5396).
+git_q() { git -c init.defaultBranch=main -c user.name=t -c user.email=t@e -c commit.gpgsign=false "$@"; }
+
+# Callers initialize fails and asserts and report the totals after the last case.
+note_fail() {
+  echo "FAIL: $1" >&2
+  fails=$((fails + 1))
+}
+
+# Only grep status 1 proves absence. Read the entire output so an error cannot be hidden by -q.
+expect_no_line() {
+  local rc=0
+  asserts=$((asserts + 1))
+  grep -E -- "$2" <<<"$OUT" >/dev/null || rc=$?
+  case "$rc" in
+  0) note_fail "$1: expected no line matching /$2/; output: $OUT" ;;
+  1) ;;
+  *) note_fail "$1: could not check /$2/ (grep exited $rc)" ;;
+  esac
+}
