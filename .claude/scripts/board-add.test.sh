@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-inputs: .claude/scripts/test-fixture-lib.shlib
 # test-inputs: .claude/scripts/go-helper-build.sh .github/workflows/ci.yaml
 #
 # Self-test for board-add.sh — the point of that script is that it VERIFIES the
@@ -13,6 +14,8 @@
 set -Eeuo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=.claude/scripts/test-fixture-lib.shlib
+source "$here/test-fixture-lib.shlib" || exit 2
 script="$here/board-add.sh"
 tmp="$(mktemp -d)"
 completed=0
@@ -31,21 +34,7 @@ trap on_exit EXIT
 pass=0
 fail=0
 
-check() { # check <name> <expected-exit> <actual-exit> [haystack] [needle]
-  local name="$1" want="$2" got="$3" hay="${4:-}" needle="${5:-}"
-  if [ "$want" != "$got" ]; then
-    printf 'FAIL %s: expected exit %s, got %s\n' "$name" "$want" "$got" >&2
-    fail=$((fail + 1))
-    return
-  fi
-  if [ -n "$needle" ] && ! grep -qF -- "$needle" <<<"$hay"; then
-    printf 'FAIL %s: output missing %q\n  got: %s\n' "$name" "$needle" "$hay" >&2
-    fail=$((fail + 1))
-    return
-  fi
-  printf 'ok   %s\n' "$name"
-  pass=$((pass + 1))
-}
+check() { check_fixture_result "$@"; }
 
 # board-add.sh launches the Go implementation in board-add-go/ (monorepo#2510). Its unit tests
 # run first; every fixture case below then drives it through the launcher and the stubbed `gh`,
@@ -123,20 +112,36 @@ JSON
                     if [ "${STUB_MEMBERSHIP_BAD:-0}" = 1 ]; then
                       printf '{}\n'
                     elif [ "${STUB_PAGE_TWO:-0}" = 1 ] && ! grep -q 'after=page2' <<<"$*"; then
-                      printf '%s\n' '{"data":{"repository":{"issue":{"projectItems":{"nodes":[{"id":"foreign","project":{"id":"OTHER","number":5},"fieldValueByName":{"name":"🫴 Ready"}}],"pageInfo":{"hasNextPage":true,"endCursor":"page2"}}}}}}'
+                      printf '%s%s%s%s\n' \
+                        '{"data":{"repository":{"issue":{"projectItems":{"nodes":[' \
+                        '{"id":"foreign","project":{"id":"OTHER","number":5},' \
+                        '"fieldValueByName":{"name":"🫴 Ready"}}],' \
+                        '"pageInfo":{"hasNextPage":true,"endCursor":"page2"}}}}}}'
                     else
                       jq -n --arg id "${STUB_PREEXISTING-}" --arg status "${STUB_EXISTING_STATUS-🫴 Ready}" \
-                        '{data:{repository:{issue:{projectItems:{nodes:(if $id == "" then [] else [{id:$id,project:{id:"PVT_test"},fieldValueByName:(if $status == "" then null else {name:$status} end)}] end),pageInfo:{hasNextPage:false,endCursor:null}}}}}}'
+                        '{data:{repository:{issue:{projectItems:{
+                          nodes:(if $id == "" then [] else [{
+                            id:$id, project:{id:"PVT_test"},
+                            fieldValueByName:(if $status == "" then null else {name:$status} end)
+                          }] end),
+                          pageInfo:{hasNextPage:false,endCursor:null}
+                        }}}}}'
                     fi
                   elif grep -q 'query AddedStatus' <<<"$*"; then
                     fail_stage "added-status" && exit 1
                     if [ "${STUB_ADDED_BAD:-0}" = 1 ]; then printf '{"data":{"node":null}}\n'; else
                       jq -n --arg status "${STUB_ADDED_STATUS-}" \
-                        '{data:{node:{id:"PVTI_test",fieldValueByName:(if $status == "" then null else {name:$status} end)}}}'
+                        '{data:{node:{id:"PVTI_test",
+                          fieldValueByName:(if $status == "" then null else {name:$status} end)
+                        }}}'
                     fi
                   else
                     fail_stage "api graphql" && exit 1
-                    if [ -n "${STUB_STATE:-}" ]; then cat "$STUB_STATE"; else printf '%s\n' "${STUB_READBACK-📥 Backlog}"; fi
+                    if [ -n "${STUB_STATE:-}" ]; then
+                      cat "$STUB_STATE"
+                    else
+                      printf '%s\n' "${STUB_READBACK-📥 Backlog}"
+                    fi
                   fi ;;
   "api repos"*|"api "*)
                   # repos/<o>/<r> visibility probe. On the REST budget, which has
@@ -363,7 +368,8 @@ check "GraphQL refusal still names GraphQL" 2 "$rc" "$out" "GraphQL RATE LIMIT"
 # running out. The REST stub stays at a healthy 5000 here on purpose: a probe
 # that still asks REST reads that and misses the exhaustion.
 : >"$tmp/log"
-STUB_LOG="$tmp/log" STUB_FAIL_ON="project metadata" STUB_FAIL_STDERR="unknown owner type" STUB_GQL_REMAINING=0 run "$URL"
+STUB_LOG="$tmp/log" STUB_FAIL_ON="project metadata" STUB_FAIL_STDERR="unknown owner type" \
+  STUB_GQL_REMAINING=0 run "$URL"
 check "exhausted budget is caught despite misleading stderr" 2 "$rc" "$out" "RATE LIMIT"
 check "…and quotes the in-query figure" 2 "$rc" "$out" "0/5000"
 if grep -q '^api rate_limit' "$tmp/log"; then
@@ -386,7 +392,8 @@ fi
 # NOT be called a rate limit. Without this, the probe could simply declare every
 # failure a rate limit and the arm above would still pass.
 # The REST figure is set to 0 here: it is not this pool, so it must not decide.
-STUB_FAIL_ON="project metadata" STUB_FAIL_STDERR="unknown owner type" STUB_GQL_REMAINING=4231 STUB_REMAINING=0 run "$URL"
+STUB_FAIL_ON="project metadata" STUB_FAIL_STDERR="unknown owner type" \
+  STUB_GQL_REMAINING=4231 STUB_REMAINING=0 run "$URL"
 check "healthy budget keeps the old wording" 2 "$rc" "$out" "auth, network, or scope"
 if grep -qF "RATE LIMIT" <<<"$out"; then
   printf 'FAIL healthy budget reported as a rate limit\n  got: %s\n' "$out" >&2
@@ -409,7 +416,8 @@ check "non-numeric probe figure is not quoted" 2 "$rc" "$out" "figure unavailabl
 
 # A SECONDARY refusal of the probe says nothing about the primary budget, even
 # though its wording contains "rate limit". The caller's original wording stands.
-STUB_FAIL_ON="project metadata" STUB_FAIL_STDERR="unknown owner type" STUB_GQL_PROBE_FAIL="You have exceeded a secondary rate limit" run "$URL"
+STUB_FAIL_ON="project metadata" STUB_FAIL_STDERR="unknown owner type" \
+  STUB_GQL_PROBE_FAIL="You have exceeded a secondary rate limit" run "$URL"
 check "secondary-limited probe keeps the old wording" 2 "$rc" "$out" "auth, network, or scope"
 if grep -qF "RATE LIMIT is exhausted" <<<"$out"; then
   printf 'FAIL a secondary-limited probe was reported as primary exhaustion\n  got: %s\n' "$out" >&2
