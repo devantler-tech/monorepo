@@ -4,6 +4,7 @@
 # test-inputs: .claude/scripts/claim-lease-timeline-contract.test.sh
 # test-inputs: .claude/scripts/contract-text.sh .claude/scripts/review-request-lock.sh
 # test-inputs: .claude/scripts/review-request-lock.test.sh .github/workflows/ci.yaml AGENTS.md
+# test-inputs: .claude/scripts/test-assertions.shlib .claude/scripts/test-fixture-lib.shlib
 #
 # Self-test for agent-claim-sweep.sh (monorepo#3589). A local bare remote holds
 # claim tips; a fake `gh` on PATH answers issue states. Nothing touches the
@@ -18,27 +19,16 @@ set -Eeuo pipefail
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 tool="$script_dir/agent-claim-sweep.sh"
 
+# shellcheck source=.claude/scripts/test-assertions.shlib
+source "$script_dir/test-assertions.shlib" || exit 2
+# shellcheck source=.claude/scripts/test-fixture-lib.shlib
+source "$script_dir/test-fixture-lib.shlib" || exit 2
+
 tmp="$(mktemp -d)"
 completed=0
-# bash 3.2 can report a set -e abort inside an EXIT trap as exit 0, so require completion.
-on_test_exit() {
-  local status=$?
-  rm -rf "$tmp"
-  if [ "${completed}" != 1 ]; then
-    echo "agent-claim-sweep.test.sh: aborted before finishing; reporting failure rather than a clean pass" >&2
-    [ "${status}" != 0 ] || status=1
-    exit "${status}"
-  fi
-}
-trap on_test_exit EXIT
+trap 'test_fixture_exit "$?" "$tmp" "$completed" agent-claim-sweep.test.sh' EXIT
 
 failures=0
-pass() { printf 'ok   — %s\n' "$1"; }
-fail() {
-  printf 'FAIL — %s\n' "$1"
-  failures=$((failures + 1))
-}
-check() { if [[ "$2" == "$3" ]]; then pass "$1"; else fail "$1 (expected '$2', got '$3')"; fi; }
 
 bare="$tmp/remote.git"
 git init --bare --quiet "$bare"
@@ -127,7 +117,11 @@ run --apply
 check "raced removal exits 1" 1 "$rc"
 check "raced removal reported" 1 "$(grep -c "^RACED 5 $t5$" <<<"$out")"
 after5="$(remote_tip 5)"
-if [[ -n "$after5" && "$after5" != "$t5" ]]; then pass "re-acquired tip survives"; else fail "re-acquired tip survives (tip '$after5')"; fi
+if [[ -n "$after5" && "$after5" != "$t5" ]]; then
+  pass "re-acquired tip survives"
+else
+  fail "re-acquired tip survives (tip '$after5')"
+fi
 git -C "$work" push --quiet origin ":refs/heads/agent-claim/5"
 
 # --- a failed listing is not "no tips" ---------------------------------------
@@ -177,9 +171,10 @@ check "matching push destination removes the closed tip" "" "$(remote_tip 7)"
 t8="$(new_tip 8)"
 echo closed >"$tmp/state/8"
 rc=0
-out="$(env -u AGENT_CLAIM_SWEEP_TRUSTED_REMOTE "$tool" --repo devantler-tech/example --repo-dir "$work" --apply 2>&1)" || rc=$?
-check "unvouched local target exits 2" 2 "$rc"
-check "unvouched local target deletes nothing" "$t8" "$(remote_tip 8)"
+out="$(env -u AGENT_CLAIM_SWEEP_TRUSTED_REMOTE \
+  "$tool" --repo devantler-tech/example --repo-dir "$work" --apply 2>&1)" || rc=$?
+check "untrusted local target exits 2" 2 "$rc"
+check "untrusted local target deletes nothing" "$t8" "$(remote_tip 8)"
 
 # --- a delete that fails for a reason other than a race is FAILED, not RACED ---
 cat >"$tmp/bin/retire-fails" <<'EOF'
@@ -189,7 +184,8 @@ exit 2
 EOF
 chmod +x "$tmp/bin/retire-fails"
 rc=0
-out="$(AGENT_CLAIM_TOOL="$tmp/bin/retire-fails" "$tool" --repo devantler-tech/example --repo-dir "$work" --apply 2>&1)" || rc=$?
+out="$(AGENT_CLAIM_TOOL="$tmp/bin/retire-fails" \
+  "$tool" --repo devantler-tech/example --repo-dir "$work" --apply 2>&1)" || rc=$?
 check "failed delete exits 1" 1 "$rc"
 check "failed delete reported as FAILED" 1 "$(grep -c "^FAILED 8 $t8$" <<<"$out")"
 check "failed delete keeps its diagnostics" 1 "$(grep -c 'push could not be confirmed' <<<"$out")"
@@ -201,17 +197,19 @@ check "vouched local target removes the closed tip" "" "$(remote_tip 8)"
 # launchd's PATH holds no Homebrew, so every issue read failed and the reaper
 # exited 2 on every run. A PATH holding only what the dry run needs, without gh:
 # the sweep finds gh in the fallback folders, and says so when it is not there.
-mkdir -p "$tmp/nogh" "$tmp/ghdir" "$tmp/empty"
-for t in bash git dirname cat; do ln -s "$(command -v "$t")" "$tmp/nogh/$t"; done
-cp "$tmp/bin/gh" "$tmp/ghdir/gh"
+mkdir -p "$tmp/without-gh" "$tmp/gh-bin" "$tmp/empty"
+for t in bash git dirname cat; do ln -s "$(command -v "$t")" "$tmp/without-gh/$t"; done
+cp "$tmp/bin/gh" "$tmp/gh-bin/gh"
 t9="$(new_tip 9)"
 echo closed >"$tmp/state/9"
 rc=0
-out="$(PATH="$tmp/nogh" AGENT_CLAIM_SWEEP_GH_DIRS="$tmp/ghdir" "$tool" --repo devantler-tech/example --repo-dir "$work" 2>&1)" || rc=$?
+out="$(PATH="$tmp/without-gh" AGENT_CLAIM_SWEEP_GH_DIRS="$tmp/gh-bin" \
+  "$tool" --repo devantler-tech/example --repo-dir "$work" 2>&1)" || rc=$?
 check "gh found in a fallback folder exits 0" 0 "$rc"
 check "gh found in a fallback folder reads the issue" 1 "$(grep -c "^WOULD-REMOVE 9 closed $t9$" <<<"$out")"
 rc=0
-out="$(PATH="$tmp/nogh" AGENT_CLAIM_SWEEP_GH_DIRS="$tmp/empty" "$tool" --repo devantler-tech/example --repo-dir "$work" 2>&1)" || rc=$?
+out="$(PATH="$tmp/without-gh" AGENT_CLAIM_SWEEP_GH_DIRS="$tmp/empty" \
+  "$tool" --repo devantler-tech/example --repo-dir "$work" 2>&1)" || rc=$?
 check "gh found nowhere exits 2" 2 "$rc"
 check "gh found nowhere says so" 1 "$(grep -c 'gh was not found' <<<"$out")"
 check "gh found nowhere reads no issue" 0 "$(grep -c '^UNKNOWN 9 issue read failed$' <<<"$out" || true)"
