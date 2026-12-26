@@ -644,8 +644,11 @@ result at the current head — self-promotion is forbidden before that. Request 
   short no-reaction window or generous acknowledged window, another instance owns that in-flight
   request: do not post any trigger. A substantive success/finding/service failure, a newer head, or
   recorded expiry of the applicable window releases it.
-- **Scheduled kagent runs request independent review for their own eligible drafts** using the
-  approved user-account route and the current-head checks, lock and marker above. The scheduled
+- **Scheduled kagent runs request independent review for every open devantler-tech pull request that
+  needs one, whoever opened it**: their own drafts, those of other lanes and interactive sessions, and
+  outside contributions. They use the approved user-account route and the current-head checks, lock and
+  marker above, so there is one request per finished head. Requesting a review runs no code, so the
+  trust gate does not limit it. The scheduled
   run verified in monorepo#5418 requested Codex for application-template#386 and merged the
   independently reviewed head through Botantler after required CI passed. This retires the host
   sweep in monorepo#5387. If the scheduled route is unavailable, record that evidence and follow
