@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-inputs: .claude/scripts/test-fixture-lib.shlib
 # test-inputs: .claude/guides/issues-and-board.md .claude/plugin-consumption/agent-instances.json
 # test-inputs: .claude/scripts/finops-snapshot.sh .claude/scripts/flow-scorecard.sh
 # test-inputs: .claude/scripts/flow-scorecard.test.sh .claude/scripts/kagent-lane-runs.sh
@@ -16,6 +17,8 @@
 set -Eeuo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=.claude/scripts/test-fixture-lib.shlib
+source "$here/test-fixture-lib.shlib" || exit 2
 script="$here/board-flow-fields.sh"
 tmp="$(mktemp -d)"
 completed=0
@@ -42,28 +45,21 @@ check() { # check <name> <expected-exit> <actual-exit> <output> [needle] [absent
     fail=$((fail + 1))
     return
   fi
-  if [ -n "$needle" ] && ! grep -qF -- "$needle" <<<"$hay"; then
-    printf 'FAIL %s: output missing %q\n  got: %s\n' "$name" "$needle" "$hay" >&2
-    fail=$((fail + 1))
-    return
-  fi
-  if [ -n "$absent" ] && grep -qF -- "$absent" <<<"$hay"; then
-    printf 'FAIL %s: output unexpectedly has %q\n  got: %s\n' "$name" "$absent" "$hay" >&2
-    fail=$((fail + 1))
-    return
-  fi
-  printf 'ok   %s\n' "$name"
-  pass=$((pass + 1))
+  check_fixture_output "$name" "$hay" "$needle" "$absent"
 }
 
 # item <repo> <number> <first-started|""> <blocked-since|""> <open-blockers> [comma-separated labels]
 item() {
   jq -nc --arg r "$1" --argjson n "$2" --arg fs "$3" --arg bs "$4" --argjson o "$5" --arg l "${6:-}" '
     ($l | if . == "" then [] else split(",") | map({name: .}) end) as $labels
-    | {fs: (if $fs == "" then null else {date: $fs} end),
-       bs: (if $bs == "" then null else {date: $bs} end),
-       content: {number: $n, repository: {name: $r}, issueDependenciesSummary: {blockedBy: $o},
-                 labels: {totalCount: ($labels | length), nodes: $labels}}}'
+    | {
+      fs: (if $fs == "" then null else {date: $fs} end),
+      bs: (if $bs == "" then null else {date: $bs} end),
+      content: {
+        number: $n, repository: {name: $r}, issueDependenciesSummary: {blockedBy: $o},
+        labels: {totalCount: ($labels | length), nodes: $labels}
+      }
+    }'
 }
 
 fixture() { # fixture <file> <total> <options-json> <item>...
@@ -88,17 +84,22 @@ opts=$(jq -nc --arg s "$STATUS" '["📥 Backlog", $s, "✅ Done"]')
 fixture "$tmp/clean.json" 10 "$opts" \
   "$(item ksail 1 2026-11-01 "" 0)" "$(item platform 2 2026-11-02 2026-11-03 1)"
 run "$tmp/clean.json"
-check "complete cards pass" 0 "$rc" "$out" "in_progress=2 missing-first-started=0 missing-blocked-since=0 stale-blocked-since=0"
+check "complete cards pass" \
+  0 "$rc" "$out" "in_progress=2 missing-first-started=0 missing-blocked-since=0 stale-blocked-since=0"
 
 # 2. Each finding kind is reported against the right card, and only that card.
 fixture "$tmp/findings.json" 10 "$opts" \
   "$(item ksail 1 "" "" 0)" "$(item platform 2 2026-11-02 "" 2)" \
   "$(item monorepo 3 2026-11-02 2026-11-04 0)" "$(item world-at-ruin 4 2026-11-01 2026-11-02 1)"
 run "$tmp/findings.json"
-check "missing First started is a finding" 1 "$rc" "$out" "missing-first-started ksail#1" "missing-first-started platform#2"
-check "open blocker without Blocked since is a finding" 1 "$rc" "$out" "missing-blocked-since platform#2" "missing-blocked-since ksail#1"
-check "Blocked since with every blocker closed is stale" 1 "$rc" "$out" "stale-blocked-since monorepo#3" "world-at-ruin#4"
-check "counts match the findings" 1 "$rc" "$out" "in_progress=4 missing-first-started=1 missing-blocked-since=1 stale-blocked-since=1"
+check "missing First started is a finding" \
+  1 "$rc" "$out" "missing-first-started ksail#1" "missing-first-started platform#2"
+check "open blocker without Blocked since is a finding" \
+  1 "$rc" "$out" "missing-blocked-since platform#2" "missing-blocked-since ksail#1"
+check "Blocked since with every blocker closed is stale" \
+  1 "$rc" "$out" "stale-blocked-since monorepo#3" "world-at-ruin#4"
+check "counts match the findings" \
+  1 "$rc" "$out" "in_progress=4 missing-first-started=1 missing-blocked-since=1 stale-blocked-since=1"
 
 # 3. --summary keeps the counts and the exit code but drops the per-card lines.
 run "$tmp/findings.json" --summary
@@ -234,8 +235,10 @@ check "the rule says to keep the quotes" 0 0 "$rule" 'Keep the quotes'
 # One line, so a rewrap does not matter.
 flat="$(tr '\n' ' ' <<<"$rule")"
 # shellcheck disable=SC2016 # The backticks are literal guide text.
-check "the rule states when a zero counts" 0 0 "$flat" \
-  'A **0 counts only when** the filter was the quoted form `"*<name>"`, `<name>` is the whole text after the emoji of an option that call returned, and `all` is above zero. Any other 0 is UNKNOWN'
+printf -v count_rule '%s%s' \
+  'A **0 counts only when** the filter was the quoted form `"*<name>"`, `<name>` is ' \
+  'the whole text after the emoji of an option that call returned, and `all` is above zero. Any other 0 is UNKNOWN'
+check "the rule states when a zero counts" 0 0 "$flat" "$count_rule"
 # The query is compared whole: a lost control, a commented line or an added plain filter all differ.
 query="$(awk '/^```bash$/ { inside = 1; next } /^```$/ { inside = 0 } inside { print }' <<<"$rule")"
 # No heredoc inside "$( )": bash 3.2 cannot parse one that holds a quote.

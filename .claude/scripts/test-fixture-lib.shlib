@@ -34,3 +34,30 @@ test_fixture_exit() {
     exit "$status"
   fi
 }
+
+# Record required and forbidden text after a fixture has checked its exit status.
+# Literal matches in Bash cannot hide a failed grep or close a long pipe early.
+check_fixture_output() {
+  local name=$1 output=$2 required=${3:-} forbidden=${4:-}
+  if [[ -n "$required" && "$output" != *"$required"* ]]; then
+    printf 'FAIL %s: output missing %q\n  got: %s\n' "$name" "$required" "$output" >&2
+  elif [[ -n "$forbidden" && "$output" == *"$forbidden"* ]]; then
+    printf 'FAIL %s: output unexpectedly has %q\n  got: %s\n' "$name" "$forbidden" "$output" >&2
+  else
+    printf 'ok   %s\n' "$name"
+    pass=$((pass + 1))
+    return
+  fi
+  fail=$((fail + 1))
+}
+
+# Compare the exit code before checking optional output and a literal needle.
+check_fixture_result() {
+  local name=$1 want=$2 got=$3
+  if [ "$want" != "$got" ]; then
+    printf 'FAIL %s: expected exit %s, got %s\n' "$name" "$want" "$got" >&2
+    fail=$((fail + 1))
+    return
+  fi
+  check_fixture_output "$name" "${4:-}" "${5:-}"
+}
