@@ -790,10 +790,10 @@ expect "a suspended row reads as one entry a day, suspended" 0 "engineer=1/day s
 run cadence
 expect "the real AGENTS.md row is readable" 0 "/day state="
 asserts=$((asserts + 1))
-if grep -qxE 'engineer=([1-9]|[1-3][0-9]|4[0-8])/day state=(scheduled|suspended) improver=(none|([1-9]|[1-3][0-9]|4[0-8])/day(\+[1-6]/week)?)' <<<"$out"; then
+if grep -qxE 'engineer=[1-9][0-9]{0,2}/day state=(scheduled|suspended) improver=(none|[1-9][0-9]{0,2}/day(\+[1-6]/week)?)' <<<"$out"; then
   pass "the real AGENTS.md row reads as a daily engineer pace and an improver pace or none"
 else note_fail "the real AGENTS.md row reads as: $out"; fi
-for n in 2 3 9 10 19 20 24 25 30 39 40 48; do
+for n in 2 3 9 10 19 20 24 25 30 39 40 48 49 99 100 999; do
   cadence_md "$n runs/day" >"$FAKE/AGENTS.md"
   run cadence --agents-md "$FAKE/AGENTS.md"
   expect "a row of $n runs a day is readable" 0 "engineer=$n/day state=scheduled improver=none"
@@ -801,7 +801,7 @@ done
 cadence_md '3 runs/day; suspended' >"$FAKE/AGENTS.md"
 run cadence --agents-md "$FAKE/AGENTS.md"
 expect "a suspended row of several runs a day keeps its pace" 0 "engineer=3/day state=suspended improver=none"
-for bad in '0 runs/day' '1 runs/day' '3 run/day' '49 runs/day' '50 runs/day' '100 runs/day' '03 runs/day' '1.5 runs/day' \
+for bad in '0 runs/day' '1 runs/day' '3 run/day' '1000 runs/day' '03 runs/day' '1.5 runs/day' \
   '-3 runs/day' '25 runs/day + 1 run/week' '1 run/week' '3 runs/day, then none' 'about 3 runs/day' '3 runs/week' '3 runs/day; suspended; suspended' '; suspended' '; suspended3 runs/day' \
   'Every hour at `:10`' '1 run/day; paused' '1 capped run/day; suspended' ''; do
   cadence_md "$bad" >"$FAKE/AGENTS.md"
@@ -813,7 +813,7 @@ cadence_md '1 run/day' '06:00' >"$FAKE/AGENTS.md"
 run cadence --agents-md "$FAKE/AGENTS.md"
 expect "an improver schedule on the kagent row is unreadable" 2 - "missing or unreadable"
 # The improver cell sums the lane's improver schedules across its providers, as runs a day.
-for n in 1 2 4 24 48; do
+for n in 1 2 4 24 48 49 999; do
   if [ "$n" = 1 ]; then cell='1 run/day'; else cell="$n runs/day"; fi
   cadence_md '10 runs/day' "$cell" >"$FAKE/AGENTS.md"
   run cadence --agents-md "$FAKE/AGENTS.md"
@@ -827,10 +827,10 @@ cadence_md '10 runs/day' '`1 run/day + 6 runs/week`' >"$FAKE/AGENTS.md"
 run cadence --agents-md "$FAKE/AGENTS.md"
 expect "an improver cell with several runs a week is readable" 0 "engineer=10/day state=scheduled improver=1/day+6/week"
 # A weekly part alone is unreadable: liveness judges the improver store by a window of days.
-for bad in '0 runs/day' '1 runs/day' '49 runs/day' '2 runs/day; suspended' '00:00, 12:00' \
+for bad in '0 runs/day' '1 runs/day' '1000 runs/day' '2 runs/day; suspended' '00:00, 12:00' \
   '1 run/week' '2 runs/week' '1 run/week + 6 runs/day' '6 runs/day + 0 runs/week' '6 runs/day + 7 runs/week' \
   '6 runs/day + 1 runs/week' '6 runs/day + 2 run/week' '6 runs/day+1 run/week' '6 runs/day + 1 run/week + 1 run/week' \
-  '49 runs/day + 1 run/week' '6 runs/day + 1 run/month' '6 runs/day +  1 run/week'; do
+  '1000 runs/day + 1 run/week' '6 runs/day + 1 run/month' '6 runs/day +  1 run/week'; do
   cadence_md '10 runs/day' "$bad" >"$FAKE/AGENTS.md"
   run cadence --agents-md "$FAKE/AGENTS.md"
   expect "an improver cell of '$bad' is unreadable" 2 - "missing or unreadable"
