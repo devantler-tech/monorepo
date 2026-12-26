@@ -1165,7 +1165,7 @@ jobs:
     if: github.event_name == 'pull_request'
     permissions:
       contents: read
-    uses: devantler-tech/.github/.github/workflows/validate-megalinter.yaml@0534c088eda660fb2efe40e20edae2a5fe5f5d40 # devantler-tech/.github#1404
+    uses: devantler-tech/.github/.github/workflows/validate-megalinter.yaml@2ba0511185299381907475ab926034324e0248ef # v28.1.0
     with:
       flavor: cupcake
       # These still have old findings (#5436). Every other linter must be clean. Remove a

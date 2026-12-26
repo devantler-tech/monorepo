@@ -18,6 +18,7 @@ Populate a submodule with `.claude/scripts/submodule-init.sh <path>` — never a
 
 ## Portfolio map
 
+<<<<<<< HEAD
 | Product | Repo | Path | Instructions |
 | --- | --- | --- | --- |
 | KSail (Go CLI) | `devantler-tech/ksail` | `applications/ksail` | `AGENTS.md` |
@@ -52,6 +53,42 @@ Populate a submodule with `.claude/scripts/submodule-init.sh <path>` — never a
 | Update agent skills | `devantler-tech/update-agent-skills-action` | — | `AGENTS.md` |
 | Guard installed edits | `devantler-tech/guard-installed-skill-edits-action` | — | `AGENTS.md` |
 | 🌊 Project Board | — (not a repo; board) | — | Card below |
+=======
+| Product                | Repo                                                | Path                                                  | Instructions |
+|------------------------|-----------------------------------------------------|-------------------------------------------------------|--------------|
+| KSail (Go CLI)         | `devantler-tech/ksail`                              | `applications/ksail`                                  | `AGENTS.md`  |
+| KHoist (data products) | `devantler-tech/khoist`                             | `applications/khoist`                                 | `AGENTS.md`  |
+| Platform (GitOps)      | `devantler-tech/platform`                           | `infrastructure/platform`                             | `AGENTS.md`  |
+| AWS tenant             | `devantler-tech/aws`                                | `infrastructure/aws`                                  | `AGENTS.md`  |
+| Portfolio aggregator   | `devantler-tech/monorepo`                           | repo root                                             | this file    |
+| Shared CI and defaults | `devantler-tech/.github`                            | `infrastructure/github/devantler-tech/.github-public` | `AGENTS.md`  |
+| Application template   | `devantler-tech/application-template`               | `templates/platform-tenant-template`                  | `AGENTS.md`  |
+| Platform template      | `devantler-tech/platform-template`                  | `templates/platform-template`                         | `AGENTS.md`  |
+| Homebrew tap           | `devantler-tech/homebrew-tap`                       | `libraries/homebrew-tap`                              | `AGENTS.md`  |
+| Agent plugins          | `devantler-tech/agent-plugins`                      | `libraries/agent-plugins`                             | `AGENTS.md`  |
+| UniFi provider         | `devantler-tech/provider-upjet-unifi`               | `libraries/provider-upjet-unifi`                      | `AGENTS.md`  |
+| Umami provider         | `devantler-tech/provider-umami`                     | `libraries/provider-umami`                            | `AGENTS.md`  |
+| Healthchecks provider  | `devantler-tech/provider-healthchecks`              | `libraries/provider-healthchecks`                     | `AGENTS.md`  |
+| Anthropic provider     | `devantler-tech/provider-anthropic`                 | `libraries/provider-anthropic`                        | `AGENTS.md`  |
+| Cloudflare provider    | `devantler-tech/provider-cloudflare`                | `libraries/provider-cloudflare`                       | `AGENTS.md`  |
+| kagent provider        | `devantler-tech/provider-kagent`                    | `libraries/provider-kagent`                           | `AGENTS.md`  |
+| Stalwart provider      | `devantler-tech/provider-stalwart`                  | `libraries/provider-stalwart`                         | `AGENTS.md`  |
+| Kyverno policy library | `devantler-tech/kyverno-policies`                   | `libraries/kyverno-policies`                          | `AGENTS.md`  |
+| World at Ruin (game)   | `devantler-tech/world-at-ruin`                      | `applications/world-at-ruin`                          | `AGENTS.md`  |
+| Wedding app            | `devantler-tech/wedding-app`                        | `applications/wedding-app`                            | `AGENTS.md`  |
+| AS Coaching            | `devantler-tech/ascoachingogvaner`                  | `applications/ascoachingogvaner`                      | `AGENTS.md`  |
+| UniFi network          | `devantler-tech/unifi`                              | `infrastructure/unifi`                                | `AGENTS.md`  |
+| Healthchecks           | `devantler-tech/healthchecks`                       | `infrastructure/healthchecks`                         | `AGENTS.md`  |
+| Anthropic              | `devantler-tech/anthropic`                          | `infrastructure/anthropic`                            | `AGENTS.md`  |
+| FleetDM devices        | `devantler-tech/fleetdm`                            | `infrastructure/fleetdm`                              | `AGENTS.md`  |
+| Cloudflare bootstrap   | `devantler-tech/cloudflare`                         | `infrastructure/cloudflare`                           | `AGENTS.md`  |
+| Bookkeeper             | `devantler-tech/bookkeeper`                         | `applications/bookkeeper`                             | `AGENTS.md`  |
+| devantler.tech site    | `devantler-tech/business-site`                      | `applications/business-site`                          | `AGENTS.md`  |
+| Set up agent skills    | `devantler-tech/setup-agent-skills-action`          | —                                                     | `AGENTS.md`  |
+| Update agent skills    | `devantler-tech/update-agent-skills-action`         | —                                                     | `AGENTS.md`  |
+| Guard installed edits  | `devantler-tech/guard-installed-skill-edits-action` | —                                                     | `AGENTS.md`  |
+| 🌊 Project Board       | — (not a repo; board)                               | —                                                     | Card below   |
+>>>>>>> origin/main
 
 Read these product cards as well.
 
@@ -69,38 +106,39 @@ table: archived repositories are outside every census. Details, including World 
 
 The `needs-stack-mapping` and `allowed-stack-guardrail` skills use this map for conversational
 sessions. Unmatched needs go to the default intake repo.
-KHoist data products take new or existing sources.
+KHoist accepts new or existing sources. Application tenancy is optional.
+KSail creates and runs clusters and workloads.
 
-| Building block               | Good for                                            | Owning repo                            |
-|------------------------------|-----------------------------------------------------|----------------------------------------|
-| devantler.tech website       | Public docs, guides and news on devantler.tech      | `devantler-tech/business-site`         |
-| World at Ruin                | Our game’s world, dungeons, cast, combat and loot   | `devantler-tech/world-at-ruin`         |
-| Wedding app                  | This wedding’s guest pages, RSVPs, plan and photos  | `devantler-tech/wedding-app`           |
-| AS Coaching site             | AS Coaching og Vaner’s pages, prices and booking    | `devantler-tech/ascoachingogvaner`     |
-| App hosting platform         | App hosting, deploys, dashboards, alerts, backups   | `devantler-tech/platform`              |
-| AWS infrastructure           | Our EKS CI and other tenant-managed AWS resources   | `devantler-tech/aws`                   |
-| KSail                        | Creating and running Kubernetes clusters, workloads | `devantler-tech/ksail`                 |
-| KHoist data products         | Create, compose, publish and explore data products  | `devantler-tech/khoist`                |
-| Repo automation              | Repository checks, releases and automatic chores    | `devantler-tech/.github`               |
-| AI assistant skills          | Skills and behaviours in their owning plugins       | `devantler-tech/agent-plugins`         |
-| AI assistant plugin bundles  | Bundles for VS Code, Copilot CLI and Claude Code    | `devantler-tech/agent-plugins`         |
-| Application template         | Go, .NET, SvelteKit or other apps, optional tenancy | `devantler-tech/application-template`  |
-| Platform template            | Starter template for new Platform repositories      | `devantler-tech/platform-template`     |
-| UniFi home network           | This suite’s SSIDs, VLANs, firewall, devices, VPN   | `devantler-tech/unifi`                 |
-| Healthchecks                 | This suite’s dead-man checks and alerts             | `devantler-tech/healthchecks`          |
-| Anthropic                    | This suite’s Anthropic Console objects              | `devantler-tech/anthropic`             |
-| Managed devices (FleetDM)    | Policies, queries, enrolment on our FleetDM devices | `devantler-tech/fleetdm`               |
-| Cloudflare account resources | Our pre-Platform DNS, certificates, backup buckets  | `devantler-tech/cloudflare`            |
-| UniFi provider               | UniFi provider resources, code generation and bugs  | `devantler-tech/provider-upjet-unifi`  |
-| Umami provider               | Umami provider resources, API changes and bugs      | `devantler-tech/provider-umami`        |
-| Healthchecks provider        | Healthchecks provider resources, API changes, bugs  | `devantler-tech/provider-healthchecks` |
-| Anthropic provider           | Anthropic provider API changes and bugs             | `devantler-tech/provider-anthropic`    |
-| Cloudflare provider          | Cloudflare provider resources, API changes and bugs | `devantler-tech/provider-cloudflare`   |
-| kagent provider              | kagent provider resources, API changes and bugs     | `devantler-tech/provider-kagent`       |
-| Stalwart provider            | Stalwart provider resources, API changes and bugs   | `devantler-tech/provider-stalwart`     |
-| Cluster guardrail policies   | Shared admission and mutation on our clusters       | `devantler-tech/kyverno-policies`      |
-| Supplier invoices            | Send this suite’s supplier invoices to Numina       | `devantler-tech/bookkeeper`            |
-| Mac install packages         | macOS Homebrew packages for the suite’s tools       | `devantler-tech/homebrew-tap`          |
+| Building block        | Good for                               | Owning repo                            |
+|-----------------------|----------------------------------------|----------------------------------------|
+| devantler.tech site   | Public docs, guides and news           | `devantler-tech/business-site`         |
+| World at Ruin         | World, dungeons, cast, combat and loot | `devantler-tech/world-at-ruin`         |
+| Wedding app           | Guest pages, RSVPs, plans and photos   | `devantler-tech/wedding-app`           |
+| AS Coaching og Vaner  | Pages, prices and booking              | `devantler-tech/ascoachingogvaner`     |
+| App hosting           | Deploys, dashboards, alerts, backups   | `devantler-tech/platform`              |
+| AWS infrastructure    | EKS CI and tenant AWS resources        | `devantler-tech/aws`                   |
+| KSail                 | Kubernetes clusters and workloads      | `devantler-tech/ksail`                 |
+| KHoist data products  | Create, compose, publish and explore   | `devantler-tech/khoist`                |
+| Repo automation       | Checks, releases and automated chores  | `devantler-tech/.github`               |
+| AI assistant skills   | Skills and behaviour in their plugins  | `devantler-tech/agent-plugins`         |
+| AI plugin bundles     | VS Code, Copilot CLI and Claude Code   | `devantler-tech/agent-plugins`         |
+| Application template  | Go, .NET, SvelteKit and other apps     | `devantler-tech/application-template`  |
+| Platform template     | New Platform repositories              | `devantler-tech/platform-template`     |
+| UniFi home network    | SSIDs, VLANs, firewall, devices, VPN   | `devantler-tech/unifi`                 |
+| Healthchecks          | Dead-man checks and alerts             | `devantler-tech/healthchecks`          |
+| Anthropic             | Anthropic Console objects              | `devantler-tech/anthropic`             |
+| FleetDM devices       | Policies, queries and enrolment        | `devantler-tech/fleetdm`               |
+| Cloudflare bootstrap  | DNS, certificates and backup buckets   | `devantler-tech/cloudflare`            |
+| UniFi provider        | Resources, code generation and bugs    | `devantler-tech/provider-upjet-unifi`  |
+| Umami provider        | Resources, API changes and bugs        | `devantler-tech/provider-umami`        |
+| Healthchecks provider | Resources, API changes and bugs        | `devantler-tech/provider-healthchecks` |
+| Anthropic provider    | Resources, API changes and bugs        | `devantler-tech/provider-anthropic`    |
+| Cloudflare provider   | Resources, API changes and bugs        | `devantler-tech/provider-cloudflare`   |
+| kagent provider       | Resources, API changes and bugs        | `devantler-tech/provider-kagent`       |
+| Stalwart provider     | Resources, API changes and bugs        | `devantler-tech/provider-stalwart`     |
+| Cluster policies      | Shared admission and mutation rules    | `devantler-tech/kyverno-policies`      |
+| Supplier invoices     | Send supplier invoices to Numina       | `devantler-tech/bookkeeper`            |
+| Mac install packages  | Homebrew packages for our tools        | `devantler-tech/homebrew-tap`          |
 
 **Default intake repo:** `devantler-tech/monorepo`
 
