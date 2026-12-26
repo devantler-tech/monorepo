@@ -34,14 +34,18 @@ const (
 )
 
 func main() {
+	os.Exit(guard())
+}
+
+// guard runs the test until it ends, is interrupted or takes too long, and prints the verdict.
+func guard() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	ctx, cancel := context.WithTimeout(ctx, timeLimit)
 	defer cancel()
 	verdict, code := run(ctx, os.Args[1:], budgetMiB, memoryOf, os.Stdout)
 	fmt.Println("small-go-test:", verdict)
-	stop()
-	os.Exit(code)
+	return code
 }
 
 // run tests the module in args[0] with the remaining arguments and returns the verdict and exit code.
@@ -171,7 +175,7 @@ func sizeOf(dir string) int64 {
 
 // remove deletes dir with Go's module cache in it, whose folders are read-only.
 func remove(dir string) error {
-	_ = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, _ error) error {
 		if entry != nil && entry.IsDir() {
 			_ = os.Chmod(path, 0o700)
 		}
