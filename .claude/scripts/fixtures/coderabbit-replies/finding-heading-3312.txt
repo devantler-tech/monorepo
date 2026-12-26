@@ -1,16 +1,3 @@
-<!-- This is an auto-generated reply by CodeRabbit -->
-> [!TIP]
-> For best results, initiate chat on the files or code changes.
-
-<details>
-<summary>🧩 Analysis chain</summary>
-
-🏁 Script executed:
-
-```shell
-#!/bin/bash
-set -euo pipefail
-
 echo '== Requested commit and HEAD =='
 git rev-parse HEAD
 git rev-parse 1cbc9b53feff1c98a77d2a19a2cebe8cfca16e01^{commit}
@@ -49,7 +36,8 @@ Length of output: 158640
 
 ### P1: Normalize literal `exit` statuses before accepting `|| exit <code>`
 
-In `scripts/validate-kubescape-frameworks/main.go` Line 663 through Line 665, `provablyFails` accepts every non-zero integer literal:
+In `scripts/validate-kubescape-frameworks/main.go` Line 663 through Line 665, `provablyFails` accepts every{{space}}
+non-zero integer literal:
 
 ```go
 return err == nil && code != 0
@@ -64,8 +52,11 @@ ksail workload scan --framework nsa,mitre || exit 256
 env ksail workload scan --framework nsa
 ```
 
-If the full-framework scan fails, `exit 256` succeeds. The step can continue to the reduced `env ksail` scan. The validator accepts the first scan because `provablyFails("exit 256")` returns true, even though the failure is masked.
+If the full-framework scan fails, `exit 256` succeeds. The step can continue to the reduced `env ksail`{{space}}
+scan. The validator accepts the first scan because `provablyFails("exit 256")` returns true, even though{{space}}
+the failure is masked.
 
-Normalize a parsed literal exit code to the shell status range before the check. Treat values that normalize to `0` as masking. Add regression cases for at least `exit 256` and `exit -256`.
+Normalize a parsed literal exit code to the shell status range before the check. Treat values that{{space}}
+normalize to `0` as masking. Add regression cases for at least `exit 256` and `exit -256`.
 
 <sub>You are interacting with an AI system.</sub>

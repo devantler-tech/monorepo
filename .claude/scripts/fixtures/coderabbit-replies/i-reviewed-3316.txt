@@ -1,16 +1,3 @@
-<!-- This is an auto-generated reply by CodeRabbit -->
-> [!TIP]
-> For best results, initiate chat on the files or code changes.
-
-<details>
-<summary>🧩 Analysis chain</summary>
-
-🏁 Script executed:
-
-```shell
-#!/bin/bash
-set -euo pipefail
-
 expected_head='ed7bb238485ce8f395a54841d80ec5db70558617'
 base="$(git merge-base HEAD origin/main 2>/dev/null || git merge-base HEAD main)"
 
@@ -67,9 +54,11 @@ Length of output: 151406
 
 I found no actionable issues.
 
-The block-scalar check now rejects both legal indicator orders. It covers `>-2`, `|+2`, and `>2-`. The broad check also avoids another incomplete enumeration of block-scalar header syntax.
+The block-scalar check now rejects both legal indicator orders. It covers `>-2`, `|+2`, and `>2-`. The{{space}}
+broad check also avoids another incomplete enumeration of block-scalar header syntax.
 
-The three new regression cases exercise the affected forms. `git diff --check` and `bash -n` passed. The CI workflow invokes the suite with `bash`.
+The three new regression cases exercise the affected forms. `git diff --check` and `bash -n` passed. The CI{{space}}
+workflow invokes the suite with `bash`.
 
 🐇 ✅
 
@@ -87,10 +76,15 @@ Learnt from: devantler
 URL: https://github.com/devantler-tech/platform/pull/3316
 
 Timestamp: 2026-08-23T07:16:15.742Z
-Learning: In `scripts/guard-shared-publish-workflow-pin.sh`, a YAML block-scalar header can place its chomping indicator (`+` or `-`) and indentation indicator digit in either order, for example `>-2`, `>2-`, `|+2`, and `|2+`. The line-oriented guard must reject block scalars instead of attempting to validate a matcher-looking content line.
+Learning: In `scripts/guard-shared-publish-workflow-pin.sh`, a YAML block-scalar header can place its{{space}}
+chomping indicator (`+` or `-`) and indentation indicator digit in either order, for example `>-2`, `>2-`,{{space}}
+`|+2`, and `|2+`. The line-oriented guard must reject block scalars instead of attempting to validate a{{space}}
+matcher-looking content line.
 ```
 
-> Note: Learnings are effective only in the context of similar code segments. To apply general coding guidelines, please configure [review instructions](https://docs.coderabbit.ai/guides/review-instructions). You can manage existing learnings in the [app](https://app.coderabbit.ai/learnings).
+> Note: Learnings are effective only in the context of similar code segments. To apply general coding{{space}}
+guidelines, please configure [review instructions](https://docs.coderabbit.ai/guides/review-instructions).{{space}}
+You can manage existing learnings in the [app](https://app.coderabbit.ai/learnings).
 
 </details>
 
@@ -98,7 +92,11 @@ Learning: In `scripts/guard-shared-publish-workflow-pin.sh`, a YAML block-scalar
 
 <!-- This is an auto-generated comment: tweet message by coderabbit.ai -->
 
-If you found this review helpful, would you consider giving us a shout-out on [X](https://twitter.com/intent/tweet?related=CodeRabbitAI&text=%40coderabbitai%20caught%20a%20P1%20YAML%20block-scalar%20bypass%3A%20reject%20unsupported%20%60%7C%60%2F%60%3E%60%20suffixes%2C%20including%20reversed%20chomping%2Findent%20indicators.%20Regression%20tests%20now%20harden%20the%20guard.%20%F0%9F%94%92%20Try%20it!&url=https%3A%2F%2Fgithub.com%2Fdevantler-tech%2Fplatform%2Fpull%2F3316)?
+If you found this review helpful, would you consider giving us a shout-out on{{space}}
+[X](https://twitter.com/intent/tweet?related=CodeRabbitAI&text={{join}}
+{{uri:@coderabbitai caught a P1 YAML block-scalar bypass: reject unsupported `|`/`>` suffixes, including{{space}}
+reversed chomping/indent indicators. Regression tests now harden the guard. 🔒 Try it}}!{{join}}
+&url={{uri:https://github.com/devantler-tech/platform/pull/3316}})?
 
 Thank you for using CodeRabbit!
 

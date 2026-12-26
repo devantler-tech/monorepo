@@ -1,0 +1,4 @@
+  scripts/probe-image-signature-enforcement.sh \
+  scripts/tests/test-probe-image-signature-enforcement.sh \
+  .github/workflows/probe-image-signature-enforcement.yaml \
+  .github/workflows/ci.yaml
