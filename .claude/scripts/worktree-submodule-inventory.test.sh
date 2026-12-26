@@ -24,12 +24,9 @@ SUT="$SCRIPT_DIR/worktree-submodule-inventory.sh"
 # shellcheck source-path=SCRIPTDIR source=worktree-inventory-test-lib.shlib
 . "$SCRIPT_DIR/worktree-inventory-test-lib.shlib" || exit 1
 
-TMP=$(mktemp -d)
-TMP=$(cd "$TMP" && pwd -P)
+TMP=$(inventory_fixture_directory) || exit 1
 test_run_completed=0
 trap 'inventory_fixture_cleanup "$?" "$TMP" "$test_run_completed" "${0##*/}"' EXIT
-
-g() { git -c user.email=t@t.t -c user.name=t -c commit.gpgsign=false "$@"; }
 
 # A bare "remote" every submodule clones, holding one commit on main.
 g init -q -b main "$TMP/seed"
@@ -92,7 +89,7 @@ g -C "$s" push -q origin main
 mkdir "$s/build"
 echo out >"$s/build/out.o"
 
-# An ignored directory holding a whole repository two levels down. (m-ignored pushed the ignore rule, so this clone has it.)
+# The clone inherits the ignore rule from m-ignored. Its ignored folder contains a repository two levels down.
 s=$(make_wt n-ignored-repository)
 mkdir -p "$s/build/deep"
 g init -q -b main "$s/build/deep/inner"
@@ -151,13 +148,31 @@ expect_class n-ignored-repository nested
 expect_class o-renamed modified
 expect_class p-spaced-name modified
 expect_class q-gitlink-only modified
-case "$(row m-ignored)" in *$'\tignored=1') ok "ignored content is counted, not reported clean" ;; *) bad "ignored content is counted" "$(row m-ignored)" ;; esac
-case "$(row o-renamed)" in *$'\tmodified=1\t'*) ok "a rename counts once" ;; *) bad "a rename counts once" "$(row o-renamed)" ;; esac
+case "$(row m-ignored)" in
+*$'\tignored=1') ok "ignored content is counted, not reported clean" ;;
+*) bad "ignored content is counted" "$(row m-ignored)" ;;
+esac
+case "$(row o-renamed)" in
+*$'\tmodified=1\t'*) ok "a rename counts once" ;;
+*) bad "a rename counts once" "$(row o-renamed)" ;;
+esac
 
-case "$(row b-unpushed)" in *$'\tunpushed=1\t'*) ok "an unpushed commit is counted" ;; *) bad "an unpushed commit is counted" "$(row b-unpushed)" ;; esac
-case "$(row d-untracked)" in *$'\tuntracked=2\t'*) ok "untracked files are counted" ;; *) bad "untracked files are counted" "$(row d-untracked)" ;; esac
-case "$(row e-nested)" in *$'\tnested=1\tignored=0') ok "a nested repository is counted apart from untracked files" ;; *) bad "a nested repository is counted apart from untracked files" "$(row e-nested)" ;; esac
-case "$(row g-precedence)" in *$'\tunpushed=1\t'*$'\tmodified=1\t'*$'untracked=1\t'*) ok "the lower-precedence counts stay visible" ;; *) bad "the lower-precedence counts stay visible" "$(row g-precedence)" ;; esac
+case "$(row b-unpushed)" in
+*$'\tunpushed=1\t'*) ok "an unpushed commit is counted" ;;
+*) bad "an unpushed commit is counted" "$(row b-unpushed)" ;;
+esac
+case "$(row d-untracked)" in
+*$'\tuntracked=2\t'*) ok "untracked files are counted" ;;
+*) bad "untracked files are counted" "$(row d-untracked)" ;;
+esac
+case "$(row e-nested)" in
+*$'\tnested=1\tignored=0') ok "a nested repository is counted apart from untracked files" ;;
+*) bad "a nested repository is counted apart from untracked files" "$(row e-nested)" ;;
+esac
+case "$(row g-precedence)" in
+*$'\tunpushed=1\t'*$'\tmodified=1\t'*$'untracked=1\t'*) ok "the lower-precedence counts stay visible" ;;
+*) bad "the lower-precedence counts stay visible" "$(row g-precedence)" ;;
+esac
 if [ "$(row h-spaced | awk -F'\t' '{ print $3 }')" = 'sub dir' ]; then
   ok "a submodule path holding a space is kept whole"
 else
@@ -173,7 +188,9 @@ if grep -q $'^SKIP\tj-plain-directory\t' <<<"$out"; then
 else
   bad "a non-worktree directory is reported" "$out"
 fi
-if grep -q $'^CHECKED\tworktrees=14\tentries=13\tmodified=5\tnested=2\tuntracked=2\tunpushed=1\tlocal_only=1\tignored=1\tclean=1\tbelow_min_idle=0\tskipped=1\tunreadable=0$' <<<"$out"; then
+summary=$'^CHECKED\tworktrees=14\tentries=13\tmodified=5\tnested=2\tuntracked=2\tunpushed=1\tlocal_only=1'
+summary+=$'\tignored=1\tclean=1\tbelow_min_idle=0\tskipped=1\tunreadable=0$'
+if grep -q "$summary" <<<"$out"; then
   ok "the closing line totals every class"
 else
   bad "the closing line totals every class" "$(printf '%s\n' "$out" | tail -n 1)"
@@ -233,8 +250,9 @@ rm -rf "$s/.git"
 mkdir "$s/.git"
 out=$(bash "$SUT" "$BROKEN2" 2>&1)
 rc=$?
-if { [ "$rc" -eq 2 ] && grep -q $'^UNREADABLE\tl-parent-answers\tsub\tgit resolves it to another working tree$' <<<"$out" &&
-  [ -z "$(row l-parent-answers)" ]; }; then
+if [ "$rc" -eq 2 ] &&
+  grep -q $'^UNREADABLE\tl-parent-answers\tsub\tgit resolves it to another working tree$' <<<"$out" &&
+  [ -z "$(row l-parent-answers)" ]; then
   ok "a submodule git answers for the parent is UNREADABLE, never clean"
 else
   bad "a submodule git answers for the parent is UNREADABLE" "rc=$rc: $out"
@@ -253,7 +271,8 @@ g init -q -b main "$OUTER"
 mkdir -p "$OUTER/wts/r-outer-answers/.git"
 out=$(bash "$SUT" "$OUTER/wts" 2>&1)
 rc=$?
-if { [ "$rc" -eq 2 ] && grep -q $'^UNREADABLE\tr-outer-answers\t-\tgit resolves it to another working tree$' <<<"$out"; }; then
+if [ "$rc" -eq 2 ] &&
+  grep -q $'^UNREADABLE\tr-outer-answers\t-\tgit resolves it to another working tree$' <<<"$out"; then
   ok "a worktree git answers for an outer repository is UNREADABLE"
 else
   bad "a worktree answered by an outer repository is UNREADABLE" "rc=$rc: $out"
@@ -284,8 +303,10 @@ ROOT="$TMP/escape"
 mkdir -p "$ROOT"
 s=$(make_wt u-escape)
 make_wt v-victim >/dev/null
-printf '[submodule "s"]\n\tpath = ../v-victim/sub\n\turl = https://example.invalid/s.git\n' >"$ROOT/u-escape/.gitmodules"
-unreadable_case u-escape 'the path does not stay inside the worktree' "a submodule path leaving the worktree is UNREADABLE"
+printf '[submodule "s"]\n\tpath = ../v-victim/sub\n\turl = https://example.invalid/s.git\n' \
+  >"$ROOT/u-escape/.gitmodules"
+unreadable_case u-escape 'the path does not stay inside the worktree' \
+  "a submodule path leaving the worktree is UNREADABLE"
 if [ "$(id -u)" -ne 0 ]; then
   ROOT="$TMP/perm"
   mkdir -p "$ROOT"
@@ -295,7 +316,8 @@ if [ "$(id -u)" -ne 0 ]; then
   unreadable_case w-no-permission 'no permission to read the directory' "a submodule that may not be read is UNREADABLE"
   chmod 700 "$s"
   chmod 000 "$ROOT/w-no-permission"
-  unreadable_case w-no-permission 'no permission to read the directory' "a worktree that may not be read is UNREADABLE, not skipped"
+  unreadable_case w-no-permission 'no permission to read the directory' \
+    "a worktree that may not be read is UNREADABLE, not skipped"
   chmod 700 "$ROOT/w-no-permission"
 fi
 ROOT=$ROOT_SAVE
@@ -311,7 +333,8 @@ ROOT="$TMP/dot"
 mkdir -p "$ROOT"
 s=$(make_wt y-dot)
 gm y-dot .
-unreadable_case y-dot 'the path does not stay inside the worktree' "a submodule path naming the worktree itself is UNREADABLE"
+unreadable_case y-dot 'the path does not stay inside the worktree' \
+  "a submodule path naming the worktree itself is UNREADABLE"
 ROOT="$TMP/link"
 mkdir -p "$ROOT"
 s=$(make_wt z-link)
@@ -325,7 +348,8 @@ if [ "$(id -u)" -ne 0 ]; then
   s=$(make_wt aa-parent 'libs/sub')
   echo edit >"$s/f"
   chmod 000 "$ROOT/aa-parent/libs"
-  unreadable_case aa-parent 'no permission to read libs' "a submodule behind a directory that may not be searched is UNREADABLE"
+  unreadable_case aa-parent 'no permission to read libs' \
+    "a submodule behind a directory that may not be searched is UNREADABLE"
   chmod 700 "$ROOT/aa-parent/libs"
   ROOT="$TMP/inner"
   mkdir -p "$ROOT"
@@ -333,7 +357,8 @@ if [ "$(id -u)" -ne 0 ]; then
   mkdir "$s/priv"
   echo secret >"$s/priv/x"
   chmod 000 "$s/priv"
-  unreadable_case ab-inner 'git warned about the read, or a path holds a newline' "a submodule holding a directory git may not open is UNREADABLE, never clean"
+  unreadable_case ab-inner 'git warned about the read, or a path holds a newline' \
+    "a submodule holding a directory git may not open is UNREADABLE, never clean"
   chmod 700 "$s/priv"
   ROOT="$TMP/modules"
   mkdir -p "$ROOT"
@@ -355,18 +380,21 @@ mkdir -p "$ROOT"
 s=$(make_wt ae-assume)
 g -C "$s" update-index --assume-unchanged f
 echo authored >"$s/f"
-unreadable_case ae-assume 'tracked files are hidden from git status' "an edit behind assume-unchanged is UNREADABLE, never clean"
+unreadable_case ae-assume 'tracked files are hidden from git status' \
+  "an edit behind assume-unchanged is UNREADABLE, never clean"
 ROOT="$TMP/skip"
 mkdir -p "$ROOT"
 s=$(make_wt af-skip)
 g -C "$s" update-index --skip-worktree f
 echo authored >"$s/f"
-unreadable_case af-skip 'tracked files are hidden from git status' "an edit behind skip-worktree is UNREADABLE, never clean"
-ROOT="$TMP/nogit"
+unreadable_case af-skip 'tracked files are hidden from git status' \
+  "an edit behind skip-worktree is UNREADABLE, never clean"
+ROOT="$TMP/no-git"
 mkdir -p "$ROOT"
 s=$(make_wt ag-no-git)
 rm -rf "$s/.git"
-unreadable_case ag-no-git 'holds files but no git directory' "a submodule with files but no git directory is UNREADABLE, not unpopulated"
+unreadable_case ag-no-git 'holds files but no git directory' \
+  "a submodule with files but no git directory is UNREADABLE, not unpopulated"
 ROOT="$TMP/tab"
 mkdir -p "$ROOT"
 s=$(make_wt ah-tab "a"$'\t'"b")
@@ -378,7 +406,9 @@ make_wt ai-real >/dev/null
 ln -s ai-real "$ROOT/ai-alias"
 out=$(bash "$SUT" "$ROOT" 2>&1)
 rc=$?
-if { [ "$rc" -eq 0 ] && grep -q $'^SKIP\tai-alias\ta symbolic link$' <<<"$out" && grep -q $'\tworktrees=1\tentries=1\t' <<<"$out"; }; then
+if [ "$rc" -eq 0 ] &&
+  grep -q $'^SKIP\tai-alias\ta symbolic link$' <<<"$out" &&
+  grep -q $'\tworktrees=1\tentries=1\t' <<<"$out"; then
   ok "a link to a worktree is skipped, not listed twice"
 else
   bad "a link to a worktree is skipped" "rc=$rc: $out"
@@ -453,13 +483,17 @@ if [ "$(tip "$lost")" = $'kind=reflog\tref=-\tcommits=1' ]; then
 else
   bad "a reflog tip" "$out"
 fi
-case "$(tip "$stashed")" in $'kind=stash\tref=-\tcommits='[1-9]) ok "a stash is named as a stash" ;; *) bad "a stash tip" "$out" ;; esac
+case "$(tip "$stashed")" in
+$'kind=stash\tref=-\tcommits='[1-9]) ok "a stash is named as a stash" ;;
+*) bad "a stash tip" "$out" ;;
+esac
 if [ "$(grep -c '^TIP' <<<"$out")" -eq 4 ]; then
   ok "only tips are listed: no commit below one, none for a clean entry"
 else
   bad "only tips are listed" "$out"
 fi
-if [ "$(grep -n $'^ENTRY\tt-held\t' <<<"$out" | cut -d: -f1)" -lt "$(grep -n '^TIP' <<<"$out" | head -n 1 | cut -d: -f1)" ]; then
+if [ "$(grep -n $'^ENTRY\tt-held\t' <<<"$out" | cut -d: -f1)" -lt \
+  "$(grep -n '^TIP' <<<"$out" | head -n 1 | cut -d: -f1)" ]; then
   ok "an entry's TIP rows follow its ENTRY row"
 else
   bad "an entry's TIP rows follow its ENTRY row" "$out"
@@ -505,7 +539,7 @@ if [ $? -eq 2 ]; then
 else
   bad "a non-numeric idle floor exits 2"
 fi
-bash "$SUT" "$ROOT" --frobnicate >/dev/null 2>&1
+bash "$SUT" "$ROOT" --unknown-option >/dev/null 2>&1
 if [ $? -eq 2 ]; then
   ok "an unknown option exits 2"
 else
@@ -604,7 +638,9 @@ s="$ROOT/ob-nothing/sub"
 touch -t 202001010000 "$s/.git/HEAD" "$s/.git/index"
 out=$(bash "$SUT" "$ROOT" --min-idle-days 30 2>&1)
 rc=$?
-if { [ "$rc" -eq 0 ] && [ -z "$(row ob-nothing)" ] && grep -q $'^CHECKED\tworktrees=9\tentries=0\t.*\tbelow_min_idle=9\t.*\tunreadable=0$' <<<"$out"; }; then
+if [ "$rc" -eq 0 ] &&
+  [ -z "$(row ob-nothing)" ] &&
+  grep -q $'^CHECKED\tworktrees=9\tentries=0\t.*\tbelow_min_idle=9\t.*\tunreadable=0$' <<<"$out"; then
   ok "a recently written own worktree keeps its entry recent"
 else
   bad "a recently written own worktree keeps its entry recent" "rc=$rc: $out"
@@ -612,7 +648,9 @@ fi
 touch -t 202001010000 "$s/.git/worktrees/w/HEAD" "$s/.git/worktrees/w/index"
 out=$(bash "$SUT" "$ROOT" --min-idle-days 30 2>&1)
 rc=$?
-if { [ "$rc" -eq 0 ] && [ "$(class_of ob-nothing)" = clean ] && grep -q $'^CHECKED\tworktrees=9\tentries=1\t.*\tbelow_min_idle=8\t' <<<"$out"; }; then
+if [ "$rc" -eq 0 ] &&
+  [ "$(class_of ob-nothing)" = clean ] &&
+  grep -q $'^CHECKED\tworktrees=9\tentries=1\t.*\tbelow_min_idle=8\t' <<<"$out"; then
   ok "an entry and its own worktree both idle are listed as idle"
 else
   bad "an entry and its own worktree both idle are listed as idle" "rc=$rc: $out"
@@ -624,7 +662,8 @@ mkdir -p "$ROOT"
 s=$(make_wt oj-unreadable-worktree)
 g -C "$s" worktree add -q --detach "$s/.claude/worktrees/w"
 echo garbage >"$s/.git/worktrees/w/index"
-unreadable_case oj-unreadable-worktree 'cannot read a worktree of its own' "an own worktree whose index cannot be read is UNREADABLE"
+unreadable_case oj-unreadable-worktree 'cannot read a worktree of its own' \
+  "an own worktree whose index cannot be read is UNREADABLE"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 test_run_completed=1

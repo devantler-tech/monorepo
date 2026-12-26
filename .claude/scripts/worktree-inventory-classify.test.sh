@@ -25,8 +25,7 @@ SUT="$SCRIPT_DIR/worktree-inventory-classify.sh"
 # shellcheck source=worktree-inventory-test-lib.shlib
 . "$SCRIPT_DIR/worktree-inventory-test-lib.shlib" || exit 1
 
-TMP=$(mktemp -d)
-TMP=$(cd "$TMP" && pwd -P)
+TMP=$(inventory_fixture_directory) || exit 1
 test_run_completed=0
 trap 'inventory_fixture_cleanup "$?" "$TMP" "$test_run_completed" "${0##*/}"' EXIT
 
@@ -36,9 +35,34 @@ T1=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 T2=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 T3=cccccccccccccccccccccccccccccccccccccccc
 
+# An empty result must never arm a cleanup trap in the calling directory.
+# A failed command can also print a path before it reports its failure.
+check_directory_failure() {
+  local scenario=$1 result rc=0
+  result=$(
+    mktemp() {
+      if [[ $scenario == partial ]]; then
+        command mktemp "$@" || exit 2
+        printf '%s\n' "$scenario" >"$TMP/attempt"
+        return 1
+      fi
+      printf '%s\n' "$scenario" >"$TMP/attempt"
+    }
+    TMPDIR="$TMP" inventory_fixture_directory
+  ) || rc=$?
+  if [[ $rc == 1 && -z $result && $(cat "$TMP/attempt") == "$scenario" ]]; then
+    ok "reject $scenario output from temporary directory creation"
+  else
+    bad "reject $scenario output from temporary directory creation" "rc=$rc result=$result"
+  fi
+}
+check_directory_failure empty
+check_directory_failure partial
+
 # Row builders. Every row is tab-separated, exactly as the two scripts print it.
-entry() { # <worktree> <submodule> <class> <head> <unpushed> <local_only>
-  printf 'ENTRY\t%s\t%s\t%s\tidle_days=3\thead=%s\tunpushed=%s\tlocal_only=%s\tmodified=0\tuntracked=0\tnested=0\tignored=0\n' "$@"
+entry() { # worktree submodule class head unpushed local_only [untracked] [ignored]
+  printf 'ENTRY\t%s\t%s\t%s\tidle_days=3\thead=%s\tunpushed=%s\tlocal_only=%s' "$1" "$2" "$3" "$4" "$5" "$6"
+  printf '\tmodified=0\tuntracked=%s\tnested=0\tignored=%s\n' "${7-0}" "${8-0}"
 }
 tip() { # <worktree> <submodule> <sha> <kind>
   printf 'TIP\t%s\t%s\ttip=%s\tkind=%s\tref=-\tcommits=1\n' "$@"
@@ -181,7 +205,7 @@ expect_class "a commit a bot made on GitHub is its own class, never merged in co
 if grep -q "$(printf 'settled=1\tunsettled=0\tin_flight=0\tgithub_bot=1\tread=0$')" "$OUT"; then
   ok "the counts keep the bot commit apart from the settled one"
 else bad "the counts keep the bot commit apart from the settled one" "$(cat "$OUT")"; fi
-if grep -q "$(printf '\tmerged_in_content=0\tmade_on_github=1\t.*\twt_merged_in_content=0\twt_made_on_github=1\t')" "$OUT"; then
+if grep -q $'\tmerged_in_content=0\tmade_on_github=1\t.*\twt_merged_in_content=0\twt_made_on_github=1\t' "$OUT"; then
   ok "the closing line counts the class apart"
 else bad "the closing line counts the class apart" "$(tail -n 1 "$OUT")"; fi
 {
@@ -233,16 +257,13 @@ EOF
 expect_class "a merged HEAD does not cover an unsettled tip" w s needs-a-person
 
 echo "untracked files and ignored files"
-# entry_f <worktree> <submodule> <class> <head> <unpushed> <local_only> <untracked> <ignored>
-entry_f() {
-  printf 'ENTRY\t%s\t%s\t%s\tidle_days=3\thead=%s\tunpushed=%s\tlocal_only=%s\tmodified=0\tuntracked=%s\tnested=0\tignored=%s\n' "$@"
-}
 fcr() { # <worktree> <submodule> <verdict> <files> <same> [<default_ignores>]
-  printf 'FILE-CHECK\t%s\t%s\t%s\tfiles=%s\tsame=%s\tdefault_ignores=%s\tbase=%s\n' "$1" "$2" "$3" "$4" "$5" "${6:-0}" "$H2"
+  printf 'FILE-CHECK\t%s\t%s\t%s\tfiles=%s\tsame=%s\tdefault_ignores=%s\tbase=%s\n' \
+    "$1" "$2" "$3" "$4" "$5" "${6:-0}" "$H2"
 }
 # one_f <unpushed> <local_only> <untracked> <ignored> — one `untracked` entry `w s`.
 one_f() { {
-  entry_f w s untracked "$H1" "$@"
+  entry w s untracked "$H1" "$@"
   cat
   inv_end 1
 } >"$INV"; }
@@ -470,7 +491,7 @@ one unpushed 1 1 </dev/null
 expect_refused "a FILE-CHECK row for an entry that is not untracked" "which the inventory reads as unpushed"
 
 {
-  entry_f w s unpushed "$H1" 1 1 0 4
+  entry w s unpushed "$H1" 1 1 0 4
   inv_end 1
 } >"$INV"
 {
@@ -513,13 +534,16 @@ run || rc=$?
 if [ "$rc" = 2 ] && grep -q "$(printf '^CLASS\tb\ts2\tunknown\t')" "$OUT"; then
   ok "an UNKNOWN row gives the class unknown and exit 2"
 else bad "an UNKNOWN row gives the class unknown and exit 2" "rc=$rc"; fi
-want=$(printf 'WORKTREE\ta\tneeds-a-person\tentries=2\nWORKTREE\tb\tunknown\tentries=2\nWORKTREE\tc\tnothing-held\tentries=1')
+want=$(printf 'WORKTREE\t%s\t%s\tentries=%s\n' a needs-a-person 2 b unknown 2 c nothing-held 1)
 if [ "$(grep '^WORKTREE' "$OUT")" = "$want" ]; then
   ok "a worktree takes its most demanding entry's class"
 else bad "a worktree takes its most demanding entry's class" "$(grep '^WORKTREE' "$OUT")"; fi
 last=$(tail -n 1 "$OUT")
 case "$last" in
-"$(printf 'CLASSIFIED\tentries=5\tnothing_held=2\tmerged_in_content=0\tmade_on_github=0\ttool_output=1\twork_in_flight=0\tneeds_a_person=1\tunknown=1\tworktrees=3\twt_nothing_held=1\twt_merged_in_content=0\twt_made_on_github=0\twt_tool_output=0\twt_work_in_flight=0\twt_needs_a_person=1\twt_unknown=1\tbelow_min_idle=0\tsettled_by_reading=0\twt_settled_by_reading=0')")
+"CLASSIFIED$(printf '\t%s' entries=5 nothing_held=2 merged_in_content=0 made_on_github=0 \
+  tool_output=1 work_in_flight=0 needs_a_person=1 unknown=1 worktrees=3 wt_nothing_held=1 \
+  wt_merged_in_content=0 wt_made_on_github=0 wt_tool_output=0 wt_work_in_flight=0 wt_needs_a_person=1 \
+  wt_unknown=1 below_min_idle=0 settled_by_reading=0 wt_settled_by_reading=0)")
   ok "the closing line carries the totals"
   ;;
 *) bad "the closing line carries the totals" "$last" ;;
@@ -551,7 +575,8 @@ else bad "tool output outranks merged in content" "$(grep '^WORKTREE' "$OUT")"; 
   chk_end
 } >"$CHK"
 run
-if grep -q "$(printf '^WORKTREE\ta\tmade-on-github\t')" "$OUT" && grep -q "$(printf '^WORKTREE\tb\ttool-output\t')" "$OUT"; then
+if grep -q "$(printf '^WORKTREE\ta\tmade-on-github\t')" "$OUT" &&
+  grep -q "$(printf '^WORKTREE\tb\ttool-output\t')" "$OUT"; then
   ok "made on GitHub outranks merged in content, and tool output outranks it"
 else bad "made on GitHub outranks merged in content, and tool output outranks it" "$(grep '^WORKTREE' "$OUT")"; fi
 
@@ -733,7 +758,8 @@ expect_class_rv "a recorded reading settles a HEAD every check left open" settle
 if grep -q "$(printf 'settled=0\tunsettled=0\tin_flight=0\tgithub_bot=0\tread=1$')" "$OUT"; then
   ok "the counts name the read commit apart"
 else bad "the counts name the read commit apart" "$(cat "$OUT")"; fi
-if grep -q "$(printf '\tsettled_by_reading=1\twt_settled_by_reading=1$')" "$OUT" && grep -q "$(printf '\tmerged_in_content=0\t.*\tneeds_a_person=0\t')" "$OUT"; then
+if grep -q "$(printf '\tsettled_by_reading=1\twt_settled_by_reading=1$')" "$OUT" &&
+  grep -q "$(printf '\tmerged_in_content=0\t.*\tneeds_a_person=0\t')" "$OUT"; then
   ok "the closing line counts the class apart from merged in content"
 else bad "the closing line counts the class apart from merged in content" "$(tail -n 1 "$OUT")"; fi
 if grep -q "$(printf '^WORKTREE\tw\tsettled-by-reading\t')" "$OUT"; then
@@ -811,7 +837,7 @@ expect_class_rv "a read tip beside a bot's commit is settled by reading, the mor
 expect_class_rv "a read tip beside a merged one is settled by reading, never merged in content" settled-by-reading
 
 {
-  printf 'ENTRY\tw\ts\tunpushed\tidle_days=3\thead=%s\tunpushed=1\tlocal_only=1\tmodified=0\tuntracked=0\tnested=0\tignored=2\n' "$H1"
+  entry w s unpushed "$H1" 1 1 0 2
   inv_end 1
 } >"$INV"
 {
@@ -836,7 +862,8 @@ expect_class_rv "ignored files beside a read commit are tool output" tool-output
 } >"$CHK"
 rv s1 "$H1" 'merged as o/r#1' >"$RV"
 run_rv
-if grep -q "$(printf '^WORKTREE\ta\tsettled-by-reading\t')" "$OUT" && grep -q "$(printf '^WORKTREE\tb\ttool-output\t')" "$OUT"; then
+if grep -q "$(printf '^WORKTREE\ta\tsettled-by-reading\t')" "$OUT" &&
+  grep -q "$(printf '^WORKTREE\tb\ttool-output\t')" "$OUT"; then
   ok "settled by reading outranks made on GitHub, and tool output outranks it"
 else bad "settled by reading outranks made on GitHub, and tool output outranks it" "$(grep '^WORKTREE' "$OUT")"; fi
 
@@ -863,10 +890,18 @@ expect_refused_rv "a commit listed twice" "list $H1 twice for s"
 rv s "$H1" 'merged as o/r#1' >"$RV"
 rc=0
 "$SUT" --inventory "$INV" --read-verdicts "$TMP/absent" <"$CHK" >"$OUT" 2>"$ERR" || rc=$?
-if [ "$rc" = 2 ] && grep -q 'not a readable file' "$ERR"; then ok "a missing read-verdicts file is refused"; else bad "a missing read-verdicts file is refused" "rc=$rc"; fi
+if [ "$rc" = 2 ] && grep -q 'not a readable file' "$ERR"; then
+  ok "a missing read-verdicts file is refused"
+else
+  bad "a missing read-verdicts file is refused" "rc=$rc"
+fi
 rc=0
 "$SUT" --inventory "$INV" --readings "$RV" <"$CHK" >"$OUT" 2>"$ERR" || rc=$?
-if [ "$rc" = 2 ] && grep -q '^worktree-inventory-classify: usage' "$ERR"; then ok "an unknown option is a usage error"; else bad "an unknown option is a usage error" "rc=$rc"; fi
+if [ "$rc" = 2 ] && grep -q '^worktree-inventory-classify: usage' "$ERR"; then
+  ok "an unknown option is a usage error"
+else
+  bad "an unknown option is a usage error" "rc=$rc"
+fi
 # A reading must not reach the entry through a forged inventory row inside the list.
 {
   rv s "$H1" 'merged as o/r#1'
@@ -881,9 +916,17 @@ if [ -r "$LIST" ]; then
   chk_end >"$CHK"
   rc=0
   "$SUT" --inventory "$INV" --read-verdicts "$LIST" <"$CHK" >"$OUT" 2>"$ERR" || rc=$?
-  if [ "$rc" = 0 ]; then ok "the committed list is well formed"; else bad "the committed list is well formed" "rc=$rc $(head -n 1 "$ERR")"; fi
+  if [ "$rc" = 0 ]; then
+    ok "the committed list is well formed"
+  else
+    bad "the committed list is well formed" "rc=$rc $(head -n 1 "$ERR")"
+  fi
   rows=$(grep -c '^READ' "$LIST")
-  if [ "$rows" -gt 0 ]; then ok "the committed list holds rows ($rows)"; else bad "the committed list holds rows" "rows=$rows"; fi
+  if [ "$rows" -gt 0 ]; then
+    ok "the committed list holds rows ($rows)"
+  else
+    bad "the committed list holds rows" "rows=$rows"
+  fi
 else
   bad "the committed list is readable" "$LIST"
 fi
@@ -891,13 +934,25 @@ fi
 echo "usage"
 rc=0
 "$SUT" >"$OUT" 2>"$ERR" </dev/null || rc=$?
-if [ "$rc" = 2 ] && grep -q '^worktree-inventory-classify: usage' "$ERR"; then ok "no arguments is a usage error"; else bad "no arguments is a usage error" "rc=$rc"; fi
+if [ "$rc" = 2 ] && grep -q '^worktree-inventory-classify: usage' "$ERR"; then
+  ok "no arguments is a usage error"
+else
+  bad "no arguments is a usage error" "rc=$rc"
+fi
 rc=0
 "$SUT" --inventory "$TMP/absent" >"$OUT" 2>"$ERR" </dev/null || rc=$?
-if [ "$rc" = 2 ] && grep -q 'not a readable file' "$ERR"; then ok "a missing inventory file is refused"; else bad "a missing inventory file is refused" "rc=$rc"; fi
+if [ "$rc" = 2 ] && grep -q 'not a readable file' "$ERR"; then
+  ok "a missing inventory file is refused"
+else
+  bad "a missing inventory file is refused" "rc=$rc"
+fi
 "$SUT" --help >"$OUT" 2>"$ERR"
 rc=$?
-if [ "$rc" = 0 ] && grep -q '^Usage:' "$OUT"; then ok "--help prints the header"; else bad "--help prints the header" "rc=$rc"; fi
+if [ "$rc" = 0 ] && grep -q '^Usage:' "$OUT"; then
+  ok "--help prints the header"
+else
+  bad "--help prints the header" "rc=$rc"
+fi
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 test_run_completed=1
