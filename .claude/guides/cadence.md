@@ -131,12 +131,12 @@ Agent. A Job in the platform repository keeps the schedules equal to their manif
 the kagent UI. Its row in the AGENTS.md cadence table sums, for each role, the schedules that are not paused,
 as runs a day, then ` + ` and the runs a week of the schedules that run on one weekday:
 
-| Provider              | Agentic Engineer                                                               | Agent Improver                                              | What stops it                                                                                |
-|-----------------------|--------------------------------------------------------------------------------|-------------------------------------------------------------|----------------------------------------------------------------------------------------------|
-| `claude-api`          | once a day at 00:05 (`agentic-engineer-claude-api`)                            | Mondays at 12:00 (`agent-improver-claude-api`)              | the workspace's credit; while it is used up, each run is refused and ends at once            |
-| `claude-subscription` | every two hours at `:50` (`agentic-engineer-claude-subscription`)              | 06:00 and 18:00 (`agent-improver-claude-subscription`)      | the plan's limits                                                                            |
-| `openai-api`          | every hour at `:20` (`agentic-engineer-openai-api`)                            | 01:00, 07:00, 13:00 and 19:00 (`agent-improver-openai-api`) | the API grant or enforced spend limit, whichever stops requests first                        |
-| `openai-subscription` | every two hours at `:05` (`agentic-engineer-openai-subscription`)              | 03:05 and 15:05 (`agent-improver-openai-subscription`)      | the plan's limits; while they are spent, each run is refused and ends at once                |
+| Provider              | Agentic Engineer                                                  | Agent Improver                                              | What stops it                                                                     |
+|-----------------------|-------------------------------------------------------------------|-------------------------------------------------------------|-----------------------------------------------------------------------------------|
+| `claude-api`          | once a day at 00:05 (`agentic-engineer-claude-api`)               | Mondays at 12:00 (`agent-improver-claude-api`)              | the workspace's credit; while it is used up, each run is refused and ends at once |
+| `claude-subscription` | every two hours at `:50` (`agentic-engineer-claude-subscription`) | 06:00 and 18:00 (`agent-improver-claude-subscription`)      | the plan's limits                                                                 |
+| `openai-api`          | every hour at `:20` (`agentic-engineer-openai-api`)               | 01:00, 07:00, 13:00 and 19:00 (`agent-improver-openai-api`) | the API grant or enforced spend limit, whichever stops requests first             |
+| `openai-subscription` | every two hours at `:05` (`agentic-engineer-openai-subscription`) | 03:05 and 15:05 (`agent-improver-openai-subscription`)      | the plan's limits; while they are spent, each run is refused and ends at once     |
 
 Times are Europe/Copenhagen. A run has no time limit and goes until the agent ends it. No kagent run reads
 `get_usage`, so *Weekly pacing* does not apply, and neither do the two-entry rules below. A paused
