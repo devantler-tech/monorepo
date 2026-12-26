@@ -1279,9 +1279,9 @@ classes_match() {
 }
 check 'the classification joins the two texts' \
   classes_match "$TMP/files.all" \
-    f-copy=merged-in-content f-filter=merged-in-content f-head=merged-in-content \
-    f-link=needs-a-person f-many=needs-a-person f-open=work-in-flight \
-    f-other=needs-a-person f-part=needs-a-person f-tip=merged-in-content
+  f-copy=merged-in-content f-filter=merged-in-content f-head=merged-in-content \
+  f-link=needs-a-person f-many=needs-a-person f-open=work-in-flight \
+  f-other=needs-a-person f-part=needs-a-person f-tip=merged-in-content
 
 f_run "$TMP/files.all"
 no_file_check() { rc_is 0 && no_calls && out_lacks 'FILE-CHECK|files_|^MERGE-CHECK'; }
@@ -1413,10 +1413,10 @@ check 'the closing line counts the ignored entries' \
 check 'reading the rules writes to neither repository' [ "$before" = "$after" ]
 check 'the classification never puts ignored files below tool output' \
   classes_match "$TMP/ignores.all" \
-    i-all=tool-output i-case=needs-a-person i-deep=tool-output \
-    i-dir=needs-a-person i-head=tool-output i-held=needs-a-person \
-    i-mix=tool-output i-neg=needs-a-person i-open=work-in-flight \
-    i-own=needs-a-person i-part=needs-a-person i-top=needs-a-person
+  i-all=tool-output i-case=needs-a-person i-deep=tool-output \
+  i-dir=needs-a-person i-head=tool-output i-held=needs-a-person \
+  i-mix=tool-output i-neg=needs-a-person i-open=work-in-flight \
+  i-own=needs-a-person i-part=needs-a-person i-top=needs-a-person
 i_one() { # worktree -> an inventory holding that entry alone
   grep "^[A-Z]*	$1	" "$TMP/ignores.all" >"$TMP/ignores.one"
   printf 'CHECKED\tworktrees=1\tentries=1\tunpushed=0\tlocal_only=0\tbelow_min_idle=0\tunreadable=0\ttips=0\n' \
