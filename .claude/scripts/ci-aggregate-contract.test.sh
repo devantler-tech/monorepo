@@ -93,7 +93,8 @@ yq -o=json '.' "$workflow" | jq -e '
 yq -o=json '.' "$action" | jq -e '
   .runs.using == "composite" and
   (.runs.steps | length) == 2 and
-  all(.runs.steps[]; .uses == null and .shell == "bash" and .if == null and (.["continue-on-error"] // false) == false) and
+  all(.runs.steps[];
+    .uses == null and .shell == "bash" and .if == null and (.["continue-on-error"] // false) == false) and
   .runs.steps[0].env == {
     "GH_TOKEN":"${{ github.token }}",
     "CANDIDATE_REPOSITORY":"${{ github.repository }}",
@@ -104,7 +105,8 @@ yq -o=json '.' "$action" | jq -e '
 ' >/dev/null || fail "candidate collection must remain an API-only data read before the actual checker"
 jq -e '. == {version:1,"timeout-minutes":10}' "$root/.github/pr-admission.json" >/dev/null ||
   fail "shared admission must retain a bounded product-owned execution budget"
-[[ "$(yq -r '.jobs.validate."timeout-minutes"' "$workflow")" == "$(jq -r '."timeout-minutes"' "$root/.github/pr-admission.json")" ]] ||
+budget=$(jq -er '."timeout-minutes"' "$root/.github/pr-admission.json")
+[[ "$(yq -r '.jobs.validate."timeout-minutes"' "$workflow")" == "$budget" ]] ||
   fail "the workflow timeout must match the shared admission budget"
 # #4788/#4789: inspect startup metadata after admission without giving the final
 # aggregate a token. The separate reader executes only the pinned maintained action.
@@ -113,6 +115,8 @@ cat >"$tmp/startup.jq" <<'JQ'
 $jobs["workflow-startup"] as $reader |
 $jobs["affected-tests"] as $tests |
 $jobs["affected-plan"] as $plan |
+$jobs["lint-repository"] as $lint |
+($lint.with["linters-with-open-findings"] // "" | [splits("\\s+") | select(length > 0)]) as $open |
 $jobs.status as $status |
 ($status.steps[0].uses) as $aggregate |
 ($status.steps[0].with["job-results"]) as $results |
@@ -140,6 +144,14 @@ $status.if == "always()" and
 ($status.needs | map(select(. == "workflow-startup")) | length) == 1 and
 ($status.needs | map(select(. == "affected-plan")) | length) == 1 and
 ($status.needs | map(select(. == "affected-tests")) | length) == 1 and
+# #5396: exceptions may shrink as findings are cleared. A skipped PR scan must fail.
+($status.needs | index("lint-repository") != null) and
+($lint.uses | test("^devantler-tech/[.]github/[.]github/workflows/validate-megalinter[.]yaml@[0-9a-f]{40}$")) and
+$lint.if == "github.event_name == 'pull_request'" and
+($open - ["COPYPASTE_JSCPD", "EDITORCONFIG_EDITORCONFIG_CHECKER", "SPELL_CSPELL"] == []) and
+($results | contains("${{ needs.lint-repository.result }}")) and
+($results | contains("${{ (github.event_name == 'merge_group' || needs.lint-repository.result == 'success') " +
+                      "&& 'success' || 'failure' }}")) and
 $plan.permissions == {contents:"read"} and
 $plan.outputs.matrix == "${{ steps.affected.outputs.matrix }}" and
 ($plan | has("if") or has("continue-on-error") | not) and
@@ -161,8 +173,12 @@ $tests.strategy.matrix == {include:"${{ fromJSON(needs.affected-plan.outputs.mat
 JQ
 yq -o=json '.' "$root/.github/workflows/ci.yaml" >"$tmp/startup.json"
 jq -e -f "$tmp/startup.jq" "$tmp/startup.json" >/dev/null ||
-  fail "read-only startup inspection and affected tests must gate the credential-free aggregate"
+  fail "startup inspection, affected tests and full PR lint must gate the credential-free aggregate"
 for mutation in \
+  '.jobs["lint-repository"].with["linters-with-open-findings"] += " BASH_SHELLCHECK"' \
+  '.jobs["lint-repository"].if = "false"' \
+  '.jobs.status.needs |= map(select(. != "lint-repository"))' \
+  '.jobs.status.steps[0].with["job-results"] |= sub("github.event_name"; "github.ref")' \
   'del(.jobs["workflow-startup"])' \
   '.jobs["workflow-startup"]["runs-on"] = "ubuntu-latest"' \
   '.jobs["workflow-startup"].needs = ["changes"]' \
