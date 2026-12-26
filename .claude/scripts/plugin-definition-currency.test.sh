@@ -2,6 +2,7 @@
 # test-inputs: .claude/guides/** .claude/loaders/portable-agentic-engineer.md
 # test-inputs: .claude/scripts/contract-text.sh .claude/scripts/go-helper-build.sh
 # test-inputs: .claude/scripts/worktree-claim.sh .github/workflows/ci.yaml AGENTS.md
+# test-inputs: .claude/scripts/test-fixture-lib.shlib
 #
 # Guards `plugin-definition-currency.sh` and the contract rule it enforces.
 #
@@ -22,7 +23,10 @@
 
 set -euo pipefail
 
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="$(cd "$script_dir/../.." && pwd)"
+# shellcheck source=.claude/scripts/test-fixture-lib.shlib
+source "$script_dir/test-fixture-lib.shlib" || exit 2
 script="${repo_root}/.claude/scripts/plugin-definition-currency.sh"
 constitution="${repo_root}/.claude/guides/definition-and-plugin.md"
 portable_loader="${repo_root}/.claude/loaders/portable-agentic-engineer.md"
@@ -37,19 +41,9 @@ ok() {
   echo "  ok — $*"
 }
 
-tmp="$(mktemp -d)"
+tmp="$(test_fixture_directory)" || exit 1
 test_run_finished=0
-# bash 3.2 can report a set -e abort inside an EXIT trap as exit 0, so require completion.
-on_test_exit() {
-  local status=$?
-  rm -rf "${tmp}"
-  if [ "${test_run_finished}" != 1 ]; then
-    echo "plugin-definition-currency.test.sh: aborted before finishing; reporting failure rather than a clean pass" >&2
-    [ "${status}" != 0 ] || status=1
-    exit "${status}"
-  fi
-}
-trap on_test_exit EXIT
+trap 'test_fixture_exit "$?" "$tmp" "$test_run_finished" plugin-definition-currency.test.sh' EXIT
 
 [ -x "${script}" ] || fail "${script} is missing or not executable"
 [ -r "${constitution}" ] || fail "cannot read ${constitution}"
@@ -368,9 +362,11 @@ set -e
 expect_inline closed "an UNKNOWN currency result" "${rc}" "${out}"
 # The fixture pin declares one runtime asset, so the "every other scripts/ line" conjunct is run
 # over the report's own line format: the classifier matches while the library it sources does not.
-sibling_report="$(printf 'match    %s\nDRIFT    scripts/json-stream.lib.sh  installed=aaaaaaaaaaaa reviewed=bbbbbbbbbbbb\n' "${runtime_rel}")"
+sibling_report="match    ${runtime_rel}"$'\n'
+sibling_report+="DRIFT    scripts/json-stream.lib.sh  installed=aaaaaaaaaaaa reviewed=bbbbbbbbbbbb"
 expect_inline closed "a matching classifier beside a drifted sibling script" 1 "${sibling_report}"
-sibling_report="$(printf 'match    %s\nmatch    scripts/json-stream.lib.sh\nDRIFT    agents/agent-improver.agent.md  installed=aaaaaaaaaaaa reviewed=bbbbbbbbbbbb\n' "${runtime_rel}")"
+sibling_report="match    ${runtime_rel}"$'\nmatch    scripts/json-stream.lib.sh\n'
+sibling_report+="DRIFT    agents/agent-improver.agent.md  installed=aaaaaaaaaaaa reviewed=bbbbbbbbbbbb"
 expect_inline eligible "matching classifier and sibling beside a drifted definition" 1 "${sibling_report}"
 
 # ── 4. An EXTRA definition fires ──────────────────────────────────────────────
@@ -451,7 +447,9 @@ case "${out}" in
 *"yielded no tree entries"*)
   fail "an empty submodule directory was read through the consumer repository: ${out}"
   ;;
-*"no .gitmodules url"*) ok "an empty submodule directory takes the forge route, not the consumer repository's objects" ;;
+*"no .gitmodules url"*)
+  ok "an empty submodule directory takes the forge route, not the consumer repository's objects"
+  ;;
 *) fail "an empty submodule directory exited 2 for an unrelated reason: ${out}" ;;
 esac
 
@@ -545,7 +543,8 @@ esac
 # `shift 2` on a lone trailing flag returns 1, and under `set -e` that exited the script with 1 — the
 # code that tells a caller the definition is stale. A typo would have produced a silent, output-free
 # drift verdict, which is the most misleading failure this script can have.
-for flag in --runtime --repo-root --gitlink --adopted-ref --remote --installed --plugins-root --codex-home --loaded-ref; do
+for flag in --runtime --repo-root --gitlink --adopted-ref --remote \
+  --installed --plugins-root --codex-home --loaded-ref; do
   set +e
   out="$("${script}" "${flag}" 2>&1)"
   rc=$?
@@ -571,7 +570,8 @@ reg_root="${tmp}/plugins-root"
 mkdir -p "${reg_root}"
 printf '{"version":2,"plugins":{"agentic-engineering@devantler-plugins":[{"installPath":"%s"}]}}\n' \
   "${cur}" >"${reg_root}/installed_plugins.json"
-if out="$("${script}" --runtime claude --repo-root "${tmp}/consumer" --gitlink "${gitlink}" --plugins-root "${reg_root}")"; then
+if out="$("${script}" --runtime claude --repo-root "${tmp}/consumer" \
+  --gitlink "${gitlink}" --plugins-root "${reg_root}")"; then
   case "${out}" in
   *"${cur}"*) ok "a single registry entry resolves to its installPath" ;;
   *) fail "resolved from the registry but did not use its installPath: ${out}" ;;
@@ -580,23 +580,29 @@ else
   fail "a well-formed registry with a matching install must exit 0, got $?: ${out}"
 fi
 
+write_install_pair() {
+  local key=agentic-engineering@devantler-plugins
+  printf '{"version":2,"plugins":{"%s":[{"installPath":"%s"},{"installPath":"%s"}]}}\n' \
+    "$key" "$1" "$2" >"${reg_root}/installed_plugins.json"
+}
+
+expect_registry_unknown() {
+  local rc=0
+  out="$("${script}" --repo-root "${tmp}/consumer" --gitlink "${gitlink}" --plugins-root "${reg_root}" 2>&1)" || rc=$?
+  [ "$rc" -eq 2 ] || fail "$1 must exit 2, got ${rc}: ${out}"
+}
+
 other_install="${tmp}/other-install"
 mkdir -p "${other_install}"
-printf '{"version":2,"plugins":{"agentic-engineering@devantler-plugins":[{"installPath":"%s"},{"installPath":"%s"}]}}\n' \
-  "${cur}" "${other_install}" >"${reg_root}/installed_plugins.json"
-set +e
-out="$("${script}" --repo-root "${tmp}/consumer" --gitlink "${gitlink}" --plugins-root "${reg_root}" 2>&1)"
-rc=$?
-set -e
-[ "${rc}" -eq 2 ] || fail "an ambiguous registry (2 distinct install paths) must exit 2, got ${rc}: ${out}"
+write_install_pair "${cur}" "${other_install}"
+expect_registry_unknown "an ambiguous registry (2 distinct install paths)"
 case "${out}" in
 *"2 distinct install paths"*) ok "an ambiguous registry exits 2 rather than picking one" ;;
 *) fail "an ambiguous registry exited 2 for the wrong reason: ${out}" ;;
 esac
 
 # Records that name the SAME path are one install, not an ambiguity (monorepo#4835).
-printf '{"version":2,"plugins":{"agentic-engineering@devantler-plugins":[{"installPath":"%s"},{"installPath":"%s"}]}}\n' \
-  "${cur}" "${cur}" >"${reg_root}/installed_plugins.json"
+write_install_pair "${cur}" "${cur}"
 if out="$("${script}" --repo-root "${tmp}/consumer" --gitlink "${gitlink}" --plugins-root "${reg_root}")"; then
   ok "duplicate records for one install path resolve to it"
 else
@@ -645,11 +651,7 @@ jq -n --arg cur "${cur}" '{version: 2,
   plugins: {"agentic-engineering@devantler-plugins": [
     {scope: "project", projectPath: "/elsewhere/wt-a", installPath: $cur}]}}' \
   >"${reg_root}/installed_plugins.json"
-set +e
-out="$("${script}" --repo-root "${tmp}/consumer" --gitlink "${gitlink}" --plugins-root "${reg_root}" 2>&1)"
-rc=$?
-set -e
-[ "${rc}" -eq 2 ] || fail "a registry with only other checkouts' records must exit 2, got ${rc}: ${out}"
+expect_registry_unknown "a registry with only other checkouts' records"
 case "${out}" in
 *"no user-scope or project-scope record"*) ok "only other checkouts' records exit 2, never borrowing one" ;;
 *) fail "only other checkouts' records exited 2 for the wrong reason: ${out}" ;;
@@ -663,27 +665,15 @@ jq -n --arg cur "${cur}" --arg other "${other_install}" --arg root "${consumer_r
     {scope: "project", projectPath: $root, installPath: $cur},
     {scope: "local", projectPath: $root, installPath: $other}]}}' \
   >"${reg_root}/installed_plugins.json"
-set +e
-out="$("${script}" --repo-root "${tmp}/consumer" --gitlink "${gitlink}" --plugins-root "${reg_root}" 2>&1)"
-rc=$?
-set -e
-[ "${rc}" -eq 2 ] || fail "two distinct records for this checkout must exit 2, got ${rc}: ${out}"
+expect_registry_unknown "two distinct records for this checkout"
 ok "two distinct records for this checkout exit 2 rather than falling back to the user record"
 
 printf 'not json at all\n' >"${reg_root}/installed_plugins.json"
-set +e
-out="$("${script}" --repo-root "${tmp}/consumer" --gitlink "${gitlink}" --plugins-root "${reg_root}" 2>&1)"
-rc=$?
-set -e
-[ "${rc}" -eq 2 ] || fail "a malformed registry must exit 2, got ${rc}: ${out}"
+expect_registry_unknown "a malformed registry"
 ok "a malformed registry exits 2, not a raw jq status"
 
 rm -f "${reg_root}/installed_plugins.json"
-set +e
-out="$("${script}" --repo-root "${tmp}/consumer" --gitlink "${gitlink}" --plugins-root "${reg_root}" 2>&1)"
-rc=$?
-set -e
-[ "${rc}" -eq 2 ] || fail "an absent registry must exit 2, got ${rc}: ${out}"
+expect_registry_unknown "an absent registry"
 ok "an absent registry exits 2"
 
 # ── 7e. The INSTALLED tree is compared by the SAME rule as the pinned tree ────
@@ -691,7 +681,7 @@ ok "an absent registry exits 2"
 # the fail-open was only moved, not closed. Comparing every file under agents/ and skills/ makes each
 # an ordinary EXTRA.
 for odd in "skills/alpha/references/notes.md" "agents/sub/nested.agent.md"; do
-  inst="${tmp}/install-oddshape-$(printf '%s' "${odd}" | tr '/.' '__')"
+  inst="${tmp}/install-odd-shape-$(printf '%s' "${odd}" | tr '/.' '__')"
   make_install "${inst}"
   mkdir -p "${inst}/$(dirname "${odd}")"
   printf 'a file the old shape filter would have skipped
@@ -812,11 +802,9 @@ SHIM
 chmod +x "${shim}/gh"
 mkdir -p "${tmp}/trunc"
 write_desired_state_fixture "${tmp}/trunc"
-cat >"${tmp}/trunc/.gitmodules" <<'GM'
-[submodule "libraries/agent-plugins"]
-	path = libraries/agent-plugins
-	url = git@github.com:devantler-tech/agent-plugins.git
-GM
+printf '%s\n' '[submodule "libraries/agent-plugins"]' >"${tmp}/trunc/.gitmodules"
+printf '\tpath = libraries/agent-plugins\n\turl = %s\n' \
+  git@github.com:devantler-tech/agent-plugins.git >>"${tmp}/trunc/.gitmodules"
 # A gitlink absent from the local object database forces the forge branch.
 set +e
 out="$(PATH="${shim}:${PATH}" "${script}" --repo-root "${tmp}/trunc" --installed "${cur}" \
@@ -849,11 +837,11 @@ forge_tree_fixture="${tmp}/forge-escaped-tree.json"
 jq -n --arg ordinary "${ordinary_sha}" --arg escaped "${escaped_sha}" --arg runtime "${runtime_sha}" '
   {truncated:false,tree:[
     {type:"blob",mode:"100644",sha:$ordinary,
-     path:"plugins/agentic-engineering/agents/agentic-engineer.agent.md"},
+      path:"plugins/agentic-engineering/agents/agentic-engineer.agent.md"},
     {type:"blob",mode:"100644",sha:$escaped,
-     path:"plugins/agentic-engineering/agents/a\tb"},
+      path:"plugins/agentic-engineering/agents/a\tb"},
     {type:"blob",mode:"100755",sha:$runtime,
-     path:"plugins/agentic-engineering/scripts/classify-default-branch-ci-runs.sh"}
+      path:"plugins/agentic-engineering/scripts/classify-default-branch-ci-runs.sh"}
   ]}' >"${forge_tree_fixture}"
 set +e
 out="$(FORGE_TREE_FIXTURE="${forge_tree_fixture}" PATH="${shim}:${PATH}" "${script}" \
@@ -919,7 +907,7 @@ ok "the script holds no temporary file and installs no EXIT trap"
 # below fail for an unrelated reason. CODEX_SHIM_MODE selects what the runtime reports.
 codex_shim="${tmp}/codex-shim"
 mkdir -p "${codex_shim}"
-cat >"${codex_shim}/codex" <<'SHIMBIN'
+cat >"${codex_shim}/codex" <<'SHIM_BIN'
 #!/bin/sh
 # only implements: plugin list --json
 case "${CODEX_SHIM_MODE:-enabled}" in
@@ -936,10 +924,10 @@ case "${CODEX_SHIM_MODE:-enabled}" in
     # A stalled runtime (monorepo#4932): it ignores TERM and leaves a descendant that records its
     # PID and holds the output open.
     trap '' TERM
-    sh -c 'echo $$ >"$CODEX_SHIM_PIDFILE"; trap "" TERM; exec sleep 60' &
+    sh -c 'echo $$ >"$CODEX_SHIM_PID_FILE"; trap "" TERM; exec sleep 60' &
     sleep 60 ;;
 esac
-SHIMBIN
+SHIM_BIN
 chmod +x "${codex_shim}/codex"
 PATH="${codex_shim}:${PATH}"
 export PATH
@@ -969,7 +957,7 @@ for path_dir in ${PATH}; do
 done
 IFS="${old_ifs}"
 # On Linux, jq commonly shares /usr/bin with bash and git (and /bin may be a symlink to that same
-# directory). Removing jq's directory must not make the script itself unlaunchable or fail its
+# directory). Hiding jq must still let the script start and pass its
 # earlier git prerequisite, because then this fixture never reaches the jq fail-closed branch.
 no_jq_runtime_bin="${tmp}/no-jq-runtime-bin"
 mkdir -p "${no_jq_runtime_bin}"
@@ -1049,11 +1037,11 @@ esac
 # (monorepo#4932). The stalled shim ignores TERM and leaves a descendant, so the deadline only holds
 # when the check ends the query's whole process group; the matching-cache CURRENT above is the
 # negative control that a runtime which answers is unaffected.
-hang_pidfile="${tmp}/codex-hang.pid"
-rm -f "${hang_pidfile}"
+hang_pid_file="${tmp}/codex-hang.pid"
+rm -f "${hang_pid_file}"
 hang_started=${SECONDS}
 set +e
-out="$(CODEX_SHIM_MODE=hang CODEX_SHIM_PIDFILE="${hang_pidfile}" PLUGIN_CURRENCY_RUNTIME_TIMEOUT_SECS=1 \
+out="$(CODEX_SHIM_MODE=hang CODEX_SHIM_PID_FILE="${hang_pid_file}" PLUGIN_CURRENCY_RUNTIME_TIMEOUT_SECS=1 \
   "${script}" --runtime codex --codex-home "${codex_home}" \
   --repo-root "${tmp}/consumer" --gitlink "${gitlink}" 2>&1)"
 rc=$?
@@ -1069,8 +1057,8 @@ case "${out}" in
 esac
 [ "${hang_elapsed}" -lt 30 ] ||
   fail "a stalled Codex runtime query held the check for ${hang_elapsed}s — the deadline did not apply"
-[ -s "${hang_pidfile}" ] || fail "the stalled shim never started its descendant, so this case proves nothing"
-hang_pid="$(cat "${hang_pidfile}")"
+[ -s "${hang_pid_file}" ] || fail "the stalled shim never started its descendant, so this case proves nothing"
+hang_pid="$(cat "${hang_pid_file}")"
 # A killed process can take a moment to be reaped; probe a bounded number of times.
 for _ in 1 2 3 4 5 6 7 8 9 10; do
   kill -0 "${hang_pid}" 2>/dev/null || break
@@ -1429,7 +1417,7 @@ esac
 # (a) The pin was sourced from "the pinned revision the check printed" — but every `die` in
 # plugin-definition-currency.sh exits BEFORE its reporting block (the pin prints at the `say` well
 # after the last `die`), so an UNKNOWN prints no pin at all. UNKNOWN is exactly when this fallback is
-# reached, so the instruction was unfollowable in its own trigger case. Matched as the complete
+# reached, so following the instruction was impossible when needed. Match the complete
 # `HEAD:<path>` form: a bare "rev-parse" already appears above for the read-back.
 #
 # The match starts at `rev-parse`, NOT at `git`, because git-level flags sit between the two — the
@@ -1685,7 +1673,8 @@ sub_replacement="$(git -C "${pin_repo}" rev-parse HEAD)"
 git -C "${pin_repo}" update-ref refs/remotes/origin/main "${gitlink}"
 git -C "${pin_repo}" replace "${gitlink}" "${sub_replacement}"
 set +e
-out="$("${script}" --runtime git-ref --loaded-ref refs/remotes/origin/main --repo-root "${tmp}/consumer" --gitlink "${gitlink}" 2>&1)"
+out="$("${script}" --runtime git-ref --loaded-ref refs/remotes/origin/main \
+  --repo-root "${tmp}/consumer" --gitlink "${gitlink}" 2>&1)"
 rc=$?
 set -e
 [ "${rc}" -eq 2 ] || fail "a replace ref inside the submodule must be UNKNOWN (exit 2), got ${rc}: ${out}"
@@ -1696,7 +1685,8 @@ esac
 # The same UNKNOWN must remain visible under --quiet: say() is suppressed, so the reason has to
 # travel on stderr (every other UNKNOWN path already does via die()).
 set +e
-quiet_out="$("${script}" --runtime git-ref --loaded-ref refs/remotes/origin/main --quiet --repo-root "${tmp}/consumer" --gitlink "${gitlink}" 2>&1)"
+quiet_out="$("${script}" --runtime git-ref --loaded-ref refs/remotes/origin/main --quiet \
+  --repo-root "${tmp}/consumer" --gitlink "${gitlink}" 2>&1)"
 quiet_rc=$?
 set -e
 [ "${quiet_rc}" -eq 2 ] ||
@@ -1986,7 +1976,7 @@ case "${rc}:${out}" in
   ok "a two-runtime-asset declaration still yields a verdict, not UNKNOWN"
   ;;
 2:*)
-  fail "two declared runtime assets produced UNKNOWN (exit 2) — the asset list is reaching a \`-v\` assignment that cannot hold a newline: ${out}"
+  fail "two runtime assets produced UNKNOWN (exit 2) — the \`-v\` assignment cannot hold a newline: ${out}"
   ;;
 *)
   fail "two declared runtime assets on a matching install must exit 0 and report CURRENT, got ${rc}: ${out}"
@@ -2049,8 +2039,8 @@ git -C "${work}" config user.name t
 rm -rf "${work}/libraries/agent-plugins"
 mkdir -p "${work}/libraries"
 cp -R "${pin_repo}" "${work}/libraries/agent-plugins"
-wsub="${work}/libraries/agent-plugins"
-wp="${wsub}/plugins/agentic-engineering"
+working_submodule="${work}/libraries/agent-plugins"
+wp="${working_submodule}/plugins/agentic-engineering"
 
 adopt_run() { "${script}" --repo-root "${work}" "$@" 2>&1; }
 assert_no_notice() {
@@ -2061,8 +2051,9 @@ assert_no_notice() {
 
 # 14a. Working tree == adopted. The pin comes from the REMOTE, and the output says so.
 if out="$(adopt_run --installed "${cur}")"; then
+  pin_location="origin refs/heads/main (${adopted_commit}), read from the remote by this check at ${forge}"
   case "${out}" in
-  *"pinned revision : ${gitlink}"*"pin source      : adopted"*"origin refs/heads/main (${adopted_commit}), read from the remote by this check at ${forge}"*CURRENT*)
+  *"pinned revision : ${gitlink}"*"pin source      : adopted"*"$pin_location"*CURRENT*)
     ok "the pin is read from the remote's default branch, and the output names that source and where it is"
     ;;
   *) fail "the adopted pin's source was not reported: ${out}" ;;
@@ -2092,10 +2083,10 @@ assert_no_notice "${out}" "a real drift on the adopted pin must not be explained
 printf 'proposed engineer definition\n' >"${wp}/agents/agentic-engineer.agent.md"
 printf '#!/bin/sh\necho guarded\n' >"${wp}/scripts/forge-readonly-guard.sh"
 chmod +x "${wp}/scripts/forge-readonly-guard.sh"
-git -C "${wsub}" add plugins/agentic-engineering/agents/agentic-engineer.agent.md \
+git -C "${working_submodule}" add plugins/agentic-engineering/agents/agentic-engineer.agent.md \
   plugins/agentic-engineering/scripts/forge-readonly-guard.sh
-git -C "${wsub}" -c commit.gpgsign=false commit -qm 'proposed plugin revision'
-proposed_pin="$(git -C "${wsub}" rev-parse HEAD)"
+git -C "${working_submodule}" -c commit.gpgsign=false commit -qm 'proposed plugin revision'
+proposed_pin="$(git -C "${working_submodule}" rev-parse HEAD)"
 proposed_install="${tmp}/install-proposed"
 mkdir -p "${proposed_install}"
 cp -R "${wp}/agents" "${wp}/skills" "${wp}/scripts" "${proposed_install}/"
@@ -2106,7 +2097,8 @@ write_rollout_declaration() {
   "spec": {
     "source": {
       "requiredRuntimeAssets": [
-        { "path": "scripts/classify-default-branch-ci-runs.sh", "sha256": "${fixture_runtime_sha}", "executable": true },
+        { "path": "scripts/classify-default-branch-ci-runs.sh", "sha256": "${fixture_runtime_sha}",
+          "executable": true },
         { "path": "scripts/forge-readonly-guard.sh", "sha256": "${guard_sha}", "executable": true }
       ]
     }
@@ -2138,7 +2130,10 @@ set -e
 case "${rc}" in
 0) ;;
 1) fail "a current install under an unmerged bump read DRIFT — the working tree's pin was used as the basis: ${out}" ;;
-*) fail "a current install under an unmerged bump must exit 0, got ${rc} — the runtime-asset declaration must come from the adopted revision, not the rollout's working tree: ${out}" ;;
+*)
+  fail "a current install under an unmerged bump must exit 0, got ${rc}." \
+    "Read runtime assets from the adopted revision, not the rollout's working tree: ${out}"
+  ;;
 esac
 case "${out}" in
 *"pinned revision : ${gitlink}"*CURRENT*"ROLLOUT —"*"working tree : ${proposed_pin}"*"adopted      : ${gitlink}"*)
@@ -2152,8 +2147,9 @@ case "${out}" in
 esac
 # Both facts, distinctly: the verdict's own counts, and the proposal's — measured with the
 # declaration the proposal itself carries, which is why the second runtime asset is counted.
+comparison="Against the working tree's pin the installed copy shows 2 finding(s) across 6 file(s)."
 case "${out}" in
-*"CURRENT — 5 pinned loaded file(s) match"*"Against the working tree's pin the installed copy shows 2 finding(s) across 6 file(s)."*)
+*"CURRENT — 5 pinned loaded file(s) match"*"$comparison"*)
   ok "the install's state against the proposed pin is reported as a second, separate fact"
   ;;
 *) fail "the comparison against the proposed pin was not reported: ${out}" ;;
@@ -2188,22 +2184,27 @@ out="$(adopt_run --installed "${chg}")"
 rc=$?
 set -e
 [ "${rc}" -eq 1 ] || fail "an install matching neither pin must exit 1, got ${rc}: ${out}"
+comparison="Against the working tree's pin the installed copy shows 3 finding(s) across 6 file(s)."
 case "${out}" in
-*"DRIFT — 1 finding(s)"*"ROLLOUT —"*"Against the working tree's pin the installed copy shows 3 finding(s) across 6 file(s)."*)
+*"DRIFT — 1 finding(s)"*"ROLLOUT —"*"$comparison"*)
   ok "an install matching neither pin is DRIFT, counted against each pin separately"
   ;;
 *) fail "an install matching neither pin was not counted against both: ${out}" ;;
 esac
 # The Claude remediation must not send the refresh at the working tree's pin.
 case "${out}" in
-*"plugin-definition-refresh.sh --adopted-ref ${adopted_commit}"*) ok "the drift remediation binds the refresh to the adopted consumer revision" ;;
+*"plugin-definition-refresh.sh --adopted-ref ${adopted_commit}"*)
+  ok "the drift remediation binds the refresh to the adopted consumer revision"
+  ;;
 *) fail "the drift remediation does not bind the refresh to the adopted consumer revision: ${out}" ;;
 esac
 
 # --adopted-ref names an already-fetched revision, and the output says it was not refreshed.
 if out="$(adopt_run --adopted-ref refs/remotes/origin/main --installed "${cur}")"; then
+  caller_pin="caller-named — the gitlink at refs/remotes/origin/main (${adopted_commit}), "
+  caller_pin+="named by --adopted-ref and NOT refreshed by this check"
   case "${out}" in
-  *"caller-named — the gitlink at refs/remotes/origin/main (${adopted_commit}), named by --adopted-ref and NOT refreshed by this check"*"CALLER-NAMED PIN"*"UNCHECKED"*"ROLLOUT —"*)
+  *"$caller_pin"*"CALLER-NAMED PIN"*"UNCHECKED"*"ROLLOUT —"*)
     ok "--adopted-ref names the adopted revision and is reported as not refreshed"
     ;;
   *) fail "--adopted-ref did not report its source: ${out}" ;;
@@ -2263,8 +2264,10 @@ expect_adopted_unknown "an adopted revision that records no gitlink" "no gitlink
   --adopted-ref "${unpinned_commit}"
 # A revision that resolves but whose tree is not in the object database: its gitlink cannot be
 # read at all. Falling back to the working tree's pin here would print CURRENT (monorepo#3824).
-treeless_commit="$(printf 'tree %s\nauthor t <t@example.invalid> 0 +0000\ncommitter t <t@example.invalid> 0 +0000\n\na tree nobody has\n' \
-  0123456789abcdef0123456789abcdef01234567 | git -C "${work}" hash-object -t commit -w --stdin)"
+missing_tree=0123456789abcdef0123456789abcdef01234567
+author='t <t@example.invalid> 0 +0000'
+treeless_commit="$(printf 'tree %s\nauthor %s\ncommitter %s\n\na tree nobody has\n' \
+  "$missing_tree" "$author" "$author" | git -C "${work}" hash-object -t commit -w --stdin)"
 git -C "${work}" cat-file -e "${treeless_commit}^{commit}" ||
   fail "fixture: the commit with a missing tree was not written"
 if git -C "${work}" ls-tree "${treeless_commit}" >/dev/null 2>&1; then
@@ -2338,15 +2341,15 @@ for last in "$@"; do :; done
 exec sh -c "$last"
 SSH
 chmod +x "${adopt}/local-ssh"
-git -C "${work}" remote add withtoken "ssh://tokenuser7f3a:hunter2@token.invalid${forge}"
+git -C "${work}" remote add with-token "ssh://token-user7f3a:hunter2@token.invalid${forge}"
 set +e
-out="$(GIT_SSH_COMMAND="${adopt}/local-ssh" GIT_SSH_VARIANT=ssh adopt_run --installed "${cur}" --remote withtoken)"
+out="$(GIT_SSH_COMMAND="${adopt}/local-ssh" GIT_SSH_VARIANT=ssh adopt_run --installed "${cur}" --remote with-token)"
 rc=$?
 set -e
-git -C "${work}" remote remove withtoken
+git -C "${work}" remote remove with-token
 [ "${rc}" -eq 0 ] || fail "a remote reached over the ssh stand-in must exit 0, got ${rc}: ${out}"
 case "${out}" in
-*hunter2* | *tokenuser7f3a*) fail "the pin source printed the credentials written into the remote URL: ${out}" ;;
+*hunter2* | *token-user7f3a*) fail "the pin source printed the credentials written into the remote URL: ${out}" ;;
 esac
 case "${out}" in
 *"read from the remote by this check at ssh://token.invalid${forge}"*)
@@ -2403,15 +2406,15 @@ cat >"${adopt}/configured-ssh" <<SSH
 exit 1
 SSH
 chmod +x "${adopt}/configured-ssh"
-git -C "${work}" remote add viassh "ssh://configured.invalid/consumer.git"
+git -C "${work}" remote add via-ssh "ssh://configured.invalid/consumer.git"
 git -C "${work}" config core.sshCommand "${adopt}/configured-ssh"
 set +e
 out="$(env -u GIT_SSH_COMMAND -u GIT_SSH PLUGIN_CURRENCY_REMOTE_TIMEOUT_SECS=5 \
-  "${script}" --repo-root "${work}" --installed "${cur}" --remote viassh 2>&1)"
+  "${script}" --repo-root "${work}" --installed "${cur}" --remote via-ssh 2>&1)"
 rc=$?
 set -e
 git -C "${work}" config --unset core.sshCommand
-git -C "${work}" remote remove viassh
+git -C "${work}" remote remove via-ssh
 [ "${rc}" -eq 2 ] || fail "an ssh command that fails must exit 2 (UNKNOWN), got ${rc}: ${out}"
 [ -e "${adopt}/configured-ssh.called" ] ||
   fail "core.sshCommand was replaced by plain ssh: the configured transport was never called"
@@ -2431,9 +2434,9 @@ exec sh -c "$last"
 SSH
 cp "${adopt}/odd/strict" "${adopt}/odd/ssh"
 chmod +x "${adopt}/odd/strict" "${adopt}/odd/ssh"
-git -C "${work}" remote add viaplain "ssh://plain.invalid${forge}"
+git -C "${work}" remote add via-plain "ssh://plain.invalid${forge}"
 set +e
-out="$(GIT_SSH_COMMAND="${adopt}/odd/strict" GIT_SSH_VARIANT=simple adopt_run --installed "${cur}" --remote viaplain)"
+out="$(GIT_SSH_COMMAND="${adopt}/odd/strict" GIT_SSH_VARIANT=simple adopt_run --installed "${cur}" --remote via-plain)"
 rc=$?
 set -e
 [ "${rc}" -eq 0 ] ||
@@ -2445,12 +2448,12 @@ git -C "${work}" config core.sshCommand "${adopt}/odd/ssh"
 git -C "${work}" config ssh.variant simple
 set +e
 out="$(env -u GIT_SSH_COMMAND -u GIT_SSH -u GIT_SSH_VARIANT "${script}" --repo-root "${work}" \
-  --installed "${cur}" --remote viaplain 2>&1)"
+  --installed "${cur}" --remote via-plain 2>&1)"
 rc=$?
 set -e
 git -C "${work}" config --unset core.sshCommand
 git -C "${work}" config --unset ssh.variant
-git -C "${work}" remote remove viaplain
+git -C "${work}" remote remove via-plain
 [ "${rc}" -eq 0 ] ||
   fail "ssh.variant must decide what a command named ssh is handed, got ${rc}: ${out}"
 ok "the repository's ssh.variant is honoured for a command named ssh"
@@ -2507,8 +2510,13 @@ rc=$?
 set -e
 [ "${rc}" -eq 0 ] ||
   fail "an install on the live pin must exit 0 from a checkout taken before the rollout merged, got ${rc}: ${out}"
+live_pin="pinned revision : ${proposed_pin}"
+live_source="origin refs/heads/main (${readopted_commit})"
+old_pin="working tree : ${gitlink}"
+new_pin="adopted      : ${proposed_pin}"
+comparison="Against the working tree's pin the installed copy shows 1 finding(s) across 5 file(s)."
 case "${out}" in
-*"pinned revision : ${proposed_pin}"*"origin refs/heads/main (${readopted_commit})"*CURRENT*"SUPERSEDED —"*"working tree : ${gitlink}"*"adopted      : ${proposed_pin}"*"Against the working tree's pin the installed copy shows 1 finding(s) across 5 file(s)."*)
+*"$live_pin"*"$live_source"*CURRENT*"SUPERSEDED —"*"$old_pin"*"$new_pin"*"$comparison"*)
   ok "an install on the live pin is CURRENT from a superseded checkout, which is reported as SUPERSEDED"
   ;;
 *) fail "the superseded checkout was not reported distinctly: ${out}" ;;
@@ -2553,26 +2561,28 @@ if git -C "${work}" cat-file -e "${unfetched_commit}^{commit}" 2>/dev/null; then
   fail "fixture: the working repository already has the tip it is supposed to be unable to fetch"
 fi
 real_git_path="$(command -v git)"
-mkdir -p "${adopt}/fetchless"
-cat >"${adopt}/fetchless/git" <<SHIM
+mkdir -p "${adopt}/no-fetch"
+cat >"${adopt}/no-fetch/git" <<SHIM
 #!/bin/sh
 # The real git for everything except bringing objects in. Each call that talks to the remote is
 # written down first, with its arguments.
 case " \$* " in
-  *" ls-remote --symref "* | *" fetch "*) printf '%s\n' "\$*" >> "${adopt}/fetchless/remote-calls" ;;
+  *" ls-remote --symref "* | *" fetch "*) printf '%s\n' "\$*" >> "${adopt}/no-fetch/remote-calls" ;;
 esac
 for arg in "\$@"; do
   if [ "\$arg" = fetch ]; then
-    : > "${adopt}/fetchless/refused"
+    : > "${adopt}/no-fetch/refused"
     exit 128
   fi
 done
 exec "${real_git_path}" "\$@"
 SHIM
-chmod +x "${adopt}/fetchless/git"
-PATH="${adopt}/fetchless:${PATH}" expect_adopted_unknown "a default-branch tip that cannot be fetched" \
-  "the default-branch tip ${unfetched_commit} of remote 'origin' is not in the local object database and could not be fetched"
-[ -e "${adopt}/fetchless/refused" ] ||
+chmod +x "${adopt}/no-fetch/git"
+fetch_error="the default-branch tip ${unfetched_commit} of remote 'origin' is not in the local object database"
+fetch_error+=" and could not be fetched"
+PATH="${adopt}/no-fetch:${PATH}" expect_adopted_unknown "a default-branch tip that cannot be fetched" \
+  "$fetch_error"
+[ -e "${adopt}/no-fetch/refused" ] ||
   fail "fixture: the check never tried to fetch the advertised tip, so this arm proves nothing"
 if git -C "${work}" cat-file -e "${unfetched_commit}^{commit}" 2>/dev/null; then
   fail "fixture: the advertised tip reached the working repository although its fetch was refused"
@@ -2582,11 +2592,12 @@ ok "a refused fetch leaves the advertised tip out of the working repository"
 # of its first request by default, so the pin could come from a repository the pin source line does
 # not name. No web server stands behind this suite, so what is pinned is that both calls carry the
 # setting: the read of the default branch, and the fetch of its tip.
-remote_calls="$(cat "${adopt}/fetchless/remote-calls" 2>/dev/null || true)"
+remote_calls="$(cat "${adopt}/no-fetch/remote-calls" 2>/dev/null || true)"
 remote_reads="$(grep -c -- ' ls-remote --symref ' <<<"${remote_calls}" || true)"
 remote_fetches="$(grep -c -- ' fetch ' <<<"${remote_calls}" || true)"
 if [ "${remote_reads}" -ne 1 ] || [ "${remote_fetches}" -ne 1 ]; then
-  fail "fixture: expected one read of the default branch and one fetch, saw ${remote_reads} and ${remote_fetches}: ${remote_calls}"
+  fail "fixture: expected one read of the default branch and one fetch," \
+    "saw ${remote_reads} and ${remote_fetches}: ${remote_calls}"
 fi
 remote_following="$(grep -v -- ' -c http.followRedirects=false ' <<<"${remote_calls}" || true)"
 [ -z "${remote_following}" ] ||
@@ -2594,7 +2605,8 @@ remote_following="$(grep -v -- ' -c http.followRedirects=false ' <<<"${remote_ca
 ok "the default-branch read and the fetch both refuse an HTTP redirect"
 
 # 14e. UNADOPTED — the two pins differ and share no history, so which side moved is not established.
-unrelated_commit="$(git -C "${work}" -c commit.gpgsign=false commit-tree -m 'unrelated root' "${rollout_commit}^{tree}")"
+unrelated_commit="$(git -C "${work}" -c commit.gpgsign=false commit-tree \
+  -m 'unrelated root' "${rollout_commit}^{tree}")"
 if out="$(adopt_run --adopted-ref "${unrelated_commit}" --installed "${proposed_install}")"; then
   case "${out}" in
   *CURRENT*"UNADOPTED —"*"working tree : ${gitlink}"*"adopted      : ${proposed_pin}"*)
@@ -2633,8 +2645,10 @@ case "${section}" in
   ;;
 *) fail "the plugin contract section allows a fallback to the working tree's gitlink" ;;
 esac
+ref_argument="--adopted-ref <full-commit-id-or-remote-tracking-ref>"
+freshness_limit="only as fresh as the fetch behind it"
 case "${section}" in
-*"--adopted-ref <full-commit-id-or-remote-tracking-ref>"*"owns its freshness"*"only as fresh as the fetch behind it"*"follow that one, whatever the notice says"*)
+*"$ref_argument"*"owns its freshness"*"$freshness_limit"*"follow that one, whatever the notice says"*)
   ok "the contract names the explicit adopted-ref form and who owns its freshness"
   ;;
 *) fail "the plugin contract section does not name --adopted-ref and its freshness owner" ;;
@@ -2668,7 +2682,11 @@ esac
 # the longer explanation stays in the guide, which the assertions above already pin.
 core="${repo_root}/AGENTS.md"
 [ -r "${core}" ] || fail "cannot read ${core}"
-core_rule="$(awk '/^- \*\*Before acting on a plugin-sourced role\*\*/ { on = 1 } on && /^- / && !/Before acting on a plugin-sourced role/ { exit } on' "${core}")"
+core_rule="$(awk '
+  /^- \*\*Before acting on a plugin-sourced role\*\*/ { on = 1 }
+  on && /^- / && !/Before acting on a plugin-sourced role/ { exit }
+  on
+' "${core}")"
 [ -n "${core_rule}" ] || fail "AGENTS.md no longer carries the plugin-sourced-role rule this test reads"
 # Every mention of a gitlink in that rule must name the default branch, so adding the words in one
 # place does not leave a bare "the pinned gitlink" beside it. The rule is read with its line breaks
