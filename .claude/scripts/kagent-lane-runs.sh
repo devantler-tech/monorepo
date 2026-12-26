@@ -276,7 +276,7 @@ fi
 
 # cadence_row <AGENTS.md> — the lane's cadence row, compact. Exactly one row in the *Cadence & focus*
 # section must name the lane (`**kagent**` and `kagent/*`), and its cells are accepted only as a
-# whole: the engineer cell `1 run/day` or `<2-48> runs/day`, optionally `; suspended`, and the improver
+# whole: the engineer cell `1 run/day` or `<2-999> runs/day`, optionally `; suspended`, and the improver
 # cell `—` or a pace a day in the same form, optionally followed by ` + 1 run/week` or
 # ` + <2-6> runs/week` for the schedules that run on one weekday. Each cell is the sum of the lane's
 # schedules for that role across its providers. A weekly part never stands alone: liveness judges each
@@ -300,7 +300,7 @@ cadence_row() {
       gsub(/^[[:space:]]+|[[:space:]]+$/, "", improver)
       state = "scheduled"
       if (sub(/; suspended$/, "", engineer)) state = "suspended"
-      if (engineer !~ /^(1 run|([2-9]|[1-3][0-9]|4[0-8]) runs)\/day$/) exit 1
+      if (engineer !~ /^(1 run|([2-9]|[1-9][0-9][0-9]?) runs)\/day$/) exit 1
       improved = "none"
       if (improver != "\342\200\224") {
         gsub(/`/, "", improver)
@@ -310,7 +310,7 @@ cadence_row() {
           weekly = "+" wpace[1] "/week"
           improver = substr(improver, 1, RSTART - 1)
         }
-        if (improver !~ /^(1 run|([2-9]|[1-3][0-9]|4[0-8]) runs)\/day$/) exit 1
+        if (improver !~ /^(1 run|([2-9]|[1-9][0-9][0-9]?) runs)\/day$/) exit 1
         split(improver, ipace, " ")
         improved = ipace[1] "/day" weekly
       }
@@ -322,7 +322,7 @@ cadence_row() {
 
 if [ "$MODE" = cadence ]; then
   row=$(cadence_row "$agents_md") || {
-    echo "kagent-lane-runs: UNKNOWN: the kagent row of the AGENTS.md cadence table is missing or unreadable (expected \"1 run/day\" or \"<2-48> runs/day\", optionally \"; suspended\", and \"—\" or a pace a day for the improver, optionally \" + <1-6> run(s)/week\")" >&2
+    echo "kagent-lane-runs: UNKNOWN: the kagent row of the AGENTS.md cadence table is missing or unreadable (expected \"1 run/day\" or \"<2-999> runs/day\", optionally \"; suspended\", and \"—\" or a pace a day for the improver, optionally \" + <1-6> run(s)/week\")" >&2
     finish 2
   }
   printf '%s\n' "$row"

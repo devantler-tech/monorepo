@@ -9050,7 +9050,7 @@ DH_UNKNOWN_IDS
     # shape, and never enters the local start figures below, which count the
     # starts this host's schedulers make.
     if KAGENT_CADENCE=$(bash "$SCRIPT_DIR/kagent-lane-runs.sh" cadence --agents-md "$AGENTS_MD" 2>/dev/null); then
-      if [[ "$KAGENT_CADENCE" =~ ^engineer=([1-9]|[1-3][0-9]|4[0-8])/day\ state=(scheduled|suspended)\ improver=(none|([1-9]|[1-3][0-9]|4[0-8])/day(\+[1-6]/week)?)$ ]]; then
+      if [[ "$KAGENT_CADENCE" =~ ^engineer=[1-9][0-9]{0,2}/day\ state=(scheduled|suspended)\ improver=(none|[1-9][0-9]{0,2}/day(\+[1-6]/week)?)$ ]]; then
         KAGENT_CADENCE_READ=1
       else
         KAGENT_CADENCE_READ=0
