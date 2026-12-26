@@ -1,0 +1,14 @@
+# shellcheck shell=bash
+# Callers start failures at zero and check the total after all assertions.
+pass() { printf 'ok   — %s\n' "$1"; }
+fail() {
+  printf 'FAIL — %s\n' "$1"
+  failures=$((failures + 1))
+}
+
+check() {
+  local desc="$1" expected="$2" actual="$3"
+  if [[ "$expected" == "$actual" ]]; then pass "$desc"; else
+    fail "$desc (expected '$expected', got '$actual')"
+  fi
+}

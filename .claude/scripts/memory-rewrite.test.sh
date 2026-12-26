@@ -2,10 +2,11 @@
 # test-inputs: .claude/scripts/go-helper-build.sh .claude/scripts/memory-backup-go/**
 # test-inputs: .claude/scripts/memory-history.sh .claude/scripts/memory-history.test.sh
 # test-inputs: .github/workflows/ci.yaml
+# test-inputs: .claude/scripts/test-assertions.shlib
 #
 # Self-test for memory-rewrite.sh — RED-proves the two real clobber modes from
 # monorepo#2293: an empty/non-positive keep-through bound (the sed `1,-1p`
-# footgun), and a rebuild that is empty or drastically smaller than the
+# failure mode), and a rebuild that is empty or drastically smaller than the
 # original. Also asserts backups are written and reported, and that an
 # intentional shrink needs --allow-shrink.
 #
@@ -14,6 +15,9 @@ set -Eeuo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 tool="$script_dir/memory-rewrite.sh"
+
+# shellcheck source=.claude/scripts/test-assertions.shlib
+source "$script_dir/test-assertions.shlib" || exit 2
 
 tmp="$(mktemp -d)"
 completed=0
@@ -30,18 +34,6 @@ on_exit() {
 trap on_exit EXIT
 
 failures=0
-pass() { printf 'ok   — %s\n' "$1"; }
-fail() {
-  printf 'FAIL — %s\n' "$1"
-  failures=$((failures + 1))
-}
-
-check() {
-  local desc="$1" expected="$2" actual="$3"
-  if [[ "$expected" == "$actual" ]]; then pass "$desc"; else
-    fail "$desc (expected '$expected', got '$actual')"
-  fi
-}
 
 # Byte-exact "the tool left this file alone" assertion. A `"$(cat …)"` capture
 # strips trailing newlines on BOTH sides, so a refused rewrite that changed only
@@ -198,10 +190,10 @@ target="$tmp/heading.md"
 printf '%s\n' '# Real heading' 'body body body body body body body body' >"$target"
 heading_original="$tmp/heading-original.md"
 cp "$target" "$heading_original"
-nohead="$tmp/nohead.md"
-printf '%s\n' 'just prose with no heading at all, padded enough not to trip shrink alone.......' >"$nohead"
+no_heading="$tmp/no-heading.md"
+printf '%s\n' 'just prose with no heading at all, padded enough not to trip shrink alone.......' >"$no_heading"
 rc=0
-out="$("$tool" --file "$target" --from "$nohead" 2>&1)" || rc=$?
+out="$("$tool" --file "$target" --from "$no_heading" 2>&1)" || rc=$?
 check "lost heading exits non-zero" "1" "$rc"
 check_unchanged "lost heading leaves target untouched" "$heading_original" "$target"
 
@@ -216,10 +208,10 @@ target="$tmp/frontmatter.md"
 printf '%s\n' '---' 'name: notes' '---' '# Real heading' 'body body body body body body body' >"$target"
 fm_guard_original="$tmp/frontmatter-original.md"
 cp "$target" "$fm_guard_original"
-nofm="$tmp/nofm.md"
-printf '%s\n' '# Real heading' 'body body body body body body body body body body body' >"$nofm"
+no_frontmatter="$tmp/no-frontmatter.md"
+printf '%s\n' '# Real heading' 'body body body body body body body body body body body' >"$no_frontmatter"
 rc=0
-out="$("$tool" --file "$target" --from "$nofm" 2>&1)" || rc=$?
+out="$("$tool" --file "$target" --from "$no_frontmatter" 2>&1)" || rc=$?
 check "lost frontmatter exits non-zero" "1" "$rc"
 check_unchanged "lost frontmatter leaves target untouched" "$fm_guard_original" "$target"
 
@@ -231,11 +223,13 @@ check_unchanged "lost frontmatter leaves target untouched" "$fm_guard_original" 
 # backup still matches the pre-rewrite original.
 # ---------------------------------------------------------------------------
 target="$tmp/stdin-happy.md"
-printf '%s\n' '---' 'version: 1' '---' '# Notes' '' 'original stdin body' 'padding so the shrink guard is not what rejects this' >"$target"
+printf '%s\n' '---' 'version: 1' '---' '# Notes' '' 'original stdin body' \
+  'padding so the shrink guard is not what rejects this' >"$target"
 stdin_original="$tmp/stdin-happy-original.md"
 cp "$target" "$stdin_original"
 stdin_new="$tmp/stdin-happy-new.md"
-printf '%s\n' '---' 'version: 1' '---' '# Notes' '' 'rewritten stdin body' 'padding so the shrink guard is not what rejects this' >"$stdin_new"
+printf '%s\n' '---' 'version: 1' '---' '# Notes' '' 'rewritten stdin body' \
+  'padding so the shrink guard is not what rejects this' >"$stdin_new"
 rc=0
 out="$("$tool" --file "$target" --stdin <"$stdin_new" 2>&1)" || rc=$?
 check "stdin rewrite exit code" "0" "$rc"
@@ -267,9 +261,11 @@ stale_dir="$tmp/stale"
 stale_tmp="$stale_dir/tmp"
 mkdir -p "$stale_dir" "$stale_tmp"
 stale_target="$stale_dir/portfolio-status.md"
-printf '%s\n' '# Status' 'original body line' 'padding so the shrink guard is not what rejects this' >"$stale_target"
-stale_cand="$stale_dir/candidate.md"
-printf '%s\n' '# Status' 'candidate body line' 'padding so the shrink guard is not what rejects this' >"$stale_cand"
+printf '%s\n' '# Status' 'original body line' \
+  'padding so the shrink guard is not what rejects this' >"$stale_target"
+stale_candidate="$stale_dir/candidate.md"
+printf '%s\n' '# Status' 'candidate body line' \
+  'padding so the shrink guard is not what rejects this' >"$stale_candidate"
 fifo="$stale_dir/stdin.fifo"
 mkfifo "$fifo"
 
@@ -296,11 +292,12 @@ for _ in $(seq 1 400); do
 done
 
 # The sibling write, landing after the tool read the original.
-printf '%s\n' '# Status' 'SIBLING WROTE THIS LINE' 'padding so the shrink guard is not what rejects this' >"$stale_target"
+printf '%s\n' '# Status' 'SIBLING WROTE THIS LINE' \
+  'padding so the shrink guard is not what rejects this' >"$stale_target"
 sibling_original="$stale_dir/sibling-original.md"
 cp "$stale_target" "$sibling_original"
 
-cat "$stale_cand" >&9
+cat "$stale_candidate" >&9
 exec 9>&-
 wait "$stale_pid" || true
 stale_rc="$(cat "$stale_dir/rc" 2>/dev/null || echo missing)"
@@ -372,10 +369,10 @@ crlf_target="$tmp/crlf-frontmatter.md"
 printf -- '---\r\nname: notes\r\n---\r\n# Notes\r\nbody body body body body body\r\n' >"$crlf_target"
 crlf_original="$tmp/crlf-frontmatter-original.md"
 cp "$crlf_target" "$crlf_original"
-crlf_nofm="$tmp/crlf-nofm.md"
-printf -- '# Notes\r\nbody body body body body body body body body\r\n' >"$crlf_nofm"
+crlf_no_frontmatter="$tmp/crlf-no-frontmatter.md"
+printf -- '# Notes\r\nbody body body body body body body body body\r\n' >"$crlf_no_frontmatter"
 rc=0
-out="$("$tool" --file "$crlf_target" --from "$crlf_nofm" 2>&1)" || rc=$?
+out="$("$tool" --file "$crlf_target" --from "$crlf_no_frontmatter" 2>&1)" || rc=$?
 check "CRLF lost frontmatter exits non-zero" "1" "$rc"
 check_unchanged "CRLF lost frontmatter leaves target untouched" "$crlf_original" "$crlf_target"
 
@@ -420,7 +417,8 @@ check_unchanged 'matching snapshot installs the prepared candidate' "$bound_dir/
 zero_digest="$(printf '%064d' 0)"
 for invalid_digest in '' invalid "${zero_digest:1}" "${zero_digest}0"; do
   rc=0
-  out="$("$tool" --file "$bound_dir/source.md" --from "$bound_dir/new.md" --expected-sha256 "$invalid_digest" 2>&1)" || rc=$?
+  out="$("$tool" --file "$bound_dir/source.md" --from "$bound_dir/new.md" \
+    --expected-sha256 "$invalid_digest" 2>&1)" || rc=$?
   check 'malformed expected snapshot is usage exit 2' 2 "$rc"
   if grep -qF -- '--expected-sha256 needs 64 lowercase hex characters' <<<"$out"; then
     pass 'malformed snapshot reports its own validation error'
@@ -431,7 +429,8 @@ for invalid_digest in '' invalid "${zero_digest:1}" "${zero_digest}0"; do
 done
 expected_sha256="$(shasum -a 256 "$bound_dir/source.md" | awk '{print $1}')"
 rc=0
-out="$("$tool" --file "$bound_dir/source.md" --from "$bound_dir/new.md" --expected-sha256 "$expected_sha256" --expected-sha256 "$expected_sha256" 2>&1)" || rc=$?
+out="$("$tool" --file "$bound_dir/source.md" --from "$bound_dir/new.md" \
+  --expected-sha256 "$expected_sha256" --expected-sha256 "$expected_sha256" 2>&1)" || rc=$?
 check 'repeated expected snapshot is usage exit 2' 2 "$rc"
 if grep -qF -- '--expected-sha256 must not be repeated' <<<"$out"; then
   pass 'repeated snapshot reports its own validation error'

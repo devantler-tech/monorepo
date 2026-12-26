@@ -5,6 +5,7 @@
 # test-inputs: .claude/scripts/claim-lease-timeline-contract.test.sh
 # test-inputs: .claude/scripts/contract-text.sh .claude/scripts/review-request-lock.sh
 # test-inputs: .claude/scripts/review-request-lock.test.sh .github/workflows/ci.yaml AGENTS.md
+# test-inputs: .claude/scripts/test-assertions.shlib .claude/scripts/test-fixture-lib.shlib
 #
 # Self-test for agent-claim.sh — RED/GREEN coverage of the seventeen traps proven
 # by monorepo#2302, its review rounds and monorepo#3811. Fixtures use a local bare remote + two
@@ -39,34 +40,16 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 tool="$script_dir/agent-claim.sh"
 chmod +x "$tool"
 
+# shellcheck source=.claude/scripts/test-assertions.shlib
+source "$script_dir/test-assertions.shlib" || exit 2
+# shellcheck source=.claude/scripts/test-fixture-lib.shlib
+source "$script_dir/test-fixture-lib.shlib" || exit 2
+
 tmp="$(mktemp -d)"
 test_run_finished=0
-# bash 3.2 can report a set -e abort inside an EXIT trap as exit 0, so require completion.
-# shellcheck disable=SC2329 # Invoked indirectly by the EXIT trap.
-on_test_exit() {
-  local status=$?
-  rm -rf "$tmp"
-  if [ "${test_run_finished}" != 1 ]; then
-    echo "agent-claim.test.sh: aborted before finishing; reporting failure rather than a clean pass" >&2
-    [ "${status}" != 0 ] || status=1
-    exit "${status}"
-  fi
-}
-trap on_test_exit EXIT
+trap 'test_fixture_exit "$?" "$tmp" "$test_run_finished" agent-claim.test.sh' EXIT
 
 failures=0
-pass() { printf 'ok   — %s\n' "$1"; }
-fail() {
-  printf 'FAIL — %s\n' "$1"
-  failures=$((failures + 1))
-}
-
-check() {
-  local desc="$1" expected="$2" actual="$3"
-  if [[ "$expected" == "$actual" ]]; then pass "$desc"; else
-    fail "$desc (expected '$expected', got '$actual')"
-  fi
-}
 
 # ---------------------------------------------------------------------------
 # Fixture: bare remote + seed commit, then two clones sharing that remote.
@@ -107,7 +90,7 @@ for c in "$clone_a" "$clone_b" "$clone_c"; do
   git -C "$c" config commit.gpgsign false
   git -C "$c" config gpg.format ssh
   git -C "$c" config gpg.ssh.program ssh-keygen
-  git -C "$c" config user.signingkey "$tmp/claim-key"
+  git -C "$c" config user.signingKey "$tmp/claim-key"
   git -C "$c" config gpg.ssh.allowedSignersFile "$tmp/allowed-signers"
 done
 
@@ -139,21 +122,42 @@ for last in "$@"; do :; done
 printf 'invalid signature\n' >"$last.sig"
 SIGNER
 chmod +x "$tmp/invalid-signer"
-failure_issue=1718
-for failure_mode in missing-key signer-failure untrusted-signature invalid-signature; do
-  git -C "$clone_b" config user.signingkey "$tmp/claim-key"
+
+# The config changes affect only clone B. Each case starts with a working signer.
+set_fixture_signer() {
+  local mode="$1"
+  git -C "$clone_b" config user.signingKey "$tmp/claim-key"
   git -C "$clone_b" config gpg.ssh.program ssh-keygen
   git -C "$clone_b" config gpg.ssh.allowedSignersFile "$tmp/allowed-signers"
-  case "$failure_mode" in
-  missing-key) git -C "$clone_b" config user.signingkey "$tmp/absent-key" ;;
+  case "$mode" in
+  valid) ;;
+  missing-key) git -C "$clone_b" config user.signingKey "$tmp/absent-key" ;;
   signer-failure) git -C "$clone_b" config gpg.ssh.program /usr/bin/false ;;
   untrusted-signature) git -C "$clone_b" config gpg.ssh.allowedSignersFile "$tmp/no-allowed-signers" ;;
   invalid-signature) git -C "$clone_b" config gpg.ssh.program "$tmp/invalid-signer" ;;
+  *)
+    echo "Unexpected signer mode: $mode" >&2
+    return 1
+    ;;
   esac
+}
+
+# Command substitution would strip a blank line and hide a missing capture.
+check_empty_capture() {
+  if [[ -f "$2" && ! -L "$2" ]] && cmp -s "$2" - </dev/null; then
+    pass "$1"
+  else
+    fail "$1 (expected an empty capture)"
+  fi
+}
+
+failure_issue=1718
+for failure_mode in missing-key signer-failure untrusted-signature invalid-signature; do
+  set_fixture_signer "$failure_mode"
   rc17=0
   "$tool" acquire "$failure_issue" --repo-dir "$clone_b" >"$tmp/out-17-failure" 2>"$tmp/err-17-failure" || rc17=$?
   check "trap17: $failure_mode acquisition fails closed" 2 "$rc17"
-  check "trap17: $failure_mode publishes no candidate token" '' "$(cat "$tmp/out-17-failure")"
+  check_empty_capture "trap17: $failure_mode publishes no candidate token" "$tmp/out-17-failure"
   failed_tip="$(git -C "$clone_b" ls-remote origin "refs/heads/agent-claim/$failure_issue" | awk '{print $1}')"
   check "trap17: $failure_mode leaves the remote absent" '' "$failed_tip"
   # Remove only a RED fixture's exact tip through the production retirement path.
@@ -162,22 +166,16 @@ for failure_mode in missing-key signer-failure untrusted-signature invalid-signa
   fi
   failure_issue=$((failure_issue + 1))
 done
-git -C "$clone_b" config user.signingkey "$tmp/claim-key"
-git -C "$clone_b" config gpg.ssh.program ssh-keygen
-git -C "$clone_b" config gpg.ssh.allowedSignersFile "$tmp/allowed-signers"
+set_fixture_signer valid
 
 held17="$("$tool" acquire 1722 --repo-dir "$clone_b" 2>"$tmp/err-17-held")"
 for failure_mode in missing-key untrusted-signature; do
-  git -C "$clone_b" config user.signingkey "$tmp/claim-key"
-  git -C "$clone_b" config gpg.ssh.allowedSignersFile "$tmp/allowed-signers"
-  case "$failure_mode" in
-  missing-key) git -C "$clone_b" config user.signingkey "$tmp/absent-key" ;;
-  untrusted-signature) git -C "$clone_b" config gpg.ssh.allowedSignersFile "$tmp/no-allowed-signers" ;;
-  esac
+  set_fixture_signer "$failure_mode"
   rc17=0
-  "$tool" renew 1722 "$held17" --repo-dir "$clone_b" >"$tmp/out-17-renew-failure" 2>"$tmp/err-17-renew-failure" || rc17=$?
+  "$tool" renew 1722 "$held17" --repo-dir "$clone_b" \
+    >"$tmp/out-17-renew-failure" 2>"$tmp/err-17-renew-failure" || rc17=$?
   check "trap17: $failure_mode renewal exits 2" 2 "$rc17"
-  check "trap17: $failure_mode renewal emits no replacement token" '' "$(cat "$tmp/out-17-renew-failure")"
+  check_empty_capture "trap17: $failure_mode renewal emits no replacement token" "$tmp/out-17-renew-failure"
   tip17="$(git -C "$clone_b" ls-remote origin refs/heads/agent-claim/1722 | awk '{print $1}')"
   check "trap17: $failure_mode renewal preserves the held tip" "$held17" "$tip17"
 done
@@ -188,22 +186,17 @@ stale17="$(GIT_AUTHOR_DATE=2000-01-01T00:00:00Z GIT_COMMITTER_DATE=2000-01-01T00
   git -C "$clone_b" commit-tree "$parent17^{tree}" -p "$parent17" -m 'chore: stale local fixture')"
 git -C "$clone_b" push --quiet origin "$stale17:refs/heads/agent-claim/1723"
 for failure_mode in missing-key untrusted-signature; do
-  git -C "$clone_b" config user.signingkey "$tmp/claim-key"
-  git -C "$clone_b" config gpg.ssh.allowedSignersFile "$tmp/allowed-signers"
-  case "$failure_mode" in
-  missing-key) git -C "$clone_b" config user.signingkey "$tmp/absent-key" ;;
-  untrusted-signature) git -C "$clone_b" config gpg.ssh.allowedSignersFile "$tmp/no-allowed-signers" ;;
-  esac
+  set_fixture_signer "$failure_mode"
   rc17=0
-  "$tool" acquire 1723 --takeover --repo-dir "$clone_b" >"$tmp/out-17-takeover-failure" 2>"$tmp/err-17-takeover-failure" || rc17=$?
+  "$tool" acquire 1723 --takeover --repo-dir "$clone_b" \
+    >"$tmp/out-17-takeover-failure" 2>"$tmp/err-17-takeover-failure" || rc17=$?
   check "trap17: $failure_mode takeover exits 2" 2 "$rc17"
-  check "trap17: $failure_mode takeover emits no candidate token" '' "$(cat "$tmp/out-17-takeover-failure")"
+  check_empty_capture "trap17: $failure_mode takeover emits no candidate token" "$tmp/out-17-takeover-failure"
   tip17="$(git -C "$clone_b" ls-remote origin refs/heads/agent-claim/1723 | awk '{print $1}')"
   check "trap17: $failure_mode takeover preserves the stale tip" "$stale17" "$tip17"
 done
 "$tool" retire 1723 "$tip17" --repo-dir "$clone_b" >/dev/null 2>&1
-git -C "$clone_b" config user.signingkey "$tmp/claim-key"
-git -C "$clone_b" config gpg.ssh.allowedSignersFile "$tmp/allowed-signers"
+set_fixture_signer valid
 
 # ---------------------------------------------------------------------------
 # Trap 10 — --repo-dir must identify that exact repository root.
@@ -253,7 +246,8 @@ rc_v=0
 check "trap1: A verify exits 0" "0" "$rc_v"
 
 rc_vb=0
-"$tool" verify "$ISSUE" "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef" --repo-dir "$clone_b" --remote origin >/dev/null 2>&1 || rc_vb=$?
+foreign_sha=1111111111111111111111111111111111111111
+"$tool" verify "$ISSUE" "$foreign_sha" --repo-dir "$clone_b" --remote origin >/dev/null 2>&1 || rc_vb=$?
 check "trap1: B verify of foreign sha exits 1" "1" "$rc_vb"
 
 # ---------------------------------------------------------------------------
@@ -472,7 +466,7 @@ check "trap4: retire is idempotent" "0" "$rc_r2"
 # We cannot unmount /dev/urandom here; instead assert the nonce function's
 # contract by checking the script refuses a non-integer issue (usage fail-closed).
 # ---------------------------------------------------------------------------
-# --help prints the usage block and exits 0 on BSD userlands too: a GNU-only
+# --help prints the usage block and exits 0 on BSD systems too: a GNU-only
 # `head -n -1` made it print nothing and exit 1 on macOS under pipefail.
 rc_help=0
 out_help="$tmp/out-help"
@@ -510,7 +504,8 @@ check "trap5: first acquire wins" "$sha_a5" "$(git -C "$clone_a" ls-remote origi
 # The rival retires and immediately reacquires — a legitimate, fresh claim.
 "$tool" retire "$ISSUE5" "$sha_a5" --repo-dir "$clone_a" --remote origin >/dev/null 2>&1
 sha_b5="$("$tool" acquire "$ISSUE5" --repo-dir "$clone_b" --remote origin 2>/dev/null | tail -1)"
-check "trap5: rival reacquires after retire" "$sha_b5" "$(git -C "$clone_b" ls-remote origin "$claim5" | awk '{print $1}')"
+check "trap5: rival reacquires after retire" "$sha_b5" \
+  "$(git -C "$clone_b" ls-remote origin "$claim5" | awk '{print $1}')"
 
 # Now a takeover that observed the ORIGINAL tip tries to delete. Its expectation
 # is stale, so it must fail closed and leave the rival's claim standing.
@@ -573,7 +568,8 @@ SHIM
 chmod +x "$shim_dir/git"
 
 rc_race=0
-TMPDIR="$retire_tmp" PATH="$shim_dir:$PATH" "$tool" retire "$ISSUE5B" "$sha_a5b" --repo-dir "$clone_a" --remote origin >/dev/null 2>&1 || rc_race=$?
+TMPDIR="$retire_tmp" PATH="$shim_dir:$PATH" "$tool" retire "$ISSUE5B" "$sha_a5b" \
+  --repo-dir "$clone_a" --remote origin >/dev/null 2>&1 || rc_race=$?
 if [[ -f "$tmp/shim.fired" ]]; then
   pass "trap5b: fixture — the race actually fired inside the helper"
 else
@@ -864,12 +860,12 @@ rc_16_plain=0
 check "trap16: a plain acquire still loses to the leftover tip" "1" "$rc_16_plain"
 
 # Takeover of a pull-request number must name the head the caller re-read.
-rc_16_nohead=0
+rc_16_no_head=0
 "$tool" acquire "$ISSUE16" --repo-dir "$clone_c" --remote origin --takeover \
-  >"$tmp/out-16-nohead" 2>"$tmp/err-16-nohead" || rc_16_nohead=$?
-check "trap16: takeover of a pull-request number without --pr-head exits 2" "2" "$rc_16_nohead"
+  >"$tmp/out-16-no-head" 2>"$tmp/err-16-no-head" || rc_16_no_head=$?
+check "trap16: takeover of a pull-request number without --pr-head exits 2" "2" "$rc_16_no_head"
 check "trap16: takeover without --pr-head leaves the tip in place" "$stale16" "$(tip16)"
-if grep -q 'is a pull request' "$tmp/err-16-nohead" && grep -q -- '--pr-head' "$tmp/err-16-nohead"; then
+if grep -q 'is a pull request' "$tmp/err-16-no-head" && grep -q -- '--pr-head' "$tmp/err-16-no-head"; then
   pass "trap16: the refusal asks for the head that was re-read"
 else
   fail "trap16: the refusal asks for the head that was re-read"
@@ -890,7 +886,8 @@ fi
 # The current head must come from the caller's own read of the pull request,
 # so neither refusal hands it out.
 check "trap16: no refusal prints the current head" "0" \
-  "$(cat "$tmp/err-16-nohead" "$tmp/out-16-nohead" "$tmp/err-16-old" "$tmp/out-16-old" | grep -c "$head16_v2" || true)"
+  "$(cat "$tmp/err-16-no-head" "$tmp/out-16-no-head" "$tmp/err-16-old" "$tmp/out-16-old" |
+    grep -c "$head16_v2" || true)"
 
 # Whether a number is a pull request is read from the remote's whole ref
 # listing, asked for with no pattern. The shim answers that one read falsely,
@@ -1077,15 +1074,15 @@ if grep -q 'UNKNOWN' "$tmp/err-16-none" && grep -q 'no pull-request head for any
 else
   fail "trap16: a remote that shows no pull-request head is reported as UNKNOWN"
 fi
-rc_16_listfail=0
+rc_16_list_failed=0
 TRAP16_READS=fail PATH="$shim_dir_16:$PATH" "$tool" acquire "$ISSUE16I" --repo-dir "$clone_c" \
-  --remote origin --takeover >/dev/null 2>&1 || rc_16_listfail=$?
+  --remote origin --takeover >/dev/null 2>&1 || rc_16_list_failed=$?
 if [[ -f "$tmp/trap16-read-fail" ]]; then
   pass "trap16: fixture — the listing failed for an issue number"
 else
   fail "trap16: fixture — the listing was never read for an issue number"
 fi
-check "trap16: an unreadable listing exits 2 for an issue number" "2" "$rc_16_listfail"
+check "trap16: an unreadable listing exits 2 for an issue number" "2" "$rc_16_list_failed"
 check "trap16: an unreadable listing leaves an issue number's tip in place" "$stale16i" "$(tip16i)"
 
 rc_16_issue_take=0
@@ -1102,10 +1099,10 @@ git -C "$clone_b" push --quiet --delete origin "decoy/refs/pull/${ISSUE16I}/head
 # error that creates no claim.
 ISSUE16U=1618
 tip16u() { git -C "$clone_c" ls-remote origin "refs/heads/agent-claim/${ISSUE16U}" | awk '{print $1}'; }
-rc_16_notake=0
+rc_16_no_takeover=0
 "$tool" acquire "$ISSUE16U" --repo-dir "$clone_c" --remote origin --pr-head "$head16_v2" \
-  >/dev/null 2>&1 || rc_16_notake=$?
-check "trap16: --pr-head without --takeover exits 2" "2" "$rc_16_notake"
+  >/dev/null 2>&1 || rc_16_no_takeover=$?
+check "trap16: --pr-head without --takeover exits 2" "2" "$rc_16_no_takeover"
 rc_16_short=0
 "$tool" acquire "$ISSUE16U" --repo-dir "$clone_c" --remote origin --takeover --pr-head "${head16_v2:0:12}" \
   >/dev/null 2>&1 || rc_16_short=$?
@@ -1141,6 +1138,8 @@ api_dir="$tmp/api"
 api_shim="$tmp/api-shim"
 real_git_api="$(command -v git)"
 mkdir -p "$api_dir" "$api_shim"
+: >"$api_dir/unexpected"
+: >"$api_dir/git-calls"
 cat >"$api_shim/git" <<SHIM
 #!/usr/bin/env bash
 echo "\$*" >> "$api_dir/git-calls"
@@ -1181,10 +1180,18 @@ answer() { printf '%s\n' "$1"; exit "${2:-0}"; }
 # What GitHub answers to a lost compare-and-swap AND to its own failure.
 went_wrong() {
   echo "gh: Something went wrong while executing your query" >&2
-  answer '{"errors":[{"message":"Something went wrong while executing your query on 2026-11-29T14:29:10Z. Please include `C6FC` when reporting this issue."}]}' "${FAKE_ERRORS_RC:-1}"
+  local message='Something went wrong while executing your query on 2026-11-29T14:29:10Z.'
+  message+=' Please include `C6FC` when reporting this issue.'
+  answer '{"errors":[{"message":"'"$message"'"}]}' "${FAKE_ERRORS_RC:-1}"
 }
-not_found() { answer '{"data":{"repository":null},"errors":[{"type":"NOT_FOUND","path":["repository"],"message":"Could not resolve to a Repository"}]}' 1; }
-refused() { answer "{\"data\":{\"updateRefs\":null},\"errors\":[{\"type\":\"UNPROCESSABLE\",\"path\":[\"updateRefs\"],\"message\":\"$1\"}]}" 1; }
+not_found() {
+  local error='{"type":"NOT_FOUND","path":["repository"],"message":"Could not resolve to a Repository"}'
+  answer '{"data":{"repository":null},"errors":['"$error"']}' 1
+}
+refused() {
+  local error='{"type":"UNPROCESSABLE","path":["updateRefs"],"message":"'"$1"'"}'
+  answer '{"data":{"updateRefs":null},"errors":['"$error"']}' 1
+}
 
 [[ "${1-} ${2-} ${3-}" == "api --hostname github.com" ]] || unexpected "$*"
 shift 3
@@ -1208,9 +1215,9 @@ commit_json() { # <sha>
   jq -cn --arg sha "$sha" --arg tree "$tree" --arg parents "$parents" --argjson when "$when" \
     --arg message "$(g log -1 --format=%B "$sha")" --argjson verified "$verified" --arg reason "$reason" '
     {sha: $sha, message: $message, tree: {sha: $tree},
-     parents: ($parents | split(" ") | map(select(. != "") | {sha: .})),
-     committer: {name: "GitHub", date: ($when | todate)},
-     verification: {verified: $verified, reason: $reason}}'
+      parents: ($parents | split(" ") | map(select(. != "") | {sha: .})),
+      committer: {name: "GitHub", date: ($when | todate)},
+      verification: {verified: $verified, reason: $reason}}'
 }
 
 case "$method $path" in
@@ -1241,7 +1248,7 @@ esac
 if jq -e '.query | startswith("mutation")' <<<"$body" >/dev/null; then
   IFS=$'\t' read -r id ref before after force count < <(jq -r '.variables.input
     | [.repositoryId, .refUpdates[0].name, (.refUpdates[0].beforeOid // "none"), .refUpdates[0].afterOid,
-       (.refUpdates[0].force // false), (.refUpdates | length)] | @tsv' <<<"$body")
+        (.refUpdates[0].force // false), (.refUpdates | length)] | @tsv' <<<"$body")
   [[ "$count" == 1 && "$ref" == refs/heads/agent-claim/* ]] || unexpected "move $body"
   echo "$ref $before $after $force" >> "$FAKE_DIR/moves"
   if [[ -n "${FAKE_BARRIER:-}" ]]; then
@@ -1321,7 +1328,8 @@ state="$(jq -cn --arg main "$main" --arg tip "$tip" --arg ref "$ref" --arg pull 
   | {data: {repository: ({id: "R_fixture", nameWithOwner: "devantler-tech/api-fixture",
       defaultBranchRef: {target: {__typename: "Commit", oid: $m[0], tree: {oid: $m[1]}}},
       ref: (if $tip == "" then null else {name: ($ref | ltrimstr("refs/heads/")), prefix: "refs/heads/",
-        target: {__typename: "Commit", oid: $t[0], committedDate: ($t[2] | tonumber | todate), tree: {oid: $t[1]}}} end)}
+        target: {__typename: "Commit", oid: $t[0], committedDate: ($t[2] | tonumber | todate),
+          tree: {oid: $t[1]}}} end)}
       + (if $subject then {issueOrPullRequest: (if $pull == "" then {__typename: "Issue", number: $number}
           else {__typename: "PullRequest", number: $number, headRefOid: $pull} end)} else {} end))}}')"
 if [[ "${FAKE_READ_WHEN:-always}" == always || "${FAKE_READ_WHEN:-always}" == "$when" ]] &&
@@ -1405,7 +1413,7 @@ api verify 7101 "$a1"
 check "api: verify exits 0 for the holder" "0 $a1" "$rc $out"
 api verify 7101 "${a1:0:10}"
 check "api: verify accepts an abbreviation of the tip" "0 $a1" "$rc $out"
-api verify 7101 deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
+api verify 7101 "$foreign_sha"
 check "api: verify of a foreign sha exits 1" "1 " "$rc $out"
 api tip 7101
 check "api: tip prints the tip" "0 $a1" "$rc $out"
@@ -1452,10 +1460,12 @@ for command in tip is-stale; do
 done
 
 # --- Trap 3 — identical candidates are one commit; only the nonce parts them. ---
-same_body="$(jq -cn --arg t "$main_tree" --arg p "$main_tip" '{message: "chore: agent-claim #7103", tree: $t, parents: [$p]}')"
+same_body="$(jq -cn --arg t "$main_tree" --arg p "$main_tip" \
+  '{message: "chore: agent-claim #7103", tree: $t, parents: [$p]}')"
 fake_post() {
   FAKE_GIT="$real_git_api" FAKE_BARE="$bare" FAKE_DIR="$api_dir" FAKE_DATE=1795953600 \
-    "$api_shim/gh" api --hostname github.com -X POST "repos/$API_REPO/git/commits" --input - <<<"$same_body" | jq -r .sha
+    "$api_shim/gh" api --hostname github.com -X POST "repos/$API_REPO/git/commits" --input - <<<"$same_body" |
+    jq -r .sha
 }
 # Two failed requests would compare equal as well, so each must have made a commit.
 same_left="$(fake_post)" || same_left="failed"
@@ -1580,15 +1590,18 @@ for fault in fail-before lie refuse; do
   check "api trap7: acquire '$fault' leaves no claim" "" "$(tip_of 7105)"
   held="$(plant 7105 60)"
   FAKE_MOVE="$fault" api renew 7105 "$held"
-  check "api trap12: renew with the swap answered '$fault' exits 2 and keeps the held tip" "2 $held" "$rc $(tip_of 7105)"
+  check "api trap12: renew with the swap answered '$fault' exits 2 and keeps the held tip" \
+    "2 $held" "$rc $(tip_of 7105)"
   silent_on "api trap12: renew '$fault' is never a lost race" "LOST"
   is_sha "api trap15: renew '$fault' returns the candidate token" "$out"
   FAKE_MOVE="$fault" api retire 7105 "$held"
-  check "api trap11: retire with the swap answered '$fault' exits 2 and keeps the tip" "2  $held" "$rc $out $(tip_of 7105)"
+  check "api trap11: retire with the swap answered '$fault' exits 2 and keeps the tip" \
+    "2  $held" "$rc $out $(tip_of 7105)"
   drop 7105
   held="$(plant 7105 10800)"
   FAKE_MOVE="$fault" api acquire 7105 --takeover
-  check "api trap4: takeover with the swap answered '$fault' exits 2 and keeps the stale tip" "2 $held" "$rc $(tip_of 7105)"
+  check "api trap4: takeover with the swap answered '$fault' exits 2 and keeps the stale tip" \
+    "2 $held" "$rc $(tip_of 7105)"
   silent_on "api trap4: takeover '$fault' is never a lost race" "LOST"
   drop 7105
 done
@@ -1764,7 +1777,7 @@ while IFS='|' read -r name raw; do
   FAKE_STALE_READS=1 FAKE_STALE_TIP=absent FAKE_MOVE=lie FAKE_MOVE_RAW="$raw" api retire 7120 "$held"
   check "api late: $name is no success" "2 $held" "$rc $(tip_of 7120)"
 done <<'ROWS'
-an answer with data and errors|{"data":{"updateRefs":{"clientMutationId":null}},"errors":[{"message":"Something went wrong"}]}
+data and errors|{"data":{"updateRefs":{"clientMutationId":null}},"errors":[{"message":"Something went wrong"}]}
 two answers|{"data":{"updateRefs":{"clientMutationId":null}}} {"data":{"updateRefs":{"clientMutationId":null}}}
 a null answer|{"data":{"updateRefs":null}}
 no answer to the mutation|{"data":{}}
@@ -1784,10 +1797,12 @@ FAKE_BEFORE_MOVE="$tmp/rival-hook" FAKE_STALE_READS=1 FAKE_STALE_TIP=absent api 
 check "api late: another tip is read twice, whatever was read before it" "1 4 $rival" "$rc $(reads) $(tip_of 7120)"
 drop 7120
 held="$(plant 7120 60)"
-FAKE_STALE_WHEN=always FAKE_STALE_READS=1 FAKE_STALE_TIP=absent FAKE_READ_AT=2 FAKE_READ_RAW='{"data":' api verify 7120 "$held"
+FAKE_STALE_WHEN=always FAKE_STALE_READS=1 FAKE_STALE_TIP=absent \
+  FAKE_READ_AT=2 FAKE_READ_RAW='{"data":' api verify 7120 "$held"
 check "api late: verify that cannot read again is UNKNOWN" "2 " "$rc $out"
 silent_on "api late: and no loss" "LOST"
-FAKE_STALE_WHEN=always FAKE_STALE_READS=1 FAKE_STALE_TIP=absent FAKE_READ_AT=2 FAKE_READ_RAW='{"data":' api renew 7120 "$held"
+FAKE_STALE_WHEN=always FAKE_STALE_READS=1 FAKE_STALE_TIP=absent \
+  FAKE_READ_AT=2 FAKE_READ_RAW='{"data":' api renew 7120 "$held"
 check "api late: renew that cannot read again is UNKNOWN" "2  $held" "$rc $out $(tip_of 7120)"
 silent_on "api late: and it is no loss either" "LOST"
 drop 7120
@@ -2085,7 +2100,11 @@ ln -s "$(command -v bash)" "$empty_path/bash"
 ln -s /usr/bin/env "$empty_path/env"
 for missing in gh jq; do
   rm -f "$empty_path/gh" "$empty_path/jq"
-  if [[ "$missing" == gh ]]; then ln -s "$(command -v jq)" "$empty_path/jq"; else ln -s "$api_shim/gh" "$empty_path/gh"; fi
+  if [[ "$missing" == gh ]]; then
+    ln -s "$(command -v jq)" "$empty_path/jq"
+  else
+    ln -s "$api_shim/gh" "$empty_path/gh"
+  fi
   rc=0
   PATH="$empty_path" "$tool" tip 7114 --transport api --repo "$API_REPO" >"$tmp/api-out" 2>"$tmp/api-err" || rc=$?
   check "api: without $missing the transport exits 2 and says so" "2 1" \
@@ -2098,7 +2117,8 @@ held="$out"
 rc_git=0
 "$tool" acquire 7115 --repo-dir "$clone_a" >/dev/null 2>&1 || rc_git=$?
 check "api and git: git loses to an API claim" "1 $held" "$rc_git $(tip_of 7115)"
-check "api and git: git verifies an API claim" "$held" "$("$tool" verify 7115 "$held" --repo-dir "$clone_a" 2>/dev/null)"
+check "api and git: git verifies an API claim" \
+  "$held" "$("$tool" verify 7115 "$held" --repo-dir "$clone_a" 2>/dev/null)"
 rc_git=0
 "$tool" is-stale 7115 --repo-dir "$clone_a" >/dev/null 2>&1 || rc_git=$?
 check "api and git: git reads an API claim's lease" 1 "$rc_git"
@@ -2112,9 +2132,8 @@ api verify 7115 "$held"
 check "api and git: the API verifies a git claim" "0 $held" "$rc $out"
 api retire 7115 "$held"
 check "api and git: the API retires a git claim" "0 " "$rc $(tip_of 7115)"
-check "api: no call left the modelled endpoints or the github.com host" none \
-  "$([[ -f "$api_dir/unexpected" ]] && cat "$api_dir/unexpected" || echo none)"
-check "api: the API transport ran no git" none "$([[ -f "$api_dir/git-calls" ]] && cat "$api_dir/git-calls" || echo none)"
+check_empty_capture "api: no call left the modelled endpoints or the github.com host" "$api_dir/unexpected"
+check_empty_capture "api: the API transport ran no git" "$api_dir/git-calls"
 
 # ---------------------------------------------------------------------------
 test_run_finished=1

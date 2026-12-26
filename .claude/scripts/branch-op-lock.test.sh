@@ -2,6 +2,7 @@
 # test-inputs: .claude/scripts/branch-cleanup.sh .claude/scripts/worktree-add.sh
 # test-inputs: .claude/scripts/worktree-claim.sh .claude/scripts/worktree-remove.sh
 # test-inputs: .github/workflows/ci.yaml
+# test-inputs: .claude/scripts/test-assertions.shlib .claude/scripts/test-fixture-lib.shlib
 #
 # Self-test for branch-op-lock.sh + worktree-add.sh (monorepo#2209).
 #
@@ -17,34 +18,16 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 lock_tool="$script_dir/branch-op-lock.sh"
 wt_add="$script_dir/worktree-add.sh"
 
+# shellcheck source=.claude/scripts/test-assertions.shlib
+source "$script_dir/test-assertions.shlib" || exit 2
+# shellcheck source=.claude/scripts/test-fixture-lib.shlib
+source "$script_dir/test-fixture-lib.shlib" || exit 2
+
 tmp="$(mktemp -d)"
 test_run_finished=0
-# bash 3.2 can report a set -e abort inside an EXIT trap as exit 0, so require completion.
-# shellcheck disable=SC2329 # Invoked indirectly by the EXIT trap.
-on_test_exit() {
-  local status=$?
-  rm -rf "$tmp"
-  if [ "${test_run_finished}" != 1 ]; then
-    echo "branch-op-lock.test.sh: aborted before finishing; reporting failure rather than a clean pass" >&2
-    [ "${status}" != 0 ] || status=1
-    exit "${status}"
-  fi
-}
-trap on_test_exit EXIT
+trap 'test_fixture_exit "$?" "$tmp" "$test_run_finished" branch-op-lock.test.sh' EXIT
 
 failures=0
-pass() { printf 'ok   — %s\n' "$1"; }
-fail() {
-  printf 'FAIL — %s\n' "$1"
-  failures=$((failures + 1))
-}
-
-check() {
-  local desc="$1" expected="$2" actual="$3"
-  if [[ "$expected" == "$actual" ]]; then pass "$desc"; else
-    fail "$desc (expected '$expected', got '$actual')"
-  fi
-}
 
 # shellcheck source=branch-op-lock.sh
 source "$lock_tool"
@@ -336,7 +319,7 @@ rm -rf "$stale_lockdir"
 # ---------------------------------------------------------------------------
 # `run` must PRESERVE a caller's pre-existing EXIT trap.
 #
-# This helper is sourceable and `worktree-claim.sh` releases its ownership mutex from an EXIT
+# Scripts can source this helper. `worktree-claim.sh` releases its ownership mutex from an EXIT
 # handler. A bare `trap - EXIT` after the wrapped command deleted that handler for the rest of the
 # process, so a later exit left the CAS claim ref behind. Run it in a subshell so the assertion is
 # about what the caller's own EXIT handler does at exit, not about this test's shell.
@@ -397,7 +380,7 @@ metadata_err="$tmp/metadata-write.err"
   _branch_op_lock_pid_start() { echo "fixture start time"; }
   # Fail every `printf` after the first, which is the one `branch_op_lock_dir` needs to report the
   # path. That lands the failure squarely on the metadata block — the same shape a full disk or
-  # exhausted inodes produces — without depending on filesystem permissions.
+  # an exhausted inode table produces — without depending on filesystem permissions.
   _pf_calls=0
   printf() {
     _pf_calls=$((_pf_calls + 1))
@@ -429,7 +412,7 @@ check "identity is readable for an existing lock dir" "1" \
 # Replace the directory and confirm the identity actually changes — otherwise the guard below would
 # pass vacuously. The replacement is a DIFFERENT HOLDER, so it writes its own token, and the token is
 # what carries this assertion. A bare inode cannot: filesystems routinely hand the same inode number
-# straight back after an rmdir (measured — overlayfs reuses it on every attempt, APFS never does), so
+# straight back after an rmdir (every time on the Linux overlay filesystem we tested, never on APFS), so
 # an inode-only fixture asserts nothing on Linux while passing on macOS. That is exactly the case the
 # identity function's token half exists for.
 rm -rf "$stale_lockdir"
@@ -461,7 +444,7 @@ race_out=$(
   _branch_op_lock_is_stale() {
     rm -rf "$1"
     mkdir -p "$1" # a rival reclaimed and re-acquired under us
-    printf 'newholder\n' >"$1/token"
+    printf 'new-holder\n' >"$1/token"
     return 0 # …and we still say "stale", as the old code would
   }
   _branch_op_lock_try_remove_stale "$stale_lockdir" 0 || echo DECLINED
@@ -469,7 +452,7 @@ race_out=$(
 check "reclaim DECLINES when the dir was replaced mid-verdict" "DECLINED" "$race_out"
 check "the replacement holder's dir SURVIVES the declined reclaim" "1" \
   "$([[ -d "$stale_lockdir" ]] && echo 1 || echo 0)"
-check "the replacement holder's token is intact" "newholder" \
+check "the replacement holder's token is intact" "new-holder" \
   "$(cat "$stale_lockdir/token" 2>/dev/null || echo MISSING)"
 rm -rf "$stale_lockdir"
 

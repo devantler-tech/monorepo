@@ -2,6 +2,7 @@
 # test-inputs: .claude/scripts/go-helper-build.sh .claude/scripts/memory-archive.sh
 # test-inputs: .claude/scripts/memory-archive.test.sh .claude/scripts/memory-rewrite.sh
 # test-inputs: .github/workflows/ci.yaml
+# test-inputs: .claude/scripts/test-assertions.shlib
 #
 # Self-test for memory-backup.sh — proves a destructive-edit precursor actually
 # lands a recoverable copy (monorepo#2304), that --all snapshots the whole
@@ -13,6 +14,9 @@ set -Eeuo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 wrapper="$script_dir/memory-backup.sh"
+
+# shellcheck source=.claude/scripts/test-assertions.shlib
+source "$script_dir/test-assertions.shlib" || exit 2
 
 tmp="$(mktemp -d)"
 completed=0
@@ -34,18 +38,6 @@ if ! go -C "$script_dir/memory-backup-go" build -o "$tool" .; then
 fi
 
 failures=0
-pass() { printf 'ok   — %s\n' "$1"; }
-fail() {
-  printf 'FAIL — %s\n' "$1"
-  failures=$((failures + 1))
-}
-
-check() {
-  local desc="$1" expected="$2" actual="$3"
-  if [[ "$expected" == "$actual" ]]; then pass "$desc"; else
-    fail "$desc (expected '$expected', got '$actual')"
-  fi
-}
 
 # Capture exit code without tripping set -e on an expected failure.
 run() {
