@@ -174,13 +174,25 @@ for contract in missing-map malformed-map missing-guide missing-index duplicate-
   cp "$FIX/valid-contract.md" "$FIX/definition/AGENTS.md"
   case "$contract" in
   missing-map) sed 's/^## Portfolio map$/## Other map/' "$FIX/valid-contract.md" >"$FIX/definition/AGENTS.md" ;;
-  malformed-map) sed 's/`scope-private-two`/`other-owner\/scope-private-two`/' "$FIX/valid-contract.md" >"$FIX/definition/AGENTS.md" ;;
+  malformed-map)
+    sed "s/\`scope-private-two\`/\`other-owner\/scope-private-two\`/" \
+      "$FIX/valid-contract.md" >"$FIX/definition/AGENTS.md"
+    ;;
   missing-guide) mv "$FIX/definition/.claude/guides/egress-and-privacy.md" "$FIX/privacy.md" ;;
   missing-index) sed '/\[egress-and-privacy\]/d' "$FIX/valid-contract.md" >"$FIX/definition/AGENTS.md" ;;
   duplicate-map) printf '\n## Portfolio map\n' >>"$FIX/definition/AGENTS.md" ;;
-  trailing-junk) sed 's/`scope-private-two`/`scope-private-two` and others/' "$FIX/valid-contract.md" >"$FIX/definition/AGENTS.md" ;;
-  unmatched-code) sed 's/`scope-private-two`/`scope-private-two/' "$FIX/valid-contract.md" >"$FIX/definition/AGENTS.md" ;;
-  late-malformed-row) sed 's/`devantler-tech\/cloudflare`/`foreign-owner\/outside`/' "$FIX/valid-contract.md" >"$FIX/definition/AGENTS.md" ;;
+  trailing-junk)
+    sed "s/\`scope-private-two\`/\`scope-private-two\` and others/" \
+      "$FIX/valid-contract.md" >"$FIX/definition/AGENTS.md"
+    ;;
+  unmatched-code)
+    sed "s/\`scope-private-two\`/\`scope-private-two/" \
+      "$FIX/valid-contract.md" >"$FIX/definition/AGENTS.md"
+    ;;
+  late-malformed-row)
+    sed "s/\`devantler-tech\/cloudflare\`/\`foreign-owner\/outside\`/" \
+      "$FIX/valid-contract.md" >"$FIX/definition/AGENTS.md"
+    ;;
   missing-header)
     sed -E 's/^(\|[[:blank:]]*Product[[:blank:]]*\|[[:blank:]]*)Repo([[:blank:]]*\|)/\1Unknown\2/' \
       "$FIX/valid-contract.md" >"$FIX/definition/AGENTS.md"

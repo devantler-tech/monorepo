@@ -2406,7 +2406,7 @@ t_salvage_keeps_work_written_after_the_snapshot() {
   }
   local wt="$root/repo/.claude/worktrees/aband"
   local shim="$root/shim"
-  write_third_call_lsof_hook "$root" bash -c 'printf "%s\n" "written late" >"$1"' _ "$wt/late.txt" || {
+  write_third_call_lsof_hook "$root" bash -c "printf '%s\\n' 'written late' >\"\$1\"" _ "$wt/late.txt" || {
     bad "$name" "FIXTURE: lsof hook"
     rm -rf "$root"
     return
@@ -4358,7 +4358,7 @@ t_keeps_a_desktop_marker_written_after_the_manifest_row() {
   local wt="$root/repo/.claude/worktrees/aband" admin
   admin=$(git -C "$wt" rev-parse --absolute-git-dir)
   local shim="$root/shim"
-  write_third_call_lsof_hook "$root" bash -c ': >"$1"' _ "$admin/claude-desktop-worktree" || {
+  write_third_call_lsof_hook "$root" touch "$admin/claude-desktop-worktree" || {
     bad "$name" "FIXTURE: lsof hook"
     rm -rf "$root"
     return
