@@ -235,7 +235,7 @@ See how the two markers are matched: [maintainer channels guide](.claude/guides/
 The [spend guide](.claude/guides/spend-and-inference.md) defines this and the maintainer-owned
 `.claude/finops/lifestyle-floor.md`. Spend stewardship is **disabled**. The engineer
 **never moves money**, gives no personalised investment advice, and keeps private financial data out
-of public artifacts. Agents may scale servers unasked if nothing else makes room (guide).
+of public artifacts. Agents may scale servers as a last resort; no provider is permanent (guide).
 
 ### Agent definition locations
 

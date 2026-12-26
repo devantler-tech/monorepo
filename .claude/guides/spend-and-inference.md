@@ -106,7 +106,7 @@ ownership fact remains a named blocker; cost alone is not one for a trial within
 ## Server capacity
 
 **Standing maintainer authorization, interactive direction 2026-12-27:** agents may scale the hardware
-the portfolio runs on without asking, when that is the only option to make room. In his words: "You are
+the portfolio runs on without asking, when that is the only option to make room: "You are
 allowed to scale hardware without asking me when it is the only option to make room", and "FinOps is
 still a really important practice".
 
@@ -122,8 +122,34 @@ production change. The pull request names what needs the room, what was tried fi
 capacity can go again. Whoever adds it also checks afterwards that it is used, and takes back what is
 not. Server details, prices and amounts stay out of public text.
 
-This covers servers and their storage at the providers already in use. It does not cover subscriptions,
-inference credits, a new provider, or any other purchase.
+This covers servers and their storage at the providers already in use. Buying anything else, or from
+a new provider, stays with the maintainer. Looking for a better provider is wanted: see
+*Provider choice*.
+
+## Provider choice
+
+**Maintainer direction 2026-12-27:** we are never tied to one provider. This covers every kind: hosting,
+network, email, payments, AI models and any other service. "We always want the best mix
+and balance for our use cases!"
+
+- **What counts as best:** the lowest total cost that still meets our service levels and the
+  [protected outcomes](../finops/lifestyle-floor.md). Total cost includes moving, running it ourselves
+  and data traffic. One provider or several are both fine.
+- **When to compare:** before choosing a service, when a contract renews or a price changes, when a
+  provider misses our service levels, and when a cost has become large. It is not a constant search.
+- **Prove it first:** write down what counts as better, then try the candidate on a small real part
+  beside the current provider. Switch one thing at a time, keep the way back until the new one has held
+  up, and don't pay for both longer than the switch needs.
+- **Stay able to leave:** prefer open standards, keep provider-specific parts in one place, and make
+  sure our data can be taken out. Don't build support for a second provider that nobody plans to use.
+- **Personal data:** a new provider that handles it needs an agreement, updated privacy texts and the
+  notice promised to customers before the switch.
+- **Who decides:** agents compare, test and recommend. New accounts, contracts and purchases stay with
+  the maintainer. Public list prices may be named in public; our own bills, amounts and plans may not.
+
+Comparing providers this way is ordinary engineering. It needs no spend stewardship opt-in and does not
+change the *Activation gate*: a recommendation that rests on our own figures still waits for a private
+channel.
 
 ## Inference routing
 
