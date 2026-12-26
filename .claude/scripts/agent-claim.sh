@@ -1098,9 +1098,38 @@ api)
 *) fail "--transport must be git or api (got '$TRANSPORT')" ;;
 esac
 
+# Ownership is not completion (monorepo#2994). An issue whose pull requests said only
+# `Part of #N` stays open after its work shipped, and a run that skips the completion check
+# rebuilds it: that happened with platform#8380 and platform#8248. So a won claim names the merged work it finds.
+# It is advice on stderr only. The claim is already ours, so nothing here may change its result.
+advise_delivered() {
+  local slug="$1" issue="$2" verdict
+  local checker="${BASH_SOURCE[0]%/*}/delivered-open-candidates.sh"
+  # It exits 1 for a candidate, and 2 when it could not read everything.
+  verdict="$(bash "$checker" --issue "${slug}#${issue}" 2>/dev/null)" || true
+  case "$verdict" in
+  CANDIDATE-*)
+    echo "agent-claim: CHECK FIRST — merged pull requests already reference ${slug}#${issue}. Read them and the default branch before you build; retire the claim if the work has shipped." >&2
+    ;;
+  NOT-CANDIDATE*) ;;
+  *) echo "agent-claim: could not check whether ${slug}#${issue} has already shipped; run delivered-open-candidates.sh before you build" >&2 ;;
+  esac
+}
+
+# claim_slug — prints the GitHub repository the git transport claims in, or nothing.
+claim_slug() {
+  local url
+  url="$(git -C "$REPO_DIR" config --get "remote.${REMOTE}.url" 2>/dev/null)" || return 0
+  [[ "$url" =~ ^(https://|ssh://git@|git@)github\.com[:/]([A-Za-z0-9-]+/[A-Za-z0-9._-]+)$ ]] || return 0
+  printf '%s\n' "${BASH_REMATCH[2]%.git}"
+}
+
 if [[ "$TRANSPORT" == "api" ]]; then
   case "$COMMAND" in
-  acquire) api_cmd_acquire "$ISSUE" ;;
+  acquire)
+    api_cmd_acquire "$ISSUE"
+    advise_delivered "$REPO" "$ISSUE"
+    ;;
   renew)
     [[ -n "$EXPECTED_SHA" ]] || fail "renew requires <acquired-sha>"
     api_cmd_renew "$ISSUE" "$EXPECTED_SHA"
@@ -1120,31 +1149,11 @@ if [[ "$TRANSPORT" == "api" ]]; then
   exit 0
 fi
 
-# Ownership is not completion (monorepo#2994). An issue whose pull requests said only
-# `Part of #N` stays open after its work shipped, and a run that skips the completion check
-# rebuilds it: that happened with platform#8380 and platform#8248. So a won claim names the merged work it finds.
-# It is advice on stderr only. The claim is already ours, so nothing here may change its result.
-advise_delivered() {
-  local issue="$1" url slug verdict
-  local checker="${BASH_SOURCE[0]%/*}/delivered-open-candidates.sh"
-  url="$(git -C "$REPO_DIR" config --get "remote.${REMOTE}.url" 2>/dev/null)" || return 0
-  [[ "$url" =~ ^(https://|ssh://git@|git@)github\.com[:/]([A-Za-z0-9-]+/[A-Za-z0-9._-]+)$ ]] || return 0
-  slug="${BASH_REMATCH[2]%.git}"
-  # It exits 1 for a candidate, and 2 when it could not read everything.
-  verdict="$(bash "$checker" --issue "${slug}#${issue}" 2>/dev/null)" || true
-  case "$verdict" in
-  CANDIDATE-*)
-    echo "agent-claim: CHECK FIRST — merged pull requests already reference ${slug}#${issue}. Read them and the default branch before you build; retire the claim if the work has shipped." >&2
-    ;;
-  NOT-CANDIDATE*) ;;
-  *) echo "agent-claim: could not check whether ${slug}#${issue} has already shipped; run delivered-open-candidates.sh before you build" >&2 ;;
-  esac
-}
-
 case "$COMMAND" in
 acquire)
   cmd_acquire "$ISSUE"
-  advise_delivered "$ISSUE"
+  slug="$(claim_slug)"
+  [[ -z "$slug" ]] || advise_delivered "$slug" "$ISSUE"
   ;;
 renew)
   [[ -n "$EXPECTED_SHA" ]] || fail "renew requires <acquired-sha>"

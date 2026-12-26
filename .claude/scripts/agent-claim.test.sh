@@ -1342,6 +1342,14 @@ answer "$state"
 FAKE
 chmod +x "$api_shim/git" "$api_shim/sleep" "$api_shim/gh"
 
+# A copy of the helper beside a stand-in completion check, so these calls stay in the model above.
+api_tool="$tmp/api-tool/agent-claim.sh"
+mkdir -p "$tmp/api-tool"
+cp "$tool" "$api_tool"
+cat >"$tmp/api-tool/delivered-open-candidates.sh" <<'STUB'
+printf '%s\n' "$*" >"${0%/*}/checked"
+printf '%s\n' "${FAKE_DELIVERED:-NOT-CANDIDATE}"
+STUB
 # api <args...> — the helper on the API transport. Sets rc, out and err; the
 # fault switches are whatever the caller put in the environment. Each call
 # starts from empty logs, so the assertions below are about that call alone.
@@ -1351,7 +1359,7 @@ api() {
     "$api_dir/moved-from" "$api_dir/stale-reads" "$api_dir/sleeps"
   rc=0
   FAKE_GIT="$real_git_api" FAKE_BARE="$bare" FAKE_DIR="$api_dir" PATH="$api_shim:$PATH" \
-    "$tool" "$@" --transport api --repo "$API_REPO" >"$tmp/api-out" 2>"$tmp/api-err" || rc=$?
+    "$api_tool" "$@" --transport api --repo "$API_REPO" >"$tmp/api-out" 2>"$tmp/api-err" || rc=$?
   out="$(cat "$tmp/api-out")" err="$(cat "$tmp/api-err")"
 }
 tip_of() { git --git-dir="$bare" for-each-ref --format='%(objectname)' "refs/heads/agent-claim/$1"; }
@@ -1495,7 +1503,7 @@ for round in 1 2 3; do
     (
       api_rc=0
       FAKE_GIT="$real_git_api" FAKE_BARE="$bare" FAKE_DIR="$api_dir" PATH="$api_shim:$PATH" \
-        "$tool" acquire 7102 --transport api --repo "$API_REPO" >"$tmp/race-$who" 2>"$tmp/race-err-$who" || api_rc=$?
+        "$api_tool" acquire 7102 --transport api --repo "$API_REPO" >"$tmp/race-$who" 2>"$tmp/race-err-$who" || api_rc=$?
       echo "$api_rc" >"$tmp/race-rc-$who"
     ) &
   done
@@ -2132,6 +2140,16 @@ api verify 7115 "$held"
 check "api and git: the API verifies a git claim" "0 $held" "$rc $out"
 api retire 7115 "$held"
 check "api and git: the API retires a git claim" "0 " "$rc $(tip_of 7115)"
+FAKE_DELIVERED="CANDIDATE-SINGLE" api acquire 7116
+check "api: a claim with merged work is still won" "0 $(tip_of 7116)" "$rc $out"
+says "api: a won claim names merged work" "CHECK FIRST"
+check "api: the check reads the claimed issue" "--issue ${API_REPO}#7116" "$(cat "$tmp/api-tool/checked")"
+held="$out"
+rm -f "$tmp/api-tool/checked"
+FAKE_DELIVERED="CANDIDATE-SINGLE" api verify 7116 "$held"
+silent_on "api: only a new claim is checked" "CHECK FIRST"
+api acquire 7117
+silent_on "api: an issue without merged work gives no warning" "CHECK FIRST"
 check_empty_capture "api: no call left the modelled endpoints or the github.com host" "$api_dir/unexpected"
 check_empty_capture "api: the API transport ran no git" "$api_dir/git-calls"
 
