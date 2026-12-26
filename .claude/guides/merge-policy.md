@@ -361,10 +361,14 @@ instead:
    comes first for that reason.
 2. Create the branch `contribution/<number>` at the contributor's exact commit, with no commit of your
    own. Open a draft pull request from it that names the original and thanks the author.
+   **Without a merge queue, `main` only takes a branch that is up to date.** Start when the contributor's
+   branch is, and hold other merges in that repository until the contribution is in. Once `main` changes a
+   workflow file, GitHub refuses to let our App update the fork, so the contributor or `devantler` has to.
 3. **It stays outside code, whoever opened the pull request.** Never check it out, build or run it
    locally, and never use the review exemption for programmed bots. When the contributor pushes again,
    start over at the new commit.
-4. When every required check has passed on that commit, promote and merge it like any other. Check that
+4. Wait for this branch's own runs: the fork's earlier results are on the same commit and look the same.
+   When every required check has passed on that commit, promote and merge it like any other. Check that
    the commit on `main` credits the contributor, then close the original with the link and thanks.
 
 **So how does an external PR satisfy the third readiness condition?** *Autonomy* requires a draft to be
