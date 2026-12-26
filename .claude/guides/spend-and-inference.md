@@ -98,10 +98,32 @@ an earlier trial ran that day. The same isolation, finite lifetime and verified 
 still apply. No open-ended retry loop, indefinite resource retention or unbounded trial is authorized.
 
 This grant does not authorize production mutations outside the existing delivery contract, permanent
-or recurring capacity, new credentials, purchases of inference credits, paid inference or overage,
+or recurring capacity (see *Server capacity*), new credentials, purchases of inference credits, paid inference or overage,
 runtime permission changes, or bypassing CI/review gates. Preserve specific maintainer-selected
 deployment routes, such as ARC rather than purchased hosted runners. An unresolved safety or
 ownership fact remains a named blocker; cost alone is not one for a trial within this scope.
+
+## Server capacity
+
+**Standing maintainer authorization, interactive direction 2026-12-27:** agents may scale the hardware
+the portfolio runs on without asking, when that is the only option to make room. In his words: "You are
+allowed to scale hardware without asking me when it is the only option to make room", and "FinOps is
+still a really important practice".
+
+**Look for room first.** Scale only when these don't give enough, and say so in the pull request:
+
+1. Remove what nobody needs any more, and stop what runs without use.
+2. Bring reservations and limits in line with measured use, without weakening the
+   [protected outcomes](../finops/lifestyle-floor.md).
+3. Move workloads to servers with room, or let the autoscaler add a server for as long as it is needed.
+
+**Then take the smallest step that is enough.** Scale through the reviewed manifests like every other
+production change. The pull request names what needs the room, what was tried first, and when the
+capacity can go again. Whoever adds it also checks afterwards that it is used, and takes back what is
+not. Server details, prices and amounts stay out of public text.
+
+This covers servers and their storage at the providers already in use. It does not cover subscriptions,
+inference credits, a new provider, or any other purchase.
 
 ## Inference routing
 

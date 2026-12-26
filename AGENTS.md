@@ -232,10 +232,10 @@ See how the two markers are matched: [maintainer channels guide](.claude/guides/
 
 ### Spend contract — the money side of the same portfolio
 
-The [spend guide](.claude/guides/spend-and-inference.md#spend-contract--the-money-side-of-the-same-portfolio)
-defines Spend stewardship, including the maintainer-owned `.claude/finops/lifestyle-floor.md`.
-Spend stewardship is **disabled**. The engineer **never moves money**, gives no personalised
-investment advice, and keeps private financial data out of public artifacts.
+The [spend guide](.claude/guides/spend-and-inference.md) defines this and the maintainer-owned
+`.claude/finops/lifestyle-floor.md`. Spend stewardship is **disabled**. The engineer
+**never moves money**, gives no personalised investment advice, and keeps private financial data out
+of public artifacts. Agents may scale servers unasked if nothing else makes room (guide).
 
 ### Agent definition locations
 
