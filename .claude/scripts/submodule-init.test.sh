@@ -62,6 +62,14 @@ report() {
 # (/tmp vs /private/tmp on macOS, /var/folders symlinks), so the test must too.
 real_dir() { (cd "$1" 2>/dev/null && pwd -P); }
 
+has_submodule_pin() {
+  local root=$1 expected pin
+  expected=$(real_dir "$root/sub") || return 1
+  [[ -n "$expected" ]] || return 1
+  pin=$(git config -f "$root/.git/modules/sub/config.worktree" --get-all core.worktree) || return 1
+  [[ "$pin" == "$expected" ]]
+}
+
 # Build a superproject with one submodule. Use a relative URL by default.
 # Borrowing tests need file:// to exercise Git's object transfer protocol.
 mk_super() {
@@ -126,9 +134,9 @@ report "repair: removes the stray shared core.worktree" \
   "$([[ -z "$(git config -f "$c2/super/.git/modules/sub/config" core.worktree 2>/dev/null || true)" ]] &&
     echo yes || echo no)"
 report "repair: pins core.worktree per-worktree to the submodule's own path" \
-  "$([[ "$(git config -f "$c2/super/.git/modules/sub/config.worktree" \
-    core.worktree 2>/dev/null || true)" == "$(real_dir "$c2/super/sub")" ]] &&
-    echo yes || echo no)"
+  "$(has_submodule_pin "$c2/super" && echo yes || echo no)"
+report "repair: a missing checkout and an unset pin do not match" \
+  "$(has_submodule_pin "$tmp/missing" && echo no || echo yes)"
 out="$(cd "$c2/super" && "$helper" --check 2>&1)" && rc=0 || rc=$?
 report "repair: --check passes afterwards" "$([[ $rc -eq 0 ]] && echo yes || echo no)" "$out"
 
@@ -548,9 +556,7 @@ out="$(cd "$c15b/super" && "$helper" sub 2>&1)" && rc=0 || rc=$?
 report "parent-escape negative control: a properly initialised submodule still repairs (exit 0)" \
   "$([[ $rc -eq 0 ]] && echo yes || echo no)" "rc=$rc $out"
 report "parent-escape negative control: its core.worktree is still pinned to the submodule's own path" \
-  "$([[ "$(git config -f "$c15b/super/.git/modules/sub/config.worktree" \
-    core.worktree 2>/dev/null || true)" == "$(real_dir "$c15b/super/sub")" ]] &&
-    echo yes || echo no)"
+  "$(has_submodule_pin "$c15b/super" && echo yes || echo no)"
 
 # 15c. The second guard, and why it is not redundant with the `.git`-existence check: a `.git` that
 #      EXISTS but points at the superproject passes that check while still resolving outward. Same
