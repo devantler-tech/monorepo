@@ -1,0 +1,42 @@
+# shellcheck shell=bash
+# Test fixtures for Codex retention and its Stop hook (monorepo#5396).
+# Only the tests use these names and counters.
+fail() {
+  printf 'FAIL: %s\n' "$*" >&2
+  failures=$((failures + 1))
+}
+
+ok() { printf 'ok: %s\n' "$*"; }
+
+# lsof reports physical paths, including on macOS where /tmp is a symlink.
+retention_fixture_dir() {
+  local dir
+  dir=$(mktemp -d) || {
+    echo 'cannot create a temp dir' >&2
+    return 2
+  }
+  (cd -P -- "$dir" && pwd -P) || {
+    rmdir -- "$dir"
+    return 2
+  }
+}
+
+# The evidence and worktree suites share the same age and open-file model.
+prepare_retention_tools() {
+  local bin=$1
+  mkdir -p "$bin" || return 2
+  stamp=$(date -v-30d +%Y%m%d%H%M 2>/dev/null || date -d '30 days ago' +%Y%m%d%H%M) || return 2
+  # A partial listing must preserve a read failure even after printing the header.
+  cat >"$bin/lsof" <<'STUB'
+#!/bin/sh
+bin=${0%/*}
+[ -e "$bin/lsof-fail" ] && exit 1
+printf 'p1\nn/dev/null\n' || exit 1
+if [ -f "$bin/open" ]; then
+  sed 's/^/n/' "$bin/open"
+fi
+STUB
+}
+
+# Make the whole tree 30 days old, including links without following them.
+age() { find "$1" -exec touch -h -t "$stamp" {} + 2>/dev/null; }
