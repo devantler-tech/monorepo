@@ -279,18 +279,16 @@ func run(root string, stdout, stderr io.Writer) int {
 		}
 
 		if len(paths) == 0 {
-			// "No config found" only means something if the root was actually
-			// checked out. git materialises every gitlink as an EMPTY directory
-			// when it checks out the tree, so an uninitialised submodule stats
-			// fine and yields no config — indistinguishable from a clean one,
-			// and it is the state most of the portfolio is in whenever this
-			// runs.
-			if !isCheckedOut(root, r) {
+			// Git leaves an empty directory for a missing checkout. Only a
+			// missing .git entry justifies reporting that the check skipped it.
+			_, err := os.Stat(filepath.Join(root, r, ".git"))
+			switch {
+			case errors.Is(err, os.ErrNotExist):
 				notCheckedOut = append(notCheckedOut, r)
+			case err != nil:
+				unusable = append(unusable, finding{path: r + "/.git", msg: err.Error()})
 			}
 
-			// Otherwise: checked out and genuinely config-less. A repository
-			// without a Renovate config cannot enable a dashboard.
 			continue
 		}
 
@@ -463,22 +461,6 @@ func findConfigs(root, rel string) ([]string, error) {
 	}
 
 	return found, nil
-}
-
-// isCheckedOut reports whether a submodule root actually has content, as
-// opposed to being the empty directory git leaves for an uninitialised gitlink.
-//
-// The signal is the `.git` entry: git writes one (a file pointing at the real
-// gitdir) into every checked-out submodule, and an uninitialised gitlink has
-// nothing at all. Existence of the DIRECTORY proves nothing, which is the trap
-// this exists to avoid.
-//
-// Anything ambiguous resolves to "not checked out", because that direction only
-// over-reports what was skipped; the opposite direction silently claims coverage.
-func isCheckedOut(root, rel string) bool {
-	_, err := os.Stat(filepath.Join(root, rel, ".git"))
-
-	return err == nil
 }
 
 // packageJSONConfig reports whether a package.json carries a "renovate" key,

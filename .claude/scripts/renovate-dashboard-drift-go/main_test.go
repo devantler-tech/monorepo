@@ -690,6 +690,26 @@ func TestEmptySubmoduleAppearsInTheWarning(t *testing.T) {
 	}
 }
 
+func TestUnreadableCheckoutMarkerFailsTheCheck(t *testing.T) {
+	const repo = "applications/ksail"
+
+	root := newPortfolio(t, repo)
+	dir := filepath.Join(root, repo)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// A symlink loop makes the lookup fail even when the test can read every file.
+	if err := os.Symlink(".git", filepath.Join(dir, ".git")); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out := runIn(t, root)
+	if code != 2 || !strings.Contains(out, "::error::"+repo+"/.git:") {
+		t.Fatalf("want exit 2 and a checkout marker error, got %d\n%s", code, out)
+	}
+}
+
 func TestCheckedOutRootWithoutConfigNeedsNoWarning(t *testing.T) {
 	root := newPortfolio(t, "applications/ksail")
 	// A real checkout: content plus the .git pointer git writes for a submodule.
