@@ -3555,8 +3555,9 @@ scoped_session_paths() {
       claude_session_listing "$CLAUDE_PROJECTS" |
         while IFS= read -r f; do stat_mtime "$f"; done
     fi
+    # A store with no matching project names can still hold direct sessions.
     printf '%s\n' "$dirs" |
-      grep -E "^($PORTFOLIO_DIR_RE)$" |
+      { grep -E "^($PORTFOLIO_DIR_RE)$" || [ "$?" -eq 1 ]; } |
       while IFS= read -r d; do
         claude_project_in_window "$d" || continue
         claude_project_authorized "$d" || continue
@@ -3829,7 +3830,8 @@ root_session_files() {
 }
 
 session_files() {
-  scoped_session_paths | head -n "$MAX_FILES"
+  # Read the complete stream so the cap cannot cause a failed write under pipefail.
+  scoped_session_paths | awk -v limit="$MAX_FILES" 'NR <= limit'
 }
 
 # The Codex instance's own transcripts. Its schema differs from Claude's
@@ -4306,11 +4308,8 @@ codex_unreadable_folders() {
   done
 }
 
-# The same check for the Claude projects store (monorepo#4331). The walk above
-# (session_files, root_session_files) discards the errors of its `ls` and `find`,
-# so a project folder, a session's `subagents/` folder or a transcript it cannot
-# open simply drops out, and every section that reads the walk printed a clean,
-# smaller count — the delegated share read 0% with one session folder locked.
+# The same check for the Claude projects store (monorepo#4331). A path listing
+# alone cannot show whether every selected transcript can be opened.
 # Tag each unavailable in-scope folder: U for an unreadable source or an admission
 # that could not be determined, G for a removed worktree holding a transcript with
 # no acceptable cwd, N for a transcript recording no cwd in a store that still has
@@ -4460,11 +4459,17 @@ cx_line_base() {
 # shares this cutoff, so a boundary record vanished from the metric AND its
 # control together — invisible, and in the under-reporting direction.
 populate_session_cache() {
-  local cl_walk=''
-  [ "$SAFETY_SCOPE" = codex ] || claude_window_stores_prepare
-  [ "$SAFETY_SCOPE" = codex ] || SF_CACHE="$(session_files)"
-  [ "$SAFETY_SCOPE" = codex ] || cl_walk="$(claude_unavailable_folders)"
-  CL_UNREADABLE=$(printf '%s\n' "$cl_walk" | awk '/^U / { print substr($0, 3) }')
+  local cl_walk='' cache_failed=0
+  if [ "$SAFETY_SCOPE" != codex ]; then
+    claude_window_stores_prepare
+    SF_CACHE=$(session_files) || cache_failed=1
+    cl_walk=$(claude_unavailable_folders)
+  fi
+  # A successful second walk cannot restore paths missing from the cache.
+  CL_UNREADABLE=$(printf '%s\n' "$cl_walk" | awk -v failed="$cache_failed" '
+    /^U / { print substr($0, 3); if ($0 == "U .") root = 1 }
+    END { if (failed && !root) print "." }
+  ')
   CL_GONE=$(printf '%s\n' "$cl_walk" | grep -c '^G ' || true)
   CL_NO_CWD=$(printf '%s\n' "$cl_walk" | grep -c '^N ' || true)
   SF_COUNT=$(printf '%s' "$SF_CACHE" | grep -c . || true)

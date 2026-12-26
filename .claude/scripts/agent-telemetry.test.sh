@@ -4996,15 +4996,51 @@ t_round_3_regressions() {
   else bad "REAL Codex exec_command shape is parsed" "$(printf '%s' "$OUT" | grep 'sleep/poll')"; fi
 
   # Timeouts must come from tool RESULTS, not prose (same class as sleeps/denials).
-  mkdir -p "$FIX/tprose"
-  cat >"$FIX/tprose/s.jsonl" <<'EOF'
+  local prose="$FIX/timeout-prose" probe="$FIX/listing" real_ls rc=0
+  mkdir -p "$prose"
+  cat >"$prose/s.jsonl" <<'EOF'
 {"type":"user","message":{"content":[{"type":"text","text":"the log said Command timed out after 2m 0s, twice: Command timed out after 2m 0s"}]}}
 EOF
-  OUT=$(CLAUDE_PROJECTS_DIR="$FIX/tprose" CODEX_HOME="$FIX/nocodex" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
-    bash "$TARGET" --since-days 3650 --section efficiency 2>&1)
+  OUT=$(CLAUDE_PROJECTS_DIR="$prose" CODEX_HOME="$FIX/nocodex" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
+    bash "$TARGET" --since-days 3650 --section efficiency 2>&1) || rc=$?
+  check_equal "a store with only direct sessions exits 0" "$rc" 0 "exit $rc"
   if grep -qE 'bash timeouts \.+ 0' <<<"$OUT"; then
     ok "prose quoting a timeout does not inflate the count"
   else bad "prose quoting a timeout does not inflate the count" "$(printf '%s' "$OUT" | grep 'timeouts')"; fi
+
+  # The first listing is a prefilter. Lose the cache listing only, then let
+  # the separate coverage walk read the same store successfully.
+  mkdir "$probe"
+  cat >"$probe/ls" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+if [ "$#" = 2 ] && [ "$1" = -1 ] && [ "$2" = "$CLAUDE_PROJECTS_DIR" ]; then
+  if [ ! -e "$PROBE/prefilter" ]; then
+    touch "$PROBE/prefilter"
+  elif [ ! -e "$PROBE/failed" ]; then
+    touch "$PROBE/failed"
+    exit 1
+  else
+    "$REAL_LS" "$@"
+    touch "$PROBE/recovered"
+    exit 0
+  fi
+fi
+exec "$REAL_LS" "$@"
+EOF
+  chmod +x "$probe/ls"
+  real_ls=$(command -v ls)
+  rc=0
+  OUT=$(PATH="$probe:$PATH" PROBE="$probe" REAL_LS="$real_ls" CLAUDE_PROJECTS_DIR="$prose" \
+    CODEX_HOME="$FIX/nocodex" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
+    bash "$TARGET" --since-days 3650 --section efficiency 2>&1) || rc=$?
+  if [ -f "$probe/recovered" ]; then
+    ok "the store is listed again after the failed cache read"
+  else
+    bad "the store is listed again after the failed cache read" "missing coverage walk"
+  fi
+  check "the failed listing stays visible" "$OUT" "UNKNOWN: the Claude projects folder ./"
+  check_equal "an incomplete cache exits 2" "$rc" 2 "exit $rc"
 
   # Build commands alone are NOT a near-miss; only with a non-own checkout.
   mkdir -p "$FIX/buildonly"
