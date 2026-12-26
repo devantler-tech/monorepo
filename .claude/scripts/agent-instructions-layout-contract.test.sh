@@ -70,22 +70,24 @@ core_discovery_rule() {
   done
 }
 
-# slug <heading text> — GitHub's heading anchor: lowercase, drop everything but letters, digits,
-# spaces, hyphens and underscores, then turn each space into a hyphen. The headings here use only
-# ASCII plus punctuation such as em dashes, so the C locale is exact.
-slug() {
-  printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C sed -E 's/[^a-z0-9 _-]//g; s/ /-/g'
-}
-
-# anchors <file> — every heading anchor in a Markdown file, ignoring fenced code blocks.
+# Process all headings in one pass per file. Keep the ASCII conversion used by the anchor checks.
 anchors() {
   awk '
     /^[[:space:]]*```/ { fence = !fence; next }
     !fence && /^#{1,6} / { sub(/^#+ /, ""); print }
-  ' "$1" | while IFS= read -r heading; do
-    slug "${heading}"
-    printf '\n'
-  done
+  ' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C sed -E 's/[^a-z0-9 _-]//g; s/ /-/g'
+}
+
+link_targets() {
+  awk '
+    /^[[:space:]]*```/ { fence = !fence; next }
+    !fence {
+      line = $0
+      while (match(line, /\]\([^) ]+\)/)) {
+        print substr(line, RSTART + 2, RLENGTH - 3)
+        line = substr(line, RSTART + RLENGTH)
+      }
+    }' "$1"
 }
 
 # resolve_rel <dir> <relative-path> — the repository-relative path a link from <dir> points at, with
@@ -147,13 +149,14 @@ nested_agents() {
       echo "cannot list nested AGENTS.md files under $1" >&2
       return 2
     }
-  printf '%s\n' "${listing}" | grep -v '^AGENTS\.md$' | LC_ALL=C sort -u || true
+  printf '%s\n' "${listing}" | awk '$0 != "AGENTS.md"' | LC_ALL=C sort -u
 }
 
 # check_layout <root> — runs every property against a checkout rooted at <root>; prints the first
 # violation and returns 1, or returns 0.
 check_layout() {
-  local root="$1" agents="$1/AGENTS.md" size nested nested_list files file dir target path anchor anchor_list chain_size chain_dir submodule_status
+  local root="$1" agents="$1/AGENTS.md" size nested nested_list files file dir
+  local targets target path anchor anchor_list chain_size chain_dir submodule_status
   [ -r "${agents}" ] || {
     echo "cannot read ${agents}"
     return 1
@@ -172,12 +175,16 @@ check_layout() {
   size="$(wc -c <"${agents}" | tr -d ' ')"
   [ "${size}" -le "${ROOT_BUDGET_BYTES}" ] ||
     {
-      echo "root AGENTS.md is ${size} B, over its ${ROOT_BUDGET_BYTES} B budget — move procedures, evidence and edge cases into a guide"
+      echo "root AGENTS.md is ${size} B, over its ${ROOT_BUDGET_BYTES} B budget —" \
+        "move procedures, evidence and edge cases into a guide"
       return 1
     }
   [ "${size}" -le "$((ROOT_BUDGET_BYTES - REQUIRED_HEADROOM_BYTES))" ] ||
     {
-      echo "root AGENTS.md leaves less than 500 B headroom below its ${ROOT_BUDGET_BYTES} B budget — move topic detail into .claude/guides/definition-surfaces.md or its owning guide in the AGENTS.md index"
+      echo "root AGENTS.md leaves less than 500 B headroom below" \
+        "its ${ROOT_BUDGET_BYTES} B budget —" \
+        "move topic detail into .claude/guides/definition-surfaces.md" \
+        "or its owning guide in the AGENTS.md index"
       return 1
     }
   while IFS= read -r nested; do
@@ -194,12 +201,16 @@ check_layout() {
     done
     [ "${chain_size}" -le "${CODEX_DOC_MAX_BYTES}" ] ||
       {
-        echo "the AGENTS.md chain down to ${nested} is ${chain_size} B, over Codex's ${CODEX_DOC_MAX_BYTES} B default — Codex would truncate it"
+        echo "the AGENTS.md chain down to ${nested} is ${chain_size} B," \
+          "over Codex's ${CODEX_DOC_MAX_BYTES} B default — Codex would truncate it"
         return 1
       }
     [ "${chain_size}" -le "$((CODEX_DOC_MAX_BYTES - REQUIRED_HEADROOM_BYTES))" ] ||
       {
-        echo "the AGENTS.md chain down to ${nested} leaves less than 500 B headroom below Codex's ${CODEX_DOC_MAX_BYTES} B limit — move topic detail into .claude/guides/tool-call-discipline.md or its owning guide in the AGENTS.md index"
+        echo "the AGENTS.md chain down to ${nested} leaves less than 500 B headroom" \
+          "below Codex's ${CODEX_DOC_MAX_BYTES} B limit —" \
+          "move topic detail into .claude/guides/tool-call-discipline.md" \
+          "or its owning guide in the AGENTS.md index"
         return 1
       }
     # 2. Claude shim beside every nested AGENTS.md
@@ -261,8 +272,13 @@ check_layout() {
   # 5. links and anchors in every instruction file
   while IFS= read -r file; do
     [ -n "${file}" ] || continue
-    dir="$(dirname "${file}")"
+    dir="$(dirname "${file}")" || return 1
+    targets="$(link_targets "${root}/${file}")" || {
+      echo "cannot read links in ${file}"
+      return 1
+    }
     while IFS= read -r target; do
+      [ -n "${target}" ] || continue
       case "${target}" in
       http://* | https://* | mailto:* | …) continue ;;
       esac
@@ -295,19 +311,17 @@ check_layout() {
       path="${root}/${path}"
       if [ -n "${anchor}" ]; then
         # Captured first: piping into `grep -q` under pipefail fails whenever grep exits early.
-        anchor_list="$(anchors "${path}")"
+        anchor_list="$(anchors "${path}")" || {
+          echo "cannot read headings in ${path}"
+          return 1
+        }
         grep -Fxq -- "${anchor}" <<<"${anchor_list}" ||
           {
             echo "${file} links to ${target}, but that file has no such heading"
             return 1
           }
       fi
-    done < <(awk '
-      /^[[:space:]]*```/ { fence = !fence; next }
-      !fence {
-        line = $0
-        while (match(line, /\]\([^) ]+\)/)) { print substr(line, RSTART + 2, RLENGTH - 3); line = substr(line, RSTART + RLENGTH) }
-      }' "${root}/${file}")
+    done <<<"${targets}"
   done <<<"$(printf '%s\n%s\n' "${files}" "${nested_list}")"
 
   return 0
@@ -317,23 +331,28 @@ check_layout() {
 result="$(check_layout "${repo_root}")" || fail "${result}"
 echo "ok   the live instruction layout satisfies every property"
 
-# ── Negative controls: each mutation must fail for its own reason ─────────────────────────────────
+# Build the inputs once (#5396). Every control gets a separate copy and a fresh Git repository.
+prepare_fixture() {
+  local template="${scratch}/template" f
+  mkdir -p "${template}/.claude/scripts" "${template}/docs"
+  # .gitmodules distinguishes a missing target from a link into an unpopulated submodule.
+  cp "${repo_root}/AGENTS.md" "${repo_root}/CLAUDE.md" "${repo_root}/.gitmodules" "${template}/"
+  cp -R "${repo_root}/.claude/guides" "${template}/.claude/guides"
+  cp "${repo_root}/.claude/scripts/AGENTS.md" "${repo_root}/.claude/scripts/CLAUDE.md" "${template}/.claude/scripts/"
+  cp "${repo_root}/docs/AGENTS.md" "${repo_root}/docs/CLAUDE.md" "${template}/docs/"
+  # Copy tracked link targets from the working tree, including edits that have not been staged.
+  git -C "${repo_root}" ls-files -z -- .claude docs/README.md docs/digests |
+    while IFS= read -r -d '' f; do
+      [ -e "${template}/${f}" ] && continue
+      mkdir -p "${template}/${f%/*}"
+      cp "${repo_root}/${f}" "${template}/${f}"
+    done
+}
+
 fixture() {
   rm -rf "${scratch}/repo"
-  mkdir -p "${scratch}/repo/.claude"
-  # .gitmodules tells the link check which missing targets live in unpopulated submodules.
-  cp "${repo_root}/AGENTS.md" "${repo_root}/CLAUDE.md" "${repo_root}/.gitmodules" "${scratch}/repo/"
-  cp -R "${repo_root}/.claude/guides" "${scratch}/repo/.claude/guides"
-  mkdir -p "${scratch}/repo/.claude/scripts" "${scratch}/repo/docs"
-  cp "${repo_root}/.claude/scripts/AGENTS.md" "${repo_root}/.claude/scripts/CLAUDE.md" "${scratch}/repo/.claude/scripts/"
-  cp "${repo_root}/docs/AGENTS.md" "${repo_root}/docs/CLAUDE.md" "${scratch}/repo/docs/"
+  cp -R "${scratch}/template" "${scratch}/repo"
   git -C "${scratch}/repo" init -q
-  # Link targets the instruction files point at, so only the mutation under test can fail.
-  (cd "${repo_root}" && git ls-files -- .claude docs/README.md docs/digests) | while IFS= read -r f; do
-    [ -e "${scratch}/repo/${f}" ] && continue
-    mkdir -p "$(dirname "${scratch}/repo/${f}")"
-    cp "${repo_root}/${f}" "${scratch}/repo/${f}" 2>/dev/null || true
-  done
 }
 
 expect_failure() { # <label> <expected substring>
@@ -347,8 +366,10 @@ expect_failure() { # <label> <expected substring>
   esac
 }
 
+prepare_fixture
 fixture
-check_layout "${scratch}/repo" >/dev/null || fail "the unmutated fixture does not pass — the controls below would prove nothing"
+check_layout "${scratch}/repo" >/dev/null ||
+  fail "the original fixture does not pass — the controls below would prove nothing"
 
 # Leave a working margin before either hard ceiling (#3986). A root already past a
 # target is left intact so this control also catches the original near-limit layout.
@@ -449,21 +470,31 @@ contract_text="${real_contract_text}"
 fixture
 printf '\nSee [nowhere](no-such-file.md).\n' >>"${scratch}/repo/.claude/guides/cadence.md"
 expect_failure "dead relative link" "which does not exist"
+if link_targets "${scratch}/missing.md" 2>/dev/null; then
+  fail "a failed link scan read as an empty list"
+fi
+echo "ok   negative control: link scan rejects a missing file"
 
 fixture
 printf '\nSee [the ladder](../../AGENTS.md#no-such-heading).\n' >>"${scratch}/repo/.claude/guides/cadence.md"
 expect_failure "dead anchor" "has no such heading"
+if anchors "${scratch}/missing.md" 2>/dev/null; then
+  fail "a failed heading scan read as an empty list"
+fi
+echo "ok   negative control: heading scan rejects a missing file"
 
 # Only a registered, unpopulated submodule excuses a missing target: not a misspelt submodule name
 # under a submodule directory, and not a missing file in a populated submodule.
 fixture
-printf '\nSee [a misspelt submodule](../../infrastructure/fleet-gitpos/AGENTS.md).\n' >>"${scratch}/repo/.claude/guides/cadence.md"
+printf '\nSee [a misspelt submodule](../../infrastructure/fleet-git-ops/AGENTS.md).\n' \
+  >>"${scratch}/repo/.claude/guides/cadence.md"
 expect_failure "link into an unregistered submodule path" "which does not exist"
 
 fixture
 mkdir -p "${scratch}/repo/infrastructure/aws"
 printf 'gitdir: ../../.git/modules/aws\n' >"${scratch}/repo/infrastructure/aws/.git"
-printf '\nSee [a missing file](../../infrastructure/aws/NO-SUCH-FILE.md).\n' >>"${scratch}/repo/.claude/guides/cadence.md"
+printf '\nSee [a missing file](../../infrastructure/aws/NO-SUCH-FILE.md).\n' \
+  >>"${scratch}/repo/.claude/guides/cadence.md"
 expect_failure "missing file in a populated submodule" "which does not exist"
 
 fixture
@@ -477,7 +508,10 @@ awk '
   { skip = 0; print }
 ' "${scratch}/repo/AGENTS.md" >"${scratch}/without-discovery.md"
 mv "${scratch}/without-discovery.md" "${scratch}/repo/AGENTS.md"
-printf '\n**Empty discovery.** Confirm the same scope without that filter; a failed, incomplete or nonzero control is UNKNOWN; archived control rows never become portfolio work.\n' >>"${scratch}/repo/.claude/guides/work-selection.md"
+printf '\n%s %s %s\n' \
+  '**Empty discovery.** Confirm the same scope without that filter;' \
+  'a failed, incomplete or nonzero control is UNKNOWN;' \
+  'archived control rows never become portfolio work.' >>"${scratch}/repo/.claude/guides/work-selection.md"
 expect_failure "discovery rule reachable only through a guide" "always-on Non-negotiables core"
 
 fixture
