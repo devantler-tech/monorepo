@@ -10,6 +10,12 @@ trim_trailing_whitespace = true
 insert_final_newline = true
 max_line_length = 120
 
+# gofmt indents Go code with tabs.
+[{*.go,go.mod}]
+indent_style = tab
+indent_size = tab
+tab_width = 4
+
 # Git writes submodule entries with tabs.
 [.gitmodules]
 indent_style = tab
