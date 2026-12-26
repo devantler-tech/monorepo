@@ -23,9 +23,10 @@ set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 tool="${here}/coderabbit-comment-verdict.sh"
-fixtures="${here}/fixtures"
+fixtures="${here}/fixtures/coderabbit-replies"
 head="0123456789abcdef0123456789abcdef01234567"
 other="89abcdef0123456789abcdef0123456789abcdef"
+rate_limit='<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->'
 reply_marker='<!-- This is an auto-generated reply by CodeRabbit -->'
 
 tmp="$(mktemp -d)"
@@ -44,13 +45,34 @@ trap on_exit EXIT
 failures=0
 checks=0
 
-fixture() { # fixture <name> -> prints the body, failing when missing or empty
-  local f="${fixtures}/$1"
-  [ -s "${f}" ] || {
-    echo "FAIL fixture missing or empty: ${f}" >&2
-    exit 1
-  }
-  cat "${f}"
+# Eight saved replies share the opening analysis block. The two probe reviews also
+# quote the same paths. Restore these as plain text, including the original line breaks.
+fixture() {
+  local name=$1 expected=$2 path paths opening rendered="$tmp/$1"
+  for path in probe-paths.txt opening.txt "$name"; do
+    if [ ! -s "$fixtures/$path" ]; then
+      echo "FAIL fixture missing or empty: $path" >&2
+      return 1
+    fi
+  done
+
+  opening=$(<"$fixtures/opening.txt") || return 1
+  paths=$(<"$fixtures/probe-paths.txt") || return 1
+  if ! jq -Rsj --arg opening "$opening" --arg paths "$paths" '
+      $opening + "\n\n" + (split("{{probe paths}}") | join($paths)
+        | split("{{join}}\n") | join("")
+        | split("{{space}}\n") | join(" ")
+        | gsub("\\{\\{uri:(?<text>[^}]+)\\}\\}"; .text | @uri))
+    ' "$fixtures/$name" >"$rendered"; then
+    echo "FAIL cannot assemble reply: $name" >&2
+    return 1
+  fi
+  # Each checksum and byte count comes from the original, complete reply.
+  if [ "$(cksum <"$rendered")" != "$expected" ]; then
+    echo "FAIL reconstructed reply differs from saved sample: $name" >&2
+    return 1
+  fi
+  cat "$rendered"
 }
 
 payload() { # payload <body> [head] [author]
@@ -60,10 +82,8 @@ payload() { # payload <body> [head] [author]
 
 expect() { # expect <name> <want-rc> <want-line> <payload>
   checks=$((checks + 1))
-  set +e
-  got="$(printf '%s' "$4" | bash "${tool}" --input - 2>"${tmp}/stderr")"
-  rc=$?
-  set -e
+  local got rc=0
+  got="$(printf '%s' "$4" | bash "${tool}" --input - 2>"${tmp}/stderr")" || rc=$?
   if [ "${rc}" != "$2" ] || [ "${got}" != "$3" ]; then
     echo "FAIL $1: want rc=$2 '$3', got rc=${rc} '${got}' ($(cat "${tmp}/stderr"))" >&2
     failures=$((failures + 1))
@@ -82,10 +102,10 @@ h2998="c615dfa69a41c204216ac87fb497794a79553afa"
 h6930="a333b570d11d9b6aa6118dda7d01665233f59bfe"
 b6930="74e55d72cbfabe967fd5bab00c618f241d33e316"
 h3051="992a93caecd1e5a2babe7a6613e467253c2a7cdb"
-c3316="$(fixture coderabbit-comment-i-reviewed-3316.txt)"
-c2998="$(fixture coderabbit-comment-tail-verdict-2998.txt)"
-c6930="$(fixture coderabbit-comment-full-review-6930.txt)"
-c3051="$(fixture coderabbit-comment-no-sha-3051.txt)"
+c3316="$(fixture i-reviewed-3316.txt "1707526726 4111")"
+c2998="$(fixture tail-verdict-2998.txt "3500221633 4604")"
+c6930="$(fixture full-review-6930.txt "3677187856 6175")"
+c3051="$(fixture no-sha-3051.txt "1708313733 1904")"
 
 expect "platform#3316 'I reviewed <sha>' + 'I found no actionable issues'" 0 GREEN "$(payload "${c3316}" "${h3316}")"
 expect "monorepo#2998 verdict at the tail, sha on the opening line" 0 GREEN "$(payload "${c2998}" "${h2998}")"
@@ -98,8 +118,8 @@ expect "platform#3051 verdict naming no sha is never a green" 1 "NONE no-sha" "$
 # `Actionable comments posted:` marker. Both separator styles CodeRabbit used are real comments.
 h3002="b562e9c64d01a0731b62d731dc6a0430fc8f4ec4"
 h3312="1cbc9b53feff1c98a77d2a19a2cebe8cfca16e01"
-f3002="$(fixture coderabbit-comment-finding-3002.txt)"
-f3312="$(fixture coderabbit-comment-finding-heading-3312.txt)"
+f3002="$(fixture finding-3002.txt "290827009 3172")"
+f3312="$(fixture finding-heading-3312.txt "3714747347 2367")"
 expect "monorepo#3002 bold '**P2 — …**' reply is a finding" 1 "FINDINGS 1" "$(payload "${f3002}" "${h3002}")"
 expect "platform#3312 heading '### P1: …' reply is a finding" 1 "FINDINGS 1" "$(payload "${f3312}" "${h3312}")"
 
@@ -124,13 +144,16 @@ expect "verdict on the same line as the opening" 0 GREEN \
 expect "spoofed author with the same body" 1 "NONE not-coderabbit" \
   "$(payload "$(reply "I reviewed \`${head}\`." "" "No findings.")" "${head}" "devantler")"
 expect "summary comment is not a reply (its own helper judges it)" 1 "NONE not-a-reply" \
-  "$(payload "$(printf '%s\n' '<!-- This is an auto-generated comment: summarize by coderabbit.ai -->' "I reviewed \`${head}\`." 'No findings.')")"
+  "$(payload "$(printf '%s\n' '<!-- This is an auto-generated comment: summarize by coderabbit.ai -->' \
+    "I reviewed \`${head}\`." 'No findings.')")"
 expect "acknowledgement shell carries no verdict" 1 "NONE no-verdict" \
-  "$(payload "$(reply '<!-- CodeRabbit review command invocation: v2:abc -->' '✅ Action performed' '' 'Review finished.')")"
+  "$(payload "$(reply '<!-- CodeRabbit review command invocation: v2:abc -->' \
+    '✅ Action performed' '' 'Review finished.')")"
 expect "rate-limit marker blocks the green" 1 "NONE did-not-run" \
-  "$(payload "$(reply "I reviewed \`${head}\`." "" "No findings." "<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->")")"
+  "$(payload "$(reply "I reviewed \`${head}\`." "" "No findings." "$rate_limit")")"
 expect "the Action-not-completed rate-limit shell blocks the green even beside a verdict" 1 "NONE did-not-run" \
-  "$(payload "$(reply "I reviewed \`${head}\`." "" "No findings." "<details>" "<summary>⚠️ Action not completed</summary>" "" "Review rate limited." "</details>")")"
+  "$(payload "$(reply "I reviewed \`${head}\`." "" "No findings." "<details>" \
+    "<summary>⚠️ Action not completed</summary>" "" "Review rate limited." "</details>")")"
 expect "service shell heading blocks the green" 1 "NONE did-not-run" \
   "$(payload "$(reply "## Review failed" "I reviewed \`${head}\`." "" "No findings.")")"
 expect "a P1 heading elsewhere is a finding, not a green" 1 "FINDINGS 1" \
@@ -140,7 +163,7 @@ expect "a bold P2 marker is a finding, not a green" 1 "FINDINGS 1" \
 expect "each severity-tagged finding counts once" 1 "FINDINGS 2" \
   "$(payload "$(reply "I reviewed \`${head}\`." "" "**P1 — unchecked exit status**" "" "### P2: stale cache key")")"
 expect "a finding outranks a rate-limit marker beside it" 1 "FINDINGS 1" \
-  "$(payload "$(reply "**P1 — fail-open parse**" "<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->")")"
+  "$(payload "$(reply "**P1 — fail-open parse**" "$rate_limit")")"
 expect "a severity token inside a code fence is not a finding" 1 "NONE no-verdict" \
   "$(payload "$(reply "I reviewed \`${head}\`." '```' "**P1 — example**" '```')")"
 expect "a qualified verdict is not finding-free" 1 "NONE no-verdict" \
@@ -150,12 +173,13 @@ expect "a verdict with a trailing clause is not standalone" 1 "NONE no-verdict" 
 expect "a verdict inside a code fence does not count" 1 "NONE no-verdict" \
   "$(payload "$(reply "I reviewed \`${head}\`." '```' 'No findings.' '```')")"
 expect "a verdict inside the analysis chain does not count" 1 "NONE no-verdict" \
-  "$(payload "$(reply "I reviewed \`${head}\`." '<details>' '<summary>🧩 Analysis chain</summary>' '' 'No findings.' '</details>')")"
+  "$(payload "$(reply "I reviewed \`${head}\`." '<details>' \
+    '<summary>🧩 Analysis chain</summary>' '' 'No findings.' '</details>')")"
 expect "a quoted verdict does not count" 1 "NONE no-verdict" \
   "$(payload "$(reply "I reviewed \`${head}\`." "" "> No findings.")")"
 expect "a sha only inside the analysis chain does not bind" 1 "NONE no-sha" \
   "$(payload "$(reply '<details>' "git rev-parse \`${head}\`" '</details>' '' 'No findings.')")"
-expect "the FIRST sha by POSITION binds: a bare reviewed sha before a backticked comparison sha" 1 "NONE other-head" \
+expect "the FIRST sha by POSITION binds: a bare reviewed sha before a comparison sha in backticks" 1 "NONE other-head" \
   "$(payload "$(reply "I reviewed ${other} against \`${head:0:8}\`." "" "No findings.")")"
 expect "a chat reply that only names the head is not a review" 1 "NONE not-a-review" \
   "$(payload "$(reply "At head \`${head:0:8}\`." "" "No findings.")")"
@@ -174,10 +198,11 @@ expect "a bare 40-character sha binds" 0 GREEN \
 # a caller records as "no review" while a real finding sits in the comment.
 h3732f="910543e794a63eac935ec2397ce2166c70f0baa5"
 h3732g="7db24990896de60d39d6adbf8719f47b96e59d08"
-f3732="$(fixture coderabbit-comment-finding-claim-3732.txt)"
-g3732="$(fixture coderabbit-comment-full-review-complete-3732.txt)"
+f3732="$(fixture finding-claim-3732.txt "249814632 3118")"
+g3732="$(fixture full-review-complete-3732.txt "1308951826 5182")"
 expect "platform#3732 'I found one blocking issue.' is a finding" 1 "FINDINGS 1" "$(payload "${f3732}" "${h3732f}")"
-expect "platform#3732 'Full review complete for <sha>' + 'I found no new issues.'" 0 GREEN "$(payload "${g3732}" "${h3732g}")"
+expect "platform#3732 'Full review complete for <sha>' + 'I found no new issues.'" 0 GREEN \
+  "$(payload "${g3732}" "${h3732g}")"
 expect "a counted claim in words" 1 "FINDINGS 2" \
   "$(payload "$(reply "Review complete for \`${head}\`." "" "I found two blocking issues:" "" "- first" "- second")")"
 expect "a counted claim in digits" 1 "FINDINGS 3" \
@@ -187,7 +212,7 @@ expect "a claim with a trailing clause is still a finding" 1 "FINDINGS 1" \
 expect "a claim outranks a later finding-free verdict" 1 "FINDINGS 1" \
   "$(payload "$(reply "I reviewed \`${head}\`." "" "I found an issue in the retry path." "" "No new findings.")")"
 expect "a claim outranks a rate-limit marker beside it" 1 "FINDINGS 1" \
-  "$(payload "$(reply "I found one blocking issue." "<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->")")"
+  "$(payload "$(reply "I found one blocking issue." "$rate_limit")")"
 expect "the larger of the tagged and the claimed count is reported" 1 "FINDINGS 2" \
   "$(payload "$(reply "I reviewed \`${head}\`. I found two issues." "" "**P1 — unchecked exit status**")")"
 expect "a quoted claim does not count" 0 GREEN \
@@ -195,7 +220,8 @@ expect "a quoted claim does not count" 0 GREEN \
 expect "a claim inside a code fence does not count" 0 GREEN \
   "$(payload "$(reply "I reviewed \`${head}\`." '```' "I found one blocking issue." '```' "No findings.")")"
 expect "a claim inside the analysis chain does not count" 0 GREEN \
-  "$(payload "$(reply "I reviewed \`${head}\`." '<details>' "I found one blocking issue." '</details>' "No findings.")")"
+  "$(payload "$(reply "I reviewed \`${head}\`." '<details>' \
+    "I found one blocking issue." '</details>' "No findings.")")"
 expect "'I found no …' is never a claim" 0 GREEN \
   "$(payload "$(reply "I reviewed \`${head}\`." "" "I found no new issues.")")"
 expect "a claim about something other than issues is not a finding" 1 "NONE no-verdict" \
@@ -214,7 +240,8 @@ for claim in \
     "$(payload "$(reply "I reviewed \`${head}\`." "" "${claim}" "" "No new findings.")")"
 done
 expect "a summary claim and its per-item lines are one count, not a sum" 1 "FINDINGS 2" \
-  "$(payload "$(reply "I reviewed \`${head}\`. I found two issues." "" "I found one issue in a.sh." "" "I found one issue in b.sh.")")"
+  "$(payload "$(reply "I reviewed \`${head}\`. I found two issues." "" \
+    "I found one issue in a.sh." "" "I found one issue in b.sh.")")"
 expect "an oversized number is one finding, never a float" 1 "FINDINGS 1" \
   "$(payload "$(reply "I reviewed \`${head}\`. I found 99999999999999999999 issues.")")"
 expect "a claim about an earlier finding errs towards a finding" 1 "FINDINGS 1" \
