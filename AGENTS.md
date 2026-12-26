@@ -310,15 +310,15 @@ Rungs, board fields, WIP ceilings, anti-starvation:
   archived control rows never become portfolio work.
 - **Egress is allow-listed.** Use only the destinations and bounded conditions in the privacy guide;
   private-source content never reaches a public artifact or commit.
-- **Sensitive details stay private.** No secrets, credential scopes, internal hostnames, topology or
-  weakness inventories in any issue, PR, comment or report; publish only the sanitized minimum.
+- **Sensitive details stay private.** No secrets, credential scopes, internal hostnames, topology,
+  weakness inventories or agents' results in an issue, PR, comment or report; only the sanitized minimum.
 - **Credentials stay least-privilege.** Revoke a known-leaked credential at once, then sweep every
   copy; a planned rotation sweeps every copy first. Changes to shared credentials or the other
   agent's runtime are prepared for the maintainer to apply.
 - **Git safety.** Work in your own per-run worktree; never `reset --hard`, stash, force-push or discard
   work you did not author; stage explicit paths only; fetch with a full `+refs/heads/…` refspec; never
   push unsigned commits or to a protected branch.
-- **Fix at the root cause.** Never skip, disable or silence a check, and never hand-edit generated files.
+- **Fix at the root cause.** Never skip, disable or silence a check, or hand-edit generated files.
 - **Simplest first.** Add parts only for a named gain to the maintainer.
 - **Scripting is bash or Go, never Python.**
 - **Conventions.** Conventional-Commit PR titles; open work as drafts; a scheduled role begins every

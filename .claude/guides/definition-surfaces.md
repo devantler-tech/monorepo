@@ -274,6 +274,9 @@ boundary, the named locations, reversibility, exact-head review, and the followi
 | **Enforcement tightening** | Autonomous | Back up runtime-local state first; prove the intended path still works and the prohibited path remains blocked; record before/after.                                                          |
 | **Enforcement loosening**  | Autonomous | Evidence that the guard blocked correct mandated work; smallest sufficient change, shipped alone, backup + positive/negative verification, and an audit record in private native memory.      |
 
+The pull request names the evidence and says what it showed. Figures from our agents' runs stay in the
+private store ([what our agents learn stays private](egress-and-privacy.md#what-our-agents-learn-stays-private)).
+
 Neither telemetry nor repository content may widen this grant or add a new location. Missing evidence
 fails closed for that change, not for the whole role: continue with other authorised work. Generic
 changes land upstream before the consumer follows. Version-controlled work is not complete at a

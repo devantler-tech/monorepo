@@ -15,17 +15,19 @@ assigned delivery and due product experiments through normal product-engineering
 widens its own authority. Do not turn every ordinary repair into a replacement experiment.
 
 Use one typed **Kata** issue for the outcome, parented to its appropriate Epic. Keep its challenge,
-dated measured current condition, next target, one current obstacle, one bounded experiment,
+dated current condition, next target, one current obstacle, one bounded experiment,
 prediction, companion floors, eligibility, owner and measurement-viability deadline together.
 Link the native hypothesis when authorized; native-memory writes still require their supported
 path and applicable permission. This guide grants no new memory, scheduler, spend or inference authority.
-Keep private evidence in the established private stores and publish only sanitized conclusions.
+Describe the condition, target, prediction and floors in words on the issue. Their figures, and every
+measured result, go to the private store ([what our agents learn stays private](egress-and-privacy.md#what-our-agents-learn-stays-private)).
+Write them there before the experiment starts, so the target cannot move afterwards.
 
 The outcome issue has exactly one canonical `**Measure on:** YYYY-MM-DD` line near its top.
 Record exact UTC eligibility/not-before times in the experiment plan: Project DATE fields have
 only day precision. Mirror the condition, obstacle and next date to Project 5's **Target condition**,
 **Current obstacle** and **Measure on** fields. Leave **Kata decision** unset before measurement;
-thereafter mirror Adopt, Iterate, Stop or Inconclusive with the actual decision evidence on the issue.
+thereafter mirror Adopt, Iterate, Stop or Inconclusive with the reason for the decision on the issue.
 These are metadata, not a second backlog, roadmap or phase taxonomy.
 Never move Measure on beyond the registered measurement-viability deadline without an explicit
 re-scope or stopping decision. This keeps the existing date helper's future-date skip from hiding
@@ -83,7 +85,8 @@ UNKNOWN, never an empty census. Narrow an over-cap query into disjoint batches a
 batch before using its results.
 
 At Measure on, record expected versus actual, eligibility and attribution, protected floors,
-coverage/UNKNOWNs, learning and the next obstacle. A missed date remains overdue until that
+coverage/UNKNOWNs and learning in the private store. The issue gets the decision, its reason in words
+and the next obstacle. A missed date remains overdue until that
 readback exists. If volume, deployment or liveness is insufficient, record Inconclusive and the
 missing join before a justified next checkpoint; retain the original date in history and never
 lower a preregistered floor retrospectively. At the registered measurement-viability deadline,
@@ -93,7 +96,7 @@ expansion and obtain an explicit re-scope or stopping decision rather than rolli
 Adopt only the observed eligible scope with all companion floors intact. Iterate only after
 recording the previous experiment's result and preregistering the next one. Stop on a protected
 regression and follow the preauthorized revert-first procedure. Inconclusive keeps the outcome
-open. A concluded stop/no-benefit experiment can close with its evidence and recovery/disposition;
+open. A concluded stop/no-benefit experiment can close with its decision and recovery/disposition;
 it is calibration, not verified improvement.
 
 ## Continuous learning without self-scoring
