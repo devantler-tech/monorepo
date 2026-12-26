@@ -360,35 +360,26 @@ is our work, and nobody has to guess what we would find perfect.
 - **Take over** when what is left is our own standard, such as lint, wording, a missing test or a
   conflict, when a second review would ask for more changes, or when the review has had no answer for
   two days.
-- **How:** use the `contribution/<number>` branch described below and add your commits on top of theirs,
-  so they stay named as an author. Say on the original, in a friendly sentence or two, what you change
-  and why.
+- **How:** in the original pull request, with your commits on top of theirs. Say there, in a friendly
+  sentence or two, what you change and why. GitHub refuses to let our App update a fork's branch once
+  `main` changed a workflow file; #5686 settles who does it then.
 - **What stays:** the complete read of their commit, the ban on running it locally, an independent
-  review and green checks on the final commit, and the recorded evaluation. In World at Ruin the
-  contributor has signed the CLA first, because the check on our branch may only see our App.
+  review and green checks on the final commit, and the recorded evaluation.
 
-**When a required analysis never starts for a fork**
-([#5686](https://github.com/devantler-tech/monorepo/issues/5686)): GitHub's default code scanning
-[leaves out pull requests from forks](https://docs.github.com/en/code-security/concepts/code-scanning/setup-types),
-and its Code Quality analysis did not start for the forks we watched. Our ruleset asks for both results.
-The rule stays, with no exception and no bypass. The same commit gets a branch in our repository
-instead:
+**The contributor's own pull request is the one that merges** (maintainer direction, 2026-12-26,
+[#5686](https://github.com/devantler-tech/monorepo/issues/5686#issuecomment-8104050486)). Don't open a
+replacement and close the original: the contributor's work then shows as closed instead of merged. That
+happened to KSail #9028 and provider-cloudflare #47.
 
-1. **Read the complete commit first,** and take only one that changes none of the classes above. Our own CI
-   then runs it with the repository's rights, shortly before `main` would. Everything else is met at that
-   commit too, unless this is a takeover: then your commits bring what is left.
-2. Create the branch `contribution/<number>` at the contributor's exact commit. Open a draft pull request
-   from it that names the original and thanks the author. Only updates from `main` and the commits of a
-   takeover go on top.
-3. **It stays outside code, whoever opened the pull request.** Never check it out, build or run it
-   locally, and never use the review exemption for programmed bots. When the contributor pushes again,
-   read the new commit and start over from it.
-4. Without a merge queue, `main` only takes a branch that is up to date. Update yours with
-   `gh pr update-branch <n>` shortly before the merge, and hold other merges in that repository until it
-   is in.
-5. Wait for this branch's own runs: the fork's earlier results are on the same commit and look the same.
-   When every required check has passed on the latest commit, promote and merge it like any other. Check
-   that the commit on `main` credits the contributor, then close the original with the link and thanks.
+**When a required analysis never starts for a fork**, the original waits. Our ruleset asks for a Code
+Quality result, GitHub runs that analysis itself, and it did not start for the forks we watched, not even
+after `devantler` updated the branch. A workflow of ours can't deliver that result. The rule stays, with
+no exception and no bypass, and the way through is settled in #5686. Until then:
+
+1. Do everything else on the original: the complete read, its CI, the review and the recorded evaluation.
+2. **It stays outside code, whoever pushes to it.** Never check it out, build or run it
+   locally, and never use the review exemption for programmed bots.
+3. Keep it open, name #5686 as what it waits for, and tell the contributor that the rest is our work.
 
 **So how does an external PR satisfy the third readiness condition?** *Autonomy* requires a draft to be
 **tried and evaluated as a user** before promotion, and the paragraph above forbids exactly the local
