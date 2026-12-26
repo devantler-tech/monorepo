@@ -1161,8 +1161,6 @@ jobs:
 
   lint-repository:
     name: Lint the whole repository
-    # The merge queue only takes pull requests that already passed this scan.
-    if: github.event_name == 'pull_request'
     permissions:
       contents: read
     uses: devantler-tech/.github/.github/workflows/validate-megalinter.yaml@2ba0511185299381907475ab926034324e0248ef # v28.1.0
@@ -1183,6 +1181,7 @@ jobs:
       - affected-plan
       - affected-tests
       - changes
+      - lint-repository
       - test-ci-aggregate-contract
       - test-ci-job-wiring
     permissions:
@@ -1310,5 +1309,4 @@ jobs:
             ${{ needs.test-agent-instructions-layout.result }}
             ${{ needs.test-maintainer-digest.result }}
             ${{ needs.lint-repository.result }}
-            ${{ (github.event_name == 'merge_group' || needs.lint-repository.result == 'success')
-            && 'success' || 'failure' }}
+            ${{ needs.lint-repository.result == 'success' && 'success' || 'failure' }}
