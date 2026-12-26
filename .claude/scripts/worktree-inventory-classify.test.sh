@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-inputs: .claude/scripts/test-fixture-lib.shlib
 # test-inputs: .claude/scripts/worktree-inventory-test-lib.shlib
 # test-inputs: .claude/scripts/test-partitions.sh .claude/scripts/test-partitions.test.sh
 # test-inputs: .claude/scripts/worktree-claim-lib.shlib .claude/scripts/worktree-cleanup-all.sh
@@ -22,12 +23,14 @@ set -uo pipefail
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 SUT="$SCRIPT_DIR/worktree-inventory-classify.sh"
 
+# shellcheck source-path=SCRIPTDIR source=test-fixture-lib.shlib
+. "$SCRIPT_DIR/test-fixture-lib.shlib" || exit 1
 # shellcheck source=worktree-inventory-test-lib.shlib
 . "$SCRIPT_DIR/worktree-inventory-test-lib.shlib" || exit 1
 
-TMP=$(inventory_fixture_directory) || exit 1
+TMP=$(test_fixture_directory) || exit 1
 test_run_completed=0
-trap 'inventory_fixture_cleanup "$?" "$TMP" "$test_run_completed" "${0##*/}"' EXIT
+trap 'test_fixture_exit "$?" "$TMP" "$test_run_completed" "${0##*/}"' EXIT
 
 H1=1111111111111111111111111111111111111111
 H2=2222222222222222222222222222222222222222
@@ -48,7 +51,7 @@ check_directory_failure() {
       fi
       printf '%s\n' "$scenario" >"$TMP/attempt"
     }
-    TMPDIR="$TMP" inventory_fixture_directory
+    TMPDIR="$TMP" test_fixture_directory
   ) || rc=$?
   if [[ $rc == 1 && -z $result && $(cat "$TMP/attempt") == "$scenario" ]]; then
     ok "reject $scenario output from temporary directory creation"

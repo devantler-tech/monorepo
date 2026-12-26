@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-inputs: .claude/scripts/test-fixture-lib.shlib
 # test-inputs: .claude/scripts/worktree-inventory-test-lib.shlib
 # test-inputs: .claude/scripts/test-partitions.sh .claude/scripts/test-partitions.test.sh
 # test-inputs: .claude/scripts/worktree-claim-lib.shlib .claude/scripts/worktree-cleanup-all.sh
@@ -23,12 +24,14 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 SUT="$SCRIPT_DIR/worktree-inventory-merged-check.sh"
 INVENTORY="$SCRIPT_DIR/worktree-submodule-inventory.sh"
 
+# shellcheck source-path=SCRIPTDIR source=test-fixture-lib.shlib
+. "$SCRIPT_DIR/test-fixture-lib.shlib" || exit 1
 # shellcheck source-path=SCRIPTDIR source=worktree-inventory-test-lib.shlib
 . "$SCRIPT_DIR/worktree-inventory-test-lib.shlib" || exit 1
 
-TMP=$(inventory_fixture_directory) || exit 1
+TMP=$(test_fixture_directory) || exit 1
 test_run_completed=0
-trap 'inventory_fixture_cleanup "$?" "$TMP" "$test_run_completed" "${0##*/}"' EXIT
+trap 'test_fixture_exit "$?" "$TMP" "$test_run_completed" "${0##*/}"' EXIT
 
 BIN="$TMP/bin"
 FIX="$TMP/fixtures"
