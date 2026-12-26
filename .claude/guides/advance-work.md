@@ -302,6 +302,8 @@ work, captured as an issue like anything else):
   than written on a checklist someone has to remember.
 - **Least privilege that still fits the work** — scoped, expiring credentials over broad ambient ones,
   narrowed as evidence allows (*Local agent host* is this same principle turned on your own runtime).
+  For the agents themselves, the work decides:
+  [access follows the work](definition-surfaces.md#access-follows-the-work).
 
 **Where it applies:** every product, plus the suite's own supply chain — CI workflows and their
 triggers, action pinning, token and secret handling, dependency and image provenance, cluster
