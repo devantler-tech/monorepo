@@ -264,6 +264,9 @@ not measured optima. A missing estimate or bucket never becomes zero.
 **Helpers that write code, in one lane.** A scheduled run of `agentic-engineer-claude-subscription` may give
 separate tasks to `lane-helper` subagents of its own run ([definition](../agents/lane-helper.md)). They belong to
 the run, like the surveyor. This is not automatic routing, which stays disabled, and no other lane has it.
+The maintainer allowed this on 26 December 2026. Asked "May Claude's main agent in kagent use helpers that write code,
+starting with one and later up to three at the same time?", they answered "Yes that is totally fine". It covers this one
+lane, inside the subscription that already exists, and never a Fable model. Anything beyond that is a new question.
 - **What the harness enforces**, outside the run's reach (`scripts/kagent-harness/lane-helper-guard` in the platform):
   how many helpers work at once (`LANE_HELPERS`, one to begin with, never more than three); their model, which is the
   lane's own and never a Fable model; no shell, network or GitHub tool, so a helper cannot push, merge or claim;
