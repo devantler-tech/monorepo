@@ -2136,6 +2136,66 @@ check_empty_capture "api: no call left the modelled endpoints or the github.com 
 check_empty_capture "api: the API transport ran no git" "$api_dir/git-calls"
 
 # ---------------------------------------------------------------------------
+# A won claim warns when merged work already references the issue (monorepo#2994).
+# The copy finds a stand-in checker beside it. `insteadOf` keeps the push local while
+# the configured address names a GitHub repository.
+# ---------------------------------------------------------------------------
+advice_dir="$tmp/advice"
+mkdir -p "$advice_dir"
+cp "$tool" "$advice_dir/agent-claim.sh"
+cat >"$advice_dir/delivered-open-candidates.sh" <<'STUB'
+printf '%s\n' "$*" >>"${0%/*}/calls"
+cat "${0%/*}/verdict"
+exit "$(cat "${0%/*}/status")"
+STUB
+git clone --quiet "$bare" "$tmp/advice-clone"
+git -C "$tmp/advice-clone" config user.email "agent-claim-test@example.com"
+git -C "$tmp/advice-clone" config user.name "agent-claim-test"
+git -C "$tmp/advice-clone" config "url.${bare}.insteadOf" "https://github.com/example-org/example.git"
+
+# advice <issue> <address> <verdict> <status> — acquires and leaves rc, out and err.
+advice() {
+  git -C "$tmp/advice-clone" config remote.origin.url "$2"
+  printf '%s' "$3" >"$advice_dir/verdict"
+  printf '%s' "$4" >"$advice_dir/status"
+  : >"$advice_dir/calls"
+  rc=0
+  out="$(bash "$advice_dir/agent-claim.sh" acquire "$1" --repo-dir "$tmp/advice-clone" 2>"$advice_dir/err")" || rc=$?
+}
+# claimed <issue> — the claim itself is won whatever the check says: stdout is only the tip.
+claimed() { [[ "$rc" -eq 0 && -n "$out" && "$out" == "$(git -C "$bare" rev-parse "refs/heads/agent-claim/$1")" ]]; }
+
+github="https://github.com/example-org/example.git"
+advice 7201 "$github" "CANDIDATE-MULTI example-org/example#7201 state=OPEN merged=2 open=0" 1
+if claimed 7201 && grep -q 'CHECK FIRST' "$advice_dir/err" && [[ "$(cat "$advice_dir/calls")" == "--issue example-org/example#7201" ]]; then
+  echo "ok: a won claim names merged work"
+else
+  echo "FAIL: a won claim does not name merged work" >&2
+  failures=$((failures + 1))
+fi
+advice 7202 "$github" "NOT-CANDIDATE example-org/example#7202 state=OPEN merged=0 open=0" 0
+if claimed 7202 && [[ -s "$advice_dir/calls" ]] && ! grep -qE 'CHECK FIRST|could not check' "$advice_dir/err"; then
+  echo "ok: an issue without merged work gives no warning"
+else
+  echo "FAIL: an issue without merged work gives a warning, or was not checked" >&2
+  failures=$((failures + 1))
+fi
+advice 7203 "$github" "" 2
+if claimed 7203 && grep -q 'could not check' "$advice_dir/err"; then
+  echo "ok: a failed check is reported and keeps the claim"
+else
+  echo "FAIL: a failed check is silent or loses the claim" >&2
+  failures=$((failures + 1))
+fi
+advice 7204 "$bare" "CANDIDATE-MULTI" 1
+if claimed 7204 && [[ ! -s "$advice_dir/calls" ]]; then
+  echo "ok: a remote outside GitHub is not checked"
+else
+  echo "FAIL: a remote outside GitHub is checked or loses the claim" >&2
+  failures=$((failures + 1))
+fi
+
+# ---------------------------------------------------------------------------
 test_run_finished=1
 if ((failures > 0)); then
   printf '\n%d failure(s)\n' "$failures" >&2
