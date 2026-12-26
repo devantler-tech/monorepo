@@ -327,7 +327,8 @@ Start them only when both hold:
 
 - You read the full diff **at that exact head**. A later push needs a new read and a new start.
 - It changes **no workflow or action, dependency or lockfile, build or install script, or
-  permission**. If it does, or you cannot tell, start nothing: file one maintainer ask.
+  permission**. If it does, or you cannot tell, start nothing: have that part split out, as described
+  below.
 
 List the held runs with
 `gh api "repos/devantler-tech/<repo>/actions/runs?head_sha=<sha>&status=action_required"` and start
@@ -335,6 +336,36 @@ each with `gh api -X POST repos/devantler-tech/<repo>/actions/runs/<id>/approve`
 just before you start them, and stop if it moved. Name the head and what you read in a comment on the pull request.
 This starts CI only: it is no review and no merge clearance, and it never covers a deployment or a
 `pull_request_target` run.
+
+**Merge an outside contribution without asking the maintainer** (maintainer direction, 2026-12-26,
+interactive session): agents merge it themselves when it is handled safely and fits the project.
+
+- **Handled safely** means all of this section, at the exact head you merge: the complete static read,
+  the green review, green CI and the recorded evaluation.
+- **Fits the project** means it serves the direction in the product's own `AGENTS.md` and issues, and we
+  want to maintain it. Say why in one line of the evaluation record. If it does not fit, close it with
+  thanks and the reason.
+- **A part that is hard to walk back** (the classes above) is never merged on trust, and it is no
+  question for the maintainer either. Ask the contributor to split it out, or write that part yourself on
+  your own branch.
+
+**When a required analysis never starts for a fork**
+([#5686](https://github.com/devantler-tech/monorepo/issues/5686)): GitHub's default code scanning
+[leaves out pull requests from forks](https://docs.github.com/en/code-security/concepts/code-scanning/setup-types),
+and its Code Quality analysis did not start for the forks we watched. Our ruleset asks for both results.
+The rule stays, with no exception and no bypass. The same commit gets a branch in our repository
+instead:
+
+1. **Only when everything else is met at that exact commit,** and it changes none of the classes above.
+   Our own CI then runs it with the repository's rights, shortly before `main` would. The complete read
+   comes first for that reason.
+2. Create the branch `contribution/<number>` at the contributor's exact commit, with no commit of your
+   own. Open a draft pull request from it that names the original and thanks the author.
+3. **It stays outside code, whoever opened the pull request.** Never check it out, build or run it
+   locally, and never use the review exemption for programmed bots. When the contributor pushes again,
+   start over at the new commit.
+4. When every required check has passed on that commit, promote and merge it like any other. Check that
+   the commit on `main` credits the contributor, then close the original with the link and thanks.
 
 **So how does an external PR satisfy the third readiness condition?** *Autonomy* requires a draft to be
 **tried and evaluated as a user** before promotion, and the paragraph above forbids exactly the local
