@@ -52,7 +52,18 @@ cat >"$FIX/corpus/.gitmodules" <<'EOF'
   url = https://github.com/devantler-tech/scope-denied.git
 EOF
 cat >"$FIX/instances.json" <<'EOF'
-{"version":1,"policyPublisher":"codex-local","instances":{"codex-local":{"namespace":"codex","authors":{"cli":"devantler","rest":"devantler","graphql":"devantler","search":"devantler"},"definitionAdapter":"codex","roles":["agentic-engineer"]}}}
+{
+  "version": 1,
+  "policyPublisher": "codex-local",
+  "instances": {
+    "codex-local": {
+      "namespace": "codex",
+      "authors": {"cli":"devantler","rest":"devantler","graphql":"devantler","search":"devantler"},
+      "definitionAdapter": "codex",
+      "roles": ["agentic-engineer"]
+    }
+  }
+}
 EOF
 printf '#!/usr/bin/env bash\nexit 0\n' >"$FIX/classifier"
 chmod +x "$FIX/classifier"
@@ -61,8 +72,11 @@ if command -v sha256sum >/dev/null 2>&1; then
 else
   digest=$(shasum -a 256 "$FIX/classifier" | awk '{print $1}')
 fi
-printf '{"spec":{"source":{"requiredRuntimeAssets":[{"path":"scripts/classify-default-branch-ci-runs.sh","sha256":"%s","executable":true}]}}}\n' \
-  "$digest" >"$FIX/desired.json"
+jq -n --arg digest "$digest" '{
+  spec: {source: {requiredRuntimeAssets: [
+    {path:"scripts/classify-default-branch-ci-runs.sh", sha256:$digest, executable:true}
+  ]}}
+}' >"$FIX/desired.json"
 cat >"$FIX/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$SCOPE_TRACE"
@@ -75,14 +89,16 @@ case "$*" in
     fi
     case "$*" in
       *--slurp*) cat "$SCOPE_PAGES" ;;
-      *) while [ $# -gt 0 ]; do
-           if [ "$1" = --jq ]; then jq -r "$2" "$SCOPE_ROWS"; exit; fi
-           shift
-         done
-         cat "$SCOPE_ROWS" ;;
+      *)
+        while [ $# -gt 0 ]; do
+          if [ "$1" = --jq ]; then jq -r "$2" "$SCOPE_ROWS"; exit; fi
+          shift
+        done
+        cat "$SCOPE_ROWS" ;;
     esac ;;
   'pr list '*)
-    printf '%s\n' '[{"mergedAt":"2099-01-01T00:00:00Z","headRefName":"codex/change","author":{"login":"devantler"},"isCrossRepository":false}]' ;;
+    printf '[{"mergedAt":"2099-01-01T00:00:00Z","headRefName":"codex/change",%s}]\n' \
+      '"author":{"login":"devantler"},"isCrossRepository":false' ;;
   api*'/commits/main --jq .sha') printf '%s\n' 0123456789abcdef0123456789abcdef01234567 ;;
   api*'/commits -X GET '*) printf '0\n' ;;
   *) exit 93 ;;
@@ -91,12 +107,12 @@ EOF
 chmod +x "$FIX/bin/gh"
 cat >"$FIX/rows.json" <<'EOF'
 [
- {"id":1,"full_name":"devantler-tech/monorepo","private":false,"archived":false},
- {"id":2,"full_name":"devantler-tech/scope-public","private":false,"archived":false},
- {"id":3,"full_name":"devantler-tech/scope-private","private":true,"archived":false},
- {"id":4,"full_name":"devantler-tech/scope-private-two","private":true,"archived":false},
- {"id":5,"full_name":"devantler-tech/scope-denied","private":true,"archived":false},
- {"id":6,"full_name":"devantler-tech/scope-retired","private":false,"archived":true}
+  {"id":1,"full_name":"devantler-tech/monorepo","private":false,"archived":false},
+  {"id":2,"full_name":"devantler-tech/scope-public","private":false,"archived":false},
+  {"id":3,"full_name":"devantler-tech/scope-private","private":true,"archived":false},
+  {"id":4,"full_name":"devantler-tech/scope-private-two","private":true,"archived":false},
+  {"id":5,"full_name":"devantler-tech/scope-denied","private":true,"archived":false},
+  {"id":6,"full_name":"devantler-tech/scope-retired","private":false,"archived":true}
 ]
 EOF
 cp "$FIX/rows.json" "$FIX/valid-rows.json"
@@ -127,8 +143,14 @@ check() {
     printf 'FAIL: %s\n' "$*" >&2
   fi
 }
-no_repo_queries() { ! grep -Eq '^pr list |^api .*repos/' "$FIX/trace"; }
-no_target_query() { ! grep -Eq "(pr list --repo $1([[:space:]]|$)|api .*repos/$1/)" "$FIX/trace"; }
+# Only exit 1 proves absence. A missing trace or an invalid pattern must fail the check.
+no_matches() {
+  local status=0
+  grep "$@" || status=$?
+  [ "$status" = 1 ]
+}
+no_repo_queries() { no_matches -Eq '^pr list |^api .*repos/' "$FIX/trace"; }
+no_target_query() { no_matches -Eq "(pr list --repo $1([[:space:]]|$)|api .*repos/$1/)" "$FIX/trace"; }
 queried() { grep -qF "pr list --repo $1 " "$FIX/trace"; }
 unknown() { [ "$RC" = 2 ] && grep -qF 'repository inventory: UNKNOWN' "$FIX/output"; }
 run
@@ -147,8 +169,10 @@ check test "$RC" = 0
 check queried devantler-tech/scope-private-two
 check no_target_query devantler-tech/scope-denied
 
-jq 'map(if .full_name == "devantler-tech/monorepo" or .full_name == "devantler-tech/scope-private" then .archived = true else . end)' \
-  "$FIX/valid-rows.json" >"$FIX/rows.json"
+jq 'map(
+  if .full_name == "devantler-tech/monorepo" or .full_name == "devantler-tech/scope-private"
+  then .archived = true else . end
+)' "$FIX/valid-rows.json" >"$FIX/rows.json"
 run
 check test "$RC" = 0
 check no_target_query devantler-tech/monorepo
@@ -235,9 +259,15 @@ printf '%s\n' "$@" >> "$SCOPE_WALK_TRACE"
 exec "$SCOPE_REAL_FIND" "$@"
 EOF
 chmod +x "$FIX/bin/find"
+codex_session="$FIX/home/codex/sessions/scope.jsonl"
+append_codex_message() {
+  printf '{"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":"%s"}]}}\n' \
+    "$1" >>"$codex_session"
+}
 write_codex() {
-  printf '{"type":"session_meta","payload":{"cwd":"%s","git":{"repository_url":"%s"}}}\n' "$1" "${2-}" >"$FIX/home/codex/sessions/scope.jsonl"
-  printf '%s\n' '{"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":"SCOPE_ADMISSION_CANARY"}]}}' >>"$FIX/home/codex/sessions/scope.jsonl"
+  printf '{"type":"session_meta","payload":{"cwd":"%s","git":{"repository_url":"%s"}}}\n' \
+    "$1" "${2-}" >"$codex_session"
+  append_codex_message SCOPE_ADMISSION_CANARY
 }
 transcript_run() {
   jq -s '.' "$FIX/rows.json" >"$FIX/pages.json"
@@ -255,20 +285,33 @@ transcript_run() {
   set -e
 }
 measured() {
-  if [ "$RC" = 0 ] && grep -qF '[BOTH instances: 0 Claude + 1 Codex sessions]' "$FIX/transcript-output"; then return 0; fi
+  if [ "$RC" = 0 ] && grep -qF '[BOTH instances: 0 Claude + 1 Codex sessions]' "$FIX/transcript-output"; then
+    return 0
+  fi
   printf 'admitted fixture exit=%s\n' "$RC" >&2
   head -n 10 "$FIX/transcript-output" >&2
   return 1
 }
-not_measured() { ! grep -Eq '\[BOTH instances: ([1-9][0-9]* Claude|[0-9]+ Claude \+ [1-9][0-9]* Codex)' "$FIX/transcript-output"; }
+not_measured() {
+  no_matches -Eq '\[BOTH instances: ([1-9][0-9]* Claude|[0-9]+ Claude \+ [1-9][0-9]* Codex)' "$FIX/transcript-output"
+}
 excluded() {
-  if [ "$RC" = 0 ] && grep -qF '(no sessions in window — neither instance)' "$FIX/transcript-output"; then return 0; fi
+  if [ "$RC" = 0 ] && grep -qF '(no sessions in window — neither instance)' "$FIX/transcript-output"; then
+    return 0
+  fi
   printf 'excluded fixture exit=%s\n' "$RC" >&2
   head -n 10 "$FIX/transcript-output" >&2
   return 1
 }
-not_walked() { ! grep -qF "$1" "$FIX/walk-trace"; }
+not_walked() { no_matches -qF "$1" "$FIX/walk-trace"; }
 walked() { grep -qxF "$1" "$FIX/walk-trace"; }
+check_git_overrides() {
+  GIT_DIR="$FIX/corpus/.git" transcript_run
+  check "$@"
+  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.https://github.com/devantler-tech/monorepo.git.insteadOf \
+    GIT_CONFIG_VALUE_0=https://github.com/devantler-tech/scope-denied.git transcript_run
+  check "$@"
+}
 for cwd in "$FIX/corpus" "$FIX/corpus/allowed" "$FIX/corpus/mapped"; do
   write_codex "$cwd"
   transcript_run
@@ -297,11 +340,7 @@ done
 write_codex "$FIX/corpus/private"
 SCOPE_SELECTORS="$FIX/corpus/private" transcript_run
 check excluded
-GIT_DIR="$FIX/corpus/.git" transcript_run
-check excluded
-GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.https://github.com/devantler-tech/monorepo.git.insteadOf \
-  GIT_CONFIG_VALUE_0=https://github.com/devantler-tech/scope-denied.git transcript_run
-check excluded
+check_git_overrides excluded
 SCOPE_SELECTORS="$FIX/missing-selector" transcript_run
 check test "$RC" = 2
 check not_walked "$FIX/home/codex/sessions"
@@ -394,11 +433,7 @@ check test "$RC" = 2
 # mismatch must not conceal the repository-routing defect this control tests.
 mv "$FIX/corpus/.gitmodules" "$FIX/routing-gitmodules"
 write_codex "$FIX/corpus/private"
-GIT_DIR="$FIX/corpus/.git" transcript_run
-check excluded
-GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.https://github.com/devantler-tech/monorepo.git.insteadOf \
-  GIT_CONFIG_VALUE_0=https://github.com/devantler-tech/scope-denied.git transcript_run
-check excluded
+check_git_overrides excluded
 cp "$FIX/definition/.claude/scripts/agent-telemetry.sh" "$FIX/collector-before-routing-mutation.sh"
 awk '
   /^transcript_git\(\) \{/ { print "transcript_git() { git \"$@\"; }"; inside = 1; next }
@@ -409,11 +444,7 @@ if cmp -s "$FIX/collector-before-routing-mutation.sh" "$FIX/definition/.claude/s
   check false
 else
   write_codex "$FIX/corpus/private"
-  GIT_DIR="$FIX/corpus/.git" transcript_run
-  check grep -qF '1 Codex sessions]' "$FIX/transcript-output"
-  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.https://github.com/devantler-tech/monorepo.git.insteadOf \
-    GIT_CONFIG_VALUE_0=https://github.com/devantler-tech/scope-denied.git transcript_run
-  check grep -qF '1 Codex sessions]' "$FIX/transcript-output"
+  check_git_overrides grep -qF '1 Codex sessions]' "$FIX/transcript-output"
 fi
 cp "$FIX/collector-before-routing-mutation.sh" "$FIX/definition/.claude/scripts/agent-telemetry.sh"
 mv "$FIX/routing-gitmodules" "$FIX/corpus/.gitmodules"
@@ -449,7 +480,8 @@ SCOPE_PROJECTS="$FIX/no-projects" transcript_run
 check measured
 
 # A remote is one value, not a list of independently admissible lines.
-git -C "$FIX/corpus/private" remote set-url origin $'https://github.com/devantler-tech/scope-denied\ndevantler-tech/scope-public.git'
+git -C "$FIX/corpus/private" remote set-url origin \
+  $'https://github.com/devantler-tech/scope-denied\ndevantler-tech/scope-public.git'
 write_codex "$FIX/corpus/private"
 SCOPE_PROJECTS="$FIX/no-projects" transcript_run
 check excluded
@@ -459,7 +491,7 @@ git -C "$FIX/corpus/private" remote set-url origin https://github.com/devantler-
 # removed harness worktree's transcript counts only by recording a cwd under the
 # admitted checkout, and one that cannot is a visible coverage exclusion. A
 # still-existing root with broken metadata is UNKNOWN instead.
-rm "$FIX/home/codex/sessions/scope.jsonl"
+rm "$codex_session"
 claude_root="$FIX/corpus/.claude/worktrees/calm-quiet-abcdef"
 claude_slug="$(printf '%s' "$FIX/corpus" | tr / -)--claude-worktrees-calm-quiet-abcdef"
 write_claude() {
@@ -591,7 +623,8 @@ cp "$FIX/valid-gitmodules" "$FIX/corpus/.gitmodules"
 git -C "$FIX/corpus" config --file .gitmodules submodule.allowed.url https://github.com/devantler-tech/scope-private.git
 unresolved_product
 cp "$FIX/valid-gitmodules" "$FIX/corpus/.gitmodules"
-git -C "$FIX/corpus" config --file .gitmodules submodule.allowed.url $'https://github.com/devantler-tech/scope-public.git\n'
+git -C "$FIX/corpus" config --file .gitmodules submodule.allowed.url \
+  $'https://github.com/devantler-tech/scope-public.git\n'
 unresolved_product
 cp "$FIX/valid-gitmodules" "$FIX/corpus/.gitmodules"
 cat >>"$FIX/corpus/.gitmodules" <<'DUPLICATE'
@@ -664,7 +697,7 @@ unresolved_product
 cp "$FIX/allowed-git-config" "$FIX/corpus/allowed/.git/config"
 # A selected direct store is itself an observation source. Unreadable metadata
 # cannot become a clean zero, nor authorize matching child project namespaces.
-rm "$FIX/home/codex/sessions/scope.jsonl"
+rm "$codex_session"
 direct_store="$FIX/corpus/nested-store"
 mkdir -p "$direct_store"
 git -C "$direct_store" init -q
@@ -678,16 +711,16 @@ check grep -qF '[BOTH instances: 1 Claude + 0 Codex sessions]' "$FIX/transcript-
 # root did not match itself and was pruned with its records (monorepo#4810).
 # A child project store inside it is still never entered.
 for pattern_store in "$FIX/corpus/back\\slash/nested-store" "$FIX/corpus/pattern [st]*?/nested-store"; do
-  mkdir -p "$pattern_store/-unadmitted-child-project"
+  child_store="$pattern_store/-excluded-child-project"
+  mkdir -p "$child_store"
   git -C "$pattern_store" init -q
   git -C "$pattern_store" remote add origin https://github.com/devantler-tech/scope-public.git
   printf '{"type":"user","message":{"content":"SCOPE_ADMISSION_CANARY"}}\n' >"$pattern_store/scope.jsonl"
-  printf '{"type":"user","message":{"content":"CHILD_STORE_CANARY"}}\n' \
-    >"$pattern_store/-unadmitted-child-project/child.jsonl"
+  printf '{"type":"user","message":{"content":"CHILD_STORE_CANARY"}}\n' >"$child_store/child.jsonl"
   SCOPE_PROJECTS="$pattern_store" transcript_run
   check test "$RC" = 0
   check grep -qF '[BOTH instances: 1 Claude + 0 Codex sessions]' "$FIX/transcript-output"
-  check not_walked "$pattern_store/-unadmitted-child-project"
+  check not_walked "$child_store"
   rm -rf "$pattern_store"
 done
 cp "$direct_store/.git/config" "$FIX/direct-store-git-config"
@@ -728,9 +761,10 @@ check excluded
 GIT_CONFIG_GLOBAL="$FIX/routing.config" SCOPE_PROJECTS="$FIX/no-projects" transcript_run
 check excluded
 # A matching project slug cannot grant a symlink target admission.
-rm "$FIX/home/codex/sessions/scope.jsonl"
+rm "$codex_session"
 mkdir -p "$FIX/linked-projects" "$FIX/foreign-store/subagents"
-printf '%s\n' '{"type":"user","message":{"content":"SYMLINK_ADMISSION_CANARY"}}' >"$FIX/foreign-store/subagents/agent-foreign.jsonl"
+printf '%s\n' '{"type":"user","message":{"content":"SYMLINK_ADMISSION_CANARY"}}' \
+  >"$FIX/foreign-store/subagents/agent-foreign.jsonl"
 ln -s "$FIX/foreign-store" "$FIX/linked-projects/$allowed_slug"
 SCOPE_PROJECTS="$FIX/linked-projects" transcript_run
 check test "$RC" = 2
@@ -751,14 +785,17 @@ check test "$collision_slug" = "$(printf '%s' "$collision_other" | tr / -)"
 collision_store="$FIX/corpus/collision-projects/$collision_slug"
 mkdir -p "$collision_store/subagents"
 # A transcript from the colliding repository, or one recording no folder, stays out.
-printf '{"type":"user","cwd":"%s","message":{"content":"COLLIDING_STORE_CANARY"}}\n' "$collision_other" >"$collision_store/subagents/agent-foreign.jsonl"
-printf '{"type":"user","message":{"content":"COLLIDING_STORE_CANARY"}}\n' >"$collision_store/subagents/agent-silent.jsonl"
+printf '{"type":"user","cwd":"%s","message":{"content":"COLLIDING_STORE_CANARY"}}\n' \
+  "$collision_other" >"$collision_store/subagents/agent-foreign.jsonl"
+printf '{"type":"user","message":{"content":"COLLIDING_STORE_CANARY"}}\n' \
+  >"$collision_store/subagents/agent-silent.jsonl"
 SCOPE_SELECTORS="$collision_checkout" SCOPE_PROJECTS="$FIX/corpus/collision-projects" transcript_run
 check test "$RC" = 0
 check not_measured
 # Preserve real parent/delegated coverage for the admitted checkout's own
 # transcripts, beside the colliding ones in that same store.
-printf '{"type":"user","cwd":"%s","message":{"content":"OWNED_STORE_CANARY"}}\n' "$collision_checkout" >"$collision_store/owned.jsonl"
+printf '{"type":"user","cwd":"%s","message":{"content":"OWNED_STORE_CANARY"}}\n' \
+  "$collision_checkout" >"$collision_store/owned.jsonl"
 mkdir -p "$collision_store/owned/subagents"
 cp "$collision_store/owned.jsonl" "$collision_store/owned/subagents/agent-owned.jsonl"
 SCOPE_SELECTORS="$collision_checkout" SCOPE_PROJECTS="$FIX/corpus/collision-projects" transcript_run
@@ -789,8 +826,8 @@ SCOPE_PROJECTS="$FIX/no-projects" transcript_run
 check measured
 # A JSON NUL cannot be part of a real cwd. Shell read must not discard it and
 # turn malformed metadata into an admitted existing path.
-jq -cn --arg p "$FIX/corpus/allowed" '{type:"session_meta",payload:{cwd:($p+"\u0000")}}' >"$FIX/home/codex/sessions/scope.jsonl"
-printf '%s\n' '{"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":"NUL_ADMISSION_CANARY"}]}}' >>"$FIX/home/codex/sessions/scope.jsonl"
+jq -cn --arg p "$FIX/corpus/allowed" '{type:"session_meta",payload:{cwd:($p+"\u0000")}}' >"$codex_session"
+append_codex_message NUL_ADMISSION_CANARY
 SCOPE_PROJECTS="$FIX/no-projects" transcript_run
 check excluded
 check not_measured
@@ -800,16 +837,19 @@ check measured
 # A removed native worktree relies on the recorded remote, so apply the same
 # complete-value requirement there and retain the legitimate historical case.
 nul_worktree="$FIX/home/codex/worktrees/nul/corpus"
-jq -cn --arg p "$nul_worktree" '{type:"session_meta",payload:{cwd:$p,git:{repository_url:("https://github.com/devantler-tech/monorepo.git"+"\u0000")}}}' >"$FIX/home/codex/sessions/scope.jsonl"
-printf '%s\n' '{"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":"NUL_ADMISSION_CANARY"}]}}' >>"$FIX/home/codex/sessions/scope.jsonl"
+jq -cn --arg p "$nul_worktree" '{
+  type:"session_meta",
+  payload:{cwd:$p,git:{repository_url:("https://github.com/devantler-tech/monorepo.git"+"\u0000")}}
+}' >"$codex_session"
+append_codex_message NUL_ADMISSION_CANARY
 SCOPE_PROJECTS="$FIX/no-projects" transcript_run
 check excluded
 check not_measured
 # The same allow-list refuses every control character, not only the ones a
 # past finding named: a tab in a cwd is not a real recorded folder either.
 tab_cwd="$(printf '%s\tx' "$FIX/corpus/allowed")"
-jq -cn --arg p "$tab_cwd" '{type:"session_meta",payload:{cwd:$p}}' >"$FIX/home/codex/sessions/scope.jsonl"
-printf '%s\n' '{"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":"NUL_ADMISSION_CANARY"}]}}' >>"$FIX/home/codex/sessions/scope.jsonl"
+jq -cn --arg p "$tab_cwd" '{type:"session_meta",payload:{cwd:$p}}' >"$codex_session"
+append_codex_message NUL_ADMISSION_CANARY
 SCOPE_PROJECTS="$FIX/no-projects" transcript_run
 check excluded
 check not_measured
