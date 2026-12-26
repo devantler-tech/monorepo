@@ -50,6 +50,38 @@ func newRoot(t *testing.T, submodules ...string) string {
 	return root
 }
 
+// newPortfolio declares the root and platform. Tests decide what exists at
+// each additional path, from a missing checkout to a new Renovate config.
+func newPortfolio(t *testing.T, extra ...string) string {
+	t.Helper()
+
+	root := newRoot(t, append([]string{"platform"}, extra...)...)
+	withDeclaredRoots(t, ".", "platform")
+
+	const disabled = `{"extends":[":disableDependencyDashboard"]}`
+	writeFile(t, filepath.Join(root, ".github/renovate.json"), disabled)
+	writeFile(t, filepath.Join(root, "platform/.github/renovate.json"), disabled)
+
+	return root
+}
+
+func checkoutKSail(t *testing.T, root string) {
+	t.Helper()
+
+	writeFile(t, filepath.Join(root, "applications/ksail/README.md"), "no renovate config here\n")
+	writeFile(t, filepath.Join(root, "applications/ksail/.git"), "gitdir: ../../.git/modules/applications/ksail\n")
+}
+
+// Resolve each case from a real config file to include the read and parsing steps.
+func resolveConfig(t *testing.T, body string) (dashboardState, error) {
+	t.Helper()
+
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "renovate.json"), body)
+
+	return resolveDashboard(root, "renovate.json")
+}
+
 // mustStrip strips a source that the caller asserts is well-formed, so the
 // comment/comma tests stay about what survives the strip rather than about
 // error plumbing.
@@ -73,6 +105,20 @@ func runIn(t *testing.T, root string) (int, string) {
 	return code, stdout.String() + stderr.String()
 }
 
+// Check the exit status and the reason so another read error cannot pass the test.
+func requireUndeclaredConfig(t *testing.T, root string) {
+	t.Helper()
+
+	code, out := runIn(t, root)
+	if code != 2 {
+		t.Fatalf("exit = %d, want 2\n%s", code, out)
+	}
+
+	if !strings.Contains(out, "not declared") {
+		t.Errorf("expected the undeclared config to be named, got:\n%s", out)
+	}
+}
+
 // --- the JSON5 trap -------------------------------------------------------
 
 // Every config in the portfolio carries a "$schema" URL containing "//". A
@@ -80,9 +126,9 @@ func runIn(t *testing.T, root string) (int, string) {
 // case that decides whether the whole approach is sound.
 func TestStripJSON5PreservesURLsInsideStrings(t *testing.T) {
 	src := `{
-  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  // a real comment, which must go
-  "extends": ["config:recommended", ":disableDependencyDashboard"]
+	"$schema": "https://docs.renovatebot.com/renovate-schema.json",
+	// a real comment, which must go
+	"extends": ["config:recommended", ":disableDependencyDashboard"]
 }`
 
 	var cfg struct {
@@ -106,12 +152,12 @@ func TestStripJSON5PreservesURLsInsideStrings(t *testing.T) {
 
 func TestStripJSON5HandlesBlockCommentsAndTrailingCommas(t *testing.T) {
 	src := `{
-  /* block
-     comment */
-  "extends": [
-    "config:recommended",
-  ],
-  "dependencyDashboard": false,
+	/* block
+			comment */
+	"extends": [
+		"config:recommended",
+	],
+	"dependencyDashboard": false,
 }`
 
 	var cfg renovateConfig
@@ -139,6 +185,20 @@ func TestRemoveTrailingCommasLeavesStringsAlone(t *testing.T) {
 
 	if cfg.Description != "a, b, c" {
 		t.Errorf("description = %q, want %q", cfg.Description, "a, b, c")
+	}
+}
+
+func TestStripJSON5PreservesQuotedSyntax(t *testing.T) {
+	for _, src := range []string{
+		`{"text":"escaped quote \" then // and /* inside */,}"}`,
+		`{"text":"pair of backslashes \\"}`,
+		`{'text':'escaped quote \' then /* inside */'}`,
+		`{"text":"unterminated with // and /* inside`,
+		`{"text":"ends in a backslash\`,
+	} {
+		if got := string(mustStrip(t, src)); got != src {
+			t.Errorf("quoted bytes changed from %q to %q", src, got)
+		}
 	}
 }
 
@@ -192,6 +252,11 @@ func TestResolveDashboard(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name:    "a quoted boolean cannot disable the dashboard",
+			body:    `{"dependencyDashboard":"false"}`,
+			wantErr: true,
+		},
+		{
 			name:    "JSON5 beyond comments and trailing commas is an error",
 			body:    `{extends: ['config:recommended']}`,
 			wantErr: true,
@@ -200,10 +265,7 @@ func TestResolveDashboard(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			root := t.TempDir()
-			writeFile(t, filepath.Join(root, "renovate.json"), tc.body)
-
-			got, err := resolveDashboard(root, "renovate.json")
+			got, err := resolveConfig(t, tc.body)
 
 			if tc.wantErr {
 				if err == nil {
@@ -224,9 +286,11 @@ func TestResolveDashboard(t *testing.T) {
 	}
 }
 
-// The five configs actually in the portfolio, so a refactor that breaks real
-// input fails here rather than in CI against the submodules.
+// Representative portfolio configs exercise each form of dashboard opt-out.
 func TestResolvesTheRealPortfolioConfigs(t *testing.T) {
+	const schema = `"$schema":"https://docs.renovatebot.com/renovate-schema.json"`
+	const explicitOptOut = `{` + schema + `,"extends":["config:recommended"],"dependencyDashboard":false}`
+
 	cases := []struct {
 		name string
 		body string
@@ -234,44 +298,49 @@ func TestResolvesTheRealPortfolioConfigs(t *testing.T) {
 		{
 			name: "monorepo",
 			body: `{
-  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended", ":disableDependencyDashboard", ":semanticCommitTypeAll(fix)"],
-  "github-actions": {"enabled": false}
+	"$schema": "https://docs.renovatebot.com/renovate-schema.json",
+	"extends": ["config:recommended", ":disableDependencyDashboard", ":semanticCommitTypeAll(fix)"],
+	"github-actions": {"enabled": false}
 }`,
 		},
 		{
 			name: "platform (explicit false beside config:recommended)",
-			body: `{"$schema":"https://docs.renovatebot.com/renovate-schema.json","extends":["config:recommended"],"dependencyDashboard":false}`,
+			body: explicitOptOut,
 		},
 		{
 			name: "kyverno-policies (explicit false)",
-			body: `{"$schema":"https://docs.renovatebot.com/renovate-schema.json","extends":["config:recommended"],"dependencyDashboard":false}`,
+			body: explicitOptOut,
 		},
 		{
 			name: "platform-template",
-			body: `{"$schema":"https://docs.renovatebot.com/renovate-schema.json","extends":["config:recommended",":disableDependencyDashboard",":semanticCommitTypeAll(fix)"]}`,
+			body: `{` + schema +
+				`,"extends":["config:recommended",":disableDependencyDashboard",":semanticCommitTypeAll(fix)"]}`,
 		},
 		{
 			name: "provider-upjet-unifi (JSON5 with comments)",
 			body: `{
-  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended", ":disableDependencyDashboard"],
-  // The maximum number of PRs to be created in parallel
-  "prConcurrentLimit": 5,
-  // The branches renovate should target
-  "baseBranches": ["main"],
-  "semanticCommits": "disabled",
-  "labels": ["automated"]
+	"$schema": "https://docs.renovatebot.com/renovate-schema.json",
+	"extends": ["config:recommended", ":disableDependencyDashboard"],
+	// The maximum number of PRs to be created in parallel
+	"prConcurrentLimit": 5,
+	// The branches renovate should target
+	"baseBranches": ["main"],
+	"semanticCommits": "disabled",
+	"labels": ["automated"]
 }`,
 		},
 		{
 			name: "anthropic and healthchecks tenants (organization preset)",
 			body: `{
-  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["github>devantler-tech/.github:renovate-config"],
-  "enabledManagers": ["kubernetes", "kustomize"],
-  "kubernetes": {"managerFilePatterns": ["/^deploy/.+\\.ya?ml$/"]},
-  "packageRules": [{"matchDatasources": ["docker"], "matchPackageNames": ["ghcr.io/devantler-tech/**"], "enabled": false}]
+	"$schema": "https://docs.renovatebot.com/renovate-schema.json",
+	"extends": ["github>devantler-tech/.github:renovate-config"],
+	"enabledManagers": ["kubernetes", "kustomize"],
+	"kubernetes": {"managerFilePatterns": ["/^deploy/.+\\.ya?ml$/"]},
+	"packageRules": [{
+		"matchDatasources": ["docker"],
+		"matchPackageNames": ["ghcr.io/devantler-tech/**"],
+		"enabled": false
+	}]
 }`,
 		},
 	}
@@ -295,14 +364,21 @@ func TestResolvesTheRealPortfolioConfigs(t *testing.T) {
 
 // --- end-to-end -----------------------------------------------------------
 
-func TestPassesWhenEveryDeclaredConfigOptsOut(t *testing.T) {
+func runWithPlatformConfig(t *testing.T, config string) (int, string) {
+	t.Helper()
+
 	root := newRoot(t, "platform")
 	withDeclaredRoots(t, ".", "platform")
 
-	writeFile(t, filepath.Join(root, ".github/renovate.json"), `{"extends":["config:recommended",":disableDependencyDashboard"]}`)
-	writeFile(t, filepath.Join(root, "platform/.github/renovate.json"), `{"extends":["config:recommended"],"dependencyDashboard":false}`)
+	writeFile(t, filepath.Join(root, ".github/renovate.json"),
+		`{"extends":["config:recommended",":disableDependencyDashboard"]}`)
+	writeFile(t, filepath.Join(root, "platform/.github/renovate.json"), config)
 
-	code, out := runIn(t, root)
+	return runIn(t, root)
+}
+
+func TestPassesWhenEveryDeclaredConfigOptsOut(t *testing.T) {
+	code, out := runWithPlatformConfig(t, `{"extends":["config:recommended"],"dependencyDashboard":false}`)
 	if code != 0 {
 		t.Fatalf("exit = %d, want 0\n%s", code, out)
 	}
@@ -313,20 +389,25 @@ func TestPassesWhenEveryDeclaredConfigOptsOut(t *testing.T) {
 }
 
 func TestFailsWhenAConfigEnablesTheDashboard(t *testing.T) {
-	root := newRoot(t, "platform")
-	withDeclaredRoots(t, ".", "platform")
-
-	writeFile(t, filepath.Join(root, ".github/renovate.json"), `{"extends":["config:recommended",":disableDependencyDashboard"]}`)
-	// Inherits the dashboard by not opting out — the exact drift this guards.
-	writeFile(t, filepath.Join(root, "platform/.github/renovate.json"), `{"extends":["config:recommended"]}`)
-
-	code, out := runIn(t, root)
+	// Inherits the dashboard by not opting out.
+	code, out := runWithPlatformConfig(t, `{"extends":["config:recommended"]}`)
 	if code != 1 {
 		t.Fatalf("exit = %d, want 1\n%s", code, out)
 	}
 
 	if !strings.Contains(out, "resolves to dependencyDashboard: true") {
 		t.Errorf("expected the drift to be named, got:\n%s", out)
+	}
+}
+
+func TestDeclaredCheckoutWithoutItsConfigFails(t *testing.T) {
+	root := newRoot(t, "applications/ksail")
+	withDeclaredRoots(t, "applications/ksail")
+	checkoutKSail(t, root)
+
+	code, out := runIn(t, root)
+	if code != 2 || !strings.Contains(out, "declared as carrying a Renovate config, but none is present") {
+		t.Fatalf("expected a missing declared config error, got exit %d\n%s", code, out)
 	}
 }
 
@@ -350,34 +431,18 @@ func TestFailsClosedWhenADeclaredRootIsNotCheckedOut(t *testing.T) {
 
 // A repository that grows a config nobody declared must force a decision.
 func TestFailsWhenAnUndeclaredRepoHasAConfig(t *testing.T) {
-	root := newRoot(t, "platform", "applications/ksail")
-	withDeclaredRoots(t, ".", "platform")
-
-	writeFile(t, filepath.Join(root, ".github/renovate.json"), `{"extends":[":disableDependencyDashboard"]}`)
-	writeFile(t, filepath.Join(root, "platform/.github/renovate.json"), `{"extends":[":disableDependencyDashboard"]}`)
+	root := newPortfolio(t, "applications/ksail")
 	// ksail is checked out and has gained a config, but is not declared.
 	writeFile(t, filepath.Join(root, "applications/ksail/renovate.json"), `{"extends":["config:recommended"]}`)
 
-	code, out := runIn(t, root)
-	if code != 2 {
-		t.Fatalf("exit = %d, want 2\n%s", code, out)
-	}
-
-	if !strings.Contains(out, "not declared") {
-		t.Errorf("expected the undeclared config to be named, got:\n%s", out)
-	}
+	requireUndeclaredConfig(t, root)
 }
 
 // An undeclared repo with NO config is fine — most of the portfolio is in that
 // state, and a repo without a config cannot enable a dashboard.
 func TestIgnoresUndeclaredRepoWithoutAConfig(t *testing.T) {
-	root := newRoot(t, "platform", "applications/ksail")
-	withDeclaredRoots(t, ".", "platform")
-
-	writeFile(t, filepath.Join(root, ".github/renovate.json"), `{"extends":[":disableDependencyDashboard"]}`)
-	writeFile(t, filepath.Join(root, "platform/.github/renovate.json"), `{"extends":[":disableDependencyDashboard"]}`)
-	writeFile(t, filepath.Join(root, "applications/ksail/README.md"), "no renovate config here\n")
-	writeFile(t, filepath.Join(root, "applications/ksail/.git"), "gitdir: ../../.git/modules/applications/ksail\n")
+	root := newPortfolio(t, "applications/ksail")
+	checkoutKSail(t, root)
 
 	if code, out := runIn(t, root); code != 0 {
 		t.Fatalf("exit = %d, want 0\n%s", code, out)
@@ -428,8 +493,7 @@ func TestUnterminatedBlockCommentIsAnError(t *testing.T) {
 	writeFile(t, filepath.Join(root, "renovate.json"), `{"extends":[":disableDependencyDashboard"]} /* oops`)
 
 	if _, err := resolveDashboard(root, "renovate.json"); err == nil {
-		t.Fatal("want an error: an unterminated block comment makes the file unparseable to Renovate," +
-			" so silently discarding it certifies a document Renovate never sees")
+		t.Fatal("Renovate cannot parse an unterminated block comment, so the check must reject it")
 	}
 }
 
@@ -476,22 +540,21 @@ func TestIgnorePresetsIsIrrelevantBesideAnExplicitKey(t *testing.T) {
 	}{
 		{
 			name: "explicit false wins, so ignorePresets cannot change it",
-			body: `{"extends":["config:recommended"],"ignorePresets":[":disableDependencyDashboard"],"dependencyDashboard":false}`,
+			body: `{"extends":["config:recommended"],"ignorePresets":[":disableDependencyDashboard"]` +
+				`,"dependencyDashboard":false}`,
 			want: dashboardDisabled,
 		},
 		{
 			name: "explicit true is still drift, not an unresolvable config",
-			body: `{"extends":[":disableDependencyDashboard"],"ignorePresets":[":disableDependencyDashboard"],"dependencyDashboard":true}`,
+			body: `{"extends":[":disableDependencyDashboard"],"ignorePresets":[":disableDependencyDashboard"]` +
+				`,"dependencyDashboard":true}`,
 			want: dashboardEnabled,
 		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			root := t.TempDir()
-			writeFile(t, filepath.Join(root, "renovate.json"), tc.body)
-
-			got, err := resolveDashboard(root, "renovate.json")
+			got, err := resolveConfig(t, tc.body)
 			if err != nil {
 				t.Fatalf("unexpected error — the explicit key settles this without any preset: %v", err)
 			}
@@ -528,48 +591,37 @@ func TestPackageJSONRenovateKeyIsAnError(t *testing.T) {
 // exactly "a repository grew a config nobody looked at", and treating it as
 // config-less is how it would stay unmonitored.
 func TestPackageJSONRenovateKeyInAnUndeclaredRepoIsAnError(t *testing.T) {
-	root := newRoot(t, "platform", "applications/ksail")
-	withDeclaredRoots(t, ".", "platform")
-
-	writeFile(t, filepath.Join(root, ".github/renovate.json"), `{"extends":[":disableDependencyDashboard"]}`)
-	writeFile(t, filepath.Join(root, "platform/.github/renovate.json"), `{"extends":[":disableDependencyDashboard"]}`)
+	root := newPortfolio(t, "applications/ksail")
 	writeFile(t, filepath.Join(root, "applications/ksail/package.json"),
 		`{"name":"ksail","renovate":{"extends":["config:recommended"]}}`)
 
-	code, out := runIn(t, root)
-	if code != 2 {
-		t.Fatalf("exit = %d, want 2\n%s", code, out)
-	}
-
-	if !strings.Contains(out, "not declared") {
-		t.Errorf("expected the undeclared config to be named, got:\n%s", out)
-	}
+	requireUndeclaredConfig(t, root)
 }
 
 // A package.json with no "renovate" key is not a config location, and must not
 // be mistaken for one — most repositories in the portfolio have one.
-func TestPackageJSONWithoutARenovateKeyIsNotAConfig(t *testing.T) {
+func runWithPackageJSON(t *testing.T, body string) (int, string) {
+	t.Helper()
+
 	root := newRoot(t, "applications/ksail")
 	withDeclaredRoots(t, ".")
 
 	writeFile(t, filepath.Join(root, ".github/renovate.json"), `{"extends":[":disableDependencyDashboard"]}`)
-	writeFile(t, filepath.Join(root, "applications/ksail/package.json"), `{"name":"ksail","devDependencies":{}}`)
+	writeFile(t, filepath.Join(root, "applications/ksail/package.json"), body)
 
-	if code, out := runIn(t, root); code != 0 {
+	return runIn(t, root)
+}
+
+func TestPackageJSONWithoutARenovateKeyIsNotAConfig(t *testing.T) {
+	if code, out := runWithPackageJSON(t, `{"name":"ksail","devDependencies":{}}`); code != 0 {
 		t.Fatalf("exit = %d, want 0 — an ordinary package.json is not a Renovate config\n%s", code, out)
 	}
 }
 
 // A package.json that cannot be parsed cannot be ruled out as a config location
 // either, so it fails closed like every other unreadable input.
-func TestUnparseablePackageJSONIsAnError(t *testing.T) {
-	root := newRoot(t, "applications/ksail")
-	withDeclaredRoots(t, ".")
-
-	writeFile(t, filepath.Join(root, ".github/renovate.json"), `{"extends":[":disableDependencyDashboard"]}`)
-	writeFile(t, filepath.Join(root, "applications/ksail/package.json"), `{"name": broken`)
-
-	code, out := runIn(t, root)
+func TestInvalidPackageJSONIsAnError(t *testing.T) {
+	code, out := runWithPackageJSON(t, `{"name": broken`)
 	if code != 2 {
 		t.Fatalf("exit = %d, want 2\n%s", code, out)
 	}
@@ -587,12 +639,8 @@ func TestUnparseablePackageJSONIsAnError(t *testing.T) {
 //
 // ENOTDIR is used rather than a chmod because it is deterministic and does not
 // depend on the test user (a root-owned CI runner ignores mode 000).
-func TestAnUnreadableUndeclaredRootIsAnErrorNotMerelyUninspected(t *testing.T) {
-	root := newRoot(t, "platform", "applications/ksail")
-	withDeclaredRoots(t, ".", "platform")
-
-	writeFile(t, filepath.Join(root, ".github/renovate.json"), `{"extends":[":disableDependencyDashboard"]}`)
-	writeFile(t, filepath.Join(root, "platform/.github/renovate.json"), `{"extends":[":disableDependencyDashboard"]}`)
+func TestUnreadableUndeclaredRootFailsTheCheck(t *testing.T) {
+	root := newPortfolio(t, "applications/ksail")
 	// "applications" is a FILE, so stating applications/ksail fails with ENOTDIR
 	// rather than "does not exist".
 	writeFile(t, filepath.Join(root, "applications"), "not a directory\n")
@@ -603,20 +651,13 @@ func TestAnUnreadableUndeclaredRootIsAnErrorNotMerelyUninspected(t *testing.T) {
 	}
 
 	if strings.Contains(out, "NOT inspected") && !strings.Contains(out, "::error::") {
-		t.Errorf("an unreadable root was reported as merely uninspected:\n%s", out)
+		t.Errorf("an unreadable root produced a warning without an error:\n%s", out)
 	}
 }
 
-// ...and the control: a genuinely ABSENT undeclared root is still the ordinary
-// case, reported as uninspected rather than escalated to a failure. Most of the
-// portfolio is in this state on every run, so escalating it would make the check
-// permanently red.
-func TestAnAbsentUndeclaredRootIsStillJustUninspected(t *testing.T) {
-	root := newRoot(t, "platform", "applications/ksail")
-	withDeclaredRoots(t, ".", "platform")
-
-	writeFile(t, filepath.Join(root, ".github/renovate.json"), `{"extends":[":disableDependencyDashboard"]}`)
-	writeFile(t, filepath.Join(root, "platform/.github/renovate.json"), `{"extends":[":disableDependencyDashboard"]}`)
+// CI normally checks out only a subset of the submodules.
+func TestAbsentUndeclaredRootAppearsInTheWarning(t *testing.T) {
+	root := newPortfolio(t, "applications/ksail")
 	// applications/ksail simply absent.
 
 	code, out := runIn(t, root)
@@ -624,23 +665,16 @@ func TestAnAbsentUndeclaredRootIsStillJustUninspected(t *testing.T) {
 		t.Fatalf("exit = %d, want 0 — an absent submodule is the normal state\n%s", code, out)
 	}
 
-	if !strings.Contains(out, "applications/ksail") {
-		t.Errorf("expected the absent root to be named as uninspected, got:\n%s", out)
+	if !strings.Contains(out, "1 mapped repository was NOT inspected") ||
+		!strings.Contains(out, "applications/ksail") {
+		t.Errorf("expected the warning to name the absent root, got:\n%s", out)
 	}
 }
 
-// An UNINITIALISED submodule is an empty directory, not a missing one: git
-// materialises every gitlink when it checks out the tree. So os.Stat succeeds,
-// no config is found, and the root reads as "checked out and genuinely
-// config-less" — the exact opposite of the truth, and it silently empties the
-// uninspected list precisely where it matters most (CI initialises only the
-// declared roots).
-func TestAnEmptyUninitialisedSubmoduleIsUninspectedNotClean(t *testing.T) {
-	root := newRoot(t, "platform", "applications/ksail")
-	withDeclaredRoots(t, ".", "platform")
-
-	writeFile(t, filepath.Join(root, ".github/renovate.json"), `{"extends":[":disableDependencyDashboard"]}`)
-	writeFile(t, filepath.Join(root, "platform/.github/renovate.json"), `{"extends":[":disableDependencyDashboard"]}`)
+// Git creates an empty directory for each submodule before checkout. A
+// successful stat alone cannot tell us whether we inspected the repository.
+func TestEmptySubmoduleAppearsInTheWarning(t *testing.T) {
+	root := newPortfolio(t, "applications/ksail")
 	// The gitlink directory exists but nothing was checked out into it.
 	if err := os.MkdirAll(filepath.Join(root, "applications/ksail"), 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
@@ -652,22 +686,14 @@ func TestAnEmptyUninitialisedSubmoduleIsUninspectedNotClean(t *testing.T) {
 	}
 
 	if !strings.Contains(out, "applications/ksail") {
-		t.Errorf("an uninitialised submodule was counted as inspected-and-clean; it must be listed as uninspected:\n%s", out)
+		t.Errorf("the warning omitted the empty submodule:\n%s", out)
 	}
 }
 
-// ...and the control: a root that really IS checked out and really has no
-// config must NOT be reported as uninspected, or the warning becomes noise that
-// names most of the portfolio forever.
-func TestACheckedOutRootWithoutAConfigIsNotUninspected(t *testing.T) {
-	root := newRoot(t, "platform", "applications/ksail")
-	withDeclaredRoots(t, ".", "platform")
-
-	writeFile(t, filepath.Join(root, ".github/renovate.json"), `{"extends":[":disableDependencyDashboard"]}`)
-	writeFile(t, filepath.Join(root, "platform/.github/renovate.json"), `{"extends":[":disableDependencyDashboard"]}`)
+func TestCheckedOutRootWithoutConfigNeedsNoWarning(t *testing.T) {
+	root := newPortfolio(t, "applications/ksail")
 	// A real checkout: content plus the .git pointer git writes for a submodule.
-	writeFile(t, filepath.Join(root, "applications/ksail/README.md"), "no renovate config here\n")
-	writeFile(t, filepath.Join(root, "applications/ksail/.git"), "gitdir: ../../.git/modules/applications/ksail\n")
+	checkoutKSail(t, root)
 
 	code, out := runIn(t, root)
 	if code != 0 {
@@ -675,7 +701,7 @@ func TestACheckedOutRootWithoutAConfigIsNotUninspected(t *testing.T) {
 	}
 
 	if strings.Contains(out, "applications/ksail") {
-		t.Errorf("a genuinely checked-out, config-less root was reported as uninspected:\n%s", out)
+		t.Errorf("the warning included a checked-out root with no config:\n%s", out)
 	}
 }
 
@@ -687,12 +713,8 @@ func TestACheckedOutRootWithoutAConfigIsNotUninspected(t *testing.T) {
 // ENOTDIR again, for the same determinism reason as the root case: ".github" is
 // a file, so stating ".github/renovate.json" fails with ENOTDIR rather than
 // "does not exist".
-func TestAnUnreadableConfigLocationIsAnErrorNotAConfiglessRoot(t *testing.T) {
-	root := newRoot(t, "platform", "applications/ksail")
-	withDeclaredRoots(t, ".", "platform")
-
-	writeFile(t, filepath.Join(root, ".github/renovate.json"), `{"extends":[":disableDependencyDashboard"]}`)
-	writeFile(t, filepath.Join(root, "platform/.github/renovate.json"), `{"extends":[":disableDependencyDashboard"]}`)
+func TestUnreadableConfigLocationFailsTheCheck(t *testing.T) {
+	root := newPortfolio(t, "applications/ksail")
 	// A real checkout — so the uninitialised-submodule path cannot be what
 	// catches this — whose ".github" config location is unreadable.
 	writeFile(t, filepath.Join(root, "applications/ksail/.git"), "gitdir: ../../.git/modules/applications/ksail\n")
@@ -713,12 +735,8 @@ func TestAnUnreadableConfigLocationIsAnErrorNotAConfiglessRoot(t *testing.T) {
 // existing .github directory with nothing in it, and no standalone config — is
 // still accepted as config-less. Without this, every config-less repository in
 // the portfolio would start erroring.
-func TestAbsentConfigLocationsAreStillAcceptedAsConfigless(t *testing.T) {
-	root := newRoot(t, "platform", "applications/ksail")
-	withDeclaredRoots(t, ".", "platform")
-
-	writeFile(t, filepath.Join(root, ".github/renovate.json"), `{"extends":[":disableDependencyDashboard"]}`)
-	writeFile(t, filepath.Join(root, "platform/.github/renovate.json"), `{"extends":[":disableDependencyDashboard"]}`)
+func TestAbsentConfigLocationsAreAllowed(t *testing.T) {
+	root := newPortfolio(t, "applications/ksail")
 	writeFile(t, filepath.Join(root, "applications/ksail/.git"), "gitdir: ../../.git/modules/applications/ksail\n")
 	// .github exists and is a directory, but holds no Renovate config.
 	writeFile(t, filepath.Join(root, "applications/ksail/.github/workflows/ci.yaml"), "on: push\n")
@@ -739,11 +757,7 @@ func TestAbsentConfigLocationsAreStillAcceptedAsConfigless(t *testing.T) {
 // strength of a path it demonstrably failed to resolve — the same fail-open the
 // root-level `!info.IsDir()` guard already refuses.
 func TestADirectoryAtAConfigLocationIsAnError(t *testing.T) {
-	root := newRoot(t, "platform", "applications/ksail")
-	withDeclaredRoots(t, ".", "platform")
-
-	writeFile(t, filepath.Join(root, ".github/renovate.json"), `{"extends":[":disableDependencyDashboard"]}`)
-	writeFile(t, filepath.Join(root, "platform/.github/renovate.json"), `{"extends":[":disableDependencyDashboard"]}`)
+	root := newPortfolio(t, "applications/ksail")
 	writeFile(t, filepath.Join(root, "applications/ksail/.git"), "gitdir: ../../.git/modules/applications/ksail\n")
 	if err := os.MkdirAll(filepath.Join(root, "applications/ksail/renovate.json"), 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
@@ -759,16 +773,14 @@ func TestADirectoryAtAConfigLocationIsAnError(t *testing.T) {
 	}
 }
 
-// A standalone config whose top-level value is the JSON token `null` unmarshals
-// into the struct without error and leaves every field zero, so it resolves to
-// "disabled" while carrying no Renovate configuration at all.
+// Decoding null into a struct succeeds and leaves all fields at zero. An
+// absent object must never count as a disabled dashboard.
 func TestANullTopLevelConfigIsAnError(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "renovate.json"), `null`)
 
 	if _, err := resolveDashboard(root, "renovate.json"); err == nil {
-		t.Fatal("want an error: `null` is valid JSON but not a Renovate config object," +
-			" and unmarshalling it succeeds with every field left at its zero value")
+		t.Fatal("expected a config object error when decoding null")
 	}
 }
 
@@ -776,12 +788,13 @@ func TestANullTopLevelConfigIsAnError(t *testing.T) {
 // leaving a separator welds the tokens either side together, so a document
 // Renovate rejects can be repaired into one that parses — and certified.
 func TestABlockCommentSeparatesTokens(t *testing.T) {
-	root := t.TempDir()
-	writeFile(t, filepath.Join(root, "renovate.json"), `{"dependencyDashboard": f/**/alse}`)
-
-	if _, err := resolveDashboard(root, "renovate.json"); err == nil {
-		t.Fatal("want an error: `f/**/alse` is not the keyword false to any JSON5 parser," +
-			" so resolving it means certifying a document Renovate cannot read")
+	const keyword = "false"
+	for i := 1; i < len(keyword); i++ {
+		value := keyword[:i] + "/**/" + keyword[i:]
+		body := `{"dependencyDashboard": ` + value + "}"
+		if _, err := resolveConfig(t, body); err == nil {
+			t.Errorf("a comment splitting the keyword at byte %d was silently removed", i)
+		}
 	}
 }
 
@@ -803,22 +816,28 @@ func TestABlockCommentBetweenTokensStillResolves(t *testing.T) {
 
 // --- saying what the green result actually covers --------------------------
 
-// Most mapped repositories are not checked out when this runs, and an
-// uninspected repository is not the same as one verified to have no config. A
-// pass must say which is which, or it reads as portfolio-wide coverage it does
-// not have.
-func TestSuccessOutputNamesTheRepositoriesItCouldNotInspect(t *testing.T) {
-	root := newRoot(t, "platform", "applications/ksail", "applications/wedding-app")
-	withDeclaredRoots(t, ".", "platform")
+func TestWarningCountsEveryMissingCheckout(t *testing.T) {
+	root := newPortfolio(t, "applications/wedding-app", "applications/ksail")
 
-	writeFile(t, filepath.Join(root, ".github/renovate.json"), `{"extends":[":disableDependencyDashboard"]}`)
-	writeFile(t, filepath.Join(root, "platform/.github/renovate.json"), `{"extends":[":disableDependencyDashboard"]}`)
+	code, out := runIn(t, root)
+	if code != 0 || !strings.Contains(out, "2 mapped repositories were NOT inspected") {
+		t.Fatalf("expected a warning for both missing checkouts, got exit %d\n%s", code, out)
+	}
+
+	if !strings.Contains(out, "  --  applications/ksail\n  --  applications/wedding-app\n") {
+		t.Errorf("expected both missing paths in sorted order, got:\n%s", out)
+	}
+}
+
+// The success message must distinguish a missing checkout from one that
+// contains no config.
+func TestSuccessOutputNamesTheRepositoriesItCouldNotInspect(t *testing.T) {
+	root := newPortfolio(t, "applications/ksail", "applications/wedding-app")
 	// ksail is genuinely checked out and clean — content AND the .git pointer
 	// git writes into a real submodule checkout, without which it is
 	// indistinguishable from an uninitialised gitlink. wedding-app is absent,
 	// like a submodule CI cannot clone.
-	writeFile(t, filepath.Join(root, "applications/ksail/README.md"), "no renovate config here\n")
-	writeFile(t, filepath.Join(root, "applications/ksail/.git"), "gitdir: ../../.git/modules/applications/ksail\n")
+	checkoutKSail(t, root)
 
 	code, out := runIn(t, root)
 	if code != 0 {
@@ -826,10 +845,10 @@ func TestSuccessOutputNamesTheRepositoriesItCouldNotInspect(t *testing.T) {
 	}
 
 	if !strings.Contains(out, "applications/wedding-app") {
-		t.Errorf("expected the uninspected repository to be named, got:\n%s", out)
+		t.Errorf("the warning omitted the repository that was not checked out:\n%s", out)
 	}
 
 	if strings.Contains(out, "applications/ksail") {
-		t.Errorf("applications/ksail WAS inspected and has no config; it must not be reported as uninspected:\n%s", out)
+		t.Errorf("the warning included applications/ksail despite its checkout:\n%s", out)
 	}
 }
