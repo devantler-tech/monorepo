@@ -1,0 +1,37 @@
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- actionable-findings-layout:v1 -->
+
+## Actionable comments
+
+<details>
+<summary><sub>{{badge no-dot-v2 Major 72}}</sub> 2</summary>
+<br>
+
+<dl><dd>
+<ol>
+<li><!-- actionable-inline:b69cad4911944d8c0ec8bff8d89dd0f972c17b41480b12b1aa2acf5a40293a49 --><a href="\
+https://github.com/devantler-tech/agent-plugins/pull/756#finding-1">Finding 1.</a> (<a href="\
+https://github.com/devantler-tech/agent-plugins/pull/756#finding-1"><code>docs/example.md:1–2</code></a>)</li>
+<li><!-- actionable-inline:79897f6c08192d26c24f7bd4206405fca9a0841e6e434c808e701e5b8b57d51f --><a href="\
+https://github.com/devantler-tech/agent-plugins/pull/756#finding-2">Finding 2.</a> (<a href="\
+https://github.com/devantler-tech/agent-plugins/pull/756#finding-2"><code>docs/example.md:1–2</code></a>)</li>
+</ol>
+</dd></dl>
+</details>
+
+<details>
+<summary><sub>{{badge no-dot-v2 Minor 72}}</sub> 2</summary>
+<br>
+
+<dl><dd>
+<ol>
+<li><!-- actionable-inline:699bba62b4b1b188a20d1e91b9b1c6dd972d48707e5491dbd6a71c4558303f50 --><a href="\
+https://github.com/devantler-tech/agent-plugins/pull/756#finding-3">Finding 3.</a> (<a href="\
+https://github.com/devantler-tech/agent-plugins/pull/756#finding-3"><code>docs/example.md:1–2</code></a>)</li>
+<li><!-- actionable-inline:f6a959c3d3af00283b30e9f4a60b6f6f2f2803b436a0e022f7fcda992bdcb8ba --><a href="\
+https://github.com/devantler-tech/agent-plugins/pull/756#finding-4">Finding 4.</a> (<a href="\
+https://github.com/devantler-tech/agent-plugins/pull/756#finding-4"><code>docs/example.md:1–2</code></a>)</li>
+</ol>
+</dd></dl>
+</details>

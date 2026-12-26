@@ -1,0 +1,9 @@
+Inline comments:
+Review comments at @docs/example.md:
+- Around line 1-2: Finding 1.
+
+---
+
+Outside diff comments:
+Review comments at @docs/example.json:
+- Line 79: Refresh the digest with the repository generator.

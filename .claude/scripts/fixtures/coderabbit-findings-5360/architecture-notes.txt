@@ -1,0 +1,3 @@
+Architecture findings:
+- trivial: Two manifests that must change together can roll out apart, so a run
+can start against a half-applied pair and stop before it does any work.

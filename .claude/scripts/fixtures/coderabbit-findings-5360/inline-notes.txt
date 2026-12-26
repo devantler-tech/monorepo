@@ -1,0 +1,4 @@
+Inline comments:
+Review comments at @docs/example.md:
+- Line 76: Schedule the expiry check.
+- Around line 69-70: Provide a fallback when the window is unavailable.

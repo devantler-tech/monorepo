@@ -1,0 +1,62 @@
+After applying the fix, consider running `coderabbit review --agent` for local
+review. Visit https://docs.coderabbit.ai/cli?utm_source=ghpr
+```
+
+{{/details}}
+
+<h6>
+{{details info 12}} Review info
+
+{{details cog 16}} Run configuration
+
+- **Source mode**: Auto
+- **Repository**: example
+- **Branch**: example
+- **File**: .coderabbit.yaml
+- **Commit**: example
+- **Layers**: Repository YAML (base), Organization UI (inherited)
+- **Review profile**: ASSERTIVE
+- **Plan**: Advanced
+- **Run ID**: `00000000-0000-0000-0000-000000000000`
+
+{{/details}}
+
+{{details git-commit-horizontal 16}} Commits
+
+Reviewing files that changed from the base of the PR and between 1111111111111111111111111111111111111111 and \
+0123456789abcdef0123456789abcdef01234567.
+
+{{/details}}
+
+{{details file-plus-corner 16}} Files selected for processing: 1
+
+* `docs/example.md`
+
+{{/details}}
+
+**Included review availability:** This review used your included allowance. Your plan provides up to 1 included \
+review per hour; 0 remain after this review.
+
+{{/details}}
+
+{{details review-details 12}} Review details
+
+{{details layers-plus 16}} Additional context used
+
+{{details book-open 16}} Code guidelines: 1
+
+```
+AGENTS.md — auto-discovered
+```
+
+{{/details}}
+
+{{/details}}
+
+{{/details}}
+</h6>
+
+<!-- This is an auto-generated comment by CodeRabbit for review status -->
+
+<!-- coderabbit-review-publication v1 publication=00000000-0000-0000-0000-000000000000 \
+attempt=00000000-0000-0000-0000-000000000000 batch=1/1 -->

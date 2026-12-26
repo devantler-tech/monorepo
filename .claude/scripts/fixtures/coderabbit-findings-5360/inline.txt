@@ -1,0 +1,27 @@
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- actionable-findings-layout:v1 -->
+
+## Review comments
+
+#### Inline Comments
+
+<dl><dd>
+
+<details>
+<summary>&nbsp;&nbsp;<sub>{{badge compact-v1 Minor 37}}</sub> · 2</summary>
+
+<dl><dd>
+
+<ol>
+<li><a href="https://github.com/devantler-tech/monorepo/pull/5485#finding-1">Schedule the expiry check.</a>\
+<!-- actionable-inline:9373637acbf1c5309822f35e817df61f6eb864833b8dada97a6705460ec18222 --></li>
+<li><a href="https://github.com/devantler-tech/monorepo/pull/5485#finding-2">Provide a fallback when the window \
+is unavailable.</a><!-- actionable-inline:db026c13b43206edb5affdb660a019fea79e5496ed361f1f24cbbfaeaea9251c --></li>
+</ol>
+
+</dd></dl>
+
+</details>
+
+</dd></dl>
