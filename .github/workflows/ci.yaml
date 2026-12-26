@@ -1171,7 +1171,7 @@ jobs:
       # These still have old findings (#5436). Every other linter must be clean. Remove a
       # name when its findings are gone; the check gives a notice when that is the case.
       linters-with-open-findings: >-
-        COPYPASTE_JSCPD EDITORCONFIG_EDITORCONFIG_CHECKER SPELL_CSPELL
+        COPYPASTE_JSCPD EDITORCONFIG_EDITORCONFIG_CHECKER
 
   # Read native startup metadata after unconditional admission checks (#4788).
   # No checkout or candidate code receives this narrowly scoped token.

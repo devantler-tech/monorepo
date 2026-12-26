@@ -8,6 +8,10 @@ BASH_SHELLCHECK_FILE_EXTENSIONS: [".sh", ".bash", ".dash", ".ksh", ".shlib"]
 BASH_SHFMT_FILE_EXTENSIONS: [".sh", ".bash", ".dash", ".ksh", ".shlib"]
 COPYPASTE_JSCPD_ARGUMENTS: --formats-exts bash:shlib
 
+# Spelling covers Markdown and YAML only: code, tests and saved test input hold thousands of names and
+# deliberate misspellings, and a word list that long would hide a real mistake.
+SPELL_CSPELL_FILTER_REGEX_INCLUDE: '\.(md|ya?ml)$'
+
 # Check links into the public submodule against the scanned commit's pin.
 SPELL_LYCHEE_CLI_EXECUTABLE: [bash, .claude/scripts/check-pinned-agent-plugin-links.sh]
 

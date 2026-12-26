@@ -148,7 +148,7 @@ $status.if == "always()" and
 ($status.needs | index("lint-repository") != null) and
 ($lint.uses | test("^devantler-tech/[.]github/[.]github/workflows/validate-megalinter[.]yaml@[0-9a-f]{40}$")) and
 $lint.if == "github.event_name == 'pull_request'" and
-($open - ["COPYPASTE_JSCPD", "EDITORCONFIG_EDITORCONFIG_CHECKER", "SPELL_CSPELL"] == []) and
+($open - ["COPYPASTE_JSCPD", "EDITORCONFIG_EDITORCONFIG_CHECKER"] == []) and
 ($results | contains("${{ needs.lint-repository.result }}")) and
 ($results | contains("${{ (github.event_name == 'merge_group' || needs.lint-repository.result == 'success') " +
                       "&& 'success' || 'failure' }}")) and
@@ -176,6 +176,7 @@ jq -e -f "$tmp/startup.jq" "$tmp/startup.json" >/dev/null ||
   fail "startup inspection, affected tests and full PR lint must gate the credential-free aggregate"
 for mutation in \
   '.jobs["lint-repository"].with["linters-with-open-findings"] += " BASH_SHELLCHECK"' \
+  '.jobs["lint-repository"].with["linters-with-open-findings"] += " SPELL_CSPELL"' \
   '.jobs["lint-repository"].if = "false"' \
   '.jobs.status.needs |= map(select(. != "lint-repository"))' \
   '.jobs.status.steps[0].with["job-results"] |= sub("github.event_name"; "github.ref")' \
