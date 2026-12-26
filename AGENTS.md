@@ -18,42 +18,6 @@ Populate a submodule with `.claude/scripts/submodule-init.sh <path>` — never a
 
 ## Portfolio map
 
-<<<<<<< HEAD
-| Product | Repo | Path | Instructions |
-| --- | --- | --- | --- |
-| KSail (Go CLI) | `devantler-tech/ksail` | `applications/ksail` | `AGENTS.md` |
-| KHoist (data products) | `devantler-tech/khoist` | `applications/khoist` | `AGENTS.md` |
-| Platform (GitOps) | `devantler-tech/platform` | `infrastructure/platform` | `AGENTS.md` |
-| AWS tenant | `devantler-tech/aws` | `infrastructure/aws` | `AGENTS.md` |
-| Portfolio aggregator | `devantler-tech/monorepo` | repo root | this file |
-| Shared CI and defaults | `devantler-tech/.github` | `infrastructure/github/devantler-tech/.github-public` | `AGENTS.md` |
-| Application template | `devantler-tech/application-template` | `templates/platform-tenant-template` | `AGENTS.md` |
-| Platform template | `devantler-tech/platform-template` | `templates/platform-template` | `AGENTS.md` |
-| Homebrew tap | `devantler-tech/homebrew-tap` | `libraries/homebrew-tap` | `AGENTS.md` |
-| Agent plugins | `devantler-tech/agent-plugins` | `libraries/agent-plugins` | `AGENTS.md` |
-| UniFi provider | `devantler-tech/provider-upjet-unifi` | `libraries/provider-upjet-unifi` | `AGENTS.md` |
-| Umami provider | `devantler-tech/provider-umami` | `libraries/provider-umami` | `AGENTS.md` |
-| Healthchecks provider | `devantler-tech/provider-healthchecks` | `libraries/provider-healthchecks` | `AGENTS.md` |
-| Anthropic provider | `devantler-tech/provider-anthropic` | `libraries/provider-anthropic` | `AGENTS.md` |
-| Cloudflare provider | `devantler-tech/provider-cloudflare` | `libraries/provider-cloudflare` | `AGENTS.md` |
-| kagent provider | `devantler-tech/provider-kagent` | `libraries/provider-kagent` | `AGENTS.md` |
-| Stalwart provider | `devantler-tech/provider-stalwart` | `libraries/provider-stalwart` | `AGENTS.md` |
-| Kyverno policy library | `devantler-tech/kyverno-policies` | `libraries/kyverno-policies` | `AGENTS.md` |
-| World at Ruin (game) | `devantler-tech/world-at-ruin` | `applications/world-at-ruin` | `AGENTS.md` |
-| Wedding app | `devantler-tech/wedding-app` | `applications/wedding-app` | `AGENTS.md` |
-| AS Coaching | `devantler-tech/ascoachingogvaner` | `applications/ascoachingogvaner` | `AGENTS.md` |
-| UniFi network | `devantler-tech/unifi` | `infrastructure/unifi` | `AGENTS.md` |
-| Healthchecks | `devantler-tech/healthchecks` | `infrastructure/healthchecks` | `AGENTS.md` |
-| Anthropic | `devantler-tech/anthropic` | `infrastructure/anthropic` | `AGENTS.md` |
-| FleetDM devices | `devantler-tech/fleetdm` | `infrastructure/fleetdm` | `AGENTS.md` |
-| Cloudflare bootstrap | `devantler-tech/cloudflare` | `infrastructure/cloudflare` | `AGENTS.md` |
-| Bookkeeper | `devantler-tech/bookkeeper` | `applications/bookkeeper` | `AGENTS.md` |
-| devantler.tech site | `devantler-tech/business-site` | `applications/business-site` | `AGENTS.md` |
-| Set up agent skills | `devantler-tech/setup-agent-skills-action` | — | `AGENTS.md` |
-| Update agent skills | `devantler-tech/update-agent-skills-action` | — | `AGENTS.md` |
-| Guard installed edits | `devantler-tech/guard-installed-skill-edits-action` | — | `AGENTS.md` |
-| 🌊 Project Board | — (not a repo; board) | — | Card below |
-=======
 | Product                | Repo                                                | Path                                                  | Instructions |
 |------------------------|-----------------------------------------------------|-------------------------------------------------------|--------------|
 | KSail (Go CLI)         | `devantler-tech/ksail`                              | `applications/ksail`                                  | `AGENTS.md`  |
@@ -88,7 +52,6 @@ Populate a submodule with `.claude/scripts/submodule-init.sh <path>` — never a
 | Update agent skills    | `devantler-tech/update-agent-skills-action`         | —                                                     | `AGENTS.md`  |
 | Guard installed edits  | `devantler-tech/guard-installed-skill-edits-action` | —                                                     | `AGENTS.md`  |
 | 🌊 Project Board       | — (not a repo; board)                               | —                                                     | Card below   |
->>>>>>> origin/main
 
 Read these product cards as well.
 

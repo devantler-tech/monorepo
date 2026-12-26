@@ -24,17 +24,6 @@ take it, then report what you did. This holds in interactive sessions too.
 - **Some actions have their own rule** (his answer, 2026-12-25). A written rule or standing direction
   that names the action still applies, within its own limits.
 
-<<<<<<< HEAD
-  | Action                                           | Rule                                                                                                                                                                                                                   |
-  |--------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-  | Start client work he has not approved            | Always ask, one request at a time.                                                                                                                                                                                     |
-  | Raise a limit he set                             | Ask, unless the task cannot be finished without it. Announce it either way.                                                                                                                                            |
-  | Lower a limit he set                             | Do not ask. Announce it.                                                                                                                                                                                               |
-  | Contact someone or publish outside the portfolio | Announce it and wait for his approval, for 24 hours at most after it was delivered. The [egress and privacy rules](egress-and-privacy.md) still decide what may leave.                                                 |
-  | Delete something for good                        | Do not ask. First prove what depends on it, what the backups hold, and what memory and issue comments say about it. When you cannot prove that nothing breaks, do not delete. If something breaks anyway, announce it. |
-  | Change a credential or a security protection     | Do not ask. First check that he can still get in, for example through OpenBao, and that no access is lost completely.                                                                                                  |
-  | Move money                                       | Never, with or without a yes ([spend guide](spend-and-inference.md#spend-contract--the-money-side-of-the-same-portfolio)).                                                                                             |
-=======
   - **Start client work he has not approved** —
     Always ask, one request at a time.
   - **Raise a limit he set** —
@@ -54,7 +43,6 @@ take it, then report what you did. This holds in interactive sessions too.
   - **Move money** —
     Never, with or without a yes
     ([spend guide](spend-and-inference.md#spend-contract--the-money-side-of-the-same-portfolio)).
->>>>>>> origin/main
 
 - **The runtime's own safety rules still apply.** This rule cannot lift them. Where they demand a
   confirmation, ask once, then work on something else. 24 hours without an answer is not a yes to them.
