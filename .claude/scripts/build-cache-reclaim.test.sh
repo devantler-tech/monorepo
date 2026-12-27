@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# test-inputs: .claude/scripts/codex-evidence-retention.sh .claude/scripts/codex-evidence-retention.test.sh
-# test-inputs: .claude/scripts/cleanup-trap-census-go/go.mod
-# test-inputs: .claude/scripts/codex-transcript-retention.sh
-# test-inputs: .claude/scripts/codex-transcript-retention.test.sh
-# test-inputs: .claude/scripts/codex-worktree-retention.sh
-# test-inputs: .claude/scripts/codex-worktree-retention.test.sh .github/workflows/ci.yaml
+# test-inputs: .claude/scripts/cleanup-trap-census-go/go.mod .github/workflows/ci.yaml
 # Contract tests for build-cache-reclaim.sh.
 #
 # Every assertion here is a SAFETY property. The script deletes, so each rule that keeps
@@ -19,18 +14,6 @@ set -uo pipefail
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 impl="${script_dir}/build-cache-reclaim.sh"
 NEVER_CLEAN_BUDGET=1000000
-# Every case but 25 keeps the Codex transcript step off, so the suite never reads or removes
-# the real ~/.codex of the machine running it.
-export BUILD_CACHE_RECLAIM_CODEX_TRANSCRIPTS=off
-# Every case but 26 keeps the Codex worktree root off too, so no apply run can reach a real cache
-# beside the machine's own Codex worktrees.
-export BUILD_CACHE_RECLAIM_CODEX_WORKTREES=off
-# Every case but 25b keeps the Codex worktree retention off, so no run can delete a real task
-# worktree of the machine running the suite.
-export BUILD_CACHE_RECLAIM_CODEX_WORKTREES_RETENTION=off
-# Every case keeps the Codex evidence retention off: its own suite proves it against a fixture
-# home, so no run here can delete a real evidence folder or search GitHub.
-export BUILD_CACHE_RECLAIM_CODEX_EVIDENCE_RETENTION=off
 
 failures=0
 fail() {
@@ -169,53 +152,41 @@ run() {
     bash "$impl" "$@" 2>&1
 }
 
-# Cache-only recovery must not enter a retention pass, even with those passes enabled.
+# Cache-only recovery must not enter any other pass.
 # The unscoped apply below proves the ordinary-data fixtures are otherwise eligible.
 scope_tmp="$fixture_root/scope-tmp"
 scope_go="$fixture_root/scope-go"
-scope_home="$fixture_root/scope-home"
 scope_bin="$fixture_root/scope-bin"
 scope_cache="$scope_tmp/marked-cache"
 scope_notes="$scope_tmp/run-data"
 scope_loose="$scope_tmp/result.bin"
 scope_work="$scope_go/go-build4517"
 scope_profile="$scope_go/rod/user-data/f00d13572468ace0"
-scope_transcript="$scope_home/sessions/2020/01/01/rollout-2020-01-01T00-00-00-11111111-1111-4111-8111-111111111111.jsonl"
-scope_worktree="$scope_home/worktrees/old-scope"
 mkdir -p "$scope_cache/00" "$scope_notes" "$scope_work/b001" "$scope_profile/Default" \
-  "${scope_transcript%/*}" "$scope_worktree" "$scope_bin" "$fixture_root/scope-store" || exit 2
+  "$scope_bin" "$fixture_root/scope-store" || exit 2
 printf '%s\n' 'This directory holds cached build artifacts from the Go build system.' \
   'Run "go clean -cache" if the directory is getting too large.' >"$scope_cache/README"
 printf 'cache\n' >"$scope_cache/00/a1-d"
 printf 'keep\n' >"$scope_notes/record"
 printf 'keep\n' >"$scope_work/b001/file"
 printf 'keep\n' >"$scope_profile/Default/Preferences"
-printf 'keep\n' >"$scope_transcript"
-printf 'keep\n' >"$scope_worktree/record"
 dd if=/dev/zero of="$scope_loose" bs=1048576 count=1 2>/dev/null || exit 2
 dd if=/dev/zero of="$fixture_root/scope-store/blob" bs=1048576 count=1 2>/dev/null || exit 2
 scope_stamp=$(stamp_hours_ago 960) || exit 2
-age_tree "$scope_stamp" "$scope_tmp" && age_tree "$scope_stamp" "$scope_go" &&
-  age_tree "$scope_stamp" "$scope_home" || exit 2
+age_tree "$scope_stamp" "$scope_tmp" && age_tree "$scope_stamp" "$scope_go" ||
+  exit 2
 cat >"$scope_bin/container" <<'STUB'
 #!/usr/bin/env bash
 printf 'called\n' >> "$SCOPE_CONTAINER_CALLS"
 exit 2
 STUB
-# Only the retention ablation uses this controlled empty holder inventory, as case 25 does.
-printf '#!/bin/sh\nprintf "p1\\nn/dev/null\\n"\n' >"$scope_bin/lsof"
-chmod +x "$scope_bin/container" "$scope_bin/lsof" || exit 2
+chmod +x "$scope_bin/container" || exit 2
 run_scope() {
   BUILD_CACHE_RECLAIM_TMPDIR="$scope_tmp" BUILD_CACHE_RECLAIM_GO_TMPDIR="$scope_go" \
     BUILD_CACHE_RECLAIM_LOOSE_FILE_MIN_MB=0 BUILD_CACHE_RECLAIM_LOOSE_FILE_CTIME=off \
     BUILD_CACHE_RECLAIM_CONTAINER_CLI="${SCOPE_CONTAINER_CLI:-$scope_bin/container}" \
     BUILD_CACHE_RECLAIM_CONTAINER_STORE="$fixture_root/scope-store" \
     BUILD_CACHE_RECLAIM_CONTAINER_BUDGET_GB=0 SCOPE_CONTAINER_CALLS="$fixture_root/scope-container-called" \
-    BUILD_CACHE_RECLAIM_CODEX_TRANSCRIPTS=on BUILD_CACHE_RECLAIM_CODEX_WORKTREES_RETENTION=on \
-    BUILD_CACHE_RECLAIM_CODEX_TRANSCRIPT_DAYS="${SCOPE_RETENTION_DAYS:-invalid}" \
-    BUILD_CACHE_RECLAIM_CODEX_WORKTREE_DAYS="${SCOPE_RETENTION_DAYS:-invalid}" \
-    CODEX_TRANSCRIPT_RETENTION_HOME="$scope_home" CODEX_WORKTREE_RETENTION_HOME="$scope_home" \
-    CODEX_TRANSCRIPT_RETENTION_LSOF="$scope_bin/lsof" CODEX_WORKTREE_RETENTION_LSOF="$scope_bin/lsof" \
     GOCACHE="$GO_BUILD_FIXTURE" GOMODCACHE="$GO_MOD_FIXTURE" bash "$impl" "$@" 2>&1
 }
 scope_out=$(run_scope --cache-only dry-run 3 "$NEVER_CLEAN_BUDGET")
@@ -237,17 +208,17 @@ scope_rc=$?
 chmod 700 "$scope_go/rod/user-data" || exit 2
 [ "$scope_rc" -eq 0 ] || fail "scope: cache-only read entered the browser-profile pass ($scope_rc): $scope_out"
 for scope_file in "$scope_notes/record" "$scope_loose" "$scope_work/b001/file" \
-  "$scope_profile/Default/Preferences" "$scope_transcript" "$scope_worktree/record" \
+  "$scope_profile/Default/Preferences" \
   "$fixture_root/scope-store/blob"; do
   [ -f "$scope_file" ] || fail "scope: cache-only removed non-cache data: $scope_file"
 done
 [ ! -e "$fixture_root/scope-container-called" ] || fail 'scope: cache-only called the container runtime'
 
-scope_out=$(SCOPE_RETENTION_DAYS=7 SCOPE_CONTAINER_CLI=off run_scope apply 3 "$NEVER_CLEAN_BUDGET")
+scope_out=$(SCOPE_CONTAINER_CLI=off run_scope apply 3 "$NEVER_CLEAN_BUDGET")
 scope_rc=$?
 [ "$scope_rc" -eq 0 ] || fail "scope: the broader control failed ($scope_rc): $scope_out"
-for scope_file in "$scope_notes/record" "$scope_loose" "$scope_transcript" "$scope_worktree/record"; do
-  [ ! -e "$scope_file" ] || fail "scope: broader cleanup did not exercise its eligible retention control: $scope_file"
+for scope_file in "$scope_notes/record" "$scope_loose"; do
+  [ ! -e "$scope_file" ] || fail "scope: broader cleanup did not exercise its eligible control: $scope_file"
 done
 if [ "${1:-}" = --scope-only ]; then
   reclaim_test_finished=1
@@ -2856,224 +2827,6 @@ took=$(($(date +%s) - started))
 grep -qF '(partial: stopped after 1s, so the largest entry may be missing, no entry sized)' <<<"$out" ||
   fail '24e: a measurement past its deadline was not reported as stopped'
 [ "$took" -lt 60 ] || fail "24e: the sweep waited ${took}s for a measurement with a 1s deadline"
-
-# 25. Codex transcripts past the retention are reclaimed through their own helper, in the
-# sweep's mode, and an UNKNOWN from it reaches this sweep's exit (monorepo#4136). Every
-# other case runs with the step off (exported at the top), so no case reads the real
-# ~/.codex of the machine running the suite.
-c_home="${fixture_root}/codex-home-fixture"
-c_bin="${fixture_root}/codex-lsof-bin"
-mkdir -p "${c_home}/archived_sessions" "$c_bin" || fail 'fixture: codex home'
-c_old="${c_home}/archived_sessions/rollout-2026-09-01T00-00-00-old.jsonl.zst"
-# Large enough to count in whole megabytes, so the parent summary can be checked for it.
-dd if=/dev/zero of="$c_old" bs=1048576 count=3 2>/dev/null || fail 'fixture: codex transcript'
-touch -t "$(date -v-30d +%Y%m%d%H%M 2>/dev/null || date -d '30 days ago' +%Y%m%d%H%M)" "$c_old"
-printf '#!/bin/sh\nprintf "p1\\nn/dev/null\\n"\n' >"${c_bin}/lsof"
-chmod +x "${c_bin}/lsof"
-out=$(BUILD_CACHE_RECLAIM_CODEX_TRANSCRIPTS=on CODEX_TRANSCRIPT_RETENTION_HOME="$c_home" \
-  CODEX_TRANSCRIPT_RETENTION_LSOF="${c_bin}/lsof" run dry-run 3 "$NEVER_CLEAN_BUDGET")
-[ -e "$c_old" ] || fail '25: a dry-run removed a Codex transcript'
-grep -qF 'codex transcripts: summary: age>7d candidates=1 would remove=1' <<<"$out" ||
-  fail "25: the dry-run did not report the old transcript: $out"
-c_mb=$(sed -n 's/^build-cache-reclaim: summary: .* would reclaim=~\([0-9][0-9]*\) MB.*/\1/p' <<<"$out")
-[ -n "$c_mb" ] && [ "$c_mb" -ge 3 ] ||
-  fail "25: the sweep summary left out the transcript step's ~3 MB (got '${c_mb}'): $out"
-out=$(BUILD_CACHE_RECLAIM_CODEX_TRANSCRIPTS=on CODEX_TRANSCRIPT_RETENTION_HOME="$c_home" \
-  CODEX_TRANSCRIPT_RETENTION_LSOF="${c_bin}/lsof" run apply 3 "$NEVER_CLEAN_BUDGET")
-[ -e "$c_old" ] && fail "25: apply kept a 30-day-old closed Codex transcript: $out"
-printf '#!/bin/sh\nexit 3\n' >"${c_bin}/lsof"
-printf 'x\n' >"$c_old"
-touch -t "$(date -v-30d +%Y%m%d%H%M 2>/dev/null || date -d '30 days ago' +%Y%m%d%H%M)" "$c_old"
-BUILD_CACHE_RECLAIM_CODEX_TRANSCRIPTS=on CODEX_TRANSCRIPT_RETENTION_HOME="$c_home" \
-  CODEX_TRANSCRIPT_RETENTION_LSOF="${c_bin}/lsof" run apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null
-rc=$?
-[ "$rc" -eq 2 ] || fail "25: an unreadable open-file list in the transcript step exited ${rc}, not 2"
-[ -e "$c_old" ] || fail '25: a transcript was removed although the open-file list failed'
-
-# 25b. Codex task worktrees past the retention are reclaimed through their own helper, in the
-# sweep's mode, and an UNKNOWN from it reaches this sweep's exit (monorepo#4329). The helper's
-# own suite proves which worktrees it keeps; this proves the wiring.
-w_home="${fixture_root}/codex-wt-home"
-w_old="${w_home}/worktrees/old1"
-mkdir -p "$w_old" || fail 'fixture: codex worktree'
-if ! printf '#!/bin/sh\nprintf "p1\\nn/dev/null\\n"\n' >"${c_bin}/lsof.ok" || ! chmod +x "${c_bin}/lsof.ok"; then
-  fail 'fixture: codex worktree lsof'
-  exit 1
-fi
-dd if=/dev/zero of="${w_old}/blob" bs=1048576 count=2 2>/dev/null || fail 'fixture: codex worktree blob'
-w_stamp=$(date -v-30d +%Y%m%d%H%M 2>/dev/null || date -d '30 days ago' +%Y%m%d%H%M)
-touch -t "$w_stamp" "${w_old}/blob" "$w_old"
-out=$(BUILD_CACHE_RECLAIM_CODEX_WORKTREES_RETENTION=on CODEX_WORKTREE_RETENTION_HOME="$w_home" \
-  CODEX_WORKTREE_RETENTION_LSOF="${c_bin}/lsof.ok" run dry-run 3 "$NEVER_CLEAN_BUDGET")
-[ -e "$w_old" ] || fail '25b: a dry-run removed a Codex worktree'
-grep -qF 'codex worktrees: summary: age>7d examined=1 would remove=1' <<<"$out" ||
-  fail "25b: the dry-run did not report the old worktree: $out"
-out=$(BUILD_CACHE_RECLAIM_CODEX_WORKTREES_RETENTION=on CODEX_WORKTREE_RETENTION_HOME="$w_home" \
-  CODEX_WORKTREE_RETENTION_LSOF="${c_bin}/lsof.ok" run apply 3 "$NEVER_CLEAN_BUDGET")
-[ -e "$w_old" ] && fail "25b: apply kept a 30-day-old idle Codex worktree: $out"
-mkdir -p "$w_old" && touch -t "$w_stamp" "$w_old"
-BUILD_CACHE_RECLAIM_CODEX_WORKTREES_RETENTION=on CODEX_WORKTREE_RETENTION_HOME="$w_home" \
-  CODEX_WORKTREE_RETENTION_LSOF="${c_bin}/lsof" run apply 3 "$NEVER_CLEAN_BUDGET" >/dev/null
-rc=$?
-[ "$rc" -eq 2 ] || fail "25b: an unreadable open-file list in the worktree step exited ${rc}, not 2"
-[ -d "$w_old" ] || fail '25b: a worktree was removed although the open-file list failed'
-
-# --- 26. caches beside Codex app worktrees are swept too (monorepo#4248) ----------------------
-# The Codex app puts each task's worktree at <root>/<id>/<repo>, and a cache a run left beside it, at
-# <root>/<id>/<cache>, held 5.1 GB on 2026-10-16 that neither this sweep nor the Codex sweep reached.
-# The idle marked cache is the one reap. Each partner differs from it in one dimension and is KEPT: a
-# recent write, no marker, a `.git` entry (a registered worktree that even carries the marker), a task
-# dir that is itself a checkout, and a live holder outside the temp root, which only the host-wide
-# open-file snapshot can see. A worktree whose git registration is gone is reported and kept.
-cx_tmp="${fixture_root}/cx-tmp"
-cx_go_tmp="${fixture_root}/cx-go-tmp"
-cx_root="${fixture_root}/cx-worktrees"
-cx_live_gitdir="${fixture_root}/cx-gitdirs/live"
-mkdir -p "$cx_tmp" "$cx_go_tmp" "$cx_root" "$cx_live_gitdir" || fail 'fixture: 26 roots'
-# make_cx_cache <dir> <marker-text> <idle-hours> [<gitdir>] builds a Go-cache-shaped dir whose every
-# entry, including the optional `.git` link to <gitdir>, was last written <idle-hours> ago.
-make_cx_cache() {
-  mkdir -p "$1/00" || return 1
-  printf 'entry\n' >"$1/00/a1-d"
-  [ -z "$2" ] || printf '%s\nRun "go clean -cache" if the directory is getting too large.\n' "$2" \
-    >"$1/README"
-  [ -z "${4:-}" ] || printf 'gitdir: %s\n' "$4" >"$1/.git"
-  age_path "$1/00/a1-d" "$3" && age_path "$1/00" "$3" || return 1
-  [ -z "$2" ] || age_path "$1/README" "$3" || return 1
-  [ -z "${4:-}" ] || age_path "$1/.git" "$3" || return 1
-  age_path "$1" "$3"
-}
-run_cx() {
-  BUILD_CACHE_RECLAIM_TMPDIR="$cx_tmp" BUILD_CACHE_RECLAIM_GO_TMPDIR="$cx_go_tmp" \
-    BUILD_CACHE_RECLAIM_CODEX_WORKTREES="${CX_ROOT:-$cx_root}" \
-    GOCACHE="$GO_BUILD_FIXTURE" GOMODCACHE="$GO_MOD_FIXTURE" PATH="${quiet_ps}:$PATH" \
-    bash "$impl" "$@" 2>&1
-}
-cx_idle="${cx_root}/a1/go-build-cache"
-cx_fresh="${cx_root}/a2/go-build-cache"
-cx_plain="${cx_root}/a3/notes"
-cx_wt="${cx_root}/a4/monorepo"
-cx_orphan="${cx_root}/a5/business-site"
-cx_inner="${cx_root}/a6/inner-cache"
-cx_held="${cx_root}/a7/go-build-cache"
-make_cx_cache "$cx_idle" "$go_marker" 7 || fail 'fixture: 26 idle cache'
-make_cx_cache "$cx_fresh" "$go_marker" 7 || fail 'fixture: 26 fresh cache'
-printf 'entry\n' >"${cx_fresh}/00/b2-d"
-make_cx_cache "$cx_plain" '' 7 || fail 'fixture: 26 unmarked dir'
-make_cx_cache "$cx_wt" "$go_marker" 7 "$cx_live_gitdir" || fail 'fixture: 26 registered worktree'
-make_cx_cache "$cx_orphan" '' 7 "${fixture_root}/cx-gitdirs/gone" || fail 'fixture: 26 orphaned worktree'
-make_cx_cache "$cx_inner" "$go_marker" 7 || fail 'fixture: 26 cache inside a checkout'
-printf 'gitdir: %s\n' "$cx_live_gitdir" >"${cx_root}/a6/.git"
-# A task dir whose `.git` is a symlink to nothing is still a checkout: `-e` is false for it, `-L` is not.
-cx_dangling="${cx_root}/a9/inner-cache"
-make_cx_cache "$cx_dangling" "$go_marker" 7 || fail 'fixture: 26 cache inside a dangling-link checkout'
-ln -s "${fixture_root}/cx-gitdirs/nowhere" "${cx_root}/a9/.git" || fail 'fixture: 26 dangling .git link'
-# A worktree one level below its task dir whose own `.git` symlink points nowhere: kept and reported.
-cx_dangling_wt="${cx_root}/b1/checkout"
-make_cx_cache "$cx_dangling_wt" '' 7 || fail 'fixture: 26 worktree with a dangling .git link'
-ln -s "${fixture_root}/cx-gitdirs/nowhere" "${cx_dangling_wt}/.git" ||
-  fail 'fixture: 26 dangling worktree .git link'
-make_cx_cache "$cx_held" "$go_marker" 7 || fail 'fixture: 26 held cache'
-
-# Two dry runs, each with a host-wide open-file snapshot, must finish inside the holder's life; it is
-# killed as soon as they do, so the long sleep only bounds a slow host, never the suite.
-/bin/sh -c "exec 9<'${cx_held}/00/a1-d'; exec sleep 300" &
-cx_holder=$!
-sleep 1
-kill -0 "$cx_holder" 2>/dev/null ||
-  fail 'fixture: 26 holder did not stay alive; the liveness case is not exercised'
-out=$(run_cx dry-run 3 "$NEVER_CLEAN_BUDGET")
-rc=$?
-# A root spelled with a trailing slash lists the same caches under another spelling; the held one
-# must still be asked about host-wide.
-slash_out=$(CX_ROOT="${cx_root}/" run_cx dry-run 3 "$NEVER_CLEAN_BUDGET")
-kill "$cx_holder" 2>/dev/null
-wait "$cx_holder" 2>/dev/null
-# Fed from a variable, not a pipe: under pipefail an early-exiting grep -q can kill its writer, and
-# the pipeline would then report a match as a miss.
-slash_reaps=$(grep 'WOULD REAP' <<<"$slash_out")
-grep -qF 'a7/go-build-cache' <<<"$slash_reaps" &&
-  fail '26: a held Codex-root cache was selected when the root was spelled with a trailing slash'
-grep -qF 'a1/go-build-cache' <<<"$slash_reaps" ||
-  fail '26: a root spelled with a trailing slash selected nothing (the ablation partner did not run)'
-[ "$rc" -eq 0 ] || fail "26: a readable Codex worktree root exited ${rc}, not 0: $(grep UNKNOWN <<<"$out")"
-said "$out" "$cx_idle" 'WOULD REAP' || fail '26: an idle Go cache beside a Codex worktree was not selected'
-said "$out" "$cx_fresh" 'KEEP  (written within 6h)' ||
-  fail '26: a recently written Go cache beside a Codex worktree was not kept'
-said "$out" "$cx_held" 'KEEP  (in use)' ||
-  fail '26: a Codex-root cache held open was not kept (the liveness check read only the temp root)'
-said "$out" "$cx_orphan" 'ORPHAN (git registration gone; never removed)' ||
-  fail '26: a worktree whose git registration is gone was not reported'
-said "$out" "$cx_dangling_wt" 'ORPHAN (git link dangles; never removed)' ||
-  fail '26: a worktree whose .git symlink dangles was not reported'
-grep -qF "$cx_plain" <<<"$out" && fail '26: a directory without a cache marker was considered'
-grep -qF "$cx_wt" <<<"$out" && fail '26: a registered worktree was considered, though it carries a cache marker'
-grep -qF "$cx_inner" <<<"$out" && fail '26: a directory inside a task dir that is a checkout was considered'
-grep -qF "$cx_dangling" <<<"$out" &&
-  fail '26: a directory inside a task dir whose .git is a dangling symlink was considered'
-[ -e "${cx_idle}/00/a1-d" ] || fail '26: dry-run deleted a Codex-root cache'
-
-out=$(CX_ROOT=off run_cx dry-run 3 "$NEVER_CLEAN_BUDGET")
-grep -qF "$cx_root" <<<"$out" && fail '26: BUILD_CACHE_RECLAIM_CODEX_WORKTREES=off still swept the Codex root'
-out=$(CX_ROOT="${fixture_root}/cx-absent" run_cx dry-run 3 "$NEVER_CLEAN_BUDGET")
-rc=$?
-[ "$rc" -eq 0 ] || fail "26: a host without Codex worktrees exited ${rc}, not 0"
-out=$(CX_ROOT=relative/worktrees run_cx dry-run 3 "$NEVER_CLEAN_BUDGET")
-rc=$?
-[ "$rc" -eq 2 ] || fail "26: a relative Codex worktree root exited ${rc}, not 2 (UNKNOWN)"
-grep -qF "UNKNOWN (Codex worktree root 'relative/worktrees' is not absolute)" <<<"$out" ||
-  fail '26: a relative Codex worktree root was not reported UNKNOWN'
-
-out=$(run_cx apply 3 "$NEVER_CLEAN_BUDGET")
-[ -e "$cx_idle" ] && fail "26: apply did not reap an idle Go cache beside a Codex worktree: $cx_idle"
-[ -e "$cx_fresh" ] || fail '26: apply reaped a recently written Codex-root cache'
-[ -e "$cx_plain" ] || fail '26: apply reaped a directory without a cache marker'
-[ -e "${cx_wt}/.git" ] || fail '26: apply touched a registered Codex worktree'
-[ -e "${cx_orphan}/.git" ] || fail '26: apply removed a worktree whose git registration is gone'
-[ -L "${cx_dangling_wt}/.git" ] || fail '26: apply removed a worktree whose .git symlink dangles'
-[ -e "$cx_inner" ] || fail '26: apply reaped a directory inside a task dir that is a checkout'
-[ -e "$cx_dangling" ] || fail '26: apply reaped a directory inside a task dir whose .git is a dangling symlink'
-
-# An unreadable `.git` link cannot say whether the worktree is registered: UNKNOWN, never removed.
-mkdir -p "${cx_root}/a8/broken" || fail 'fixture: 26 broken link'
-: >"${cx_root}/a8/broken/.git"
-out=$(run_cx apply 3 "$NEVER_CLEAN_BUDGET")
-rc=$?
-[ "$rc" -eq 2 ] || fail "26: an unreadable worktree link exited ${rc}, not 2 (UNKNOWN)"
-said "$out" "${cx_root}/a8/broken" 'UNKNOWN (worktree link unreadable, never removed)' ||
-  fail '26: an unreadable worktree link was not reported UNKNOWN'
-[ -e "${cx_root}/a8/broken/.git" ] || fail '26: a worktree with an unreadable link was removed'
-rm -rf -- "${cx_root}/a8"
-
-# A task dir that cannot be listed makes the whole root UNKNOWN, never a sweep of what was readable.
-mkdir -p "${cx_root}/a9/sub" || fail 'fixture: 26 unlistable task dir'
-make_cx_cache "$cx_idle" "$go_marker" 7 || fail 'fixture: 26 idle cache again'
-chmod 000 "${cx_root}/a9"
-out=$(run_cx apply 3 "$NEVER_CLEAN_BUDGET")
-rc=$?
-chmod 755 "${cx_root}/a9"
-[ "$rc" -eq 2 ] || fail "26: an unlistable Codex worktree root exited ${rc}, not 2 (UNKNOWN)"
-grep -qF "UNKNOWN (scan failed) ${cx_root}: Codex worktree caches not examined" <<<"$out" ||
-  fail '26: an unlistable Codex worktree root was not reported UNKNOWN'
-[ -e "$cx_idle" ] || fail '26: a cache was reaped from a root that could not be fully listed'
-
-# A name with a newline would split into two lines of the listing, the second a relative path
-# resolved against the working directory. Only safe names are considered, and the skipped one is
-# counted; a marked idle cache in the working directory by the second name must survive.
-cx_split="${cx_root}/c1/"$'go-old\ncx-victim'
-make_cx_cache "$cx_split" "$go_marker" 7 || fail 'fixture: 26 newline-named Codex child'
-cx_victim_cwd="${fixture_root}/cx-victim-cwd"
-make_cx_cache "${cx_victim_cwd}/cx-victim" "$go_marker" 7 || fail 'fixture: 26 victim in the working directory'
-make_cx_cache "$cx_idle" "$go_marker" 7 || fail 'fixture: 26 idle cache for the newline case'
-out=$(cd "$cx_victim_cwd" && run_cx apply 3 "$NEVER_CLEAN_BUDGET")
-[ -e "${cx_victim_cwd}/cx-victim/README" ] ||
-  fail '26: a cache in the working directory was removed through a newline in a Codex child name'
-[ -e "${cx_split}/README" ] || fail '26: a Codex child with a newline in its name was reaped'
-[ -e "$cx_idle" ] && fail '26: the newline case reaped nothing (the ablation partner did not run)'
-grep -qF 'Codex worktree caches: 1 never considered for a name outside the safe set' <<<"$out" ||
-  fail "26: the Codex child skipped for its name was not counted; it said: $(grep -F 'never considered' <<<"$out")"
-rm -rf -- "${cx_root}/c1" "$cx_victim_cwd"
-rm -rf -- "$cx_root" "$cx_tmp" "$cx_go_tmp" "${fixture_root}/cx-gitdirs"
 
 # --- 27. loose files directly under the temp root are swept too (monorepo#4311) --------------
 # The per-run listing asked only for directories, so idle binaries and tarballs at the top level

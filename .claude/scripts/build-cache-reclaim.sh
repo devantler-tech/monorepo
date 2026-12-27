@@ -36,10 +36,8 @@
 #   2a. Loose plain files directly under the temp root -- built binaries, tarballs, captures --
 #      by the same owner, name, keep-list and idle rules, from a minimum size (monorepo#4311).
 #   2b. Per-run Go and golangci-lint caches directly under the temp root, one level below
-#      a Claude Code session scratchpad (claude-*/<project>/<session>/scratchpad/<cache>), or
-#      one level below a Codex app task directory (<CODEX_HOME>/worktrees/<id>/<cache>, where a
-#      worktree is never a candidate and one whose git registration is gone is only reported,
-#      monorepo#4248), whatever they are named, recognised by the README each tool writes
+#      a Claude Code session scratchpad (claude-*/<project>/<session>/scratchpad/<cache>),
+#      whatever they are named, recognised by the README each tool writes
 #      into its cache and reclaimed once nothing was written to them for a threshold counted in HOURS
 #      (2026-09-30: 75 GB). A Go build cache a lane REUSES is never idle, so while it is still
 #      being written to it is emptied only when it exceeds cache_budget_gb (monorepo#3831).
@@ -61,18 +59,6 @@
 #      images no container uses, unpacked longer ago than a threshold counted in HOURS,
 #      removed only while the store exceeds its own budget (2026-10-05: 57 GB unused,
 #      monorepo#3848). Long-running containers are named in the output and never stopped.
-#   5b. Codex's saved transcripts older than the retention the maintainer approved on
-#      2026-10-15 and shortened to 7 days on 2026-10-19 (monorepo#4136, #4329), through
-#      codex-transcript-retention.sh, which owns the rules.
-#   5c. The Codex app's task worktrees nobody touched for 7 days, approved on 2026-10-19
-#      (monorepo#4329), through codex-worktree-retention.sh, which owns the rules: in use,
-#      uncommitted, unpushed or open-pull-request work is always kept. The Codex lane applies the
-#      same rules itself at the end of every Codex turn, with a 24-hour window, and there also
-#      archives folders that still hold work once 3 days idle (monorepo#2831); this 7-day pass,
-#      which archives nothing, is the backstop for when that does not run.
-#   5d. The Codex automations' per-run evidence folders older than 14 days that no open issue or
-#      pull request links to, approved on 2026-11-25 (monorepo#5193, #5189), through
-#      codex-evidence-retention.sh, which owns the rules.
 #   6. A report, removing nothing: the free space the volume itself shows before and after,
 #      and, while that is still below the low-space threshold, the largest entries under
 #      the temp and cache dirs (monorepo#3883).
@@ -94,8 +80,6 @@
 #                                             DARWIN_USER_TEMP_DIR`, else ${TMPDIR:-/tmp}
 #   BUILD_CACHE_RECLAIM_GO_TMP_MIN_AGE_HOURS  age threshold for (4); default 6
 #   BUILD_CACHE_RECLAIM_RUN_CACHE_IDLE_HOURS  idle threshold for (2b); default 6
-#   BUILD_CACHE_RECLAIM_CODEX_WORKTREES       the Codex app worktree root (2b) also lists; default
-#                                             ${CODEX_HOME:-~/.codex}/worktrees, `off` skips it
 #   BUILD_CACHE_RECLAIM_CONTAINER_CLI         container runtime CLI for (5); default
 #                                             `container`, `off` skips the step
 #   BUILD_CACHE_RECLAIM_CONTAINER_STORE       that runtime's store directory; default
@@ -106,13 +90,6 @@
 #   BUILD_CACHE_RECLAIM_BROWSER_PROFILE_MIN_AGE_HOURS  age threshold for (4b); default 6
 #   BUILD_CACHE_RECLAIM_BROWSER_PROFILE_MAX   most profiles (4b) examines in one run; default
 #                                             500, the rest are counted as deferred
-#   BUILD_CACHE_RECLAIM_CODEX_TRANSCRIPTS     `off` skips (5b); default on
-#   BUILD_CACHE_RECLAIM_CODEX_TRANSCRIPT_DAYS retention for (5b); default 7, at least 7
-#   BUILD_CACHE_RECLAIM_CODEX_WORKTREES_RETENTION `off` skips (5c); default on
-#   BUILD_CACHE_RECLAIM_CODEX_WORKTREE_DAYS   retention for (5c); default 7 (days, or hours as 24h); the
-#                                             helper refuses under 24 hours
-#   BUILD_CACHE_RECLAIM_CODEX_EVIDENCE_RETENTION `off` skips (5d); default on
-#   BUILD_CACHE_RECLAIM_CODEX_EVIDENCE_DAYS   retention for (5d); default 14, at least 14
 #   BUILD_CACHE_RECLAIM_LOW_FREE_GB           free space below which (6) names the largest
 #                                             entries; default $DISK_PREFLIGHT_MIN_FREE_GB, else 20
 #   BUILD_CACHE_RECLAIM_CONSUMER_ROOTS        colon-separated dirs (6) measures; default the
@@ -132,8 +109,6 @@
 #   * A tree any running process holds open is KEPT, and each cache or tree is asked about
 #     again immediately before it is removed.
 #   * The caller's own session tree is KEPT.
-#   * A Codex app worktree is KEPT, and so is everything below a task dir that is a checkout. One
-#     whose git registration is gone is reported, never removed (2b).
 #   * A Go work dir is KEPT while a Go toolchain process that could own it is running.
 #     A go command accounted for by the work dir it runs a binary from owns no other dir.
 #   * A browser test profile is KEPT while any process names it on its command line.
@@ -1988,105 +1963,6 @@ EOF
   fi
   run_cache_trees="${run_cache_trees}"$'\n'"${scratch_cache_trees}"
 fi
-# The Codex desktop app gives each task a directory <CODEX_HOME>/worktrees/<id>/ and puts the task's
-# git worktree one level below it (<id>/monorepo). A run that points GOCACHE beside its worktree leaves
-# the cache one level below <id> as well: outside the temp root, and outside the Codex sweep, which
-# removes registered worktrees only. On 2026-10-16 one such cache held 5.1 GB, unwritten since July
-# (monorepo#4248). So each <id>'s children are listed too. A child holding a `.git` entry is a worktree
-# and never a candidate; when the `gitdir:` its `.git` file names is gone it is reported by path and
-# still never removed, because git can no longer salvage anything uncommitted in it. A task dir that is
-# itself a checkout holds repository content, so its children are skipped. Every other child goes
-# through the marker, idle and liveness rules below -- with the host-wide open-file snapshot, because
-# this root is not under the temp root.
-codex_worktree_root=${BUILD_CACHE_RECLAIM_CODEX_WORKTREES:-${CODEX_HOME:-${HOME:-}/.codex}/worktrees}
-
-# codex_worktree_report <dir> keeps a Codex task's worktree, and reports one whose git registration
-# is gone. It never removes anything. A `.git` directory is a repository of its own: kept silently.
-# A `.git` symlink that points nowhere is a git link that dangles, like a `gitdir:` file naming a
-# missing directory, so it is reported the same way.
-codex_worktree_report() {
-  local wt=$1 link='' gitdir wt_mb
-  if [ -L "${wt}/.git" ] && [ ! -e "${wt}/.git" ]; then
-    wt_mb=$(size_mb "$wt") || wt_mb='?'
-    kept=$((kept + 1))
-    log "ORPHAN (git link dangles; never removed) ${wt_mb} MB  $wt"
-    return 0
-  fi
-  [ -f "${wt}/.git" ] || return 0
-  { IFS= read -r link || [ -n "$link" ]; } 2>/dev/null <"${wt}/.git"
-  case "$link" in
-  'gitdir: '?*) gitdir=${link#gitdir: } ;;
-  *)
-    unknown=$((unknown + 1))
-    log "UNKNOWN (worktree link unreadable, never removed) $wt"
-    return 0
-    ;;
-  esac
-  case "$gitdir" in
-  /*) ;;
-  *) gitdir="${wt}/${gitdir}" ;;
-  esac
-  [ -e "$gitdir" ] && return 0
-  wt_mb=$(size_mb "$wt") || wt_mb='?'
-  kept=$((kept + 1))
-  log "ORPHAN (git registration gone; never removed) ${wt_mb} MB  $wt"
-}
-
-codex_cache_trees=''
-case "$codex_worktree_root" in
-off | /*) ;;
-*)
-  unknown=$((unknown + 1))
-  log "UNKNOWN (Codex worktree root '$codex_worktree_root' is not absolute): Codex worktree caches not examined"
-  codex_worktree_root=off
-  ;;
-esac
-if [ "$run_caches_readable" -eq 1 ] && [ "$codex_worktree_root" != off ] && [ -d "$codex_worktree_root" ]; then
-  # Read on its own, like the temp-root listing: a failed or partial scan must be seen, so a task dir
-  # that cannot be listed makes the whole root UNKNOWN rather than a sweep of whatever was readable.
-  # Only safe names are listed, as for the temp root's run trees: the listing is read a line at a
-  # time, and a newline in a name would split it into two paths, the second relative to the working
-  # directory. Each line must also be <root>/<id>/<name> with both parts safe, so a task dir whose
-  # own name carries a newline cannot produce a candidate either.
-  if ! codex_children=$(find -H "$codex_worktree_root" -mindepth 2 -maxdepth 2 -type d \
-    ! -name "*[!${SAFE_NAME_CHARS}]*" 2>/dev/null); then
-    unknown=$((unknown + 1))
-    log "UNKNOWN (scan failed) $codex_worktree_root: Codex worktree caches not examined"
-  else
-    while IFS= read -r child; do
-      [ -n "$child" ] || continue
-      case "$child" in
-      "${codex_worktree_root%/}"/*) codex_rel=${child#"${codex_worktree_root%/}"/} ;;
-      *) continue ;;
-      esac
-      codex_rel=${codex_rel#/}
-      case "$codex_rel" in
-      */*/* | /* | */ | *[!/${SAFE_NAME_CHARS}]*) continue ;;
-      ?*/?*) ;;
-      *) continue ;;
-      esac
-      [ -L "$child" ] && continue
-      # A `.git` symlink to nothing still marks a checkout: `-e` follows the link, so ask `-L` too.
-      if [ -e "${child%/*}/.git" ] || [ -L "${child%/*}/.git" ]; then
-        continue
-      fi
-      if [ -e "${child}/.git" ] || [ -L "${child}/.git" ]; then
-        codex_worktree_report "$child"
-        continue
-      fi
-      codex_cache_trees="${codex_cache_trees}${child}"$'\n'
-    done <<EOF
-$codex_children
-EOF
-    # Said, so a directory that is never reaped for its name is not a silent leftover.
-    if codex_unsafe=$(find -H "$codex_worktree_root" -mindepth 1 -maxdepth 2 -type d \
-      -name "*[!${SAFE_NAME_CHARS}]*" -print0 2>/dev/null |
-      tr -dc '\000' | wc -c | tr -d ' ') && [ "${codex_unsafe:-0}" != 0 ]; then
-      log "Codex worktree caches: ${codex_unsafe} never considered for a name outside the safe set"
-    fi
-  fi
-fi
-[ -z "$codex_cache_trees" ] || run_cache_trees="${run_cache_trees}"$'\n'"${codex_cache_trees}"
 if [ -n "$run_cache_trees" ]; then
   while IFS= read -r tree; do
     [ -n "$tree" ] || continue
@@ -2107,15 +1983,9 @@ if [ -n "$run_cache_trees" ]; then
       [ -n "$canon" ] && continue
       ;;
     esac
-    # The narrowed snapshot sees only the temp root, so a Codex-root cache is asked about host-wide.
-    # Decided by exact membership in that listing, never by a path prefix a spelling could miss.
-    cache_scope=temp-root
-    case $'\n'"$codex_cache_trees" in
-    *$'\n'"$tree"$'\n'*) cache_scope=host ;;
-    esac
     hold=$(run_cache_hold "$tree")
     case "$hold" in
-    '') sweep_candidate "$tree" "$cache_scope" run-cache ;;
+    '') sweep_candidate "$tree" temp-root run-cache ;;
     recent)
       # A cache in use between runs: budgeted when it is a Go build cache (monorepo#3831).
       # The kind comes from the same bounded reader; anything but a readable Go marker keeps
@@ -2132,7 +2002,7 @@ if [ -n "$run_cache_trees" ]; then
         log "KEEP  (written within ${RUN_CACHE_IDLE_HOURS}h) ${cache_mb} MB, budget $((CACHE_BUDGET_GB * 1024)) MB  $tree"
       else
         log "per-run GOCACHE ${tree} = ${cache_mb} MB (budget $((CACHE_BUDGET_GB * 1024)) MB), over budget while written within ${RUN_CACHE_IDLE_HOURS}h"
-        sweep_candidate "$tree" "$cache_scope" budget-cache "$cache_mb"
+        sweep_candidate "$tree" temp-root budget-cache "$cache_mb"
       fi
       ;;
     linting)
@@ -3199,79 +3069,6 @@ reclaim_container_images() {
 }
 
 reclaim_container_images
-
-# ---------------------------------------------------------------------------
-# 5b. Codex's saved transcripts past the agreed retention (monorepo#4136), and
-# 5c. the Codex app's task worktrees past theirs (monorepo#4329), and
-# 5d. the Codex automations' evidence folders past theirs (monorepo#5189).
-#
-# The maintainer chose, on 2026-10-15, to let this helper apply a retention to Codex's
-# transcripts, which held ~26 GB with none, and on 2026-10-19 shortened it to 7 days and
-# extended it to the Codex app's task worktrees (~21 GB, 706 folders, none ever removed).
-# codex-transcript-retention.sh and codex-worktree-retention.sh own the rules (open, in-use,
-# uncommitted, unpushed and open-pull-request work kept; both refuse below 7 days); this step
-# only runs each in the same mode and carries an UNKNOWN from it into this sweep's exit.
-# BUILD_CACHE_RECLAIM_CODEX_TRANSCRIPTS=off and BUILD_CACHE_RECLAIM_CODEX_WORKTREES_RETENTION=off
-# On 2026-11-25 the maintainer chose to delete a Codex run's evidence folder after 14 days when no
-# open issue or pull request links to it (~56 GB, none ever removed); codex-evidence-retention.sh
-# owns that rule and refuses below 14 days. BUILD_CACHE_RECLAIM_CODEX_EVIDENCE_RETENTION=off skips
-# it and ..._EVIDENCE_DAYS sets its age.
-# skip them; ..._TRANSCRIPT_DAYS and ..._WORKTREE_DAYS set the ages.
-# ---------------------------------------------------------------------------
-# run_codex_retention <label> <switch> <helper name> <days> <removed-key> <no-op line>
-run_codex_retention() {
-  local label=$1 switch=$2 name=$3 days=$4 key=$5 noop=$6 helper rc line counts
-  if [ "$CACHE_ONLY" -eq 1 ] || [ "$switch" = off ]; then
-    log "${label}: skipped (disabled)"
-    return 0
-  fi
-  helper="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/${name}.sh"
-  if [ ! -f "$helper" ]; then
-    log "UNKNOWN: ${label}: ${helper} is missing"
-    unknown=$((unknown + 1))
-    return 0
-  fi
-  # Hand over the lsof this sweep already resolved, unless the caller named one.
-  line=$(CODEX_TRANSCRIPT_RETENTION_LSOF="${CODEX_TRANSCRIPT_RETENTION_LSOF:-${LSOF_BIN:-}}" \
-    CODEX_WORKTREE_RETENTION_LSOF="${CODEX_WORKTREE_RETENTION_LSOF:-${LSOF_BIN:-}}" \
-    CODEX_EVIDENCE_RETENTION_LSOF="${CODEX_EVIDENCE_RETENTION_LSOF:-${LSOF_BIN:-}}" \
-    bash "$helper" "$MODE" "$days" 2>&1)
-  rc=$?
-  printf '%s\n' "$line" | sed "s/^${name}: /build-cache-reclaim: ${label}: /"
-  if [ "$rc" -ne 0 ]; then
-    unknown=$((unknown + 1))
-  fi
-  # Carry the helper's counts into this sweep's summary, which would otherwise report nothing
-  # reclaimed after this step deleted gigabytes. Its summary is printed even on an UNKNOWN,
-  # so removals made before one are still counted. Exactly one complete summary is required;
-  # the only run that prints none is the helper's explicit nothing-to-do no-op.
-  if counts=$(printf '%s\n' "$line" | awk -v p="^${name}: summary:" -v k="^${key}=[0-9]+\$" '$0 ~ p {
-      c++; n = ""; m = ""
-      for (i = 1; i <= NF; i++) {
-        if ($i ~ k) { split($i, a, "="); n = a[2] }
-        if ($i ~ /^reclaim(ed)?=~[0-9]+$/) { split($i, a, "~"); m = a[2] }
-      }
-    }
-    END { if (c == 1 && n != "" && m != "") print n, m }') && [ -n "$counts" ]; then
-    removed=$((removed + ${counts% *}))
-    reclaimed_mb=$((reclaimed_mb + ${counts#* }))
-  elif [ "$rc" -eq 0 ] && grep -q "^${name}: ${noop}" <<<"$line"; then
-    :
-  elif [ "$rc" -eq 0 ]; then # a failed helper is already counted above
-    log "UNKNOWN: ${label}: the helper gave no single complete summary"
-    unknown=$((unknown + 1))
-  fi
-}
-
-run_codex_retention 'codex transcripts' "${BUILD_CACHE_RECLAIM_CODEX_TRANSCRIPTS:-on}" \
-  codex-transcript-retention "${BUILD_CACHE_RECLAIM_CODEX_TRANSCRIPT_DAYS:-7}" 'removed?' \
-  'no Codex home at '
-run_codex_retention 'codex worktrees' "${BUILD_CACHE_RECLAIM_CODEX_WORKTREES_RETENTION:-on}" \
-  codex-worktree-retention "${BUILD_CACHE_RECLAIM_CODEX_WORKTREE_DAYS:-7}" 'removed?' \
-  'no Codex worktrees at '
-run_codex_retention 'codex evidence' "${BUILD_CACHE_RECLAIM_CODEX_EVIDENCE_RETENTION:-on}" \
-  codex-evidence-retention "${BUILD_CACHE_RECLAIM_CODEX_EVIDENCE_DAYS:-14}" 'removed?' \
-  'no Codex automations at '
 
 # Report in the mode's own vocabulary. The counters are shared between the two modes, so
 # a dry-run summary phrased as apply ("reaped=N, reclaimed=~N MB") states that trees were

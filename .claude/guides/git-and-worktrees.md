@@ -350,36 +350,15 @@ sweeps `<repo>/.claude/worktrees` (including a submodule's `claude/*` worktrees 
 monorepo's, [#4922](https://github.com/devantler-tech/monorepo/issues/4922)); `--lane codex` sweeps `<repo>/.codex/worktrees` (including a
 submodule's worktrees kept in the monorepo's) and the monorepo's worktrees in the Codex app's
 worktree dir. Two things run it: the `tech.devantler.worktree-cleanup` LaunchAgent (runtime-local,
-`~/Library/LaunchAgents/`) sweeps the claude lane every 6 hours and at login, and **every run starts a
-sweep of its own lane at pre-flight** (below). **Never pass another lane's `--lane`**: an
+`~/Library/LaunchAgents/`) sweeps the claude lane every 6 hours and at login, and an **interactive
+session that works as the engineer starts a sweep at pre-flight** (below). A kagent run has nothing to
+sweep, since its sandbox is new. The Codex lane has stopped (monorepo#5719), so its `--lane codex`
+sweeps only what an old checkout may still hold. **Never pass another lane's `--lane`**: an
 instance never sweeps worktrees another instance owns. The run's sweep cannot remove the run's own
 worktree, or any other live session's, because the **live process CWD** rule below keeps it — the
 sweep itself works from inside it. Measured 2026-09-29: the only sweep was the Claude-side one, so
 ~63 Codex worktrees (~16 GB) had piled up unreaped, the disk reached 99%, and new sessions could not
-start. What that sweep leaves in the Codex app's worktree dir — task folders it emptied, and standalone
-clones that are not linked worktrees — is removed after 7 untouched days by
-[`build-cache-reclaim.sh`](../scripts/build-cache-reclaim.sh) through
-[`codex-worktree-retention.sh`](../scripts/codex-worktree-retention.sh), which keeps the same kinds of
-work (maintainer decision on [#4329](https://github.com/devantler-tech/monorepo/issues/4329)).
-The same helper removes a Codex automation's per-run evidence folder once it is more than 14 days
-old, no process uses it and no open issue or pull request links to it, through
-[`codex-evidence-retention.sh`](../scripts/codex-evidence-retention.sh) (maintainer decision on
-[#5193](https://github.com/devantler-tech/monorepo/issues/5193)).
-**Codex turns clean the Codex app's worktree dir themselves.** Codex goal threads, which run no
-pre-flight, create most Codex task folders, mostly worktrees of submodules that `--lane codex` never
-judges there. So the repository's Codex Stop hook (`.codex/hooks.json`)
-runs [`codex-lane-cleanup-hook.sh`](../scripts/codex-lane-cleanup-hook.sh) at the end of every Codex
-turn. At most once an hour it starts the same retention in the background with a 24-hour window and
-logs to `<codex home>/lane-cleanup/worktree-retention.log`. The window also covers a linked
-worktree's index, HEAD and HEAD reflog, which live outside the folder. A folder that still holds
-unpushed or uncommitted work, or that git cannot read, is archived to the folder named in
-`<codex home>/lane-cleanup/archive-dir` (on another volume), verified and removed once 3 days idle;
-every keep rule still applies, and without that file such a folder is kept (maintainer's choice,
-2026-12-16). A linked worktree's local commits and changes stay in its repository under
-`refs/codex-archive/<date>/<task>/<name>`; each archive day's `RESTORE.md` says how to restore.
-Measured 2026-12-15: 150 to 230 new folders, about 25 GiB, a day, which filled the disk
-within a day of each manual rescue ([#2831](https://github.com/devantler-tech/monorepo/issues/2831)).
-A new or changed hook runs only after the maintainer trusts it in Codex (Settings > Hooks).
+start.
 In both lanes, before each worktree root it sweeps, it also sweeps the worktrees **nested in the
 populated submodules of that root's session worktrees** (`<session>/<sub>/.claude/worktrees/*`), with
 salvage off because their repository dies with the parent, and never inside a session worktree a live
@@ -416,6 +395,7 @@ also pinned **84 of 422** local `claude/*` branches — so leaked worktrees sile
 cleanup too, and this sweep is what unblocks it.
 
 **Pre-flight, every run: start your lane's sweep, then check free disk space before heavy work.**
+A kagent run skips the sweep and only checks the disk space.
 `<lane>` is your instance's namespace from the
 [instance registry](../plugin-consumption/agent-instances.json) (`claude` or `codex`). Issue each
 command as its own call:

@@ -121,9 +121,6 @@ plugin role, this contract with its guides, and the declared overlays under `.cl
 role behaviour changes in its owning upstream first** (resolve a bundled skill's owner with
 `.claude/scripts/skill-owner.sh`); **deployment facts change here.** Never edit a plugin cache. Every run:
 
-- Claude `agentic-engineer-2` and `daily-ai-assistant` read `get_usage` first; ahead of the week (5 and
-  15 points) they end after rung 0 ([pacing](.claude/guides/cadence.md#weekly-pacing-claude-lane)). A run unsure of its entry is not paced.
-  Codex engineers pace first too (same guide).
 - **Before acting on a plugin-sourced role**, run `.claude/scripts/plugin-definition-currency.sh
   --runtime <claude|codex|git-ref>` with your registered adapter: kagent passes `--runtime claude
   --installed <mounted plugin>` on either harness. On `DRIFT` or `UNKNOWN` (exit `2` is never
@@ -132,8 +129,8 @@ role behaviour changes in its owning upstream first** (resolve a bundled skill's
 - **Codex runs the portfolio survey inline** and never dispatches a surveyor subagent (monorepo#3057).
 - Run `.claude/scripts/platform-live-health.sh`: `nothing_on_fire` holds only when it exits `0`.
   Run `.claude/scripts/review-lane-health.sh` before requesting any review.
-- Run `.claude/scripts/sibling-lane-watch.sh --lane <sibling>`; obey `ESCALATE`.
-- Sweep your own lane's worktrees, then run `.claude/scripts/disk-preflight.sh`.
+- Run `.claude/scripts/kagent-lane-runs.sh liveness` and act on [a lane that is down](.claude/guides/maintainer-channels.md#lane-outage).
+- Run `.claude/scripts/disk-preflight.sh`; on the maintainer's machine, sweep your worktrees first.
 - In every ordinary Engineer run, check the weekly [business](.claude/guides/cadence.md#weekly-business-review) and
   [stale issue](.claude/guides/cadence.md#weekly-stale-issue-review) reviews before fresh work.
 - Claude waits with `Monitor` (via ToolSearch), never a foreground loop; Codex: long `yield_time_ms`.
@@ -176,16 +173,13 @@ Plugin agents and skills fail closed unless these sections resolve:
 
 ### Cadence & focus
 **This table IS the deployment's dispatch schedule** — the concrete cadence the plugin's
-`cadenceFrom: AGENTS.md#Cadence` pointer resolves to. Times are host-local. Each
-host lane's engineer has two entries: its first, and `agentic-engineer-2` half an hour later. The
-runtime-local scheduler entries are **thin pointers that must match this table**; if they
-differ, fix the scheduler, per *Agent definition locations*.
+`cadenceFrom: AGENTS.md#Cadence` pointer resolves to. Every
+scheduled run is a kagent run; its schedules are manifests in the platform repository and **must match
+this table**.
 
-| Lane                                     | Agentic Engineer              | Agent Improver             |
-|------------------------------------------|-------------------------------|----------------------------|
-| **Claude** — `claude/*`, hourly at `:50` | Every hour at `:20` and `:50` | 00:00, 06:00, 12:00, 18:00 |
-| **Codex** — `codex/*`, hourly at `:10`   | Every hour at `:10` and `:40` | 03:00, 09:00, 15:00, 21:00 |
-| **kagent** — `kagent/*`                  | 111 runs/day                  | 8 runs/day + 1 run/week    |
+| Lane                    | Agentic Engineer | Agent Improver          |
+|-------------------------|------------------|-------------------------|
+| **kagent** — `kagent/*` | 111 runs/day     | 8 runs/day + 1 run/week |
 
 Work [*The work-selection ladder*](#the-work-selection-ladder--one-ordering-checked-top-down-every-run)
 top-down every run and **keep going while actionable work remains**. **Finish before you start**: drive
@@ -209,8 +203,8 @@ only from the per-lane bound. Full rules and kagent exceptions: [cadence guide](
   runtime-managed and changes only through its supported path.
 - Memory has several writers: re-read before writing and append. A whole-file rewrite goes only through
   `.claude/scripts/memory-rewrite.sh`, after `.claude/scripts/memory-backup.sh`.
-- Sensitive notes go only to the private, out-of-repository stores (Claude's project memory under
-  `~/.claude/projects/`, Codex's `automations/<first entry>/memory.md`) — never a `memory/` directory
+- Sensitive notes go only to the private, out-of-repository stores (kagent's `LANE_MEMORY_DIR`, Claude's
+  project memory under `~/.claude/projects/`) — never a `memory/` directory
   in a checkout.
 
 ### Maintainer channels
@@ -248,7 +242,7 @@ installed plugins or caches.
 - **Version-controlled**: `AGENTS.md`, guides, `.claude/scripts/*.test.sh`, `.github/workflows/ci.yaml`;
   observers: `.claude/scripts/agent-telemetry.sh`, `.claude/scripts/automation-memory-read.sh`;
   deployment: `.claude/`.
-- **Runtime-local**: schedules, permissions and hooks.
+- **Runtime-local**: permissions and hooks.
 
 ### Authority model
 
