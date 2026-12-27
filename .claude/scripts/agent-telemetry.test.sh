@@ -14275,8 +14275,11 @@ KUBECTL_STUB
     else ok "$1"; fi
   }
   local E="$K/agentic-engineer-lane-store-reader" I="$K/agent-improver-lane-store-reader"
-  local O="$K/agentic-engineer-openai-lane-store-reader"
-  mkdir -p "$E" "$I" "$O"
+  local O="$K/agentic-engineer-openai-lane-store-reader" C2="$K/agentic-engineer-claude-2-lane-store-reader"
+  mkdir -p "$E" "$I" "$O" "$C2"
+  # The second Claude engineer has a store of its own, which holds no run yet.
+  kidx runs/ >"$C2/_root"
+  kidx >"$C2/runs_"
   kidx runs/ >"$E/_root"
   kidx 2026-12-06/ 2026-12-07/ >"$E/runs_"
   kidx report-120000.md >"$E/runs_2026-12-06_"
@@ -14917,6 +14920,9 @@ KUBECTL_STUB
     local now today
     now=$(date -u '+%s') && today=$(kday "$now" 0) && d2=$(kday "$now" 2) && d3=$(kday "$now" 3) || return 2
     mkdir -p "$KW/agentic-engineer-lane-store-reader" "$KW/agent-improver-lane-store-reader" "$KW/agentic-engineer-openai-lane-store-reader"
+    mkdir -p "$KW/agentic-engineer-claude-2-lane-store-reader"
+    kidx runs/ >"$KW/agentic-engineer-claude-2-lane-store-reader/_root"
+    kidx >"$KW/agentic-engineer-claude-2-lane-store-reader/runs_"
     kidx runs/ >"$KW/agentic-engineer-openai-lane-store-reader/_root"
     kidx >"$KW/agentic-engineer-openai-lane-store-reader/runs_"
     kidx runs/ >"$KW/agentic-engineer-lane-store-reader/_root"
