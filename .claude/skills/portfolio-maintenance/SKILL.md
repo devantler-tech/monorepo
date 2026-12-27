@@ -681,12 +681,13 @@ review-thread resolution, or a trusted-PR merge) — but the floor is a **minimu
 working while actionable work remains, prefer long continuous sessions, and don't stop after a few
 items** (end only when work is exhausted or blocked). A survey-and-exit run that authors nothing is a
 **failure, not a valid outcome** (contract *Mandate*). In-flight drafts still maturing toward
-readiness are **not** a reason to stop — help finish/unblock them; new work still requires downstream capacity. **Stop starting, start finishing**
+readiness are **not** a reason to stop — help finish/unblock them; new work still requires downstream capacity, or *One more when nothing can move* (work-selection guide). **Stop starting, start finishing**
 (contract *Cadence & focus*): before opening any **new** draft, first run
 `.claude/scripts/lane-draft-count.sh --lane <your namespace>`, and while the
 own lane is `UNKNOWN` or `OVER` (exit 2 or 1) open **no** draft but a hotfix. Only on `OVER` may
-you also open an unblocker of parked work (cadence guide, *An unblocker is finishing work*);
-`UNKNOWN` is an unread count, so it admits no unblocker. Then drive **every own in-flight PR** to
+you also open an unblocker of parked work (cadence guide, *An unblocker is finishing work*) or one
+more draft under *One more when nothing can move* (work-selection guide);
+`UNKNOWN` is an unread count, so it admits neither. Then drive **every own in-flight PR** to
 merged — pentad clear (green CI + threads resolved + not DIRTY + ≥1 green review at the current head)
 + user-evaluated → **self-promote → merge** (contract *Autonomy*; definition PRs included since their
 separate gate was retired 2026-07-18) — or to an explicitly-named blocker; a *half-finished* one (red CI,
@@ -914,7 +915,8 @@ backlog. Use the [`product-engineering`](../product-engineering/SKILL.md) skill;
    `project-planning-fields.sh` as the board guide prescribes before planning writes; never recreate
    the removed project-local counterparts.
    Use the board guide's ceilings and the reviewed product-engineering value-pull assessment.
-   Full active stages or unknown joins mean HOLD and finishing/unblocking, never new intake.
+   Unknown joins mean HOLD. Full active stages mean finishing/unblocking; the only new intake then is
+   *One more when nothing can move* (work-selection guide).
    Backlog supplies refinement; Icebox remains deferred. Ordinary Security/Bug types are not severity.
    Skip one only if it already has an open PR, is too under-specified to begin, is blocked on a
    named external dependency that satisfies the consumer contract, or is a delivered experiment

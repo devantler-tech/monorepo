@@ -573,7 +573,8 @@ decomposition or deferral; retain the substantive-progress/anti-filler floor.
 Read the reviewed plugin's product-engineering `references/value-pull.md`. Before a new pull,
 normalize the complete live evidence with the declared ceilings and run its assessment-only
 `scripts/select-work.sh --now <current-unix-seconds> <evidence.json>`. `HOLD` is not approval and
-`PULL` never grants ownership, trust, review or deployment clearance; rebind evidence and acquire the
+`PULL` never grants ownership, trust, review or deployment clearance; the one `HOLD` that a run may pass is
+in [One more when nothing can move](#one-more-when-nothing-can-move); rebind evidence and acquire the
 normal claim before writes. A missing installed entrypoint is `HOLD`, not an age-only fallback.
 
 Version this as `value-pull-v1`. Preserve the historical issue-age/easy-work metric rubric and
@@ -592,7 +593,12 @@ ends a run that could still deliver. The run may start **one** Ready item when b
   fixed date.
 - No finished change waits for a review that this run may give.
 
-Prefer the item that needs the full stage least. Take it as far as it goes, then look at started work
+**How to pick it.** `select-work.sh` answers `HOLD` with "help the full downstream columns". Only that
+reason may be passed. Run it again on the same evidence with the limit of each full column set to one
+above its count, and take the item it names. Any other `HOLD`, and any started item it names, stands.
+Record both answers on the item.
+
+Take the item as far as it goes, then look at started work
 again before the next one. Its status note says `Started over the limit`, so the effect can be measured.
 An incomplete read is still UNKNOWN and starts nothing. The ceilings, the bound of 5 new drafts per run,
 claims, the readiness gate and every review rule stay as they are.
