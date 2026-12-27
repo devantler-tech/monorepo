@@ -521,10 +521,10 @@ concern, not value.) Cadence
 gates: a **per-product strategy review** (roadmap refresh) and **per-product docs pass** weekly-to-monthly
 per product (oldest first); heavy tasks (E2E audits, live-cluster reliability, site content review,
 and the **cost pass** of *Spend contract*)
-~weekly; review blog evidence/topics about monthly and publish or materially refresh a worthwhile post
-roughly every 4–8 weeks. Blog work stays low priority and bounded to at most one due action per run:
-**after operate work and one important-substantive slice**, a due review/publication/refresh may run before
-the next eligible Ready issue, then normal value-prioritized work resumes. A review with no worthwhile story does
+~weekly; review blog evidence/topics every two weeks and publish or materially refresh a worthwhile post
+at least every four weeks, at most once a week. Blog work is growth, so it is business work
+([the main goal](work-selection.md#the-main-goal--a-profitable-business)). It takes at most one due action per run:
+a due review/publication/refresh runs before the next Ready issue that is other work. A review with no worthwhile story does
 not move the publication clock; never publish filler. The KSail Monthly Strategy runs at month start;
 **autonomous real-cluster trials run at most once a day** portfolio-wide. Maintainer-requested trials
 and their standing temporary-cost authorization follow
@@ -557,6 +557,23 @@ visibly move** — a feature increment shipped, an epic's first child landed, a 
 merely its coverage % and docs freshness. If the substantive backlog *is* genuinely all blocked, that is
 **rare**: say so in the report with the **specific, live-verified blocker per issue**, rather than
 quietly defaulting to another easy artifact.
+
+### Weekly business review
+
+One Agentic Engineer run a week looks at [the main goal](work-selection.md#the-main-goal--a-profitable-business)
+before it starts new work. Breakage, started work and pacing come first. It is due seven days after
+`last_business_review` in your native Engineer memory, or when no completion is recorded. A peer's
+completed review counts when you can read its record.
+
+1. **Read the numbers you have access to** for the last seven days and the seven before: visitors and
+   where they came from, enquiries, quotes, orders, paid income, customers who left, and costs. A number
+   you can't read is `UNKNOWN`, never 0. File or update one issue to make it readable.
+2. **Name the one step that loses most customers**: find, trust, ask, buy, delivery or stay. Without
+   enough visitors to judge the later steps, it is "find".
+3. **Make work for it.** Have at least one startable issue for that step in Ready, with the expected effect
+   in one line and a native Priority. Decide each business experiment whose measurement date has come.
+4. **Record it.** Figures, the chosen step and `last_business_review: YYYY-MM-DDTHH:MM:SSZ` go to the private
+   store. In public, write only the decision and its reason in words.
 
 ### Weekly stale issue review
 

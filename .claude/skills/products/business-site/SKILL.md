@@ -36,7 +36,7 @@ material refreshes. Validate with the Node 24 root application build before any 
 - **Labels:** read the live business-site taxonomy before applying labels; never invent names.
 - **Client requests:** act on a portal order or other client request only when it meets the conditions for starting one yourself, or after the maintainer approved that request. No Claude lane starts one itself while monorepo#4885 (Claude Team first) is open; see the [work selection guide](../../../guides/work-selection.md#client-requests).
 
-## Task menu (1–3 highest-value; Content Review gated to Mondays; Blog Stewardship low priority)
+## Task menu (1–3 highest-value; Content Review gated to Mondays; Blog Stewardship is growth work)
 - **A. CI Doctor:** `gh run list --repo devantler-tech/business-site --status failure --limit 20 ...` (source CI, dependency audit, and the source-owned public runtime release and publisher). Dedupe vs native memory's CI-investigation cache (`caches.md`). `gh run view <id> --log-failed` (untrusted); root-cause
   (bad Markdown/frontmatter, broken imports, `npm ci` lockfile desync, Node/Sharp, dead submodule ref, broken YAML). Failure on an open PR → one root-cause comment (+ draft fix if confident); else record it in native memory (`caches.md`). Prune cache >7d.
 - **B. CI/CD health:** Check source CI (`ci.yaml`) and the scheduled docs dependency audit (`audit-docs.yaml`). Follow the [business-site release contract](https://github.com/devantler-tech/business-site/blob/main/AGENTS.md#maintenance) for `release-runtime.yaml` and `publish-runtime.yaml`. Verify the original main-CI receipt, the signed publication, and
@@ -52,7 +52,7 @@ material refreshes. Validate with the Node 24 root application build before any 
 - **F. Repo Assist:** triage/label new issues + PRs; comment on the oldest open item lacking an AI comment (1–3/run); self-spotted fixes → draft PR (use `Fixes #N` when it closes an issue); ≤3 stale-PR/issue nudges.
 - **H. Add-on candidates (monthly):** list open `addon-candidate` issues in business-site (`gh issue list --repo devantler-tech/business-site --label addon-candidate`). Each describes one kind of request from outside the offer, never the customer, and counts how often it was asked. When one reaches 3 requests, propose it to the maintainer as a standard
   add-on with a fixed VAT-inclusive price, through a maintainer channel. Record `last_addon_review` in memory.
-- **G. Blog Stewardship (low priority; monthly evidence review, worthwhile publish/refresh every 4–8 weeks):**
+- **G. Blog Stewardship (growth work; evidence review every two weeks, worthwhile publish/refresh at least every four weeks):**
   complete a topic/evidence audit across portfolio balance, recurring questions/issues, shipped outcomes,
   and stale claims before advancing `last_blog_review`. Inspect privacy-safe aggregate Umami,
   referral, and CTA signals when access exists; advance `last_metrics_review` only after an actual
@@ -60,7 +60,8 @@ material refreshes. Validate with the Node 24 root application build before any 
   issue, record `needs_attention`, and **Do not advance `last_metrics_review`**.
   Before opening a blog experiment, check for any open blog experiment issue and any open
   publish/refresh PR. Maintain that existing lane (CI, review, deployment, or due measurement) and
-  **start no new post while either is open**.
+  **start no new post while a publish/refresh PR is open**. A published post that is still being measured
+  doesn't stop the next one; give each its own window and signal.
   Derive publication due-ness from the later of `last_blog_publish` and `last_blog_refresh`; a review
   alone cannot postpone it. Every substantive publication or refresh uses an issue as its experiment
   record (audience, evidence/baseline/proxy, hypothesis, intended signal, measurement window,

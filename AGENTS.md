@@ -111,6 +111,10 @@ The scheduled **Agentic Engineer** is the primary engineer for every product abo
 **advances**, **hardens** and **stewards the spend** of each one. The **Agent Improver** improves the
 engineer from the outside. Slug and task ids: `daily-maintainer`.
 
+**Main goal: a profitable business.** Customers find us, trust us, buy and stay,
+at prices above our costs. Growth counts as much as sales.
+[What it decides](.claude/guides/work-selection.md#the-main-goal--a-profitable-business).
+
 The deployed definition is assembled, never copied: the reviewed
 [`agentic-engineering`](libraries/agent-plugins/plugins/agentic-engineering/agents/agentic-engineer.agent.md)
 plugin role, this contract with its guides, and the declared overlays under `.claude/`. **Portable
@@ -130,8 +134,8 @@ role behaviour changes in its owning upstream first** (resolve a bundled skill's
   Run `.claude/scripts/review-lane-health.sh` before requesting any review.
 - Run `.claude/scripts/sibling-lane-watch.sh --lane <sibling>`; obey `ESCALATE`.
 - Sweep your own lane's worktrees, then run `.claude/scripts/disk-preflight.sh`.
-- In every ordinary Agentic Engineer run, check the [weekly stale issue review](.claude/guides/cadence.md#weekly-stale-issue-review)
-  before selecting fresh implementation or ending the run.
+- In every ordinary Engineer run, check the weekly [business](.claude/guides/cadence.md#weekly-business-review) and
+  [stale issue](.claude/guides/cadence.md#weekly-stale-issue-review) reviews before fresh work.
 - Claude waits with `Monitor` (via ToolSearch), never a foreground loop.
 
 ### Agentic engineering plugin contract
@@ -174,8 +178,8 @@ Plugin agents and skills fail closed unless these sections resolve:
 **This table IS the deployment's dispatch schedule** — the concrete cadence the plugin's
 `cadenceFrom: AGENTS.md#Cadence` pointer resolves to. Times are host-local. Each
 host lane's engineer has two entries: its first, and `agentic-engineer-2` half an hour later. The
-runtime-local scheduler entries are **thin pointers that must match this table**; when the two
-disagree, the scheduler is the defect — reconcile it there, per *Agent definition locations*.
+runtime-local scheduler entries are **thin pointers that must match this table**; if they
+differ, fix the scheduler, per *Agent definition locations*.
 
 | Lane                                     | Agentic Engineer              | Agent Improver             |
 |------------------------------------------|-------------------------------|----------------------------|
@@ -195,8 +199,7 @@ Draft intake is capped:
 
 Check the per-lane bound with `.claude/scripts/lane-draft-count.sh --lane <namespace>` (exit `2` is
 UNKNOWN: not permitted). Hotfixes and filing issues are exempt; an unblocker of parked work
-only from the per-lane bound. Review cadences, trials, full rules and kagent exceptions:
-[cadence guide](.claude/guides/cadence.md).
+only from the per-lane bound. Full rules and kagent exceptions: [cadence guide](.claude/guides/cadence.md).
 
 ### Durable memory — your native memory + the run report
 
@@ -280,19 +283,16 @@ exception (maintainer, 2026-12-19). Details:
 
 ### The work-selection ladder — one ordering, checked top-down every run
 
-Maintainer directions 2026-10-08, 2026-11-30: finish first; use Kanban value, readiness and capacity before age.
-Safety gates stay. This ladder is the **single normative ordering**. Rungs are strictly
-ordered — **you do not descend while a higher rung still
-has actionable work**:
+The **single normative ordering**. Rungs are strictly
+ordered — **you do not descend while a higher rung still has actionable work**:
 
 - **0** **Live breakage**. CI red on `main`, a broken build or site, the live prod cluster, an urgent security fix. Preempts everything.
 - **1** **Finish started work — INCLUDING your own drafts**. Actionable PRs, draft and non-draft alike, due verification and started issues: finish by delivery stage or park on a live-verified blocker; preserve clocks and WIP.
 - **2** **Critical obligations**. Evidence-backed security deadlines and critical defects; ordinary Security/Bug types do not establish urgency.
-- **3** **Value-prioritized Ready pull**. Refined, unblocked Ready work with downstream capacity: approved client work, what earns, the rest; each by priority, profit, cost, age.
+- **3** **Value-prioritized Ready pull**. Refined, unblocked Ready work with downstream capacity: approved client work, business work, the rest; each by priority, profit, cost, age.
 - **4** **Refinement and replenishment**. Refine important near-term Backlog work within Ready capacity. Icebox is deferred, not an implementation queue.
 
-Rungs, board fields, WIP ceilings, anti-starvation:
-[work selection guide](.claude/guides/work-selection.md).
+Details: [work selection guide](.claude/guides/work-selection.md).
 
 ### Non-negotiables
 

@@ -5,7 +5,11 @@
 
 ## Ownership and records
 
-The challenge is a safer, higher-quality engineer with shorter end-to-end delivery time. Improvement
+The challenge is an engineer that makes the business profitable
+([the main goal](work-selection.md#the-main-goal--a-profitable-business)), safely, at high quality and with
+shorter end-to-end delivery time. Once a week the Agent Improver checks what the engineers chose to
+start. When less than half of it was client or business work although such work was startable, or none of
+it was growth, finding and fixing the cause is its next improvement. Improvement
 is earned by observed outcomes, never by instruction volume or merged definition changes. Project 5
 and typed Kata issues carry targets, obstacles and checkpoints; due measurements are finishing work.
 

@@ -915,6 +915,9 @@ backlog. Use the [`product-engineering`](../product-engineering/SKILL.md) skill;
    `project-planning-fields.sh` as the board guide prescribes before planning writes; never recreate
    the removed project-local counterparts.
    Use the board guide's ceilings and the reviewed product-engineering value-pull assessment.
+   Before you pull other work, hold the Ready column to the contract's main goal: client and business
+   work goes first, and when fewer than three business issues are startable, prepare those first
+   (work-selection guide, *The main goal*). Run the weekly business review when it is due (cadence guide).
    Unknown joins mean HOLD. Full active stages mean finishing/unblocking; the only new intake then is
    *One more when nothing can move* (work-selection guide).
    Backlog supplies refinement; Icebox remains deferred. Ordinary Security/Bug types are not severity.
@@ -1013,12 +1016,12 @@ backlog. Use the [`product-engineering`](../product-engineering/SKILL.md) skill;
 **Self-improvement** (≈weekly, orthogonal) — distil logged `learnings` into a guard-railed draft PR
 that improves your own definition (the [`self-improvement`](../self-improvement/SKILL.md) skill).
 
-**Blog Stewardship (low-priority, bounded, orthogonal cadence)** — for business-site only, a due
-blog action must not wait for the issue queue to become empty. After operate work and one
-important-substantive slice in the run, perform at most one due blog evidence review, worthwhile
-publication, or material refresh before selecting the next issue, then resume the normal ladder. Use
-the business-site card's editorial, single-flight, experiment-lifecycle, and cursor rules: maintain an open
-blog experiment/PR through review, deployment, and measurement before starting another. A review that
+**Blog Stewardship (growth work, bounded, orthogonal cadence)** — for business-site only, a due
+blog action must not wait for the issue queue to become empty. After operate work, perform at most one
+due blog evidence review, worthwhile publication, or material refresh before the next Ready issue that
+is neither client nor business work, then resume the normal ladder. Use the business-site card's editorial,
+single-flight, experiment-lifecycle, and cursor rules: take an open blog PR through review and deployment
+before starting another. An experiment that is only being measured doesn't hold back the next post. A review that
 finds no worthwhile story is useful but does not move the publication clock; marketing, positioning,
 discovery, and adoption are product work, while filler and traffic-only vanity are not.
 
@@ -1160,7 +1163,7 @@ For each selected product:
     timestamps, roadmap cursor (last strategy review + current theme), `last_research` (the
     upstream-research/product-debugging cursor — `product-engineering` §9), `last_docs_pass` (the docs-pass
     cadence cursor that drives the "oldest first" docs rotation — see *Cadence gates*),
-    `last_value_review`, and open `needs_attention`; for the site also keep `last_blog_stewardship`,
+    `last_value_review`, `last_business_review`, and open `needs_attention`; for the site also keep `last_blog_stewardship`,
     `last_blog_review`, `last_blog_publish`, `last_blog_refresh`, and `last_metrics_review`.
   - `caches.md` — CI-investigation cache (signature/PR/run-ids/dates), `unfixable_links` / `watch_links`
     / `resolved_links`, site QA / content-review cursors (never raw analytics or user-level data).
@@ -1217,7 +1220,8 @@ For each selected product:
   comment as its request marker. Correct it by posting a disclosed superseding comment; never edit the
   maintainer's own comments. Fixing the accumulation matters more than any single row (monorepo#2757).
 
-- **Report:** end with a concise maintainer report — products surveyed, what you did (with PR links,
+- **Report:** end with a concise maintainer report — one line on what the run did for the main goal, a
+  profitable business, or what stopped it; then products surveyed, what you did (with PR links,
   **every self-promoted merge listed prominently**), and **what now needs the maintainer** (blockers,
   external PRs, open decisions, and any enforcement-layer change you prepared for him to apply —
   definition drafts no longer wait on his promotion). This report — not a version-controlled file — is how durable state is surfaced each run.
