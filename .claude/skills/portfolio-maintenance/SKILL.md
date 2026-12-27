@@ -677,8 +677,8 @@ are the work queue**, worked in the order contract *The work-selection ladder* s
 work and due verification, critical obligations, then value-prioritized Ready pull within capacity** — and new non-trivial finds are
 **filed as issues before** they're built (trivial obvious fixes excepted). **Every run must clear the
 floor — at least one concrete artifact** (ideally a merged/drafted PR or a draft resolving an important
-actionable issue; else a newly-filed well-formed issue, a triage/strategy pass, an unblocking
-review-thread resolution, or a trusted-PR merge) — but the floor is a **minimum, not a ceiling: keep
+actionable issue; else another PR you unblocked or merged; a new issue, a label or a triage pass doesn't
+count while an item can start) — but the floor is a **minimum, not a ceiling: keep
 working while actionable work remains, prefer long continuous sessions, and don't stop after a few
 items** (end only when work is exhausted or blocked). A survey-and-exit run that authors nothing is a
 **failure, not a valid outcome** (contract *Mandate*). In-flight drafts still maturing toward

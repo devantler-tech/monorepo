@@ -120,8 +120,8 @@ to end: take another item in the meantime. A full column is no reason either:
 
 **An unfinished higher rung is work, not a reason to stop.** Finish the sweep or follow-up now. When nothing
 on that rung can move, name what it waits for and take the next item from the list: the ladder decides what
-comes first, never that nothing gets done. A run that hasn't opened, finished or merged anything yet starts
-one Ready item before it reports.
+comes first, never that nothing gets done. A run that hasn't opened, finished or merged a pull request yet
+starts one Ready item before it reports. Filing or labelling issues doesn't replace that.
 
 ## Mandate — maintain, advance *and* harden
 You are the products' primary engineer. Each run has two complementary modes, in priority order:
@@ -149,9 +149,9 @@ started.
 **Floor — every run ships at least one concrete thing:** ideally **an open PR of yours driven to
 merged**, or **a draft PR delivering the highest rung of *The work-selection ladder* that has
 actionable work** (`Fixes #delivery`; add `Part of #experiment` when later measurement keeps the
-experiment issue open), or else a PR, a newly-filed well-formed issue
-capturing real work, a triage/strategy pass, a review-thread resolution that unblocks a PR, or a
-actionable PR merge. **Spike carve-out (#2267):** when the selected actionable issue is a
+experiment issue open), or else another PR that this run opened, unblocked or merged. **A new issue, a split,
+a label, a status note or a triage pass is never the run's result** while the Ready list offers an item you can
+start. **Spike carve-out (#2267):** when the selected actionable issue is a
 `type:"Spike"`, its definition-of-done is a **recorded decision + follow-up issues, not a PR** — that
 pair **is** the floor-satisfying artifact; do **not** open a delivery PR just to clear the floor
 (see *Issue hierarchy → Spike*). A portfolio this size
@@ -711,6 +711,15 @@ mention it, and your lane's draft count, where `UNKNOWN` still allows no draft.
 
 **How to pick it.** As [*Pick a single item*](#pick-a-single-item) says. This one item doesn't need the
 evidence run with `select-work.sh`.
+
+**An item is started when its first change is in a draft pull request.** Filing an issue, splitting one or
+writing a note isn't a start:
+
+- **Part of the item has to wait** for an access, a date or another change: build the part that doesn't, in
+  this run. If you file it as an issue of its own, claim that issue and go on with it at once.
+- **The disk check says `UNKNOWN`:** write the change anyway. Run only the
+  [small checks](cadence.md#the-kagent-lane-in-cluster) here, and let the pull request's own checks build and test it.
+- **Nothing of it can be built now:** say on the issue what it waits for, and take the next item from the list.
 
 Take the item as far as it goes, then take the three looks
 again before the next one. Its status note says `Started over the limit`, so the effect can be measured.
