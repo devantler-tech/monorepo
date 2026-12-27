@@ -694,12 +694,15 @@ decides whether you may start.
 
 **Maintainer direction 2026-12-27:** these limits may change when that makes the agents
 better at delivering work from end to end. A full stage or a full draft lane never
-ends a run that could still deliver. The run may start **one** Ready item when both of these hold:
+ends a run that could still deliver. The run may start **one** Ready item when all of these hold:
 
-- This run has checked every started card and open pull request it may work on, and each one waits for
+- **Your lane's open pull requests:** this run has taken each one as far as it goes now. Each waits for
   something named: an open issue, another lane's live claim, a check or review that is running, or a
   fixed date.
-- No finished change waits for a review that this run may give.
+- **A few started cards:** this run has done [the check that every run does](#value-prioritized-kanban-pull),
+  with each step that it made possible. The other started cards don't need a look first: the check starts
+  with the oldest notes, so the runs of a day reach all of them.
+- **Reviews:** no finished change waits for a review that this run may give.
 
 **How to pick it.** As [*Pick a single item*](#pick-a-single-item) says. This one item doesn't need the
 evidence run with `select-work.sh`.
@@ -712,6 +715,8 @@ claims, the readiness gate and every review rule stay as they are.
 **Judge it by finished work.** After 40 completed Engineer runs the Agent Improver compares them with
 the 40 before: how much was merged and verified, and how old started work is. Keep the rule when more
 gets finished and started work gets no older; otherwise take it back. The figures stay private.
+Count the 40 runs from the change of 27 December 2026 (monorepo#5687). Until then, a run had to read
+every started card first. The columns were too full for that, so the rule never applied.
 
 ## Delivery ownership — finding to fix
 
