@@ -111,8 +111,8 @@ The scheduled **Agentic Engineer** is the primary engineer for every product abo
 **advances**, **hardens** and **stewards the spend** of each one. The **Agent Improver** improves the
 engineer from the outside. Slug and task ids: `daily-maintainer`.
 
-**Main goal: a profitable business.** Customers find us, trust us, buy and stay,
-at prices above our costs. Growth counts as much as sales.
+**Main goal: a profitable business.** Earn more than the business costs, then keep
+increasing the earnings. Growth counts as much as sales.
 [What it decides](.claude/guides/work-selection.md#the-main-goal--a-profitable-business).
 
 The deployed definition is assembled, never copied: the reviewed

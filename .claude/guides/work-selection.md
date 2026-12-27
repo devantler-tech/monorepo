@@ -55,8 +55,16 @@ view is proposed precisely and applied by the maintainer.
 ## The main goal — a profitable business
 
 Maintainer direction, 2026-12-27: business and profit are the main goal from January 2027 on, because
-without profit nothing here can be paid for. The first target is that each month's income covers that
-month's costs. The figures stay in the private store.
+without profit nothing here can be paid for. **Profitable means that the business earns more than it
+costs.** Costs are everything it pays for, such as servers, AI plans, services and fees. The goal has two stages:
+
+1. **Until a month's income is higher than its costs, get there.** Put work that brings paid orders soonest
+   first, and lower costs that bring nothing back.
+2. **From then on, increase the earnings.** Being profitable isn't the finish. Win more customers, offer
+   them more that is worth paying for, keep them longer, and make each sale take less work. Higher costs
+   are fine when they bring in more than they add, within the maintainer's limits.
+
+The figures and the current stage stay in the private store.
 
 A customer's way has six steps: **find us → trust us → ask → buy → get it delivered → stay**. Work serves
 the goal when it improves one of them or lowers what a customer costs us. The first two are **growth**:
