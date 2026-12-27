@@ -34,8 +34,9 @@ as runs a day, then ` + ` and the runs a week of the schedules that run on one w
 | `openai-api`          | every hour at `:20` (`agentic-engineer-openai-api`)                                             | 01:00, 07:00, 13:00 and 19:00 (`agent-improver-openai-api`) | the API grant or enforced spend limit, whichever stops requests first             |
 | `openai-subscription` | offered at `:10` and `:40`, except from 20:00 to 21:59 (`agentic-engineer-openai-subscription`) | 03:05 and 15:05 (`agent-improver-openai-subscription`)      | the plan's limits; while they are spent, each run is refused and ends at once     |
 
-Times are Europe/Copenhagen. A run has no time limit and goes until the agent ends it. A paused
-schedule is not scheduled at all, so the change that unpauses one also raises the AGENTS.md row.
+Times are Europe/Copenhagen. The next scheduled start does not end a running turn. The agent can
+finish its turn earlier, but kagent cancels it at the configured execution deadline (currently four
+hours). A paused schedule is not scheduled at all, so unpausing one also raises the AGENTS.md row.
 
 **The two subscriptions' Engineers are offered a start every 30 minutes** (maintainer direction 2026-12-26 and
 2026-12-27: use each plan's whole week before it resets; it replaces the low pace of 2026-12-06). A start that
@@ -210,8 +211,8 @@ parse exits `2`, never an empty list. The other checks treat the lane like this:
 
 **Two properties of this schedule change how you plan a run.**
 ⚠️ **Another run being mid-work is the NORMAL case — scan for it on EVERY run, never at one special
-hour.** A run has no time limit, so runs outlive their slot, and a Claude Engineer, an OpenAI Engineer and
-an interactive session can all work at once. *Claim protocol* rule 4 records that claim arbitration does
+hour.** Runs can outlive their slots, and a Claude Engineer, an OpenAI Engineer and an interactive
+session can all work at once. *Claim protocol* rule 4 records that claim arbitration does
 **not** work across lanes: each instance writes its own namespace, so both pushes succeed and both
 believe they won. Scan every registered namespace and open PR before claiming, always.
 **Same-lane overlap is expected, and it IS arbitrated**: same namespace, same deterministic branch name,
