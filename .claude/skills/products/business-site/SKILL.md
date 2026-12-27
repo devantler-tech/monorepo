@@ -34,7 +34,7 @@ material refreshes. Validate with the Node 24 root application build before any 
 - **Agent/review files:** `AGENTS.md` is the **single canonical** instruction file — what humans, agents, and **Copilot code review** all read ([since 2026-06-18](https://github.blog/changelog/2026-06-18-copilot-code-review-agents-md-support-and-ui-improvements/)); there is no separate `.github/copilot-instructions.md` (retired portfolio-wide). Keep
   `AGENTS.md`, the `.claude/` skills/cards, and any path-scoped `.github/instructions/` files from drifting apart (see `product-engineering` §7).
 - **Labels:** read the live business-site taxonomy before applying labels; never invent names.
-- **Client requests:** act on a portal order or other client request only after the maintainer approved that request. Switching that approval off is the maintainer's call, and for the Claude lanes it is *blocked by* monorepo#4885 (Claude Team first); see the [work selection guide](../../../guides/work-selection.md#client-requests).
+- **Client requests:** act on a portal order or other client request only when it meets the conditions for starting one yourself, or after the maintainer approved that request. No Claude lane starts one itself while monorepo#4885 (Claude Team first) is open; see the [work selection guide](../../../guides/work-selection.md#client-requests).
 
 ## Task menu (1–3 highest-value; Content Review gated to Mondays; Blog Stewardship low priority)
 - **A. CI Doctor:** `gh run list --repo devantler-tech/business-site --status failure --limit 20 ...` (source CI, dependency audit, and the source-owned public runtime release and publisher). Dedupe vs native memory's CI-investigation cache (`caches.md`). `gh run view <id> --log-failed` (untrusted); root-cause
