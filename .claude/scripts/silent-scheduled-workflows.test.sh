@@ -98,8 +98,8 @@ if [ -f "$FIXTURES/$key.seq" ]; then
   echo "$n" >"$FIXTURES/$key.n"
   lines="$(grep -c . "$FIXTURES/$key.seq")"
   [ "$n" -le "$lines" ] || n="$lines"
-  sed -n "${n}p" "$FIXTURES/$key.seq" >"$FIXTURES/.seq.json"
-  f="$FIXTURES/.seq.json"
+  sed -n "${n}p" "$FIXTURES/$key.seq" >"$FIXTURES/.seq.$$.json"
+  f="$FIXTURES/.seq.$$.json"
   [ "$(cat "$f")" != FAIL ] || { echo "gh: HTTP 502" >&2; exit 1; }
 fi
 # An `.httperror` fixture is a request GitHub refused: real gh prints the reply body, skips --jq
@@ -111,8 +111,8 @@ if [ -f "$FIXTURES/$key.httperror" ]; then
 fi
 # The default branch resolves to $PIN unless a test supplies the ref itself.
 if [ ! -f "$f" ] && [[ "$url" =~ ^repos/[^/]+/[^/]+/git/ref/heads/main$ ]]; then
-  printf '{"ref":"refs/heads/main","object":{"type":"commit","sha":"%s"}}' "$PIN" >"$FIXTURES/.head.json"
-  f="$FIXTURES/.head.json"
+  printf '{"ref":"refs/heads/main","object":{"type":"commit","sha":"%s"}}' "$PIN" >"$FIXTURES/.head.$$.json"
+  f="$FIXTURES/.head.$$.json"
 fi
 # The workflow directory at a commit lists every workflow file that has a content fixture at that
 # commit, unless a test supplies the listing itself.
@@ -123,8 +123,8 @@ if [ ! -f "$f" ] && [[ "$url" =~ ^repos/([^/]+/[^/]+)/contents/\.github/workflow
     [ -e "$g" ] || continue
     wf="${g##*/}"; wf="${wf#"$prefix"}"; wf="${wf%_ref_"${at}".json}"
     printf '%s\n' ".github/workflows/${wf//%23/#}"
-  done | jq -R '{type: "file", path: .}' | jq -s . >"$FIXTURES/.synth.json"
-  f="$FIXTURES/.synth.json"
+  done | jq -R '{type: "file", path: .}' | jq -s . >"$FIXTURES/.synth.$$.json"
+  f="$FIXTURES/.synth.$$.json"
 fi
 [ -f "$f" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
 # A GraphQL reply that carries `errors` makes real gh print the raw reply, skip --jq and exit 1.
@@ -308,6 +308,36 @@ grep -q '/contents/.*?ref=' "$tmp/log" || fail "the content reads must have been
     cat "$tmp/log" >&2
     fail "a schedule with a run inside the window must not have its history walked"
   }
+
+# With every file's text in one reply, a file that names no schedule costs no read of its own, and the
+# verdict stays the same. A file whose text can't prove that is still read: one that names a schedule, also
+# through an escape, a truncated or empty text, and a symbolic link, whose text is only a path.
+cp "$tmp/out" "$tmp/one-by-one"
+for kept in none plain escape truncated empty link failed; do
+  jq -n --arg daily "$daily" --arg kept "$kept" '
+    def entry($name; $mode; $cut; $text): {path: ".github/workflows/\($name).yaml", mode: $mode, object: {isTruncated: $cut, text: $text}};
+    {data: {repository: {object: {file: {object: {entries: [
+      entry("daily"; 33188; false; $daily), entry("stale"; 33188; false; $daily),
+      (if $kept == "plain" then entry("dispatch"; 33188; false; "on: push # no schedule yet")
+       elif $kept == "escape" then entry("dispatch"; 33188; false; "on: {\"\\x73chedule\": []}")
+       elif $kept == "truncated" then entry("dispatch"; 33188; true; "on: push")
+       elif $kept == "empty" then entry("dispatch"; 33188; false; "")
+       elif $kept == "link" then entry("dispatch"; 40960; false; "../daily.yaml")
+       else entry("dispatch"; 33261; false; "on: push") end)
+    ]}}}}}} + (if $kept == "failed" then {errors: [{message: "timeout"}]} else {} end)' >"$fix/graphql_o_a_.json"
+  : >"$tmp/log"
+  REQUEST_LOG="$tmp/log" run --repo o/a
+  cmp -s "$tmp/out" "$tmp/one-by-one" || {
+    cat "$tmp/out" "$tmp/err" >&2
+    fail "reading all files at once must not change the verdict ($kept)"
+  }
+  grep -q 'contents/.github/workflows/daily.yaml?' "$tmp/log" || fail "a file with a schedule must still be read ($kept)"
+  read=yes
+  grep -q 'contents/.github/workflows/dispatch.yaml?' "$tmp/log" || read=no
+  case "$kept" in none) want=no ;; *) want=yes ;; esac
+  [ "$read" = "$want" ] || fail "dispatch.yaml read on its own: $read, want $want ($kept)"
+done
+rm "$fix/graphql_o_a_.json"
 
 # A failed run-list read is UNKNOWN — never "silent", never clean.
 FAIL_ON="workflows/3/runs" run --repo o/a
