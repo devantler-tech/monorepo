@@ -151,7 +151,7 @@ to review the fix** — the vulnerability/control class, affected public compone
 exception rationale, and aggregate before/after posture — but never the detailed inventory or private
 reachability evidence behind it. Track that full evidence in **private operator notes**, meaning a
 runtime-managed memory store that lives **outside the repository working tree and is never
-version-controlled** (for example `$CODEX_HOME/automations/<id>/memory.md`, or Claude Code's native
+version-controlled** (for example the folder `LANE_MEMORY_DIR` names, or Claude Code's native
 per-project memory directory under the user profile, `~/.claude/projects/<project-slug>/memory/` —
 "project memory" in the *Durable memory* sense qualifies **only** because it lives there, not in the
 repo). Never use any `memory/` directory or `MEMORY.md` inside a checkout, worktree, or anything else
@@ -213,7 +213,7 @@ is unclear which side something is on, keep it private. This applies to new text
 published stay where they are unless the maintainer decides otherwise.
 
 ## Local agent host — least-privilege runtime (part of the portfolio)
-The machine that runs the scheduled AI engineers (this Claude Code agent and the Codex sibling) is
+The maintainer's machine, where the interactive agent sessions run, is
 **itself part of the portfolio** and is operated under least privilege: the credentials and runtime
 configuration reachable from an agent process define the blast radius of any prompt-injected or simply
 mistaken run, so keeping that radius small is security work of the first rank — the untrusted-input

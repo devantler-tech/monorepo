@@ -130,7 +130,7 @@ role behaviour changes in its owning upstream first** (resolve a bundled skill's
 - Run `.claude/scripts/platform-live-health.sh`: `nothing_on_fire` holds only when it exits `0`.
   Run `.claude/scripts/review-lane-health.sh` before requesting any review.
 - Run `.claude/scripts/kagent-lane-runs.sh liveness` and act on [a lane that is down](.claude/guides/maintainer-channels.md#lane-outage).
-- Sweep your own lane's worktrees, then run `.claude/scripts/disk-preflight.sh`.
+- Run `.claude/scripts/disk-preflight.sh`; on the maintainer's machine, sweep your worktrees first.
 - In every ordinary Engineer run, check the weekly [business](.claude/guides/cadence.md#weekly-business-review) and
   [stale issue](.claude/guides/cadence.md#weekly-stale-issue-review) reviews before fresh work.
 - Claude waits with `Monitor` (via ToolSearch), never a foreground loop; Codex: long `yield_time_ms`.
@@ -203,8 +203,8 @@ only from the per-lane bound. Full rules and kagent exceptions: [cadence guide](
   runtime-managed and changes only through its supported path.
 - Memory has several writers: re-read before writing and append. A whole-file rewrite goes only through
   `.claude/scripts/memory-rewrite.sh`, after `.claude/scripts/memory-backup.sh`.
-- Sensitive notes go only to the private, out-of-repository stores (Claude's project memory under
-  `~/.claude/projects/`, Codex's `automations/<first entry>/memory.md`) — never a `memory/` directory
+- Sensitive notes go only to the private, out-of-repository stores (kagent's `LANE_MEMORY_DIR`, Claude's
+  project memory under `~/.claude/projects/`) — never a `memory/` directory
   in a checkout.
 
 ### Maintainer channels
