@@ -94,8 +94,12 @@ window, unnoticed. The work was never the bottleneck; the **scheduling** was.
   2026-07-18). The project hook
   also refuses the wait without a loop, in any call that is not backgrounded: 30 s or more of `sleep`
   before a remote read, a clock read or a task's output, a bare `sleep`, and `gh run watch`
-  (**39 of 69 minutes per kagent Claude Engineer run** on 26 December 2026; #5494). kagent has no
-  `Monitor`: do other work there and read the state once afterwards, or end the run. A `sleep` still
+  (**39 of 69 minutes per kagent Claude Engineer run** on 26 December 2026; #5494).
+  **`Monitor` works on kagent too**: load it with ToolSearch, and its events reach the run while it does
+  other work. Ending the turn there ends the run and its watchers, so with nothing else to do, stop the
+  watcher and end the run. **Codex: give a slow command one long wait.** Set `yield_time_ms` to what the
+  command needs, up to 30000 for `exec_command` and 300000 for a `write_stdin` with no input; both return
+  as soon as it finishes. Each empty check sends the whole context again and spends the plan's week. A `sleep` still
   bounds a local process nothing will report on (e.g. a backgrounded windowed render before killing
   it, in the same call); it never polls a backgrounded task's output file, whose
   completion the runtime announces — **27 of 76** blocked `sleep N && <poll>` actions did exactly

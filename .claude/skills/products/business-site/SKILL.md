@@ -55,8 +55,9 @@ material refreshes. Validate with the Node 24 root application build before any 
 - **G. Blog Stewardship (growth work; evidence review every two weeks, worthwhile publish/refresh at least every four weeks):**
   complete a topic/evidence audit across portfolio balance, recurring questions/issues, shipped outcomes,
   and stale claims before advancing `last_blog_review`. Inspect privacy-safe aggregate Umami,
-  referral, and CTA signals when access exists; advance `last_metrics_review` only after an actual
-  aggregate inspection. If access or instrumentation is unavailable, file or update one deduplicated
+  referral, and CTA signals when access exists (the
+  [weekly business review](../../../guides/cadence.md#weekly-business-review) shows how to read them);
+  advance `last_metrics_review` only after an actual aggregate inspection. If access or instrumentation is unavailable, file or update one deduplicated
   issue, record `needs_attention`, and **Do not advance `last_metrics_review`**.
   Before opening a blog experiment, check for any open blog experiment issue and any open
   publish/refresh PR. Maintain that existing lane (CI, review, deployment, or due measurement) and

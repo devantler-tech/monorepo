@@ -59,6 +59,14 @@ if [ "$#" -ne 3 ] || [ "$1" != api ] || [ "$2" != --paginate ]; then
 fi
 printf '%s\n' "$3" >>"$STUB_LOG"
 key="$(printf '%s' "$3" | LC_ALL=C tr '/?&=' '____')"
+# With STUB_HOLD, each repository read waits a moment, and records how many ran beside it.
+if [ -n "${STUB_HOLD:-}" ] && [ "${3#repos/}" != "$3" ]; then
+  : >"$STUB_HOLD/running.$$"
+  set -- "$1" "$2" "$3" "$STUB_HOLD"/running.*
+  printf '%s\n' "$(($# - 3))" >>"$STUB_HOLD/counts"
+  sleep 1
+  rm -f "$STUB_HOLD/running.$$"
+fi
 if [ ! -f "$STUB_DIR/$key.json" ]; then
   echo "stub gh: no fixture for $3" >&2
   exit 98
@@ -206,6 +214,45 @@ assert_read "clean: the private repository is never read" no "$(read_path devant
 assert_read "clean: the archived repository is never read" no "$(read_path devantler-tech/old triage)"
 assert_read "clean: the control was read" yes "$CONTROL"
 assert_private "clean"
+
+echo "the reads run side by side, and leave nothing behind"
+base_org
+repos=""
+for n in 1 2 3 4 5 6 7 8 9; do
+  repos+="{\"full_name\":\"devantler-tech/r${n}\",\"archived\":false,\"private\":false},"
+  fixture "$(read_path "devantler-tech/r${n}" triage)" '[]'
+  fixture "$(read_path "devantler-tech/r${n}" draft)" '[]'
+done
+fixture "$REPOS" "[${repos}{\"full_name\":\"devantler-tech/ksail\",\"archived\":false,\"private\":false}]"
+fixture "$CONTROL" "[$(adv devantler-tech/ksail "$KSAIL_DRAFT_ID" draft '"medium"' 3600)]"
+mkdir -p "$scratch/hold" "$scratch/tmp"
+export STUB_HOLD="$scratch/hold" TMPDIR="$scratch/tmp"
+run_sweep --now "$NOW"
+unset STUB_HOLD TMPDIR
+assert_rc "side by side" 0
+assert_last_line "side by side: every repository was read" "CHECKED 1 open advisor(ies) across 10 public repositor(ies)"
+most="$(sort -n "$scratch/hold/counts" | sed -n '$p')"
+assertions=$((assertions + 2))
+if [ "$most" -gt 1 ] && [ "$most" -le 8 ] && [ "$(grep -c . "$scratch/hold/counts")" = 20 ]; then
+  printf '  ok   side by side: at most eight of 20 reads ran at once (%s)\n' "$most"
+else
+  printf '  FAIL side by side: %s reads ran at once, want 2 to 8 of 20\n' "$most"
+  failures=$((failures + 1))
+fi
+if [ -z "$(ls -A "$scratch/tmp")" ]; then
+  printf '  ok   side by side: no answer is left on disk\n'
+else
+  printf '  FAIL side by side: an answer is left on disk\n'
+  failures=$((failures + 1))
+fi
+
+echo "no directory for the answers (exit 2, and nothing is read)"
+base_org
+export TMPDIR="$scratch/missing"
+run_sweep --now "$NOW"
+unset TMPDIR
+assert_rc "no directory" 2
+assert_read "no directory: no repository was read" no "$(read_path devantler-tech/ksail draft)"
 
 echo "windows (exit 1 on any overdue advisory; NOW is a Saturday)"
 base_org
