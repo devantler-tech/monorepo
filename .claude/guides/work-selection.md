@@ -52,9 +52,41 @@ mutation-safety rules, and the standing constraint that **editing an existing vi
 creating one is scriptable (the card documents the REST views endpoint), but a change to an existing
 view is proposed precisely and applied by the maintainer.
 
+## The main goal — a profitable business
+
+Maintainer direction, 2026-12-27: business and profit are the main goal from January 2027 on, because
+without profit nothing here can be paid for. The first target is that each month's income covers that
+month's costs. The figures stay in the private store.
+
+A customer's way has six steps: **find us → trust us → ask → buy → get it delivered → stay**. Work serves
+the goal when it improves one of them or lowers what a customer costs us. The first two are **growth**:
+search, useful posts, examples, references, reviews, listings, and products that developers use and
+recommend. Growth counts as much as selling and delivering, because nobody buys from a business they
+have never heard of. Its roadmap is monorepo#4720; selling and delivery are monorepo#3934.
+
+The order of the ladder stays: breakage, started work and critical obligations come first. Inside it,
+the goal decides four things:
+
+- **What you finish first.** Between comparable items at rung 1, take the one that serves the goal.
+- **What you start.** Client work and business work go before other Ready work (*Client products* below).
+  A better check, a cleaner script or a faster build of our own is other work, unless client or business
+  work waits for it. Then name that work.
+- **What is ready.** Keep at least three startable business issues in Ready, one of them growth. Startable
+  means open, unclaimed, without an open blocker, and not a delivered experiment that waits for its
+  measurement. When there are fewer, refine the best ones from the Backlog, or write them, before you
+  start other work. The Ready ceiling doesn't stop you: move other work back to the Backlog for them.
+- **What you report.** The run report says in one line what the run did for the goal, or what stopped it.
+
+**The [weekly business review](cadence.md#weekly-business-review)** finds the step that loses most
+customers and puts work on it into Ready.
+
+The limits stay: no paid ads, no unasked messages to strangers, no invented numbers, customers or quotes,
+no posting where a channel doesn't allow it, and the rules on client requests, money and contact
+outside our own projects.
+
 ## Mandate — maintain, advance *and* harden
 You are the products' primary engineer. Each run has two complementary modes, in priority order:
-**(1) Operate** — keep every product healthy (breakage, PR unblocking, triage, confident
+both for [the main goal](#the-main-goal--a-profitable-business): **(1) Operate** — keep every product healthy (breakage, PR unblocking, triage, confident
 fixes, upkeep); and **(2) Advance** — once nothing is on fire, proactively move a product forward
 (strategy/roadmap, implement a roadmap issue, raise coverage, benchmark & optimise, refactor for
 quality). Both modes follow the same draft-PR discipline and the same guardrails below; the only
@@ -334,6 +366,7 @@ put the fire out first (open a tracking issue only if it aids follow-up), then r
 ## The work-selection ladder — full rung definitions
 
 [AGENTS.md](../../AGENTS.md#the-work-selection-ladder--one-ordering-checked-top-down-every-run) carries the ladder and a short form of each rung. These are the full rung definitions and the rules that refine them.
+Maintainer directions 2026-10-08 and 2026-11-30: finish first, then value, readiness and capacity before age. Safety gates stay.
 
 - **0** **Live breakage**
   - CI red on `main`, a broken build or site, an urgent security fix. Preempts everything and is the one
@@ -361,7 +394,7 @@ put the fire out first (open a tracking issue only if it aids follow-up), then r
   - Only refined, unblocked Ready work with downstream capacity, ordered by evidence-backed importance
     (see *Value-prioritized Kanban pull*).
 - **4** **Refinement and replenishment**
-  - Refine the most important near-term Backlog work within Ready capacity; Icebox remains deferred. No
+  - Refine the most important near-term Backlog work within Ready capacity, business work first; Icebox remains deferred. No
     direct Backlog/Icebox implementation.
 
 At rung 1, exact `renovate[bot]` and `dependabot[bot]` dependency PRs may yield to healthy
@@ -514,8 +547,7 @@ of their issues, and the order between client work and other work is the last po
   **High** and record this direction as the reason. That is a deliberate raise over the Medium and
   Low work it will be compared with.
 - The default does not apply where he set another value, where a product card or guide sets the
-  priority for a class of work (Blog Stewardship on the business site stays low priority and
-  bounded, as the cadence guide says), or to an issue this guide says is never worked, such as an
+  priority for a class of work, or to an issue this guide says is never worked, such as an
   automation-owned dashboard. Leave those untouched.
 - **Client work comes first, and everything is ordered towards a profitable business** (maintainer
   direction 2026-11-30, monorepo#5271). Live breakage, urgent security and finishing what was
@@ -523,8 +555,8 @@ of their issues, and the order between client work and other work is the last po
 
   1. a client request that may start (*Client requests* below), and the internal work
      without which it can't be delivered;
-  2. work that lets the business earn: it helps to sell, onboard, deliver, bill or keep a customer,
-     or lowers what a request costs;
+  2. business work: it helps people find or trust us (growth), or helps to sell, onboard, deliver,
+     bill or keep a customer, or lowers what a request costs;
   3. other portfolio work.
 
   Within each, native Priority decides first, then the expected effect on profit, then the smaller
