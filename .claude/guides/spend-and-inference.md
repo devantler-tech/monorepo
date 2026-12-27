@@ -309,6 +309,12 @@ schedule offsets and in-session preflight do not enforce it. Reserve 20% of shor
 weekly allowance, accounting for all attempts and unsettled consumption. These are pilot parameters,
 not measured optima. A missing estimate or bucket never becomes zero.
 
+**The paced subscription lanes keep no 15% weekly reserve.** The maintainer's direction of 26 December 2026 is to "ALWAYS
+pace themselves to use their full week/month limits before resets, so they never let tokens go to waste". The kagent
+subscription Engineers pace themselves instead ([cadence guide](cadence.md#the-kagent-lane-in-cluster)), and the
+OpenAI one leaves only what code reviews on the same plan need. The 20% short-window reserve and every other limit
+here stay as they are.
+
 Each delegated writer requires an isolated worktree, explicit file/interface scope, enforced tool
 permissions and claim fencing. The delivery owner integrates the result after checking its revision
 and evidence. Registrations expire after 14 days and require fresh reviewed evidence to renew.
