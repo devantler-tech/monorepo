@@ -1582,21 +1582,12 @@ t_syntax() {
   echo "syntax"
   if bash -n "$TARGET" 2>/dev/null; then ok "parses"; else bad "parses" "bash -n failed"; fi
   if [ -x "$TARGET" ]; then ok "executable"; else bad "executable" "chmod +x missing"; fi
-  # Four queries read the Codex scheduler store by automation id: the recurrence
-  # rule, the dispatch marker, whether the automation is ACTIVE, and whether an
-  # entry exists at all (monorepo#4116).
-  if [ "$(grep -Fc "escaped_id=\${id//\\'/\\'\\'}" "$TARGET")" -eq 4 ]; then
-    ok "escapes every Codex automation id before SQL interpolation"
+  # The queries that read the Codex scheduler store by automation id left with that lane
+  # (monorepo#5719). A new one must escape the id it interpolates and bring its own check.
+  if grep -q "FROM automations" "$TARGET"; then
+    bad "no query reads the removed Codex scheduler store" "a query on the automations table is back"
   else
-    bad "escapes every Codex automation id before SQL interpolation" \
-      "expected four defensive single-quote substitutions"
-  fi
-  if [ "$(grep -Fc "WHERE id = '\$escaped_id';" "$TARGET")" -eq 4 ] &&
-    [ "$(grep -c "FROM automations WHERE id = " "$TARGET")" -eq 4 ]; then
-    ok "uses escaped ids in every Codex scheduler query"
-  else
-    bad "uses escaped ids in every Codex scheduler query" \
-      "expected all four queries, and no other, to interpolate escaped_id"
+    ok "no query reads the removed Codex scheduler store"
   fi
 
 }
