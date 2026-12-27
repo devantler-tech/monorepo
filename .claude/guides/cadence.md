@@ -567,12 +567,13 @@ completed review counts when you can read its record.
 
 1. **Read the numbers you have access to** for the last seven days and the seven before: visitors and
    where they came from, enquiries, quotes, orders, paid income, customers who left, and costs. A number
-   you can't read is `UNKNOWN`, never 0. File or update one issue to make it readable.
+   you can't read is `UNKNOWN`, never 0. File or update one issue to make it readable. Then say which
+   stage of the goal we are in: does the business earn more than it costs, and are the earnings rising?
 2. **Name the one step that loses most customers**: find, trust, ask, buy, delivery or stay. Without
    enough visitors to judge the later steps, it is "find".
 3. **Make work for it.** Have at least one startable issue for that step in Ready, with the expected effect
    in one line and a native Priority. Decide each business experiment whose measurement date has come.
-4. **Record it.** Figures, the chosen step and `last_business_review: YYYY-MM-DDTHH:MM:SSZ` go to the private
+4. **Record it.** Figures, the stage, the chosen step and `last_business_review: YYYY-MM-DDTHH:MM:SSZ` go to the private
    store. In public, write only the decision and its reason in words.
 
 ### Weekly stale issue review
