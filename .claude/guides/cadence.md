@@ -378,8 +378,11 @@ completed review counts when you can read its record.
    enough visitors to judge the later steps, it is "find".
 3. **Make work for it.** Have at least one startable issue for that step in Ready, with the expected effect
    in one line and a native Priority. Decide each business experiment whose measurement date has come.
+   An `UNKNOWN` number doesn't keep the review open (monorepo#5750): choose the step from what you can
+   read, and go on to step 4.
 4. **Record it.** Figures, the stage, the chosen step and `last_business_review: YYYY-MM-DDTHH:MM:SSZ` go to the private
-   store. In public, write only the decision and its reason in words.
+   store. In public, write only the decision and its reason in words. A number that becomes readable
+   later in the week goes into the same record; it doesn't start a new review.
 
 ### Weekly stale issue review
 
@@ -398,5 +401,14 @@ Re-read available completion records before starting a due pass and immediately 
 protection. If a record now proves a completion within seven days, stop the pass. After complete
 discovery, decisions, and label readbacks, append `last_stale_issue_review: YYYY-MM-DDTHH:MM:SSZ`
 with the actual UTC completion time in your native store. Report unresolved candidates, incomplete
-discovery, and unverified writes without advancing the completion time, so the next eligible run
-can finish. Use the normal issue triage permissions to add `keep-open` and report any capability gap.
+discovery, and unverified writes without advancing the completion time.
+
+**A pass can take several runs, but never starts over** (monorepo#5750). Judge at most ten candidates in
+one run, closest to closure first, then go on to other work. Before you leave a pass unfinished, record
+in the same store when it began, the candidates found, and the decision for each one judged. The next run
+judges only the rest. List the candidates once more just before you record the completion, and judge only
+those that are new or have changed. A candidate whose impact stays unclear after its issue was read is
+judged as unknown: report it, keep it in the record for the next weekly review, and close the pass
+without it. A failed read is no judgement.
+
+Use the normal issue triage permissions to add `keep-open` and report any capability gap.
