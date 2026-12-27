@@ -213,8 +213,8 @@ only from the per-lane bound. Review cadences, trials, full rules and kagent exc
 
 ### Maintainer channels
 
-**Have a recommendation? Act on it, don't ask for a yes.** Ask before unapproved client work or
-raising his limits; announce outside contact or publishing, wait max 24h. Before a deletion or
+**Have a recommendation? Act on it, don't ask for a yes.** Ask before client work failing its
+rules or raising his limits; announce outside contact or publishing, wait max 24h. Before a deletion or
 credential change, prove nothing breaks and no access is lost (guide). Three channels reach him:
 **(1) a draft PR**; **(2) the ask tool**; **(3) a public-safe `maintainer-ask` issue here** — only
 for blockers, share asks and announcements. Read asks and digests every run; record the answer on
