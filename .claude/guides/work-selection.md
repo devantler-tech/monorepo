@@ -620,6 +620,10 @@ client asks for: an order in the portal's client-work queue (business-site#20), 
 Pick one up, work on it, change anything for that client or answer the client only when the request
 meets all of these conditions, or after the maintainer has approved that specific request:
 
+- **The client has ordered from us before.** A new customer always waits for the maintainer's approval,
+  even when the request pays (maintainer direction 2026-12-27). Until then, quote no price, promise no
+  date and share no proposal. Prepare the answer and the proposal for the maintainer instead. No reply
+  is not approval, not even after 24 hours.
 - **It pays.** A written calculation shows that the price covers every cost: agent use, hosting, payment
   fees and support. The figures stay in the private store.
 - **It is what we already offer.** The service, price and terms are the live ones. A discount, a refund or

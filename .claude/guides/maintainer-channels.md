@@ -27,6 +27,7 @@ take it, then report what you did. This holds in interactive sessions too.
   - **Start client work he has not approved** —
     Do not ask when the request meets every condition in
     [Client requests](work-selection.md#client-requests). Announce it. Otherwise ask, one request at a time.
+    A new customer never meets them: always ask, and wait for the answer however long it takes.
   - **Change the limits on started work, new drafts or the length of a run** —
     Do not ask when it makes the agents better at finishing work from start to end (his answer, 2026-12-27).
     Use a reviewed change that says how the effect is measured. Announce it.
