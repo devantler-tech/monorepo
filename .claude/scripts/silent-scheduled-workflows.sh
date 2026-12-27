@@ -498,7 +498,7 @@ scan_repo() { # <repo> <pinned head>
     fi
     # Both lists hold one path per line, and a listed path holds no newline.
     case $'\n'"$wf_files"$'\n' in *$'\n'"$path"$'\n'*) ;; *) continue ;; esac # removed from the default branch
-    case $'\n'"$unscheduled"$'\n' in *$'\n'"$path"$'\n'*) continue ;; esac     # no schedule in its text
+    case $'\n'"$unscheduled"$'\n' in *$'\n'"$path"$'\n'*) continue ;; esac    # no schedule in its text
 
     # The path comes from the API and may hold URL metacharacters: each path segment is
     # percent-encoded and the pinned commit travels as an encoded GET field. The raw media type
