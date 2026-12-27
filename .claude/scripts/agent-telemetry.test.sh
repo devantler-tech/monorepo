@@ -1992,7 +1992,7 @@ t_drift() {
   check "kagent row: a resumed lane reads as scheduled, one entry a day" "$OUT" \
     "kagent engineer: expected=1/day state=scheduled improver=none UNOBSERVED"
   # The lane's schedules can start several runs a day, and the pace is printed as the row gives it.
-  for kagent_pace in 3 48 24; do
+  for kagent_pace in 3 49 24; do
     sed -i.bak -E "s/\\| [0-9]+ runs?\\/day \\|/| $kagent_pace runs\\/day |/" "$FIX/monorepo/AGENTS.md"
     OUT=$(run --section drift)
     check "kagent row: $kagent_pace runs a day from one entry" "$OUT" \
@@ -2012,7 +2012,7 @@ t_drift() {
   nocheck "kagent row: a weekly part is not drift" "$OUT" "DRIFT: kagent"
   sed -i.bak -E "s/\\| 24 runs\\/day \\| 6 runs\\/day \\+ 1 run\\/week \\|/| 24 runs\\/day | — |/" "$FIX/monorepo/AGENTS.md"
   # An unreadable row is an unreadable input, so drift exits 2 (UNKNOWN), never 0.
-  sed -i.bak 's/| 24 runs\/day |/| 49 runs\/day |/' "$FIX/monorepo/AGENTS.md"
+  sed -i.bak 's/| 24 runs\/day |/| 1000 runs\/day |/' "$FIX/monorepo/AGENTS.md"
   OUT=$(run --section drift)
   kagent_drift_rc=$?
   check "kagent row: a cell the lane cannot have is unknown" "$OUT" \
@@ -2035,8 +2035,8 @@ t_drift() {
   # A reader answer the drift section does not recognise is unknown too, and exits 2.
   KAGENT_ODD=$(fixture_script_path kagent-odd-cadence) || exit 1
   cp "$TARGET" "$KAGENT_ODD" || exit 1
-  for kagent_odd in 'engineer=3/day state=odd improver=none' 'engineer=49/day state=scheduled improver=none' \
-    'engineer=0/day state=scheduled improver=none' 'engineer=3/day state=scheduled improver=49/day' \
+  for kagent_odd in 'engineer=3/day state=odd improver=none' 'engineer=1000/day state=scheduled improver=none' \
+    'engineer=0/day state=scheduled improver=none' 'engineer=3/day state=scheduled improver=1000/day' \
     'engineer=3/day state=scheduled improver=06:00' 'engineer=3/day state=scheduled improver=1/week' \
     'engineer=3/day state=scheduled improver=3/day+7/week' 'engineer=3/day+1/week state=scheduled improver=none'; do
     printf '#!/usr/bin/env bash\necho "%s"\n' "$kagent_odd" >"${KAGENT_ODD%/*}/kagent-lane-runs.sh"
