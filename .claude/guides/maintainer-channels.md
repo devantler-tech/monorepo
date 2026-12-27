@@ -184,9 +184,13 @@ A dated changelog is due only when an unanswered ask needs one, on either lane. 
 changelog that already covers the same work and passes `maintainer-digest.sh check` means nothing more
 is due; a draft or a failing file does not. It covers verified outcomes not yet in a delivered or
 pending digest, and it is `docs/digests/YYYY-MM-DD.md` dated today when filed before 05:00 UTC and
-tomorrow otherwise, in UTC. Never hold an ask for it. That send uses the short digest saying the summary is missing, and the changelog stays pending for
-the next digest with an ask. Quiet days have no changelog duty. Acquire the shared `agent-claim/4285`
-coordination lease before preparing a date. Re-read open digest drafts and the reviewed dated path after acquiring it.
+tomorrow otherwise, in UTC. **Right after filing, ask the sender whether that date has one:**
+`.claude/scripts/maintainer-digest.sh send --dry-run --repo devantler-tech/monorepo --date <that date>`
+from a checkout at `main`. `FALLBACK` means it is missing, so prepare it in the same run unless an open
+digest draft already does. Never hold an ask for it. A send without it uses the short digest saying the
+summary is missing, and the changelog stays pending for the next digest with an ask. Quiet days have no
+changelog duty. Acquire the shared `agent-claim/4285` coordination lease before preparing a date.
+Re-read open digest drafts and the reviewed dated path after acquiring it.
 
 An existing draft or dated file means contribute there or use the next date, never open a competing
 writer. Retain the lease through draft publication, then retire it only after reading that draft
