@@ -7,7 +7,7 @@
 # separates the lanes, while the author check keeps a collaborator or bot using the prefix from
 # inflating one (monorepo#2562).
 #
-# This checks ONE bound. The per-run limit (at most 5 new drafts per run) is separate and still
+# This checks ONE bound. The per-run limit (at most 5 new unmerged drafts) is separate and still
 # applies: a WITHIN here never means "a draft is allowed" on its own.
 #
 # Read-only. Emits only counts and registry namespace names — no PR titles, bodies or branch names,

@@ -266,9 +266,15 @@ drafts by **branch namespace**, because every instance authors as the same login
 count alone cannot tell the lanes apart (monorepo#2562). A draft counts for a lane only when its
 branch is in that namespace, it comes from the same repository, **and** its author is the lane's
 registered REST identity, so a collaborator or bot using the prefix does not inflate the lane. Exit `0` means only that the **per-lane** bound does not block a draft — the
-per-run limit of 5 still applies on its own — `1` means the lane is over the cap, and `2` is
+per-run bound below still applies on its own — `1` means the lane is over the cap, and `2` is
 **UNKNOWN**. Treat UNKNOWN as "not permitted": a partial read is a floor, and a floor below the cap
 looks exactly like permission. Finishing work and filing issues stay available either way.
+
+**The per-run bound counts what this run opened and hasn't merged.** At most five of its new drafts may be
+unmerged at the same time. When one merges, the run may open another, so a run that finishes its work
+isn't stopped by it (monorepo#5761). A parked draft keeps its place, and so does a closed one: closing
+work creates no intake credit. Merge what is ready before you leave a finished change on a branch
+without a pull request.
 
 **Rung-0 live breakage is exempt from both** — a hotfix is never blocked by a cap. So is the
 issue-capture *Issue-driven* mandates: **filing an issue is not opening a draft**, and the backlog must
@@ -282,7 +288,7 @@ finishing capacity is the binding constraint, and the work to do is finishing.
 2026-11-21). A draft is an unblocker when the issue it closes is the recorded blocker of a parked
 item: a `PARKED <item> <blocker>` row of [`blocked-check.sh`](../scripts/blocked-check.sh), or the
 open native blocker of a parked issue. It applies only to an `OVER` count: an `UNKNOWN` one stays
-not permitted. The per-run bound of 5 still applies, and the draft's body
+not permitted. The per-run bound still applies, and the draft's body
 names the parked items it frees. The same exemption covers the work-selection guide's rule that the
 lane's open own-PR count must not rise while its oldest cohort drains. Take unblockers by number of parked dependents, most first. Why:
 from 2026-11-16 to 2026-11-21 the Claude lane held 21 to 23 drafts and **every one was parked**, so
