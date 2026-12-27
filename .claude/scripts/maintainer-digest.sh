@@ -275,8 +275,10 @@ filter_answered_asks() {
     esac
     human_comments "$digest" "$tmp/digest-comments-$digest.json"
     # Ignore quoted and fenced examples, including fences longer than three characters.
+    # A colon takes any answer. Without one, the line must be only a number and a letter ("1.A", "1) b", "1 A"),
+    # so a numbered list in ordinary prose answers nothing.
     jq -r --slurpfile mapping "$tmp/answer-map.json" "$reply_lines_def"'
-      .[].body | reply_lines | try capture("^(?<index>[1-9][0-9]*):[ \\t]*(?<answer>\\S.*)$") catch empty
+      .[].body | reply_lines | try capture("^(?<index>[1-9][0-9]*)(?::[ \\t]*\\S.*|[.)]?[ \\t]*[A-Za-z][ \\t]*)$") catch empty
       | .index as $index | $mapping[0][] | select(.index == $index) | .number' \
       "$tmp/digest-comments-$digest.json.human" >"$tmp/digest-answers.txt" || unknown "could not read numbered maintainer replies"
     cat "$tmp/digest-answers.txt" >>"$tmp/answered.txt"
