@@ -8,150 +8,45 @@
 ## Cadence & focus — how the schedule behaves
 
 The dispatch table itself is in [AGENTS.md → *Cadence & focus*](../../AGENTS.md#cadence--focus). The
-reviewed plugin carries no schedule of its own: its `cadenceFrom` pointer resolves to that table.
+reviewed plugin carries no schedule of its own: its `cadenceFrom` pointer resolves to that table. The
+rows are deployment bindings, not provider requirements for the portable role. The table covers the two
+scheduled engineering roles only: spend stewardship has no dispatch slot of its own (see *Spend contract*).
 
-**The stagger invariant IS the schedule: both machine-local Agentic Engineer lanes dispatch twice an
-hour, at four distinct minute offsets — the Codex adapter at `:10` and `:40`, the Claude adapter at
-`:20` and `:50`; the eight Agent Improver starts remain at `:00`.** No two scheduled entries share an
-exact start time. Read your lane's row for your own slots, and treat runtime jitter plus long-running
-siblings as normal overlap rather than evidence that a slot is free.
-
-Both machine-local Agentic Engineer lanes are **scheduled** every half hour — for what the Claude
-lane actually keeps, see *Scheduled is not delivered* below. These rows are deployment bindings, not
-provider requirements for the portable role. The Agent Improver
-runs 8×/day, alternating every three hours (00, 06, 12, 18 Claude; 03, 09, 15, 21 Codex), as
-additional `:00` starts; those slots no longer replace an Agentic Engineer tick. Both cadences were
-raised to use the weekly allowances (maintainer decisions 2026-10-11 and 2026-10-13,
-monorepo#4116). Weekly allowance use is re-read on 2026-10-18; a cap reached early is evidence to
-lower that lane's cadence, by changing this table first and the runtime entry to match, and nothing
-works around a cap. Weekly pacing ([Claude](#weekly-pacing-claude-lane),
-[Codex](#weekly-pacing-codex-lane)) lowers the cadence while usage runs ahead of the week. This
-table covers the two scheduled engineering roles only — spend stewardship has no dispatch slot of its own (see *Spend contract*).
-
-### Weekly pacing (Claude lane)
-
-The Claude lane shares one weekly allowance with every session on the account. It ran out before the
-reset in every week from 2026-09-12 to 2026-10-24. In the week ending 2026-10-24, the first with two
-engineer entries, it ran out after 5.3 days and 92 scheduled dispatches did no work over about 41 hours.
-Scheduled Engineer runs used 79–90% of that week's tokens (monorepo#3623, monorepo#4116).
-Pacing only `agentic-engineer-2` was not enough. In the week ending 2026-11-28 the allowance ran out
-after 4.5 days and the lane did nothing for about 60 hours. Up to then the unpaced
-`daily-ai-assistant` used 41% of the output and 54% of the cache writes, and `agentic-engineer-2`
-used 12% and 15% (monorepo#5225).
-
-**Every run of either Claude engineer entry reads the weekly usage before anything else.** Load
-`mcp__ccd_session_mgmt__get_usage` through ToolSearch, call it, and read the `Weekly · all models`
-window: `percentUsed` and `resetsAt`. The elapsed share of the week is
-`100 × (7 days − (resetsAt − now)) / 7 days`.
-
-A run's entry is the scheduled task's own name. A scheduled parent names it in the prompt of any agent it
-dispatches. A run that cannot establish its entry is not paced: it records `weekly_pace=UNKNOWN` and
-runs as usual. In the week ending 2026-10-31 one `daily-ai-assistant` run paced itself at the other
-entry's margin because its dispatch prompt had lost the entry (monorepo#4721).
-
-- **Ahead of pace** depends on the entry. `agentic-engineer-2` is ahead when `percentUsed` is more
-  than 5 points above the elapsed share. `daily-ai-assistant` is ahead when `percentUsed` is more
-  than 15 points above it, so the lane keeps one full run an hour while usage is only a little
-  ahead. An ahead run
-  still checks rung 0 first, because the other entry may be deep in a long run. It runs
-  `.claude/scripts/platform-live-health.sh`. Then it runs
-  `.claude/scripts/main-head-rung0-probe.sh --org devantler-tech`. The rung-0 census is the live
-  organization, not the Portfolio map ([work selection](work-selection.md)), so the probe lists
-  every non-archived repository and proves the list complete against the organization's own counts.
-  It reads every check run **and every workflow run** on each default-branch head. Check runs alone
-  are not enough: a workflow that fails before it creates a job publishes no check run, so it can
-  leave zero check runs, or only green ones beside it. Only a later run of the same workflow and event
-  supersedes a failure. A cancelled merge-queue run is no failure: the queue landed that head, and no
-  merge group runs there again (monorepo#4814). An incomplete repository list, zero check runs, zero
-  workflow runs or a truncated list is UNKNOWN, never clean. **When the health check or the probe
-  exits non-zero, the run is not paced**: it records `weekly_pace=rung0` and runs as usual.
-  Otherwise the run
-  is **paced**: it writes one run-report line,
-  `weekly_pace=paced used=<percentUsed> elapsed=<share>`, and ends. It does no other pre-flight check,
-  survey or work, and it writes no memory. The one-shipped-artifact floor does not apply to a paced
-  run.
-- **Otherwise** the run records `weekly_pace=normal used=<percentUsed> elapsed=<share>` and continues
-  as usual.
-- **A plan status other than `ok`, a missing window or a failed call** is UNKNOWN. Record
-  `weekly_pace=UNKNOWN`, and run as usual. An unreadable reading never pauses the lane.
-
-A run that is not paced works the full work-selection ladder as usual, including new work. It does
-not keep itself short because usage is ahead: 18 of 109 `daily-ai-assistant` runs did in the week
-ending 2026-10-31. Pacing is the only way usage shortens a run. So while usage is a little ahead, the
-lane drops to the one hourly run it had before 2026-10-13. While it is far ahead, only runs that find
-live breakage do work. It goes back to two runs an hour once the week catches up. The allowance is
-the same size either way, so pacing spreads the week's work instead of losing its last days. The
-Agent Improver is not paced: it used 2–16% of the week's tokens. Codex has its own allowance, no
-`get_usage` tool, and [its own pacing](#weekly-pacing-codex-lane).
-
-### Weekly pacing (Codex lane)
-
-Codex has its own weekly allowance, and an unpaced lane spends it in two days. In the week that began
-on 2026-11-26 it went from 1% to 100% in 48 hours, and every later dispatch did nothing until the
-reset five days on (monorepo#4718).
-
-**Every run of either Codex engineer entry reads its weekly usage before anything else.** Codex writes
-the reading to its own session log after the first tool call. Run this command and read its one
-line. When it prints none, run it once more in a later call:
-
-```bash
-find "${CODEX_HOME:-$HOME/.codex}/sessions" -name 'rollout-*.jsonl' -mmin -30 -exec cat {} + |
-  jq -Rr 'fromjson? | select(.payload.type? == "token_count") | .timestamp as $at
-    | .payload.rate_limits | select(.limit_id? == "codex") | .primary
-    | select(($at | type) == "string" and (.used_percent? | type) == "number")
-    | select(.window_minutes? == 10080 and .resets_at > now and .resets_at <= now + 604800)
-    | ((1000 * (604800 - .resets_at + now) / 604800 | floor) / 10) as $elapsed
-    | "\($at) used=\(.used_percent) elapsed=\($elapsed) "
-      + (if .used_percent > $elapsed + 2 then "AHEAD" else "ON-PACE" end)' |
-  sort | tail -n 1
-```
-
-- **`AHEAD`** means usage is more than 2 points above the elapsed share. The run checks rung 0 with
-  the same two commands as the Claude lane. When either exits non-zero, the run is not paced: it
-  records `weekly_pace=rung0` and runs as usual. Otherwise it writes
-  `weekly_pace=paced used=<used> elapsed=<share>` and ends exactly like a paced Claude run.
-- **`ON-PACE`** records `weekly_pace=normal used=<used> elapsed=<share>` and the run works as usual.
-- **No line, or a failed command**, is UNKNOWN. Record `weekly_pace=UNKNOWN` and run as usual. An
-  unreadable reading never pauses the lane.
-
-Both entries use the same small margin. A full run costs about one point, and a margin still open
-when the week runs out is time the lane spends dead. The Codex Agent Improver is not paced.
-
-A paced run is short, so while several in a row are paced `codex-lane-liveness.sh` and
-`sibling-lane-watch.sh` read UNKNOWN. That is neither an outage nor proof of work, and no rule that
-needs a live or a dead sibling may act on it.
+**Every scheduled run is a kagent run.** The two scheduled lanes that ran on the maintainer's own machine,
+one for Claude and one for Codex, stopped on 27 December 2026 (monorepo#5719, monorepo#5724). A missing run
+there is no outage, and no check looks for one. The maintainer's interactive sessions still write to
+`claude/*`, and pull requests from `codex/*` may still be open.
 
 ### The kagent lane (in-cluster)
 
 The `kagent` lane (instance `kagent-cluster`, monorepo#4866,
-ADR 0014 (`docs/adr/0014-kagent-claude-api-credit-lane.md`), ADR 0015) is not a host lane. It runs inside
+ADR 0014 (`docs/adr/0014-kagent-claude-api-credit-lane.md`), ADR 0015) runs inside
 the platform cluster from kagent scheduled runs: one Agent for each role and provider, and one schedule for
 each Agent, named after it. Each schedule starts its Agent with a thin prompt that names the schedule and the
 Agent. A Job in the platform repository keeps the schedules equal to their manifests, and each run shows in
 the kagent UI. Its row in the AGENTS.md cadence table sums, for each role, the schedules that are not paused,
 as runs a day, then ` + ` and the runs a week of the schedules that run on one weekday:
 
-| Provider              | Agentic Engineer                                                                                | Agent Improver                                              | What stops it                                                                                          |
-|-----------------------|-------------------------------------------------------------------------------------------------|-------------------------------------------------------------|--------------------------------------------------------------------------------------------------------|
-| `claude-api`          | once a day at 00:05 (`agentic-engineer-claude-api`)                                             | Mondays at 12:00 (`agent-improver-claude-api`)              | the workspace's credit; while it is used up, each run is refused and ends at once                      |
-| `claude-subscription` | offered at `:20` and `:50`, except from 19:00 to 21:59 (`agentic-engineer-claude-subscription`) | 06:00 and 18:00 (`agent-improver-claude-subscription`)      | its own pace against the plan's weekly limit, then the limit                                           |
-| `openai-api`          | every hour at `:20` (`agentic-engineer-openai-api`)                                             | 01:00, 07:00, 13:00 and 19:00 (`agent-improver-openai-api`) | the API grant or enforced spend limit, whichever stops requests first                                  |
-| `openai-subscription` | offered at `:10` and `:40`, except from 20:00 to 21:59 (`agentic-engineer-openai-subscription`) | 03:05 and 15:05 (`agent-improver-openai-subscription`)      | its own pace against the plan's weekly limit; once that is spent, each run is refused and ends at once |
+| Provider              | Agentic Engineer                                                                                | Agent Improver                                              | What stops it                                                                     |
+|-----------------------|-------------------------------------------------------------------------------------------------|-------------------------------------------------------------|-----------------------------------------------------------------------------------|
+| `claude-api`          | once a day at 00:05 (`agentic-engineer-claude-api`)                                             | Mondays at 12:00 (`agent-improver-claude-api`)              | the workspace's credit; while it is used up, each run is refused and ends at once |
+| `claude-subscription` | offered at `:20` and `:50`, except from 19:00 to 21:59 (`agentic-engineer-claude-subscription`) | 06:00 and 18:00 (`agent-improver-claude-subscription`)      | the plan's limits                                                                 |
+| `openai-api`          | every hour at `:20` (`agentic-engineer-openai-api`)                                             | 01:00, 07:00, 13:00 and 19:00 (`agent-improver-openai-api`) | the API grant or enforced spend limit, whichever stops requests first             |
+| `openai-subscription` | offered at `:10` and `:40`, except from 20:00 to 21:59 (`agentic-engineer-openai-subscription`) | 03:05 and 15:05 (`agent-improver-openai-subscription`)      | the plan's limits; while they are spent, each run is refused and ends at once     |
 
-Times are Europe/Copenhagen. A run has no time limit and goes until the agent ends it. No kagent run reads
-`get_usage`: the two subscriptions' Engineers pace themselves as described next, so *Weekly pacing* does not
-apply, and neither do the two-entry rules below. A paused
+Times are Europe/Copenhagen. A run has no time limit and goes until the agent ends it. A paused
 schedule is not scheduled at all, so the change that unpauses one also raises the AGENTS.md row.
 
 **The two subscriptions' Engineers are offered a start every 30 minutes** (maintainer direction 2026-12-26 and
-2026-12-27: use each plan's whole week before it resets; monorepo#5687). Before a run takes its role's memory,
-the harness reads the plan's weekly limit from the provider. The run ends at once while the week's use is ahead
-of an even line that reaches the whole limit six hours before the reset (`LANE_PACE_LEAD` in the platform's
-manifests). A limit that cannot be read never stops a run. Only scheduled Engineer runs are paced: the
-Improvers keep their set times, and a person's message is always answered. One Claude and one OpenAI Engineer
-can work at the same time. A start that finds its store held ends after ten minutes without running, so a plan
-can still end its week with something left. The evening gap keeps the agents quiet for planned storage work and
-comes out after it.
+2026-12-27: use each plan's whole week before it resets; it replaces the low pace of 2026-12-06). A start that
+finds its store held ends after ten minutes, so each plan has one run at a time, and the next one starts soon
+after it. The evening gap keeps the agents quiet for planned storage work and comes out after it. A run cannot
+read its weekly limit yet: `get_usage` is a tool of the desktop app, and the subscription's sign-in may not read
+Anthropic's usage page. Until it can (monorepo#5687), a plan may run out before its reset. Its runs are then
+refused and cost nothing. When it can, a run that ends early to save the week first proves that nothing is
+broken, with `platform-live-health.sh` and `main-head-rung0-probe.sh --org devantler-tech`. The maintainer's own machine showed what an unpaced plan does: its Claude week ran
+out after 4.5 to 5.3 days (monorepo#4116, monorepo#5225), and its Codex week once after 48 hours
+(monorepo#4718).
 
 **The OpenAI API runs faster to use the remaining December grant.**
 Runs that share a memory store take turns: a run waits ten minutes while another holds the store, then
@@ -161,10 +56,10 @@ store, the schedules stagger the start times:
 
 - Recheck `openai-api` usage after two full days and adjust to the remaining grant and its expiry.
   Recalculate the pace for a full credit cycle rather than carrying the December catch-up pace forward.
-- The `openai-subscription` Improver starts five minutes before one of its Engineer's offers, because both its
-  Agents hold the ChatGPT plan's one sign-in for a whole run. They share the plan's limits with the maintainer's
-  own Codex use. They are not paused while the limits are spent: the plan refuses each run, which ends at once,
-  and the lane works again as soon as they reset (maintainer decision 2026-12-08).
+- The `openai-subscription` Improver starts five minutes before one of its Engineer's offers, because both its Agents hold the ChatGPT plan's
+  one sign-in for a whole run. It shares the plan's limits with the maintainer's own Codex use. It is not
+  paused while they are spent: the plan refuses each run, which ends at once, and the lane works again as
+  soon as they reset (maintainer decision 2026-12-08).
 - The `claude-api` Engineer runs once a day, and its Improver once a week, halfway between the
   subscription's (maintainer decision 2026-12-08). The Engineer starts at 00:05 and shares a store with the
   Claude subscription's, so on days with credit it may give up its turn. That is
@@ -226,10 +121,7 @@ shared role memory separately. Apply the following limits (monorepo#4867):
   repository's helpers. In KSail, leaf packages such as the one above fit, while
   `pkg/svc/provisioner/cluster/k3d` and `pkg/cli/cmd/cluster` don't. Packages with dependencies also
   need the module servers to be reachable (devantler-tech/platform#8752).
-- `worktree-lane-sweep.sh` accepts the host lanes. Keep that sweep on the host, since kagent creates a
-  fresh workspace for every run.
-- `sibling-lane-watch.sh` depends on the host transcripts. Use the host result to decide whether a
-  sibling lane needs escalation.
+- `worktree-lane-sweep.sh` has nothing to do here, since kagent creates a fresh workspace for every run.
 
 The lane writes as `botantler-1[bot]` or `botantler-2[bot]`. Its eligible drafts follow the
 [host review handoff](review-lanes.md#requesting-reviews--lane-order-and-request-discipline)
@@ -292,14 +184,13 @@ parse exits `2`, never an empty list. The other checks treat the lane like this:
   store judged the same way, as `improver=<verdict>` and fields that start with `improver_`, or
   `improver=NOT-SCHEDULED` while the row's improver cell is `—`. Last comes the
   `agentic-engineer-openai` store in the same form, as `openai=<verdict>` and `openai_` fields. Neither
-  part changes the verdict or the exit. While this table row says `suspended`, the verdict is `NOT-SCHEDULED` with exit `2`, and
-  no store is read: the lane is neither producing nor down. `sibling-lane-watch.sh` watches only the
-  host lanes.
+  part changes the verdict or the exit, so read the whole line: [Lane outage](maintainer-channels.md#lane-outage)
+  says what to do when any part is `NOT-PRODUCING`. While this table row says `suspended`, the verdict is `NOT-SCHEDULED` with exit `2`, and
+  no store is read: the lane is neither producing nor down.
 - **Drift:** `agent-telemetry.sh --section drift` reads this row as the lane's schedules summed: the
   engineer's runs a day and the improver's, with any runs a week (`none` while that cell is `—`). It prints
-  them as `UNOBSERVED` because the schedules are not on this host, and keeps them out of the local start
-  figures. Any other cell shape is `UNKNOWN`, including runs a week without runs a day: such a store would
-  stay empty longer than the two days *Liveness* allows. It is never a `MATCH`, and never `DRIFT`.
+  them as `UNOBSERVED` because the schedules are in the cluster, not on the host that runs the check. Any other cell shape is `UNKNOWN`, including runs a week without runs a day: such a store would
+  stay empty longer than the two days *Liveness* allows. It is never a `MATCH`.
 - **Telemetry:** the transcript sections of `agent-telemetry.sh` read the runs in every role store
   through `kagent-lane-runs.sh`, from the UTC date before the window's first: a run is filed by the
   date it started and can end after midnight. `--max-files` caps the lane's transcript files as one
@@ -317,141 +208,28 @@ parse exits `2`, never an empty list. The other checks treat the lane like this:
   store is not read. `AGENT_TELEMETRY_KAGENT_STORES=off` switches the reads off, and the banner names
   `kagent-cluster: UNOBSERVED`.
 
-### Two engineer entries per lane
-
-Each host lane's engineer starts from **two hourly scheduler entries**: its first entry
-(`daily-ai-assistant` on Claude at `:50`, `daily-ai-engineer` on Codex at `:10`) and
-`agentic-engineer-2` half an hour later (`:20` on Claude, `:40` on Codex). The second entry is the
-first one again with another start minute: the same prompt apart from its own entry name, the same
-working folder, model and settings, the
-same branch namespace, and the same memory (for Codex, see the
-[durable memory guide](durable-memory.md)).
-
-It is two entries and not one entry with two start minutes for two reasons:
-
-- **The Claude scheduler refuses a dispatch that would overlap the previous run of the same task.**
-  A run's median is 51 minutes (see below), so on one entry the start half an hour later would
-  usually be refused. A second entry has a slot of its own.
-- **The liveness and dispatch-rate checks read one start minute per entry.** Each entry is judged
-  against its own schedule and its own runs, so a dead or missing entry is seen as that entry.
-
-The Codex scheduler does not hold back an overlapping start, so one automation with two start
-minutes would also run twice an hour there. The maintainer chose a second automation on both
-runtimes, so the two lanes are built and checked the same way.
-
-**The table is changed first and the runtime entry is created to match it**, by a session on that
-runtime or by the maintainer, so a named entry can be outstanding for a while. Until an entry
-exists, and whenever one is switched off, every check says so. None reads it as producing, and none
-reads it as a lane outage:
-
-| Check                                                                             | Both entries producing           | One entry not producing                                                                                                | Second entry not created yet, or switched off                                                                                              |
-|-----------------------------------------------------------------------------------|----------------------------------|------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------|
-| `sibling-lane-watch.sh --lane <sibling>`                                          | `OK`                             | `OK` with `degraded=<id>`: reported, never paged. The lane is down only when every scheduled entry is                  | `OK` with `unscheduled=<id>` while the other produces. If the other is not producing, the outage counts and pages as it did with one entry |
-| `claude-lane-liveness.sh --task <id>`, `codex-lane-liveness.sh --automation <id>` | exit `0`                         | exit `1`, `NOT-PRODUCING <id>`                                                                                         | exit `2` with a `NOT-SCHEDULED <id>` line                                                                                                  |
-| `claude-lane-liveness.sh` and `claude-dispatch-rate.sh` with `--task <id>,<id>`   | one line per entry               | the entry on its own line; liveness exits `1`                                                                          | exit `2`: a set is never reduced to the entries that exist, so name the existing entry alone                                               |
-| `agent-telemetry.sh --section drift`                                              | `MATCH`, with an `entries:` line | This check measures schedule drift. A missing record or pointer, or a moved entry, makes the lane `UNKNOWN` or `DRIFT` | `UNKNOWN`, with the entry named as missing or without a readable record                                                                    |
-| `agent-telemetry.sh --section dispatch` (off by default)                          | a count per entry                | a count is not a verdict                                                                                               | `<id>=0`, with the note that a zero does not show the entry did not run                                                                    |
-
-The drift check lists the schedules it can read. It reports both stagger figures as `UNKNOWN`
-when a named entry is missing, switched off, or lacks a readable record or pointer. The output
-identifies that entry.
-
 **Two properties of this schedule change how you plan a run.**
-⚠️ **A sibling being mid-run is the NORMAL case — scan cross-lane on EVERY run, never at one special
-hour.** The stagger invariant removes identical scheduled *start times*; it does **not** remove
-overlap, because runtimes add jitter and runs outlive their hour. Measured over
-the 7 days to 2026-07-28 (n=26 completed Claude dispatches): **median 51 min, p75 79 min, 46% ran
-longer than 60 minutes, max 377**. So a sibling lane is very often still working when you start.
-*Claim protocol* rule 4 records that claim arbitration does **not** work across lanes — each instance
-writes its own namespace, so both pushes succeed and both believe they won. Scan every registered namespace and open PR before claiming, always.
-**Same-lane overlap is expected, and it IS arbitrated.** With half-hourly spacing across the lane's
-two entries and a measured median run of 51 minutes, your own lane's next dispatch usually starts
-before you finish. That
-case is safe by construction — same namespace, same deterministic branch name, and a non-forced push
-is refused (see *Claim protocol* rule 4) — so it needs no handling beyond never force-pushing a claim
-branch. Therefore, same-lane task presence or post-start activity alone is never a global stand-down
-condition: continue telemetry, selection, and unrelated delivery. Stand down only for a live
-conflicting claim, exact shared-artifact contention, or an unsafe runtime-local mutation that could
+⚠️ **Another run being mid-work is the NORMAL case — scan for it on EVERY run, never at one special
+hour.** A run has no time limit, so runs outlive their slot, and a Claude Engineer, an OpenAI Engineer and
+an interactive session can all work at once. *Claim protocol* rule 4 records that claim arbitration does
+**not** work across lanes: each instance writes its own namespace, so both pushes succeed and both
+believe they won. Scan every registered namespace and open PR before claiming, always.
+**Same-lane overlap is expected, and it IS arbitrated**: same namespace, same deterministic branch name,
+and a non-forced push is refused (see *Claim protocol* rule 4). It needs no handling beyond never
+force-pushing a claim branch. Therefore, same-lane task presence or post-start activity alone is never
+a global stand-down condition: continue telemetry, selection, and unrelated delivery. Stand down only for
+a live conflicting claim, exact shared-artifact contention, or an unsafe runtime-local mutation that could
 break a sibling mid-flight; keep the fence scoped to that artifact or surface and continue elsewhere.
 
-**Whether another run of your own task is live is a question you can answer, not infer**
-(monorepo#3536). The scheduler's record names only its newest dispatch, so the run it overlapped is
-invisible there. On the Claude lane, run
-`.claude/scripts/claude-task-live-runs.sh --task <scheduled task id>`: it lists the live session
-processes, leaves out your own, and attributes each of the others to its task from the opening
-marker of its transcript. An engineer run passes both of the lane's entries, separated by commas
-(`--task daily-ai-assistant,agentic-engineer-2`), because those entries work one branch namespace
-(monorepo#4117). It reads transcripts, so an entry that is not created yet has no run to list.
-Exit `1` prints one `LIVE` line per other run of the task. That is not a
-stand-down: it means the items the previous run recorded as its next steps are still being worked,
-so re-read a pull request's state immediately before you promote, queue or merge it, and do not
-rewrite a whole memory file. Exit `2` is UNKNOWN — a session could not be attributed, which is what
-a run a few seconds old looks like — and is handled as exit `1`, never as exit `0`.
-
-🔴 **Scheduled is not delivered — on the Claude lane about one tick in five never happens.** The two
-machine-local schedulers differ. Measured across 2026-08-02T03:50Z → 2026-08-08T19:50Z (**161 scheduled
-slots per lane**), **Codex dispatched 161/161**, because that scheduler starts a run even when the
-previous one is still open — one run whose record stayed open for 240 minutes did not block any of the
-four ticks behind it. Claude's refuses any dispatch that would overlap the previous run of the same
-task and records it as `per_task_limit`. The reading over that same window was
-**Claude dispatched 108/161** — 53 ticks, 32.9% — with 36.6% over 2026-08-01→08-07. Those measurements
-are preserved as what they were; **both overstate the loss, and the cause is the METHOD, not the lane.**
-
-🔴 **SUPERSEDING NOTICE (2026-08-18) — `161/161` measured DISPATCH, and dispatch is not PRODUCTION.**
-The reading above stands as what it was: across that window the Codex scheduler started a run in every
-scheduled slot. It says nothing about whether those runs did any work, because a dispatch is recorded
-when a turn *starts* — so a lane whose every turn dies seconds in scores `161/161` exactly like a
-healthy one. That is the same defect *Agent definition locations* records beside `last_run_at`, and it
-is why "the scheduler is reliable" and "the lane is producing" are two claims, not one.
-The consequence is the one that matters here: a run reading `161/161` as a **current** property routes
-its carry-forward to "the dependable lane" on a number that never measured dependability, and then
-reads that lane's silence as an ordinary quiet period.
-**Establish production separately, per lane, and re-derive it — never inherit it.** That is what
-[`codex-lane-liveness.sh`](../scripts/codex-lane-liveness.sh) answers (`0` producing, `1` not
-producing, `2` UNKNOWN). Run on 2026-08-18 it reported **both Codex automations NOT-PRODUCING**, while
-the same code against the same store pinned inside 2026-08-16 reported `OK` with multi-thousand-second
-runs — one store, one check, opposite verdicts. **Both of those readings are dated measurements, this
-one included: neither is a standing property of any lane.**
-
-🔴 **A `per_task_limit` record is a per-minute liveness sample of "a run is currently open" — NOT a
-per-slot drop record.** Measured 2026-08-12: **1871 of 1922 inter-record gaps are 59–60 seconds**, so
-the scheduler re-records a skip every minute a run stays open and one long run writes dozens of them.
-Counting those records — raw, or bucketed by hour — therefore counts a slot that merely started
-**delayed into the next hour** as one that never ran at all. Over 164 slots
-(2026-08-05T12Z → 2026-08-12T07Z), **37 of the 66 refused hours dispatched anyway**.
-
-Corrected, and cross-validated against the transcripts rather than the skip store: **133 of 164 slots
-dispatched; 31 did not (18.9%)** — 29 of those carrying a refusal (**17.7% genuinely dropped**) and
-**2 carrying no record at all**, so a second failure cause exists that the skip store cannot see (the
-Improver's own missing 2026-08-05 dispatch is one, and it has no `per_task_limit` record either). The
-effective Claude interval is therefore **~1.2 hours**, not 1.5.
-⚠️ **The Improver is NOT proven unaffected — and its zero skip count is exactly why not.** The Claude
-store records **zero** `per_task_limit` skips for it, but the second failure cause above is invisible
-to that store, and the Improver's own missing 2026-08-05 dispatch is one of the two no-record cases.
-So zero skips establishes nothing about its health; reading it as a clean bill is the same
-absence-as-evidence error this whole correction is about. Measure the Improver the same way —
-scheduled slots against actual dispatches — before relying on its four daily starts on this lane. The Codex
-scheduler refuses none, which bounds *that* lane's refusal cause and says nothing about this one.
-⚠️ **Re-derive this ONLY by comparing actual dispatches to scheduled slots** — never by counting skip
-records. Counting them is what produced five mutually-inconsistent readings (32.9%, 36.6%, 44.0%,
-50.0%, 58.3%) across both instances, each re-measured because the last one looked wrong.
-Run [`claude-dispatch-rate.sh --task <id>[,<id>...] --since <UTC> [--until <UTC>] [--slots]`](../scripts/claude-dispatch-rate.sh)
-for that comparison instead of measuring by hand: a slot counts as dispatched when an attributable
-session for the task starts before the next slot, an open slot is never counted, and exit `2` is
-UNKNOWN, never a rate. Measured with it for 2026-09-18T00Z → 2026-09-24T23Z: **165 of 166** engineer
-slots and **13 of 13** Improver slots dispatched, against 28 hours carrying a refusal record. So the
-one-in-five figure below describes its own August window, not a standing property of the lane.
-The lane's engineer starts from two scheduler entries, so name both: each entry is
-measured on its own schedule and printed on its own line, and the `DISPATCH-RATE-SET` line is the
-lane's figure. `claude-lane-liveness.sh --task` takes the same list. A named entry that does not
-exist yet makes either call exit `2`; until it exists, name the entry that does.
-Re-measure before relying on either.
+🔴 **Scheduled is not delivered, and a start is not work.** A start whose store is held ends after ten
+minutes, and a run whose plan is spent is refused at once. A scheduler that starts every run says nothing
+about whether those runs did anything: on 2026-08-17 a lane had 32 dead starts in a row over about 29
+hours while its schedule looked healthy. So establish that a lane works from what its runs left behind
+([liveness](#the-kagent-lane-in-cluster)), re-derive it each time, and never inherit an old reading.
 **So never time anything off "the next tick."** A carry-forward, a claim-expiry judgement, or a "the
-next run will collect this" decision is wrong whenever that tick is dropped. That was roughly one
-time in five on Claude in August and far less in the September reading above, so measure the current
-rate rather than assuming either. The error is always in the
-direction of waiting **longer** than planned — so prefer finishing inside the current run over handing
-work to a tick that may not come. The Agent Improver's eight daily starts, four per lane, are additional work, not
+next run will collect this" decision is wrong whenever that tick does no work. The error is always in the
+direction of waiting **longer** than planned, so prefer finishing inside the current run over handing
+work to a tick that may not come. The Agent Improver's starts are additional work, not
 replacement slots. The scheduled interval is the gap **between runs, not a per-run time budget**; it
 bounds a carry-forward without telling an active run to stop early. Each run works
 *The work-selection ladder* top-down — **breakage → finish started work and due verification →
