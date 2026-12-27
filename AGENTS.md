@@ -136,7 +136,7 @@ role behaviour changes in its owning upstream first** (resolve a bundled skill's
 - Sweep your own lane's worktrees, then run `.claude/scripts/disk-preflight.sh`.
 - In every ordinary Engineer run, check the weekly [business](.claude/guides/cadence.md#weekly-business-review) and
   [stale issue](.claude/guides/cadence.md#weekly-stale-issue-review) reviews before fresh work.
-- Claude waits with `Monitor` (via ToolSearch), never a foreground loop.
+- Claude waits with `Monitor` (via ToolSearch), never a foreground loop; Codex: long `yield_time_ms`.
 
 ### Agentic engineering plugin contract
 
@@ -185,14 +185,13 @@ differ, fix the scheduler, per *Agent definition locations*.
 |------------------------------------------|-------------------------------|----------------------------|
 | **Claude** — `claude/*`, hourly at `:50` | Every hour at `:20` and `:50` | 00:00, 06:00, 12:00, 18:00 |
 | **Codex** — `codex/*`, hourly at `:10`   | Every hour at `:10` and `:40` | 03:00, 09:00, 15:00, 21:00 |
-| **kagent** — `kagent/*`                  | 121 runs/day                  | 8 runs/day + 1 run/week    |
+| **kagent** — `kagent/*`                  | 111 runs/day                  | 8 runs/day + 1 run/week    |
 
 Work [*The work-selection ladder*](#the-work-selection-ladder--one-ordering-checked-top-down-every-run)
-top-down every run and **keep going while actionable work remains** — the floor is at least one
-shipped artifact, never a ceiling. **Finish before you start**: drive in-flight PRs to a terminal
-state before opening new ones. Never time anything off "the next tick": the Claude scheduler drops
-overlapping dispatches. Autonomous real-cluster trials run at most once/day.
-Draft intake is capped:
+top-down every run and **keep going while actionable work remains**. **Finish before you start**: drive
+in-flight PRs to a terminal state before new ones. [Before you end](.claude/guides/work-selection.md#before-a-run-ends),
+start what `.claude/scripts/board-flow-fields.sh --ready` lists; report `Goal:` first. Real-cluster
+trials: at most once/day. Draft intake is capped:
 
 - **Per run** — Open at most **5** new own drafts.
 - **Per lane** — While your own lane holds **more than 20** open drafts, finish; one more only if nothing can move.
