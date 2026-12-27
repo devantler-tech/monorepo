@@ -20,8 +20,8 @@
 # WHAT --ready LISTS (no titles are printed, because they are untrusted input)
 #   Open Ready issues, without epics and archived repositories. It leaves out what can't be started:
 #   an open native blocker or the `blocked` label, an open maintainer ask, an open pull request that
-#   closes it, an `agent-claim/<issue>` ref, or a delivered experiment (its `**Delivered on:**` line)
-#   whose `**Measure on:**` date has not come. The first line counts those, and the startable growth
+#   closes it, a claim younger than two hours, or a delivered experiment whose measurement date has
+#   not come (kata-measure-date.sh decides). Issues of the dependency bots are not listed at all. The first line counts those, and the startable growth
 #   and business issues. Then one line per issue: `<kind> <priority> <repo>#<number> <created>`, where
 #   the kind is
 #     growth    below monorepo#4720 (being found and trusted)
@@ -53,8 +53,9 @@
 #                       issueDependenciesSummary:{blockedBy}, labels:{totalCount, nodes:[{name}]}}}).
 #                       When set, gh is never invoked.
 #   BOARD_READY_FIXTURE the same for --ready: {"board": N, "options": [...], "total": N, "items": [...],
-#                       "claims": ["<repo>#<number>", ...]}. "board" counts the unfiltered board.
-#   BOARD_READY_TODAY   the UTC date --ready compares measurement dates with
+#                       "claims": [{"id": "<repo>#<number>", "at": "<UTC time>"}, ...]}. "board" counts
+#                       the unfiltered board.
+#   BOARD_READY_NOW     the UTC time --ready compares claims and measurement dates with
 set -euo pipefail
 
 unknown() {
@@ -66,6 +67,7 @@ STATUS='🏃🏻‍♂️ In Progress'
 SUMMARY=0
 READY=0
 LIMIT=
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -84,7 +86,7 @@ while [ $# -gt 0 ]; do
     shift 2
     ;;
   -h | --help)
-    sed -n '2,57p' "$0"
+    sed -n '2,58p' "$0"
     exit 0
     ;;
   *)
@@ -114,20 +116,22 @@ ready_list() {
         items{totalCount} status:field(name:"Status"){... on ProjectV2SingleSelectField{options{name}}}}}}' \
       --jq '.data.organization.projectV2 | {board: .items.totalCount, options: [.status.options[]?.name]}') || unknown "board control read failed"
     status=$(printf '%s' "$meta" | jq -r "$ready_name" 2>/dev/null) || unknown "the board has no single Ready status"
+    # The board nests eight levels. A ninth parent shows that the chain was not read to its end.
+    parents="parent{number repository{name}}"
+    for _ in 1 2 3 4 5 6 7 8; do parents="parent{number repository{name} $parents}"; done
     # `--paginate` advances only with a variable named exactly `$endCursor`.
     # shellcheck disable=SC2016
     pages=$(gh api graphql --paginate -f q="status:\"${status}\" is:open is:issue -type:Epic" -f query='
       query($q:String!, $endCursor:String){organization(login:"devantler-tech"){projectV2(number:5){
         items(first:100, after:$endCursor, query:$q){
           totalCount pageInfo{hasNextPage endCursor}
-          nodes{isArchived content{... on Issue{number createdAt repository{name isArchived} issueType{name}
+          nodes{isArchived content{... on Issue{number createdAt author{__typename login} repository{name isArchived} issueType{name}
+            subIssuesSummary{total completed}
             issueDependenciesSummary{blockedBy} labels(first:100){nodes{name}} body
             closedByPullRequestsReferences(first:1, includeClosedPrs:false){totalCount}
             issueFieldValues(first:20){nodes{... on IssueFieldSingleSelectValue{name
               field{... on IssueFieldSingleSelect{name}}}}}
-            parent{number repository{name} parent{number repository{name} parent{number repository{name}
-              parent{number repository{name} parent{number repository{name}
-                parent{number repository{name}}}}}}}}}}}}}}' \
+            '"$parents"'}}}}}}}' \
       --jq '.data.organization.projectV2.items') || unknown "Ready item read failed"
     data=$(printf '%s\n' "$pages" | jq -s --argjson m "$meta" '
       if length == 0 or any(.[]; (.nodes | type) != "array") then error("a page is missing") else . end
@@ -141,24 +145,48 @@ ready_list() {
        | select(.repository.name | test("^[A-Za-z0-9._-]+$"))
        | "\(.repository.name)#\(.number)"] | unique
       | to_entries | map(.value as $v | ($v | split("#")) as $p
-          | "c\(.key):repository(owner:\"devantler-tech\",name:\"\($p[0])\"){name ref(qualifiedName:\"refs/heads/agent-claim/\($p[1])\"){name}}")
+          | "c\(.key):repository(owner:\"devantler-tech\",name:\"\($p[0])\"){name ref(qualifiedName:\"refs/heads/agent-claim/\($p[1])\"){name target{... on Commit{committedDate}}}}")
       | if length == 0 then "" else "query{" + join(" ") + "}" end') || unknown "could not build the claim read"
     if [ -n "$query" ]; then
       claims=$(gh api graphql -f query="$query" --jq '
-        [.data[] | select(.ref != null) | "\(.name)#\(.ref.name | sub("^.*/"; ""))"]') || unknown "claim read failed"
+        [.data[] | select(.ref != null) | {id: "\(.name)#\(.ref.name | sub("^.*/"; ""))", at: .ref.target.committedDate}]') || unknown "claim read failed"
       data=$(printf '%s' "$data" | jq --argjson c "$claims" '.claims = $c') || unknown "claims did not parse"
     fi
   fi
 
-  today=${BOARD_READY_TODAY:-$(date -u +%F)}
-  result=$(printf '%s' "$data" | jq --arg today "$today" '
+  now=${BOARD_READY_NOW:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}
+  # Whether an experiment still waits for its measurement date is the date helper's decision. A card
+  # whose date lines it can't judge is not startable and not skipped: it counts as unreadable.
+  dated=$(printf '%s' "$data" | jq -c --arg today "${now%%T*}" '.items[] | .content // {}
+    | select((.body | type) == "string" and (.body | contains("**Measure on:**")))
+    | {id: "\(.repository.name)#\(.number)", in: {body, today: $today, sub_issues: .subIssuesSummary}}' 2>/dev/null) ||
+    unknown "the measurement dates did not parse"
+  dates=""
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    code=0
+    verdict=$(printf '%s' "$line" | jq -c .in | "$here/kata-measure-date.sh" --input - 2>/dev/null) || code=$?
+    case "$code:$verdict" in
+    0:DUE* | 0:UNDELIVERED* | 2:"UNKNOWN missing") continue ;;
+    1:NOT-DUE*) state=measuring ;;
+    *) state=unreadable ;;
+    esac
+    dates="${dates}$(printf '%s' "$line" | jq -r .id) ${state}
+"
+  done <<<"$dated"
+  dates=$(printf '%s' "$dates" | jq -Rn '[inputs | split(" ") | {(.[0]): .[1]}] | add // {}') || unknown "the measurement dates did not parse"
+
+  result=$(printf '%s' "$data" | jq --arg now "$now" --argjson dates "$dates" '
     def id: "\(.repository.name)#\(.number)";
+    def above: [.parent | recurse(.parent; . != null) | select(. != null) | id];
     def readable: (.number | type) == "number" and (.repository.name | type) == "string"
       and (.repository.isArchived | type) == "boolean" and (.issueDependenciesSummary.blockedBy | type) == "number" and (.labels.nodes | type) == "array"
-      and (.closedByPullRequestsReferences.totalCount | type) == "number" and (.body | type) == "string";
-    # Only the date is taken from the body, which is untrusted input.
-    def dated($l): [.body | scan("(?m)^\\*\\*" + $l + ":\\*\\* *([0-9]{4}-[0-9]{2}-[0-9]{2})") | .[0]][0] // "";
-    def above: [.parent | recurse(.parent; . != null) | select(. != null) | id];
+      and (.closedByPullRequestsReferences.totalCount | type) == "number" and (.body | type) == "string"
+      and has("author") and (above | length) <= 8 and $dates[id] != "unreadable";
+    # A claim is a lease of two hours: an older one no longer holds the issue.
+    def live: ($now | fromdateiso8601) - (.at | fromdateiso8601) < 7200;
+    # Issues of the dependency bots belong to the bots.
+    def bot: .author.__typename? == "Bot" and (.author.login | IN("renovate", "dependabot"));
     def kind: above as $a
       | if ($a | index("monorepo#4720")) then "growth"
         elif ($a | index("monorepo#3934")) or ($a | index("monorepo#3896"))
@@ -169,15 +197,15 @@ ready_list() {
     if (.board | type) != "number" or .board == 0 or .board < .total then error("the unfiltered board was not read") else . end
     | if (.total | type) != "number" or (.items | type) != "array" or (.claims | type) != "array"
       or (.items | length) != .total then error("not the expected shape") else . end
-    | .claims as $claims
-    | [.items[] | select(.isArchived != true) | .content // {} | select(.repository.isArchived? != true)] as $cards
+    | [.claims[] | select(live) | .id] as $claims
+    | [.items[] | select(.isArchived != true) | .content // {} | select(.repository.isArchived? != true and (bot | not))] as $cards
     | [$cards[] | select(readable)] as $ok
     | [$ok[] | . + {why: (
           if .issueDependenciesSummary.blockedBy > 0 or any(.labels.nodes[]; .name == "blocked" or .name == "maintainer-ask")
           then "blocked"
           elif .closedByPullRequestsReferences.totalCount > 0 then "pr"
           elif (id as $i | $claims | index($i)) then "claimed"
-          elif dated("Measure on") > $today and (dated("Delivered on") | . != "" and . <= $today) then "measuring"
+          elif $dates[id] == "measuring" then "measuring"
           else "" end)}] as $all
     | {unreadable: (($cards | length) - ($ok | length)), ready: ($cards | length),
        blocked: ([$all[] | select(.why == "blocked")] | length),
@@ -193,7 +221,10 @@ ready_list() {
     "board-flow-fields: ready=\(.ready) startable=\(.lines | length) growth=\([.lines[] | select(startswith("growth "))] | length) business=\([.lines[] | select(startswith("business "))] | length) blocked=\(.blocked) has-pull-request=\(.pr) claimed=\(.claimed) measuring=\(.measuring) unreadable=\(.unreadable)",
     (if $n == 0 then .lines[] else .lines[:$n][] end)'
 
-  [ "$(printf '%s' "$result" | jq '.unreadable')" = 0 ] || unknown "some Ready cards could not be read"
+  # The cards with dates to repair are named: putting the two lines first in the issue is the fix.
+  repair=$(printf '%s' "$dates" | jq -r '[to_entries[] | select(.value == "unreadable") | .key] | join(", ")') || unknown "the measurement dates did not parse"
+  [ "$(printf '%s' "$result" | jq '.unreadable')" = 0 ] ||
+    unknown "some Ready cards could not be read${repair:+; see kata-measure-date.sh for where their date lines belong: $repair}"
 }
 if [ "$READY" -eq 1 ]; then
   ready_list

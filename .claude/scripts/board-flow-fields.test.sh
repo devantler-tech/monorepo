@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-inputs: .claude/scripts/test-fixture-lib.shlib
+# test-inputs: .claude/scripts/test-fixture-lib.shlib .claude/scripts/kata-measure-date.sh
 # test-inputs: .claude/guides/issues-and-board.md .claude/guides/work-selection.md .claude/plugin-consumption/agent-instances.json
 # test-inputs: .claude/scripts/finops-snapshot.sh .claude/scripts/flow-scorecard.sh
 # test-inputs: .claude/scripts/flow-scorecard.test.sh .claude/scripts/kagent-lane-runs.sh
@@ -273,7 +273,8 @@ bad() {
 # card <repo> <number> <jq that changes it> — a startable issue, changed by the filter
 card() {
   jq -n --arg r "$1" --argjson n "$2" '{isArchived: false, content: {number: $n, body: "text",
-    createdAt: "2026-12-01T00:00:00Z", repository: {name: $r, isArchived: false}, issueType: {name: "Feature"},
+    createdAt: "2026-12-01T00:00:00Z", author: {__typename: "User", login: "devantler"},
+    subIssuesSummary: {total: 0, completed: 0}, repository: {name: $r, isArchived: false}, issueType: {name: "Feature"},
     issueDependenciesSummary: {blockedBy: 0}, labels: {nodes: []},
     closedByPullRequestsReferences: {totalCount: 0}, issueFieldValues: {nodes: []}, parent: null}}' |
     jq "$3"
@@ -289,7 +290,7 @@ out=""
 rc=0
 ready_run() {
   rc=0
-  out=$(BOARD_READY_TODAY=2026-12-27 BOARD_READY_FIXTURE="$tmp/board.json" bash "$script" --ready "$@" 2>&1) || rc=$?
+  out=$(BOARD_READY_NOW=2026-12-27T12:00:00Z BOARD_READY_FIXTURE="$tmp/board.json" bash "$script" --ready "$@" 2>&1) || rc=$?
 }
 ready_expect() { # ready_expect <name> <exit code> <exact output>
   if [ "$rc" = "$2" ] && [ "$out" = "$3" ]; then ok; else bad "$1: exit $rc, wanted $2; output:
@@ -325,7 +326,9 @@ if [ "$rc" = 0 ] && [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 2 ]; then 
   card ksail 6 '.content.body = "**Delivered on:** 2026-12-20\n**Measure on:** 2027-01-20"'
   card ksail 7 '.isArchived = true'
   card ksail 8 '.content.repository.isArchived = true'
-} | ready_board '["ksail#5", "platform#6"]'
+  card ksail 9 '.content.author = {__typename: "Bot", login: "renovate"}'
+  card ksail 10 '.content.author = {__typename: "Bot", login: "dependabot"}'
+} | ready_board '[{"id": "ksail#5", "at": "2026-12-27T10:00:01Z"}, {"id": "platform#6", "at": "2026-12-27T11:00:00Z"}]'
 ready_run
 ready_expect "left out" 0 "board-flow-fields: ready=6 startable=0 growth=0 business=0 blocked=3 has-pull-request=1 claimed=1 measuring=1 unreadable=0"
 
@@ -342,9 +345,50 @@ case "$rc:$out" in 0:*"startable=2 "*"measuring=0 "*) ok ;; *) bad "measurement 
   card ksail 1 .
   card ksail 2 '.content = {}'
   card ksail 3 'del(.content.repository.isArchived)'
+  card ksail 4 'del(.content.author)'
 } | ready_board '[]'
 ready_run
-case "$rc:$out" in 2:*"unreadable=2"*"other - ksail#1 "*"UNKNOWN"*) ok ;; *) bad "unreadable card: exit $rc $out" ;; esac
+case "$rc:$out" in 2:*"unreadable=3"*"other - ksail#1 "*"UNKNOWN"*) ok ;; *) bad "unreadable card: exit $rc $out" ;; esac
+
+# A claim older than two hours, a ghost author and a person called like a bot do not hide an issue.
+{
+  card ksail 1 .
+  card ksail 2 '.content.author = null'
+  card ksail 3 '.content.author.login = "renovate"'
+} | ready_board '[{"id": "ksail#1", "at": "2026-12-27T10:00:00Z"}]'
+ready_run
+case "$rc:$out" in 0:*"startable=3 "*"claimed=0 "*) ok ;; *) bad "expired claim: exit $rc $out" ;; esac
+
+# Date lines the date helper can't judge are UNKNOWN and named, never a reason to skip the issue.
+while IFS='|' read -r name body; do
+  card ksail 1 ".content.body = \"$body\"" | ready_board '[]'
+  ready_run
+  case "$rc:$out" in 2:*"measuring=0 unreadable=1"*UNKNOWN*"ksail#1"*) ok ;; *) bad "$name: exit $rc $out" ;; esac
+done <<'CASES'
+an example in a code block|```\n**Delivered on:** 2026-12-20\n**Measure on:** 2027-01-20\n```
+two dates|**Delivered on:** 2026-12-20\n**Measure on:** 2027-01-20\n\n**Measure on:** 2027-01-21
+an impossible date|**Delivered on:** 2026-12-20\n**Measure on:** 2027-02-30
+CASES
+# A quoted line is not a date line, and an open sub-issue carries the delivery work.
+{
+  card ksail 1 '.content.body = "> **Measure on:** 2027-01-20"'
+  card ksail 2 '.content.body = "**Measure on:** 2027-01-20" | .content.subIssuesSummary.total = 1'
+} | ready_board '[]'
+ready_run
+case "$rc:$out" in 0:*"startable=1 "*"measuring=1 "*"ksail#1 "*) ok ;; *) bad "quoted date: exit $rc $out" ;; esac
+
+# The board nests eight levels: the eighth parent still counts, and a ninth is an unread chain.
+chain() { # chain <parents above the issue>, the last one the growth roadmap
+  local up='{number: 4720, repository: {name: "monorepo"}, parent: null}' i
+  for ((i = 1; i < $1; i++)); do up="{number: $i, repository: {name: \"ksail\"}, parent: $up}"; done
+  printf '.content.parent = %s' "$up"
+}
+card ksail 1 "$(chain 8)" | ready_board '[]'
+ready_run
+case "$rc:$out" in 0:*"growth=1 "*) ok ;; *) bad "eighth parent: exit $rc $out" ;; esac
+card ksail 1 "$(chain 9)" | ready_board '[]'
+ready_run
+case "$rc:$out" in 2:*"unreadable=1"*) ok ;; *) bad "ninth parent: exit $rc $out" ;; esac
 
 # Ready 5. An empty column is a real answer. A read of the wrong shape is not.
 printf '' | ready_board '[]'
@@ -361,6 +405,7 @@ the unfiltered board is empty|.board = 0
 the unfiltered board was not read|del(.board)
 no items|del(.items)
 no claims|.claims = null
+a claim without a time|.claims = [{id: "ksail#1"}]
 no Ready status|.options = ["📋 Backlog", "🚀 Ready to Merge"]
 two Ready statuses|.options += ["✅ Ready"]
 CASES
@@ -380,7 +425,7 @@ case "$*" in *'field(name:"Status")'*) step=1 ;; *'items(first:100'*) step=2 ;; 
 case "$step" in
 1) echo "{\"board\":${GH_BOARD:-500},\"options\":[\"🫴 Ready\"]}" ;;
 2) cat "$GH_ITEMS" ;;
-3) echo '["ksail#1"]' ;;
+3) echo "[{\"id\":\"ksail#1\",\"at\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}]" ;;
 esac
 GH
 chmod +x "$tmp/ready-bin/gh"
