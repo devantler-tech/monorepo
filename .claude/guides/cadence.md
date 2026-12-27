@@ -30,7 +30,7 @@ as runs a day, then ` + ` and the runs a week of the schedules that run on one w
 | Provider              | Agentic Engineer                                                                                | Agent Improver                                              | What stops it                                                                                          |
 |-----------------------|-------------------------------------------------------------------------------------------------|-------------------------------------------------------------|--------------------------------------------------------------------------------------------------------|
 | `claude-api`          | once a day at 00:05 (`agentic-engineer-claude-api`)                                             | Mondays at 12:00 (`agent-improver-claude-api`)              | the workspace's credit; while it is used up, each run is refused and ends at once                      |
-| `claude-subscription` | offered at `:20` and `:50`, except from 19:00 to 21:59 (`agentic-engineer-claude-subscription`) | 06:00 and 18:00 (`agent-improver-claude-subscription`)      | its own pace against the plan's weekly limit, then the limit                                           |
+| `claude-subscription` | offered at `:20` and `:50`, except from 19:00 to 21:59 (`agentic-engineer-claude-subscription`) | 06:00 and 18:00 (`agent-improver-claude-subscription`)      | the plan's limits                                                                                      |
 | `openai-api`          | every hour at `:20` (`agentic-engineer-openai-api`)                                             | 01:00, 07:00, 13:00 and 19:00 (`agent-improver-openai-api`) | the API grant or enforced spend limit, whichever stops requests first                                  |
 | `openai-subscription` | offered at `:10` and `:40`, except from 20:00 to 21:59 (`agentic-engineer-openai-subscription`) | 03:05 and 15:05 (`agent-improver-openai-subscription`)      | its own pace against the plan's weekly limit; once that is spent, each run is refused and ends at once |
 
@@ -39,14 +39,16 @@ finish its turn earlier, but kagent cancels it at the configured execution deadl
 hours). A paused schedule is not scheduled at all, so unpausing one also raises the AGENTS.md row.
 
 **The two subscriptions' Engineers are offered a start every 30 minutes** (maintainer direction 2026-12-26 and
-2026-12-27: use each plan's whole week before it resets; monorepo#5687). Before a run takes its role's memory,
-the harness reads the plan's weekly limit from the provider. The run ends early while the week's use is ahead
-of an even line that reaches the whole limit six hours before the reset (`LANE_PACE_LEAD` in the platform's
-manifests). The OpenAI line stops a little short of the whole limit (`LANE_PACE_RESERVE`), because
-code reviews use the same plan. The run first proves that nothing is broken, with `platform-live-health.sh` and
+2026-12-27: use each plan's whole week before it resets; monorepo#5687). The OpenAI one paces itself.
+Before its run takes the role's memory, the harness reads the plan's weekly limit from the provider. The
+run ends early while the week's use is ahead of an even line that reaches the limit six hours before the reset
+(`LANE_PACE_LEAD` in the platform's manifests), less a small share for code reviews on the same plan
+(`LANE_PACE_RESERVE`). It first proves that nothing is broken, with `platform-live-health.sh` and
 `main-head-rung0-probe.sh --org devantler-tech`; if something is broken or a check cannot tell, it goes on.
-A limit that cannot be read never stops a run. Only scheduled Engineer runs are paced: the Improvers keep their
-set times, and a person's message is always answered. The maintainer's own machine showed what an unpaced plan
+A limit that cannot be read never stops a run. Only scheduled Engineer runs are paced: the Improver keeps its
+set times, and a person's message is always answered. The Claude one is not paced yet, so its plan may run out
+before its reset. Its runs are then refused and cost nothing. Its pace follows once a run may be a little ahead
+of the line. The maintainer's own machine showed what an unpaced plan
 does: its Claude week ran out after 4.5 to 5.3 days (monorepo#4116, monorepo#5225), and its Codex week once
 after 48 hours (monorepo#4718).
 
