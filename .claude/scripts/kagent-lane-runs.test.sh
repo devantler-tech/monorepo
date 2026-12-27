@@ -66,6 +66,8 @@ services=/api/v1/namespaces/agentic-engineer/services
 case "$6" in
   "$services/agentic-engineer-lane-store-reader/proxy/"*)
     path=${6#"$services/agentic-engineer-lane-store-reader/proxy/"}; base=$FAKE; tag="" ;;
+  "$services/agentic-engineer-openai-lane-store-reader/proxy/"*)
+    path=${6#"$services/agentic-engineer-openai-lane-store-reader/proxy/"}; base=$FAKE/openai; tag="openai:" ;;
   "$services/agent-improver-lane-store-reader/proxy/"*)
     path=${6#"$services/agent-improver-lane-store-reader/proxy/"}; base=$FAKE/improver; tag="improver:" ;;
   *) echo "stub: outside the reader proxies" >&2; exit 64 ;;
@@ -616,7 +618,7 @@ expect "--store without a value is a usage error" 2 - "--store needs one of"
 run list --store agentic-engineer --store agent-improver
 expect "two stores are a usage error" 2 - "--store needs one of"
 run liveness --store agent-improver --agents-md "$FAKE/AGENTS.md"
-expect "liveness refuses --store, since it reads both role stores" 2 - "liveness reads both role stores"
+expect "liveness refuses --store, since it reads every role store" 2 - "liveness reads every role store"
 asserts=$((asserts + 1))
 if [ -z "$(requests)" ]; then pass "a --store usage error reads no store"; else note_fail "a --store usage error read: $(requests)"; fi
 role_store "$FAKE/improver"
@@ -773,6 +775,20 @@ printf '%s\n' "$REFUSED" >"$FAKE/ALL.err"
 live
 expect "a refused engineer store is UNKNOWN, never NOT-PRODUCING" 2 "KAGENT-LANE=UNKNOWN reason=store-refused improver="
 absent "a refused engineer store never prints kubectl's address" "192.0.2.10"
+
+# The OpenAI engineers work beside the Claude ones and keep their runs in a store of their own.
+scenario live-openai
+role_store "$FAKE/openai"
+live
+expect "the OpenAI engineers' state is reported after the improver's" 0 \
+  "KAGENT-LANE=PRODUCING newest=2026-11-09 age_days=1 transcript=present improver=NOT-SCHEDULED openai=PRODUCING openai_newest=2026-11-09/161500"
+store_requests "liveness reads the OpenAI engineers' store" "openai:runs/"
+index 2026-11-05/ >"$FAKE/openai/runs_"
+live
+expect "an overdue OpenAI store is named and leaves the verdict" 0 "openai=NOT-PRODUCING openai_reason=overdue"
+printf '%s\n' "$REFUSED" >"$FAKE/openai/ALL.err"
+live
+expect "a refused OpenAI store is UNKNOWN and leaves the verdict" 0 "openai=UNKNOWN openai_reason=store-refused"
 
 scenario live-no-improver
 live
