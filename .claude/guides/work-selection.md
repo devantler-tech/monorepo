@@ -338,7 +338,7 @@ governs the issue work that follows.) Two rules enforce that:
    unverified. An unverified wait is repaired this run (a covering source found, the wait narrowed,
    or the item worked), never left standing as the reason for a skip. Record each check as one
    comment on the Wait for issue, edited in place. The edit is what dates the check. For a registered
-   kagent App, start with the Agentic Engineer disclosure and add one
+   kagent App, add one
    `<!-- wait-check: <owner>/<repo>#<n> -->` line naming that same issue.
    That receipt dates a Wait for issue. Maintainer asks and parked PRs use their existing records.
 

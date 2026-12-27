@@ -334,8 +334,8 @@ unlike a substring match it does **not** fire on a marker quoted mid-sentence or
 ⚠️ **That 7 is the load-bearing figure; the corpus totals are not.** This corpus is live, so its
 absolute counts drift as PRs merge and any total written here is stale on arrival — re-derive it. The
 7 is stable across snapshots because it counts bodies using the org PR template, not corpus size.
-⚠️ **Those 7 are DEFECTS, not the convention.** *GitHub artifact conventions* requires an
-agent-authored body to **begin** with its disclosure; a disclosure below the org template's
+⚠️ **Those 7 are DEFECTS, not the convention.** *GitHub artifact conventions* requires a
+body an agent posts as `devantler` to **begin** with its disclosure; a disclosure below the org template's
 `### Motivation` heading violates that and stays a defect to fix at the source. The classifier is
 deliberately tolerant of already-malformed bodies so they remain attributable — that tolerance must
 never be read as licence to emit the heading first. When both appear, **interactive wins** — the same
