@@ -148,8 +148,8 @@ use each plan's whole week before it resets; monorepo#5687). Before a run takes 
 harness reads the plan's weekly limit from the provider. The run ends at once while the week's use is ahead of
 an even line that reaches the whole limit six hours before the reset (`LANE_PACE_LEAD` in the platform's
 manifests). A limit that cannot be read never stops a run. Only scheduled Engineer runs are paced: the
-Improvers keep their set times, and a person's message is always answered. One Engineer works at a time,
-because the providers share the role's memory: a start that finds it held waits up to ten minutes and then
+Improvers keep their set times, and a person's message is always answered. One Claude and one OpenAI Engineer
+can work at the same time. A start that finds its store held waits up to ten minutes and then
 ends without running. So a plan can still end its week with something left.
 
 **The OpenAI API runs faster to use the remaining December grant.**
@@ -165,8 +165,9 @@ store, the schedules stagger the start times:
   paused while the limits are spent: the plan refuses each run, which ends at once, and the lane works again as
   soon as they reset (maintainer decision 2026-12-08).
 - The `claude-api` Engineer runs once a day, and its Improver once a week, halfway between the
-  subscription's (maintainer decision 2026-12-08). The Engineer starts at 00:05 and shares a store with the
-  Claude subscription's, so it gives up its turn when the 22:50 run is still going at 00:15. That is
+  subscription's (maintainer decision 2026-12-08). The Engineer starts at 00:05, five minutes after an
+  offer to the `claude-subscription` one, and shares its store, so on days with credit it may give up its
+  turn. That is
   fewer runs than December's two a day, as the rule below asks. They are not paused while the Anthropic
   workspace's credit is used up: the provider refuses each run, which ends at once, and the lane works
   again when the next billing cycle brings the credit back.
