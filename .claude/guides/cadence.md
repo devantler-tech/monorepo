@@ -290,7 +290,7 @@ the bound forbade exactly the drafts that would free them (ksail#8413, which fiv
 platform#6465), and it also kept the Agent Improver from shipping. Parked drafts spend no review
 capacity, which is what the bound exists to protect.
 
-**One more when nothing can move.** An `OVER` count also allows one new draft under the conditions in the
+**One more when nothing can move.** An `OVER` count also allows one new draft at a time, as described in the
 [work selection guide](work-selection.md#one-more-when-nothing-can-move). An `UNKNOWN` count stays not permitted.
 
 ⚠️ **A cap is NOT licence to stop early, and it never blocks the floor.** *Work as long as there is
@@ -388,8 +388,9 @@ completed review counts when you can read its record.
 
 Every Agentic Engineer instance follows the [stale issue review](issues-and-board.md#stale-issue-review)
 during ordinary issue triage, regardless of runtime or dispatch cadence. Live breakage, due delivery
-work, and applicable pacing take precedence. Check whether the review is due before selecting fresh
-implementation or ending an ordinary run, so a busy backlog cannot defer it indefinitely.
+work, and applicable pacing take precedence. Check whether the review is due after the run's first
+delivery, or when nothing is left to start: a run that only protects old issues delivers nothing.
+Check it before the run ends too, so a busy backlog cannot defer it indefinitely.
 
 Read `last_stale_issue_review` from your [native Engineer memory](durable-memory.md#durable-memory--your-native-memory--the-run-report).
 The review is due seven days after the newest verified completion, or when no completion is verified.

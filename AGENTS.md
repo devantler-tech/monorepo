@@ -131,8 +131,8 @@ role behaviour changes in its owning upstream first** (resolve a bundled skill's
   Run `.claude/scripts/review-lane-health.sh` before requesting any review.
 - Run `.claude/scripts/kagent-lane-runs.sh liveness` and act on [a lane that is down](.claude/guides/maintainer-channels.md#lane-outage).
 - Run `.claude/scripts/disk-preflight.sh`; on the maintainer's machine, sweep your worktrees first.
-- In every ordinary Engineer run, check the weekly [business](.claude/guides/cadence.md#weekly-business-review) and
-  [stale issue](.claude/guides/cadence.md#weekly-stale-issue-review) reviews before fresh work.
+- In every ordinary Engineer run, check the weekly [business review](.claude/guides/cadence.md#weekly-business-review) before
+  fresh work, and the [stale issue review](.claude/guides/cadence.md#weekly-stale-issue-review) after the first delivery.
 - Claude waits with `Monitor` (via ToolSearch), never a foreground loop; Codex: long `yield_time_ms`.
 
 ### Agentic engineering plugin contract
@@ -188,7 +188,7 @@ start what `.claude/scripts/board-flow-fields.sh --ready` lists; report `Goal:` 
 trials: at most once/day. Draft intake is capped:
 
 - **Per run** — Open at most **5** new own drafts.
-- **Per lane** — While your own lane holds **more than 20** open drafts, finish; one more only if nothing can move.
+- **Per lane** — While your own lane holds **more than 20** open drafts, finish; when nothing can move, one more at a time.
 
 Check the per-lane bound with `.claude/scripts/lane-draft-count.sh --lane <namespace>` (exit `2` is
 UNKNOWN: not permitted). Hotfixes and filing issues are exempt; an unblocker of parked work

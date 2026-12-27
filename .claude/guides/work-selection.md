@@ -115,7 +115,8 @@ Merging changes that were already finished doesn't complete a run. Before the cl
 
 A run may end sooner when its plan's limit or pace says so, or when everything on the list waits for
 something you can name. The report then says which. A check or review that is still running is no reason
-to end: take another item in the meantime. The limits on new drafts and full columns stay as they are.
+to end: take another item in the meantime. A full column is no reason either:
+[*One more when nothing can move*](#one-more-when-nothing-can-move) says what to do then.
 
 **An unfinished higher rung is work, not a reason to stop.** Finish the sweep or follow-up now. When nothing
 on that rung can move, name what it waits for and take the next item from the list: the ladder decides what
@@ -517,6 +518,7 @@ status name silently returns 0.
 Read the complete current portfolio PR census, due verification and all board stages;
 join visibility, dependencies, ownership, priority rationale and acceptance criteria. Missing,
 truncated or stale joins are `QUERY-UNKNOWN`/`HOLD`, never spare capacity or permission to descend.
+They don't stop the single item that [one more when nothing can move](#one-more-when-nothing-can-move) starts.
 
 Finish started work before pulling. A live-verified waiting item can be parked with its next due
 action, but remains unfinished WIP and retains original first-start and blocked clocks. Check every
@@ -688,35 +690,39 @@ decision. A client request that may start comes before everything on it.
 
 A `refine` line has no native Priority. Set it as part of refining the issue, before anyone starts it.
 While a column is over its ceiling, [*One more when nothing can move*](#one-more-when-nothing-can-move)
-decides whether you may start.
+says how to start.
 
 ### One more when nothing can move
 
 **Maintainer direction 2026-12-27:** these limits may change when that makes the agents
 better at delivering work from end to end. A full stage or a full draft lane never
-ends a run that could still deliver. The run may start **one** Ready item when all of these hold:
+ends a run that could still deliver.
 
-- **Your lane's open pull requests:** this run has taken each one as far as it goes now. Each waits for
-  something named: an open issue, another lane's live claim, a check or review that is running, or a
-  fixed date.
-- **A few started cards:** this run has done [the check that every run does](#value-prioritized-kanban-pull),
-  with each step that it made possible. The other started cards don't need a look first: the check starts
-  with the oldest notes, so the runs of a day reach all of them.
-- **Reviews:** no finished change waits for a review that this run may give.
+**Take three short looks, and work on the first step they offer:**
+
+1. **Your lane's open pull requests:** one that can go further now.
+2. **Reviews:** a finished change that waits for a review this run may give.
+3. **A few started cards:** [the check that every run does](#value-prioritized-kanban-pull).
+
+**When none of them offers a step, start one Ready item.** You don't have to prove that nothing else on
+the board can move. A sweep, a weekly review or a count of the board that isn't complete is no reason to
+start nothing. Only these must be read for the start itself: the item, its claim, the pull requests that
+mention it, and your lane's draft count, where `UNKNOWN` still allows no draft.
 
 **How to pick it.** As [*Pick a single item*](#pick-a-single-item) says. This one item doesn't need the
 evidence run with `select-work.sh`.
 
-Take the item as far as it goes, then look at started work
+Take the item as far as it goes, then take the three looks
 again before the next one. Its status note says `Started over the limit`, so the effect can be measured.
-An incomplete read is still UNKNOWN and starts nothing. The ceilings, the bound of 5 new drafts per run,
-claims, the readiness gate and every review rule stay as they are.
+The ceilings, the bound of 5 new drafts per run, claims, the readiness gate and every review rule stay as
+they are.
 
 **Judge it by finished work.** After 40 completed Engineer runs the Agent Improver compares them with
 the 40 before: how much was merged and verified, and how old started work is. Keep the rule when more
 gets finished and started work gets no older; otherwise take it back. The figures stay private.
-Count the 40 runs from the change of 27 December 2026 (monorepo#5687). Until then, a run had to read
-every started card first. The columns were too full for that, so the rule never applied.
+Count the 40 runs from the second change of 27 December 2026 (monorepo#5725). Until then, a run had to
+show that every started item it knew of was waiting, and several runs in a row ended without a delivery
+while Ready work was listed.
 
 ## Delivery ownership — finding to fix
 
