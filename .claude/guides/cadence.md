@@ -149,7 +149,7 @@ minutes after Claude. A run cannot read its weekly limit yet: `get_usage` is a t
 subscription's sign-in may not read Anthropic's usage page. Until it can (monorepo#5687), a plan may run out
 before its reset. Its runs are then refused and cost nothing.
 
-**The OpenAI API runs faster to use the remaining December grant; the subscription cadence is unchanged.**
+**The OpenAI API runs faster to use the remaining December grant.**
 Runs that share a memory store take turns: a run waits ten minutes while another holds the store, then
 gives up. The Engineer has one store for its Claude providers and one for its OpenAI providers, so one of
 each can work at the same time (monorepo#5687). The Improver has one for all its providers. Within a
