@@ -31,28 +31,6 @@ step:
    satisfy a boot-read budget. Update Codex memory only through the runtime's supported
    memory-maintenance path and let it rebuild the projection.
 
-   **Each lane's engineer has ONE memory, whichever of its two entries dispatched the run**
-   (monorepo#4117). The engineer starts from two scheduler entries on each runtime (the
-   [cadence guide](cadence.md#two-engineer-entries-per-lane) says why), and both are the same
-   engineer working the same branch namespace. On Claude nothing needs deciding: both entries run
-   in the same project and read the same project memory. On Codex the native projection above is
-   one per runtime, so both entries boot from it, but the runtime also gives every automation a
-   directory of its own. **The Codex engineer's automation-scoped store is the first entry's,
-   `~/.codex/automations/daily-ai-engineer/memory.md`, for both entries.** A
-   run dispatched from `agentic-engineer-2` reads and appends to that file exactly as a run of the
-   first entry does, and keeps nothing under `automations/agentic-engineer-2/` beyond one line that
-   points to it. A second store would split the rotation cursor, `needs_attention`, the run notes
-   and the spend ledger between alternating runs, so every other run would act on notes the run
-   before it never saw.
-   ⚠️ **The two entries' runs overlap by design, so they are two writers of one store.** The
-   multi-writer rules below apply between them exactly as between lanes: re-read immediately before
-   writing, append, and never rewrite the file from a copy read earlier in the run. One cost is
-   known and is not to be worked around: a Codex run that starts while the other entry's run is
-   banking memory can find the projection newer than its own dispatch, and the pre-flight guard
-   below then ends that run. That is one lost slot, measured once in the 14 days to 2026-10-12, and
-   not a lane outage. If it recurs once both entries run, it is evidence about the Codex cadence
-   for the maintainer, never a reason to skip the guard.
-
    For the [stale issue review](cadence.md#weekly-stale-issue-review), the two host Engineers may
    read only `last_stale_issue_review` records from each other's existing native Engineer stores.
    Keep Claude's record in `stale-issue-review.md` in its native project memory and Codex's in its
@@ -237,32 +215,21 @@ step:
    heading that names it. Exit `0` prints the identifier, which is then this run's alone.
    Exit `2` reserved nothing: never mint one by hand, and leave the hypothesis for a run that can
    reserve. **The ledger itself is appended to, in a section of its own for each run**, so a
-   concurrent writer cannot be overwritten; a whole-file rewrite of an Improver store additionally
-   needs `.claude/scripts/claude-task-live-runs.sh --task <scheduled task id>` to exit `0` first,
-   and its exit `1` or `2` postpones the rewrite to a later run (monorepo#3536).
+   concurrent writer cannot be overwritten; a whole-file
+   rewrite is safe only for the run that holds the store's lease, which a kagent run does from start to
+   end (monorepo#3536).
    🔴 **A SIBLING'S STORE IS EVIDENCE ONLY WHILE ITS LANE IS PRODUCING — establish that FIRST, because
    a frozen ledger and a quiet one are indistinguishable.** That store is the one input this instance
    cannot corroborate from its own lane, so an unchecked read is exactly where a dead sibling silently
-   becomes data. Establish it with **that lane's own** liveness check, read **before** scoring or
-   opening anything against the store: for the Codex lane that is
-   [`.claude/scripts/codex-lane-liveness.sh`](../scripts/codex-lane-liveness.sh)
-   (`0` producing, `1` not producing, `2` UNKNOWN); for the Claude lane it is
-   [`.claude/scripts/claude-lane-liveness.sh`](../scripts/claude-lane-liveness.sh), which
-   answers the same question with the same three verdicts. ⚠️ **Never substitute the other lane's
-   check, which measures the reader rather than the sibling.** The two read different evidence
-   because the runtimes record different things — Codex keeps per-run rows, while Claude's store
-   keeps only a dispatch marker, so the Claude check anchors on whether that dispatch produced a
-   session at all — and neither is portable to the other lane. **Scope the read to the task whose
-   ledger you are about to consume** (`--automation agent-improver` for Codex,
-   `--task agent-improver` for Claude): a task dispatched inside the grace
-   window is still in flight and correctly reports `2`, so an unscoped run inherits that `2` from
-   the caller's own live dispatch and learns nothing about the sibling.
-   On a `1` or a `2` the sibling's pending hypotheses are **blocked by the
+   becomes data. Establish it **before** scoring or opening anything against the store, with
+   `.claude/scripts/kagent-lane-runs.sh liveness`, whose `improver=` part judges the Improver's store.
+   A store of one of the two lanes that stopped on 27 December 2026 is history: it gets no new entries.
+   When the part is anything but `PRODUCING`, the sibling's pending hypotheses are **blocked by the
    outage**: record them that way and take **no verdict**, directional reading, or "no movement"
    inference from them. The reasoning is measured under *Agent definition locations* — a dead lane's
    error count falls to zero, so a naive read scores it as having **improved**, while the scheduler's
-   own view stays healthy throughout because `last_run_at` advances across every stub. ⚠️ **A `1` or a
-   `2` is never a run-stopper**: it fences only what the outage actually froze, and the settled-verdict
+   own view stays healthy throughout because `last_run_at` advances across every stub. ⚠️ **It
+   is never a run-stopper**: it fences only what the outage actually froze, and the settled-verdict
    and signature-overlap rules below still bind on everything else — letting one lane's provider quota
    halt the other would be the passive self-blocking this contract forbids everywhere else. Measured
    2026-09-07: the Codex lane was NOT-PRODUCING across **26 consecutive stub dispatches** (cause class

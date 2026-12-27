@@ -166,9 +166,8 @@ direction 2026-07-11: "We generally do not want to share sensitive information p
 contradicted itself.** A lane, review provider, or other vendor dependency that stops serving must be
 reported through a blocker Wait for issue (*Issue-driven → Pull valuable Ready work*, skip clause
 (b)), which on a public repository is a **public** artifact — while
-[`codex-lane-liveness.sh`](../scripts/codex-lane-liveness.sh) treats "billing, credentials,
-account posture" as private runtime state it must never carry into an artifact. Each is right about
-half of it, so the split is by **granularity**, exactly as it already is for a security finding:
+"billing, credentials, account posture" is private runtime state that no check may carry into an
+artifact. Each is right about half of it, so the split is by **granularity**, exactly as it already is for a security finding:
 
 | Publishable — this is what triage acts on                                             | Private operator notes only                   |
 |---------------------------------------------------------------------------------------|-----------------------------------------------|
