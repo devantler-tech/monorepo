@@ -34,7 +34,7 @@ bad() {
 # card <repo> <number> <jq that changes it> — a startable issue, changed by the filter
 card() {
   jq -n --arg r "$1" --argjson n "$2" '{isArchived: false, content: {number: $n, body: "text",
-    createdAt: "2026-12-01T00:00:00Z", repository: {name: $r}, issueType: {name: "Feature"},
+    createdAt: "2026-12-01T00:00:00Z", repository: {name: $r, isArchived: false}, issueType: {name: "Feature"},
     issueDependenciesSummary: {blockedBy: 0}, labels: {nodes: []},
     closedByPullRequestsReferences: {totalCount: 0}, issueFieldValues: {nodes: []}, parent: null}}' |
     jq "$3"
@@ -44,7 +44,7 @@ below() { printf '.content.parent = {number: 7, repository: {name: "platform"}, 
 
 # board <claims JSON> — reads cards on stdin, writes the fixture
 board() {
-  jq -s --argjson c "$1" '{options: ["📋 Backlog", "🫴 Ready", "🚀 Ready to Merge"], total: length, items: ., claims: $c}' >"$tmp/board.json"
+  jq -s --argjson c "$1" '{options: ["📋 Backlog", "🫴 Ready", "🚀 Ready to Merge"], total: length, board: 500, items: ., claims: $c}' >"$tmp/board.json"
 }
 out=""
 rc=0
@@ -85,6 +85,7 @@ if [ "$rc" = 0 ] && [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 2 ]; then 
   card ksail 5 .
   card ksail 6 '.content.body = "**Delivered on:** 2026-12-20\n**Measure on:** 2027-01-20"'
   card ksail 7 '.isArchived = true'
+  card ksail 8 '.content.repository.isArchived = true'
 } | board '["ksail#5", "platform#6"]'
 run
 expect "left out" 0 "ready-next: ready=6 startable=0 growth=0 business=0 blocked=3 has-pull-request=1 claimed=1 measuring=1 unreadable=0"
@@ -101,9 +102,10 @@ case "$rc:$out" in 0:*"startable=2 "*"measuring=0 "*) ok ;; *) bad "measurement 
 {
   card ksail 1 .
   card ksail 2 '.content = {}'
+  card ksail 3 'del(.content.repository.isArchived)'
 } | board '[]'
 run
-case "$rc:$out" in 2:*"unreadable=1"*"other - ksail#1 "*"UNKNOWN"*) ok ;; *) bad "unreadable card: exit $rc $out" ;; esac
+case "$rc:$out" in 2:*"unreadable=2"*"other - ksail#1 "*"UNKNOWN"*) ok ;; *) bad "unreadable card: exit $rc $out" ;; esac
 
 # 5. An empty column is a real answer. A read of the wrong shape is not.
 printf '' | board '[]'
@@ -116,6 +118,8 @@ while IFS='|' read -r name change; do
   case "$rc:$out" in 2:*UNKNOWN*) ok ;; *) bad "$name: exit $rc $out" ;; esac
 done <<'CASES'
 a page is missing|.total = 3
+the unfiltered board is empty|.board = 0
+the unfiltered board was not read|del(.board)
 no items|del(.items)
 no claims|.claims = null
 no Ready status|.options = ["📋 Backlog", "🚀 Ready to Merge"]
@@ -135,7 +139,7 @@ cat >"$tmp/bin/gh" <<'GH'
 case "$*" in *'field(name:"Status")'*) step=1 ;; *'items(first:100'*) step=2 ;; *) step=3 ;; esac
 [ "$step" = "${GH_FAIL_AT:-0}" ] && exit 1
 case "$step" in
-1) echo '{"options":["🫴 Ready"]}' ;;
+1) echo "{\"board\":${GH_BOARD:-500},\"options\":[\"🫴 Ready\"]}" ;;
 2) cat "$GH_ITEMS" ;;
 3) echo '["ksail#1"]' ;;
 esac
@@ -150,8 +154,24 @@ for step in 1 2 3; do
   case "$rc:$out" in 2:*UNKNOWN*) ok ;; *) bad "failed request $step: exit $rc $out" ;; esac
 done
 
+# An empty Ready read counts only beside a board that has items.
+echo '{"totalCount": 0, "nodes": []}' >"$tmp/items.json"
+live 0
+case "$rc:$out" in 0:*"ready=0 "*) ok ;; *) bad "empty live column: exit $rc $out" ;; esac
+GH_BOARD=0 live 0
+case "$rc:$out" in 2:*UNKNOWN*) ok ;; *) bad "empty live board: exit $rc $out" ;; esac
+
 # 7. The rules that send a run here.
-if grep -qF 'ready-next.sh' "$root/AGENTS.md"; then ok; else bad "AGENTS.md does not name ready-next.sh"; fi
+# The script has no executable bit: a commit made through the API cannot set one. So every rule that
+# names it must call it with bash.
+for doc in AGENTS.md .claude/guides/work-selection.md; do
+  text=$(cat "$root/$doc")
+  case "$text" in
+  *'`.claude/scripts/ready-next.sh'*) bad "$doc calls ready-next.sh by its path" ;;
+  *'`bash .claude/scripts/ready-next.sh'*) ok ;;
+  *) bad "$doc does not name ready-next.sh" ;;
+  esac
+done
 section=$(awk '/^## Before a run ends$/ {on = 1; next} /^## / {on = 0} on' "$root/.claude/guides/work-selection.md")
 case "$section" in
 *ready-next.sh*Goal:*) ok ;;
