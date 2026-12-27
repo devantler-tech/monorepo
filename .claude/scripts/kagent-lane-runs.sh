@@ -89,10 +89,9 @@
 #               After it comes the agentic-engineer-openai store's state in the same form, as
 #               `openai=<verdict>` and `openai_` fields. It never changes the verdict either.
 #   cadence     The lane's cadence row in a compact form (`engineer=<N>/day state=<scheduled|suspended>
-#               improver=<none|M/day|M/day+W/week>`), read the same way the liveness verdict reads it. agent-telemetry.sh's
-#               drift section prints it. Each cell sums the lane's kagent schedules for that role across
-#               its providers (cadence guide, *The kagent lane*), unlike the host lanes' two engineer
-#               entries an hour; any other cell is unreadable.
+#               improver=<none|M/day|M/day+W/week>`), read the same way the liveness verdict reads
+#               it. agent-telemetry.sh's drift section prints it. Each cell sums the lane's kagent schedules for that role across
+#               its providers (cadence guide, *The kagent lane*); any other cell is unreadable.
 #
 #   --store defaults to agentic-engineer. --agents-md defaults to the AGENTS.md at the root of this
 #   checkout. --today defaults to the current UTC date. KUBECTL overrides the kubectl binary; the
