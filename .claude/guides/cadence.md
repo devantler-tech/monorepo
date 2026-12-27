@@ -149,9 +149,11 @@ minutes after Claude. A run cannot read its weekly limit yet: `get_usage` is a t
 subscription's sign-in may not read Anthropic's usage page. Until it can (monorepo#5687), a plan may run out
 before its reset. Its runs are then refused and cost nothing.
 
-**The OpenAI API runs faster to use the remaining December grant.**
-Every provider of a role shares its memory, and a run waits while another holds it, so the schedules
-stagger the providers' start times:
+**The OpenAI API runs faster to use the remaining December grant; the subscription cadence is unchanged.**
+Runs that share a memory store take turns: a run waits ten minutes while another holds the store, then
+gives up. The Engineer has one store for its Claude providers and one for its OpenAI providers, so one of
+each can work at the same time (monorepo#5687). The Improver has one for all its providers. Within a
+store, the schedules stagger the start times:
 
 - Recheck `openai-api` usage after two full days and adjust to the remaining grant and its expiry.
   Recalculate the pace for a full credit cycle rather than carrying the December catch-up pace forward.
