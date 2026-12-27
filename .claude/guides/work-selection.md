@@ -433,9 +433,9 @@ and a parked dependency PR the parked digest reports `STRANDED` is still this ru
 *A park is never a resting place* under [*You own EVERY pull request*](merge-policy.md#you-own-every-pull-request-in-the-portfolio--whoever-authored-it)).
 Closing old work creates no intake credit: the lane's total open own-PR count must not rise while the
 oldest cohort drains, and no replacement draft may be opened merely because an old one was disposed
-of. An unblocker of parked work is the one exception: it frees the cohort it is opened for, so it
-may raise the count (cadence guide, *An unblocker is finishing work*; the per-run bound of 5 still
-applies).
+of. There are two exceptions; the per-run bound of 5 still applies to both. An unblocker of parked work
+frees the cohort it is opened for, so it may raise the count (cadence guide, *An unblocker is finishing
+work*). So may [one more when nothing can move](#one-more-when-nothing-can-move).
 
 ## Value-prioritized Kanban pull
 
@@ -450,7 +450,8 @@ truncated or stale joins are `QUERY-UNKNOWN`/`HOLD`, never spare capacity or per
 Finish started work before pulling. A live-verified waiting item can be parked with its next due
 action, but remains unfinished WIP and retains original first-start and blocked clocks. Check every
 downstream ceiling immediately before claiming and again before moving Ready to In Progress; any
-full implementation, review, merge or verification stage stops new starts and calls for helping it.
+full implementation, review, merge or verification stage puts helping it before a new start; the one
+exception is [one more when nothing can move](#one-more-when-nothing-can-move).
 Do not move active work upstream to manufacture capacity. Limits are ceilings, not fill targets.
 
 **Check a few started cards every run.** Each kagent Engineer run takes the three open non-Epic cards
@@ -572,13 +573,39 @@ decomposition or deferral; retain the substantive-progress/anti-filler floor.
 Read the reviewed plugin's product-engineering `references/value-pull.md`. Before a new pull,
 normalize the complete live evidence with the declared ceilings and run its assessment-only
 `scripts/select-work.sh --now <current-unix-seconds> <evidence.json>`. `HOLD` is not approval and
-`PULL` never grants ownership, trust, review or deployment clearance; rebind evidence and acquire the
+`PULL` never grants ownership, trust, review or deployment clearance; the one `HOLD` that a run may pass is
+in [One more when nothing can move](#one-more-when-nothing-can-move); rebind evidence and acquire the
 normal claim before writes. A missing installed entrypoint is `HOLD`, not an age-only fallback.
 
 Version this as `value-pull-v1`. Preserve the historical issue-age/easy-work metric rubric and
 denominator unchanged; report the new cohort separately with WIP, blocked/active/Ready age,
 request-to-verified-delivery lead time and first-start-to-verified-delivery cycle time. No measured
 flow improvement follows from a policy change alone; missing timestamps remain unknown.
+
+### One more when nothing can move
+
+**Maintainer direction 2026-12-27:** these limits may change when that makes the agents
+better at delivering work from end to end. A full stage or a full draft lane never
+ends a run that could still deliver. The run may start **one** Ready item when both of these hold:
+
+- This run has checked every started card and open pull request it may work on, and each one waits for
+  something named: an open issue, another lane's live claim, a check or review that is running, or a
+  fixed date.
+- No finished change waits for a review that this run may give.
+
+**How to pick it.** `select-work.sh` answers `HOLD` with "help the full downstream columns". Only that
+reason may be passed. Run it again on the same evidence with the limit of each full column set to one
+above its count, and take the item it names. Any other `HOLD`, and any started item it names, stands.
+Record both answers on the item.
+
+Take the item as far as it goes, then look at started work
+again before the next one. Its status note says `Started over the limit`, so the effect can be measured.
+An incomplete read is still UNKNOWN and starts nothing. The ceilings, the bound of 5 new drafts per run,
+claims, the readiness gate and every review rule stay as they are.
+
+**Judge it by finished work.** After 40 completed Engineer runs the Agent Improver compares them with
+the 40 before: how much was merged and verified, and how old started work is. Keep the rule when more
+gets finished and started work gets no older; otherwise take it back. The figures stay private.
 
 ## Delivery ownership — finding to fix
 

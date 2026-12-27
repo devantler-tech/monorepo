@@ -191,7 +191,7 @@ overlapping dispatches. Autonomous real-cluster trials run at most once/day.
 Draft intake is capped:
 
 - **Per run** — Open at most **5** new own drafts.
-- **Per lane** — While your own lane holds **more than 20** open drafts, open **no** new ones — spend the whole run finishing.
+- **Per lane** — While your own lane holds **more than 20** open drafts, finish; one more only if nothing can move.
 
 Check the per-lane bound with `.claude/scripts/lane-draft-count.sh --lane <namespace>` (exit `2` is
 UNKNOWN: not permitted). Hotfixes and filing issues are exempt; an unblocker of parked work

@@ -496,6 +496,10 @@ from 2026-11-16 to 2026-11-21 the Claude lane held 21 to 23 drafts and **every o
 the bound forbade exactly the drafts that would free them (ksail#8413, which five parked PRs wait on;
 platform#6465), and it also kept the Agent Improver from shipping. Parked drafts spend no review
 capacity, which is what the bound exists to protect.
+
+**One more when nothing can move.** An `OVER` count also allows one new draft under the conditions in the
+[work selection guide](work-selection.md#one-more-when-nothing-can-move). An `UNKNOWN` count stays not permitted.
+
 ⚠️ **A cap is NOT licence to stop early, and it never blocks the floor.** *Work as long as there is
 work* below is unchanged: the cap redirects a run **from starting toward finishing**, and finishing is
 unbounded — a run that hits the cap and then idles has stopped too soon. The floor is unaffected for
