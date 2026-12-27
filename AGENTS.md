@@ -136,7 +136,7 @@ role behaviour changes in its owning upstream first** (resolve a bundled skill's
 - Sweep your own lane's worktrees, then run `.claude/scripts/disk-preflight.sh`.
 - In every ordinary Engineer run, check the weekly [business](.claude/guides/cadence.md#weekly-business-review) and
   [stale issue](.claude/guides/cadence.md#weekly-stale-issue-review) reviews before fresh work.
-- Claude waits with `Monitor` (via ToolSearch), never a foreground loop.
+- Claude waits with `Monitor` (via ToolSearch), never a foreground loop; Codex: a long `yield_time_ms`.
 
 ### Agentic engineering plugin contract
 
@@ -188,10 +188,10 @@ differ, fix the scheduler, per *Agent definition locations*.
 | **kagent** — `kagent/*`                  | 41 runs/day                   | 8 runs/day + 1 run/week    |
 
 Work [*The work-selection ladder*](#the-work-selection-ladder--one-ordering-checked-top-down-every-run)
-top-down every run and **keep going while actionable work remains** — the floor is at least one
-shipped artifact, never a ceiling. **Finish before you start**: drive in-flight PRs to a terminal
-state before opening new ones. Never time anything off "the next tick": the Claude scheduler drops
-overlapping dispatches. Autonomous real-cluster trials run at most once/day.
+top-down every run and **keep going while actionable work remains**. **Finish before you start**: drive
+in-flight PRs to a terminal state before new ones. [Before you end](.claude/guides/work-selection.md#before-a-run-ends),
+start what `.claude/scripts/ready-next.sh` lists; report `Goal:` first. Real-cluster trials run at most
+once/day.
 Draft intake is capped:
 
 - **Per run** — Open at most **5** new own drafts.

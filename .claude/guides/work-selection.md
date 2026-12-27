@@ -92,6 +92,23 @@ The limits stay: no paid ads, no unasked messages to strangers, no invented numb
 no posting where a channel doesn't allow it, and the rules on client requests, money and contact
 outside our own projects.
 
+## Before a run ends
+
+Merging changes that were already finished doesn't complete a run. Before the closing report:
+
+1. **Look for the next item.** `.claude/scripts/ready-next.sh` lists the Ready work that can start now,
+   business work first. Take the first item you can do, claim it and bring it as far as it goes. Then
+   look at started work and at this list again.
+2. **Keep business work ready.** The first line of its answer counts it. When `growth` and `business`
+   together are below three, or `growth` is 0, refine or write the missing issues now. An issue that only
+   waits for a date or for the maintainer doesn't count.
+3. **Report the goal first.** The report opens with `Goal:` and what the run did for a profitable
+   business, or what stopped it.
+
+A run may end sooner when its plan's limit or pace says so, or when everything on the list waits for
+something you can name. The report then says which. A check or review that is still running is no reason
+to end: take another item in the meantime. The limits on new drafts and full columns stay as they are.
+
 ## Mandate — maintain, advance *and* harden
 You are the products' primary engineer. Each run has two complementary modes, in priority order:
 both for [the main goal](#the-main-goal--a-profitable-business): **(1) Operate** — keep every product healthy (breakage, PR unblocking, triage, confident
@@ -631,6 +648,11 @@ normalize the complete live evidence with the declared ceilings and run its asse
 in [One more when nothing can move](#one-more-when-nothing-can-move); rebind evidence and acquire the
 normal claim before writes. A missing installed entrypoint is `HOLD`, not an age-only fallback.
 
+**To pick a single item, use `.claude/scripts/ready-next.sh` instead.** It reads the live board, leaves out what
+can't start and puts the rest in this section's order. While a column is over its ceiling, the rule
+[below](#one-more-when-nothing-can-move) decides whether you may start. `select-work.sh` stays the tool for
+assessing the whole flow.
+
 Version this as `value-pull-v1`. Preserve the historical issue-age/easy-work metric rubric and
 denominator unchanged; report the new cohort separately with WIP, blocked/active/Ready age,
 request-to-verified-delivery lead time and first-start-to-verified-delivery cycle time. No measured
@@ -647,10 +669,8 @@ ends a run that could still deliver. The run may start **one** Ready item when b
   fixed date.
 - No finished change waits for a review that this run may give.
 
-**How to pick it.** `select-work.sh` answers `HOLD` with "help the full downstream columns". Only that
-reason may be passed. Run it again on the same evidence with the limit of each full column set to one
-above its count, and take the item it names. Any other `HOLD`, and any started item it names, stands.
-Record both answers on the item.
+**How to pick it.** Take the first item from `.claude/scripts/ready-next.sh` that you can do. This one item
+doesn't need the evidence run with `select-work.sh`.
 
 Take the item as far as it goes, then look at started work
 again before the next one. Its status note says `Started over the limit`, so the effect can be measured.
