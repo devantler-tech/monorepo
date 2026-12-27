@@ -91,8 +91,13 @@ window, unnoticed. The work was never the bottleneck; the **scheduling** was.
   re-reads a background task's output file (**112 such calls in scheduled runs, 5.3 h blocked**, in
   7 days to 2026-11-16; #5087). Unchaining does not comply: sessions adapted
   by issuing the bare `sleep N` as its own call instead (**442 standalone sleeps in one day**,
-  2026-07-18). A bare `sleep` bounds a local process nothing will report on (e.g. a backgrounded
-  windowed render before killing it); it never polls a backgrounded task's output file, whose
+  2026-07-18). The project hook
+  also refuses the wait without a loop, in any call that is not backgrounded: 30 s or more of `sleep`
+  before a remote read, a clock read or a task's output, a bare `sleep`, and `gh run watch`
+  (**39 of 69 minutes per kagent Claude Engineer run** on 26 December 2026; #5494). kagent has no
+  `Monitor`: do other work there and read the state once afterwards, or end the run. A `sleep` still
+  bounds a local process nothing will report on (e.g. a backgrounded windowed render before killing
+  it, in the same call); it never polls a backgrounded task's output file, whose
   completion the runtime announces — **27 of 76** blocked `sleep N && <poll>` actions did exactly
   that (7 days to 2026-08-09).
   🔴 **`run_in_background` is this lane's live busy-wait shape.** Wrapping

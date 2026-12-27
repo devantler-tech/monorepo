@@ -14275,12 +14275,13 @@ KUBECTL_STUB
     else ok "$1"; fi
   }
   local E="$K/agentic-engineer-lane-store-reader" I="$K/agent-improver-lane-store-reader"
-  mkdir -p "$E" "$I"
+  local O="$K/agentic-engineer-openai-lane-store-reader"
+  mkdir -p "$E" "$I" "$O"
   kidx runs/ >"$E/_root"
   kidx 2026-12-06/ 2026-12-07/ >"$E/runs_"
   kidx report-120000.md >"$E/runs_2026-12-06_"
   kreport agentic-engineer-claude-api claude-code none >"$E/runs_2026-12-06_report-120000.md"
-  kidx report-090000.md transcript-090000.jsonl report-215003.md transcript-215003.jsonl.gz transcript-215003/ \
+  kidx report-215003.md transcript-215003.jsonl.gz transcript-215003/ \
     transcript-230000.jsonl.gz >"$E/runs_2026-12-07_"
   # A Claude Code run whose parent names its one subagent, each with a timed-out command. Its
   # transcripts are gzipped, as the harness saves them; the Codex run below is plain, as older
@@ -14295,13 +14296,16 @@ KUBECTL_STUB
   kidx agent-a1b2.jsonl.gz >"$E/runs_2026-12-07_transcript-215003_"
   printf '%s\n' '{"type":"user","timestamp":"2026-12-07T21:52:30.000Z","message":{"role":"user","content":"look around"}}' |
     gzip -c >"$E/runs_2026-12-07_transcript-215003_agent-a1b2.jsonl.gz"
-  # A Codex run, with one timed-out command of its own.
+  # A Codex run, with one timed-out command of its own. The OpenAI engineers have their own store.
+  kidx runs/ >"$O/_root"
+  kidx 2026-12-07/ >"$O/runs_"
+  kidx report-090000.md transcript-090000.jsonl >"$O/runs_2026-12-07_"
   kreport agentic-engineer-openai-api codex transcript-090000.jsonl "failed: the run lost its role's memory" \
-    >"$E/runs_2026-12-07_report-090000.md"
+    >"$O/runs_2026-12-07_report-090000.md"
   {
     printf '%s\n' '{"timestamp":"2026-12-07T09:00:01Z","type":"session_meta","payload":{"cwd":"/workspace/monorepo"}}'
     printf '%s\n' '{"timestamp":"2026-12-07T09:02:01Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c1","output":"Command timed out after 2m","status":"error"}}'
-  } >"$E/runs_2026-12-07_transcript-090000.jsonl"
+  } >"$O/runs_2026-12-07_transcript-090000.jsonl"
   # The 23:00 run is still uploading: its transcript is there, its report (written last) is not.
   printf '%s\n' '{"type":"user","message":"half"}' | gzip -c >"$E/runs_2026-12-07_transcript-230000.jsonl.gz"
   # The improver store is readable and holds no run yet.
@@ -14793,24 +14797,24 @@ KUBECTL_STUB
 
   # A Codex run's report names its subagent transcripts. A folder that holds another number, or a
   # report without the line, is UNKNOWN: a subagent that did not upload is never a quiet omission.
-  cp "$E/runs_2026-12-07_report-090000.md" "$K/report-090000.md"
-  kreport agentic-engineer-openai-api codex transcript-090000.jsonl completed 1 >"$E/runs_2026-12-07_report-090000.md"
+  cp "$O/runs_2026-12-07_report-090000.md" "$K/report-090000.md"
+  kreport agentic-engineer-openai-api codex transcript-090000.jsonl completed 1 >"$O/runs_2026-12-07_report-090000.md"
   out=$(kagent_run efficiency)
   rc=$?
   check "kagent stores: a run missing a subagent transcript its report names is UNKNOWN" "$out" \
-    "(agentic-engineer store, subagent-count-mismatch)"
+    "(agentic-engineer-openai store, subagent-count-mismatch)"
   if [ "$rc" -eq 2 ]; then
     ok "kagent stores: a missing subagent transcript exits 2"
   else bad "kagent stores: a missing subagent transcript exits 2" "exit=$rc"; fi
-  kreport agentic-engineer-openai-api codex transcript-090000.jsonl completed - >"$E/runs_2026-12-07_report-090000.md"
+  kreport agentic-engineer-openai-api codex transcript-090000.jsonl completed - >"$O/runs_2026-12-07_report-090000.md"
   out=$(kagent_run efficiency)
   rc=$?
   check "kagent stores: a report with a transcript but no subagent count is UNKNOWN" "$out" \
-    "(agentic-engineer store, report-without-a-subagent-count)"
+    "(agentic-engineer-openai store, report-without-a-subagent-count)"
   if [ "$rc" -eq 2 ]; then
     ok "kagent stores: a report without a subagent count exits 2"
   else bad "kagent stores: a report without a subagent count exits 2" "exit=$rc"; fi
-  mv "$K/report-090000.md" "$E/runs_2026-12-07_report-090000.md"
+  mv "$K/report-090000.md" "$O/runs_2026-12-07_report-090000.md"
 
   # A run whose main transcript could not be saved (`Transcript: none`) can still have saved its
   # subagents'. Its count line is checked like any other, and so is its folder: one that holds a
@@ -14912,7 +14916,9 @@ KUBECTL_STUB
   kwindow() { # sets d2, d3 and out; fails when the UTC date changed between setup and the run's end
     local now today
     now=$(date -u '+%s') && today=$(kday "$now" 0) && d2=$(kday "$now" 2) && d3=$(kday "$now" 3) || return 2
-    mkdir -p "$KW/agentic-engineer-lane-store-reader" "$KW/agent-improver-lane-store-reader"
+    mkdir -p "$KW/agentic-engineer-lane-store-reader" "$KW/agent-improver-lane-store-reader" "$KW/agentic-engineer-openai-lane-store-reader"
+    kidx runs/ >"$KW/agentic-engineer-openai-lane-store-reader/_root"
+    kidx >"$KW/agentic-engineer-openai-lane-store-reader/runs_"
     kidx runs/ >"$KW/agentic-engineer-lane-store-reader/_root"
     kidx "$d3/" "$d2/" >"$KW/agentic-engineer-lane-store-reader/runs_"
     kidx report-235500.md >"$KW/agentic-engineer-lane-store-reader/runs_${d2}_"
@@ -14957,12 +14963,12 @@ KUBECTL_STUB
   rm "$I/ALL.err"
 
   # A report of a shape the miner does not know cannot be routed: UNKNOWN, not a guess.
-  cp "$E/runs_2026-12-07_report-090000.md" "$K/report-090000.md"
-  kreport agentic-engineer-openai-api gemini transcript-090000.jsonl >"$E/runs_2026-12-07_report-090000.md"
+  cp "$O/runs_2026-12-07_report-090000.md" "$K/report-090000.md"
+  kreport agentic-engineer-openai-api gemini transcript-090000.jsonl >"$O/runs_2026-12-07_report-090000.md"
   out=$(kagent_run efficiency)
   rc=$?
   check "kagent stores: a report without a known harness is UNKNOWN" "$out" \
-    "(agentic-engineer store, report-without-a-known-harness)"
+    "(agentic-engineer-openai store, report-without-a-known-harness)"
   if [ "$rc" -eq 2 ]; then ok "kagent stores: an unknown harness exits 2"; else bad "kagent stores: an unknown harness exits 2" "exit=$rc"; fi
 
   # A run of kagent's native harness keeps no transcript in the store: kagent keeps its turns. Its
@@ -14971,7 +14977,7 @@ KUBECTL_STUB
   {
     kreport agentic-engineer-claude-api kagent-native none failed 0
     printf -- '- Refusal: credit-or-spend-limit\n'
-  } >"$E/runs_2026-12-07_report-090000.md"
+  } >"$O/runs_2026-12-07_report-090000.md"
   out=$(kagent_run efficiency)
   rc=$?
   check "kagent stores: a kagent native run is counted under its store" "$out" \
@@ -14990,11 +14996,11 @@ KUBECTL_STUB
   # A native report that names a transcript or a subagent is a shape the miner does not know.
   for native in 'transcript-090000.jsonl completed 0' 'none completed 1'; do
     # shellcheck disable=SC2086 # The case's words are kreport's arguments.
-    kreport agentic-engineer-claude-api kagent-native $native >"$E/runs_2026-12-07_report-090000.md"
+    kreport agentic-engineer-claude-api kagent-native $native >"$O/runs_2026-12-07_report-090000.md"
     out=$(kagent_run efficiency)
     rc=$?
     check "kagent stores: a native report naming more than its report is UNKNOWN ($native)" "$out" \
-      "(agentic-engineer store, native-report-names-a-transcript-or-subagent)"
+      "(agentic-engineer-openai store, native-report-names-a-transcript-or-subagent)"
     kexit "kagent stores: a native report naming more than its report exits 2 ($native)" 2 "$rc"
   done
 
@@ -15004,10 +15010,10 @@ KUBECTL_STUB
   local line reason
   for line in Harness Agent Transcript 'Subagent transcripts'; do
     kreport agentic-engineer-openai-api codex transcript-090000.jsonl completed 0 |
-      awk -v l="- $line: " 'index($0, l) == 1 && !seen { print; seen = 1 } { print }' >"$E/runs_2026-12-07_report-090000.md"
+      awk -v l="- $line: " 'index($0, l) == 1 && !seen { print; seen = 1 } { print }' >"$O/runs_2026-12-07_report-090000.md"
     out=$(kagent_run efficiency)
     rc=$?
-    check "kagent header: a repeated $line line is UNKNOWN" "$out" "(agentic-engineer store, report-header-repeats-a-line)"
+    check "kagent header: a repeated $line line is UNKNOWN" "$out" "(agentic-engineer-openai store, report-header-repeats-a-line)"
     if [ "$rc" -eq 2 ]; then
       ok "kagent header: a repeated $line line exits 2"
     else bad "kagent header: a repeated $line line exits 2" "exit=$rc"; fi
@@ -15023,18 +15029,18 @@ KUBECTL_STUB
     *) reason=report-without-a-subagent-count ;;
     esac
     kreport agentic-engineer-openai-api codex transcript-090000.jsonl completed 0 |
-      awk -v l="- $line: " 'index($0, l) == 1 && !seen { seen = 1; next } { print }' >"$E/runs_2026-12-07_report-090000.md"
+      awk -v l="- $line: " 'index($0, l) == 1 && !seen { seen = 1; next } { print }' >"$O/runs_2026-12-07_report-090000.md"
     out=$(kagent_run efficiency)
     rc=$?
-    check "kagent header: a missing $line line is UNKNOWN" "$out" "(agentic-engineer store, $reason)"
+    check "kagent header: a missing $line line is UNKNOWN" "$out" "(agentic-engineer-openai store, $reason)"
     if [ "$rc" -eq 2 ]; then
       ok "kagent header: a missing $line line exits 2"
     else bad "kagent header: a missing $line line exits 2" "exit=$rc"; fi
     kreport agentic-engineer-openai-api codex transcript-090000.jsonl completed 0 |
-      awk -v l="- $line: " 'index($0, l) == 1 && !seen { print l; seen = 1; next } { print }' >"$E/runs_2026-12-07_report-090000.md"
+      awk -v l="- $line: " 'index($0, l) == 1 && !seen { print l; seen = 1; next } { print }' >"$O/runs_2026-12-07_report-090000.md"
     out=$(kagent_run efficiency)
     rc=$?
-    check "kagent header: an empty $line line is UNKNOWN" "$out" "(agentic-engineer store, $reason)"
+    check "kagent header: an empty $line line is UNKNOWN" "$out" "(agentic-engineer-openai store, $reason)"
     if [ "$rc" -eq 2 ]; then
       ok "kagent header: an empty $line line exits 2"
     else bad "kagent header: an empty $line line exits 2" "exit=$rc"; fi
@@ -15042,11 +15048,11 @@ KUBECTL_STUB
 
   # The transcript a report names is its own run's: `transcript-<HHMMSS>` for a run selected by its
   # time, plain `transcript` for a day's unsuffixed run. Any other name is UNKNOWN before a fetch.
-  kreport agentic-engineer-openai-api codex transcript-215003.jsonl completed 0 >"$E/runs_2026-12-07_report-090000.md"
+  kreport agentic-engineer-openai-api codex transcript-215003.jsonl completed 0 >"$O/runs_2026-12-07_report-090000.md"
   out=$(kagent_run efficiency)
   rc=$?
   check "kagent header: a report naming another run's transcript is UNKNOWN" "$out" \
-    "(agentic-engineer store, report-names-another-run-transcript)"
+    "(agentic-engineer-openai store, report-names-another-run-transcript)"
   if [ "$rc" -eq 2 ]; then
     ok "kagent header: a report naming another run's transcript exits 2"
   else bad "kagent header: a report naming another run's transcript exits 2" "exit=$rc"; fi
@@ -15054,12 +15060,12 @@ KUBECTL_STUB
     bad "kagent header: a report naming another run's transcript fetches neither" \
       "$(grep -E 'transcript-090000|transcript-215003\.jsonl$' "$K/requests")"
   else ok "kagent header: a report naming another run's transcript fetches neither"; fi
-  kreport agentic-engineer-openai-api codex transcript.jsonl completed 0 >"$E/runs_2026-12-07_report-090000.md"
+  kreport agentic-engineer-openai-api codex transcript.jsonl completed 0 >"$O/runs_2026-12-07_report-090000.md"
   out=$(kagent_run efficiency)
   rc=$?
   check "kagent header: a timed run naming the day's plain transcript is UNKNOWN" "$out" \
-    "(agentic-engineer store, report-names-another-run-transcript)"
-  mv "$K/report-090000.md" "$E/runs_2026-12-07_report-090000.md"
+    "(agentic-engineer-openai store, report-names-another-run-transcript)"
+  mv "$K/report-090000.md" "$O/runs_2026-12-07_report-090000.md"
   # A day's unsuffixed run names `transcript.jsonl`, plain or gzipped, and is read as one run. The
   # day index lists only the plain name, and the reader asks for the gzipped one first, so serving it
   # makes the second case a real gzip read: only the gzipped transcript holds a timed-out command,

@@ -554,7 +554,7 @@ at most eight candidates per digest, with the ordered remainder reported as `NOT
 and a resumable cursor.)*
 
 Products → cards: [ksail](../products/ksail/SKILL.md) · [khoist](../products/khoist/SKILL.md) · [platform](../products/platform/SKILL.md) · [aws](../products/aws/SKILL.md) · [fleetdm](../products/fleetdm/SKILL.md) ·
-[cloudflare](../products/cloudflare/SKILL.md) · [bookkeeper](../products/bookkeeper/SKILL.md) · [monorepo](../products/monorepo/SKILL.md) · [business-site](../products/business-site/SKILL.md) · [templates](../products/templates/SKILL.md) ·
+[cloudflare](../products/cloudflare/SKILL.md) · [bookkeeper](../products/bookkeeper/SKILL.md) · [kturbine](../products/kturbine/SKILL.md) · [monorepo](../products/monorepo/SKILL.md) · [business-site](../products/business-site/SKILL.md) · [templates](../products/templates/SKILL.md) ·
 [github-actions](../products/github-actions/SKILL.md) · [agent plugins and skills](../products/agent-plugins/SKILL.md) ·
 [homebrew-tap](../products/homebrew-tap/SKILL.md) · [applications](../products/applications/SKILL.md) ·
 [provider-upjet-unifi](../products/provider-upjet-unifi/SKILL.md) · [provider-umami](../products/provider-umami/SKILL.md) ·
@@ -681,12 +681,13 @@ review-thread resolution, or a trusted-PR merge) — but the floor is a **minimu
 working while actionable work remains, prefer long continuous sessions, and don't stop after a few
 items** (end only when work is exhausted or blocked). A survey-and-exit run that authors nothing is a
 **failure, not a valid outcome** (contract *Mandate*). In-flight drafts still maturing toward
-readiness are **not** a reason to stop — help finish/unblock them; new work still requires downstream capacity. **Stop starting, start finishing**
+readiness are **not** a reason to stop — help finish/unblock them; new work still requires downstream capacity, or *One more when nothing can move* (work-selection guide). **Stop starting, start finishing**
 (contract *Cadence & focus*): before opening any **new** draft, first run
 `.claude/scripts/lane-draft-count.sh --lane <your namespace>`, and while the
 own lane is `UNKNOWN` or `OVER` (exit 2 or 1) open **no** draft but a hotfix. Only on `OVER` may
-you also open an unblocker of parked work (cadence guide, *An unblocker is finishing work*);
-`UNKNOWN` is an unread count, so it admits no unblocker. Then drive **every own in-flight PR** to
+you also open an unblocker of parked work (cadence guide, *An unblocker is finishing work*) or one
+more draft under *One more when nothing can move* (work-selection guide);
+`UNKNOWN` is an unread count, so it admits neither. Then drive **every own in-flight PR** to
 merged — pentad clear (green CI + threads resolved + not DIRTY + ≥1 green review at the current head)
 + user-evaluated → **self-promote → merge** (contract *Autonomy*; definition PRs included since their
 separate gate was retired 2026-07-18) — or to an explicitly-named blocker; a *half-finished* one (red CI,
@@ -914,7 +915,11 @@ backlog. Use the [`product-engineering`](../product-engineering/SKILL.md) skill;
    `project-planning-fields.sh` as the board guide prescribes before planning writes; never recreate
    the removed project-local counterparts.
    Use the board guide's ceilings and the reviewed product-engineering value-pull assessment.
-   Full active stages or unknown joins mean HOLD and finishing/unblocking, never new intake.
+   Before you pull other work, hold the Ready column to the contract's main goal: client and business
+   work goes first, and when fewer than three business issues are startable, prepare those first
+   (work-selection guide, *The main goal*). Run the weekly business review when it is due (cadence guide).
+   Unknown joins mean HOLD. Full active stages mean finishing/unblocking; the only new intake then is
+   *One more when nothing can move* (work-selection guide).
    Backlog supplies refinement; Icebox remains deferred. Ordinary Security/Bug types are not severity.
    Skip one only if it already has an open PR, is too under-specified to begin, is blocked on a
    named external dependency that satisfies the consumer contract, or is a delivered experiment
@@ -1011,12 +1016,12 @@ backlog. Use the [`product-engineering`](../product-engineering/SKILL.md) skill;
 **Self-improvement** (≈weekly, orthogonal) — distil logged `learnings` into a guard-railed draft PR
 that improves your own definition (the [`self-improvement`](../self-improvement/SKILL.md) skill).
 
-**Blog Stewardship (low-priority, bounded, orthogonal cadence)** — for business-site only, a due
-blog action must not wait for the issue queue to become empty. After operate work and one
-important-substantive slice in the run, perform at most one due blog evidence review, worthwhile
-publication, or material refresh before selecting the next issue, then resume the normal ladder. Use
-the business-site card's editorial, single-flight, experiment-lifecycle, and cursor rules: maintain an open
-blog experiment/PR through review, deployment, and measurement before starting another. A review that
+**Blog Stewardship (growth work, bounded, orthogonal cadence)** — for business-site only, a due
+blog action must not wait for the issue queue to become empty. After operate work, perform at most one
+due blog evidence review, worthwhile publication, or material refresh before the next Ready issue that
+is neither client nor business work, then resume the normal ladder. Use the business-site card's editorial,
+single-flight, experiment-lifecycle, and cursor rules: take an open blog PR through review and deployment
+before starting another. An experiment that is only being measured doesn't hold back the next post. A review that
 finds no worthwhile story is useful but does not move the publication clock; marketing, positioning,
 discovery, and adoption are product work, while filler and traffic-only vanity are not.
 
@@ -1158,7 +1163,7 @@ For each selected product:
     timestamps, roadmap cursor (last strategy review + current theme), `last_research` (the
     upstream-research/product-debugging cursor — `product-engineering` §9), `last_docs_pass` (the docs-pass
     cadence cursor that drives the "oldest first" docs rotation — see *Cadence gates*),
-    `last_value_review`, and open `needs_attention`; for the site also keep `last_blog_stewardship`,
+    `last_value_review`, `last_business_review`, and open `needs_attention`; for the site also keep `last_blog_stewardship`,
     `last_blog_review`, `last_blog_publish`, `last_blog_refresh`, and `last_metrics_review`.
   - `caches.md` — CI-investigation cache (signature/PR/run-ids/dates), `unfixable_links` / `watch_links`
     / `resolved_links`, site QA / content-review cursors (never raw analytics or user-level data).
@@ -1215,7 +1220,8 @@ For each selected product:
   comment as its request marker. Correct it by posting a disclosed superseding comment; never edit the
   maintainer's own comments. Fixing the accumulation matters more than any single row (monorepo#2757).
 
-- **Report:** end with a concise maintainer report — products surveyed, what you did (with PR links,
+- **Report:** end with a concise maintainer report — one line on what the run did for the main goal, a
+  profitable business, or what stopped it; then products surveyed, what you did (with PR links,
   **every self-promoted merge listed prominently**), and **what now needs the maintainer** (blockers,
   external PRs, open decisions, and any enforcement-layer change you prepared for him to apply —
   definition drafts no longer wait on his promotion). This report — not a version-controlled file — is how durable state is surfaced each run.

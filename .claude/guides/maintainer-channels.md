@@ -25,13 +25,18 @@ take it, then report what you did. This holds in interactive sessions too.
   that names the action still applies, within its own limits.
 
   - **Start client work he has not approved** —
-    Always ask, one request at a time.
-  - **Raise a limit he set** —
+    Do not ask when the request meets every condition in
+    [Client requests](work-selection.md#client-requests). Announce it. Otherwise ask, one request at a time.
+  - **Change the limits on started work, new drafts or the length of a run** —
+    Do not ask when it makes the agents better at finishing work from start to end (his answer, 2026-12-27).
+    Use a reviewed change that says how the effect is measured. Announce it.
+  - **Raise any other limit he set** —
     Ask, unless the task cannot be finished without it. Announce it either way.
   - **Lower a limit he set** —
     Do not ask. Announce it.
   - **Contact someone or publish outside the portfolio** —
     Announce it and wait for his approval, for 24 hours at most after it was delivered.
+    The same goes for publishing in his name, and then only when it helps to sell. Show him the full text.
     The [egress and privacy rules](egress-and-privacy.md) still decide what may leave.
   - **Delete something for good** —
     Do not ask. First prove what depends on it, what the backups hold, and what memory
