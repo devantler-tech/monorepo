@@ -31,21 +31,20 @@ step:
    satisfy a boot-read budget. Update Codex memory only through the runtime's supported
    memory-maintenance path and let it rebuild the projection.
 
-   For the [stale issue review](cadence.md#weekly-stale-issue-review), the two host Engineers may
-   read only `last_stale_issue_review` records from each other's existing native Engineer stores.
-   Keep Claude's record in `stale-issue-review.md` in its native project memory and Codex's in its
-   shared Engineer automation memory. Each Engineer writes only to its own store.
+   For the [stale issue review](cadence.md#weekly-stale-issue-review), keep the
+   `last_stale_issue_review` record in `stale-issue-review.md` in your own Engineer store. Each
+   Engineer writes only to its own store.
 
-   **The host stores have a local-only git history** (monorepo#5050). The Claude project memory and
-   the Codex automation stores each have a repository whose git directory sits outside the store,
-   under `~/.local/state/agent-memory-history/` (`claude-monorepo.git`, `codex-automations.git`),
-   so neither runtime sees a `.git` entry. **It never gets a remote**: the stores hold private data,
+   **The project memory on the maintainer's machine has a local-only git history** (monorepo#5050).
+   Interactive sessions write that memory. Its git directory sits outside the store, at
+   `~/.local/state/agent-memory-history/claude-monorepo.git`, so no session sees a
+   `.git` entry. **It never gets a remote**: the store holds private data,
    and [`.claude/scripts/memory-history.sh`](../scripts/memory-history.sh) refuses any repository
-   that has one. **At the end of every run that wrote memory, commit it:**
-   `.claude/scripts/memory-history.sh commit --git-dir <git-dir> --message "<lane> <run id>"`. It
+   that has one. **At the end of a session that wrote it, commit it:**
+   `.claude/scripts/memory-history.sh commit --git-dir <git-dir> --message "<session>"`. It
    commits only a change, waits briefly for a sibling's commit, and never signs or runs hooks. To see
    or undo a change, use `memory-history.sh git --git-dir <git-dir> -- log|diff|show|restore …`.
-   A failed commit is reported in the run report; it never blocks the run. Until this history has
+   A failed commit is reported; it never blocks the session. Until this history has
    run a week beside the backup helpers below, keep using them as well.
 
    **Every kagent run starts in a fresh sandbox, so its memory is the folder `LANE_MEMORY_DIR` names**
@@ -68,9 +67,9 @@ step:
    read-only reader serves only its `runs/` folder: the role's memory, `memory/private-findings.md`
    included, cannot be read through it (monorepo#5335).
 
-   **Bound the Codex automation-ledger read by bytes, not lines.** Start with
-   `.claude/scripts/automation-memory-read.sh --file "$HOME/.codex/automations/daily-ai-engineer/memory.md"`
-   (the Improver uses its own declared file). It returns up to three complete recent sections within
+   **Bound the read of a long ledger by bytes, not lines.** Start with
+   `.claude/scripts/automation-memory-read.sh --file "$LANE_MEMORY_DIR/<ledger>.md"`.
+   It returns up to three complete recent sections within
    12,000 output bytes, the snapshot digest, and an explicit older-section count and continuation
    boundary. It never edits the ledger. A successful page is **not a complete history read**:
    omitted notes never clear a blocker or prove a cursor, hypothesis or `needs_attention` absent.
@@ -195,91 +194,56 @@ step:
    memory note is your own working state, never a substitute for getting his attention.
    *Portability:* this is a generic "agent native memory" pattern — a Copilot/ChatGPT port would use that
    tool's equivalent store; nothing here is Claude-only except the tool name.
-   **Agent Improver scorecard store:** Claude records scorecards in
-   `~/.claude/projects/<checkout>/memory/agent-improver-scorecards.md`;
-   Codex records them in
-   `~/.codex/automations/agent-improver/memory.md`.
-   The **open verification-hypothesis store** is
-   `~/.claude/projects/<checkout>/memory/agent-improver-routine.md`
-   for Claude and the `Hypotheses / next run` section of the Codex Agent Improver memory file.
-   `~` is the agent host's home directory and `<checkout>` the project directory Claude Code names
-   after this checkout's path; both are resolved on the host and never spelled out in this public
-   contract (monorepo#2462).
+   **Agent Improver scorecard store:** `$LANE_MEMORY_DIR/agent-improver-scorecards.md`. The
+   **open verification-hypothesis store** is `$LANE_MEMORY_DIR/agent-improver-routine.md`. The
+   Improver of every provider shares this one memory. A store that already keeps them under another
+   name keeps that name, and its index says which. The path is resolved in the run and never spelled
+   out in this public contract (monorepo#2462).
    🔴 **Reserve a hypothesis identifier before it is written — never mint `H<n>` by reading the newest
    one and adding one.** Two overlapping runs of one task both read the same newest identifier, and
    both opened `H80` on one signature with different baselines. Before it writes a new hypothesis, a
    run takes its identifier from
    `.claude/scripts/hypothesis-id-reserve.sh --reservations "$HOME/.claude/hypothesis-id-reservations" --owner <run token> --scan <store>`,
-   with one `--scan` for every file that holds identifiers: the store named above, any file it has
-   been split into, and the sibling's. It reads heading lines only, so open every hypothesis under a
+   with one `--scan` for every file that holds identifiers: the store named above and any file it has
+   been split into. It reads heading lines only, so open every hypothesis under a
    heading that names it. Exit `0` prints the identifier, which is then this run's alone.
    Exit `2` reserved nothing: never mint one by hand, and leave the hypothesis for a run that can
    reserve. **The ledger itself is appended to, in a section of its own for each run**, so a
    concurrent writer cannot be overwritten; a whole-file
    rewrite is safe only for the run that holds the store's lease, which a kagent run does from start to
    end (monorepo#3536).
-   🔴 **A SIBLING'S STORE IS EVIDENCE ONLY WHILE ITS LANE IS PRODUCING — establish that FIRST, because
-   a frozen ledger and a quiet one are indistinguishable.** That store is the one input this instance
-   cannot corroborate from its own lane, so an unchecked read is exactly where a dead sibling silently
-   becomes data. Establish it **before** scoring or opening anything against the store, with
-   `.claude/scripts/kagent-lane-runs.sh liveness`, whose `improver=` part judges the Improver's store.
-   A store of one of the two lanes that stopped on 27 December 2026 is history: it gets no new entries.
-   When the part is anything but `PRODUCING`, the sibling's pending hypotheses are **blocked by the
-   outage**: record them that way and take **no verdict**, directional reading, or "no movement"
-   inference from them. The reasoning is measured under *Agent definition locations* — a dead lane's
-   error count falls to zero, so a naive read scores it as having **improved**, while the scheduler's
-   own view stays healthy throughout because `last_run_at` advances across every stub. ⚠️ **It
-   is never a run-stopper**: it fences only what the outage actually froze, and the settled-verdict
-   and signature-overlap rules below still bind on everything else — letting one lane's provider quota
-   halt the other would be the passive self-blocking this contract forbids everywhere else. Measured
-   2026-09-07: the Codex lane was NOT-PRODUCING across **26 consecutive stub dispatches** (cause class
-   `quota/billing`) while its ledger sat ~29 h stale, and nothing in this clause would have said so
-   (monorepo#3267).
-   🔴 **Each Agent Improver run reads the SIBLING instance's scorecard and hypothesis store too, before
-   it scores or opens any hypothesis — naming the two stores is not the same as wiring them together.**
-   Each run boots into its own store, so without this cross-read a hypothesis opened by one instance can
-   never be scored, closed, or respected by the other, and the ledger splits in half. Measured
-   2026-08-11 and stated as an **aggregate on purpose** — the inventories themselves are private runtime
-   state, so this paragraph must not quote them: of roughly fifteen open hypotheses across the two
-   instances, **exactly one was shared**; every other one was visible to only the instance that opened
-   it. That cost two things the same day. **A duplicated heavy measurement:** one instance's ledger
-   carried a provenance question as *"needs attribution next run"* that the other had **already
-   attributed hours earlier**. **And an unsatisfiable constraint:** the `agent-improvement` skill's
-   step 5 says to
-   continue only with work that cannot affect a pending hypothesis's tracked signature — yet one
-   instance held a pending gate over a signature the *other* instance was independently tracking, with
-   no path between them. An instance cannot honour a gate
-   it has no path to read, so that rule was unenforceable across instances **by construction**. So: a
-   **sibling's pending hypothesis binds your signature-overlap decisions** exactly as your own does, and
-   a signature the sibling has already **settled** is **not re-measured** — record its verdict and move
+   🔴 **The Improver's ledger is evidence only while its lane is producing — establish that FIRST,
+   because a frozen ledger and a quiet one look the same.** Before scoring or opening anything, read the
+   `improver=` part of `.claude/scripts/kagent-lane-runs.sh liveness`. When earlier runs did not do their
+   work, the hypotheses that waited for them are **blocked by the outage**: record them that way and take
+   **no verdict**, directional reading, or "no movement" inference from the gap (*Agent definition
+   locations* says why a dead lane reads as an improved one). It is never a run-stopper: it fences only
+   what the outage froze (monorepo#3267).
+   🔴 **Each Agent Improver run reads the whole shared scorecard and hypothesis store before it scores or
+   opens any hypothesis, whichever provider's run wrote each entry.** Two Improvers with a ledger each once
+   measured the same thing twice and could not honour each other's gates. So a pending hypothesis from an
+   earlier run **binds your signature-overlap decisions** exactly as your own does, and
+   a signature that is already **settled** is **not re-measured** — record its verdict and move
    on — **whatever direction that verdict took and whichever window produced it**, until new evidence or
-   a changed signature invalidates it. Scoping this to "attributed in the current window" would have
-   left a sibling's *negative* verdict, and any still-valid verdict from an earlier window, free to be
-   measured again — which is the duplication this paragraph exists to stop.
-   ⚠️ **Settled is not the same as inconclusive.** A sibling `NO-VERDICT`, `NOT-YET-DUE`, or an
-   explicitly unmet measurement floor is **unsettled**, and those stay measurable — freezing them would
-   starve exactly the hypotheses still waiting for the data that would close them. ⚠️ Both stores stay **private runtime state**: cross-*reading* them is
-   mandatory, cross-*publishing* them is not permitted, and nothing read this way enters a repository
-   artifact or public comment. The sibling's file remains **its** single source of truth — read it, never
-   write it. The
+   a changed signature invalidates it.
+   ⚠️ **Settled is not the same as inconclusive.** A `NO-VERDICT`, `NOT-YET-DUE`, or an
+   explicitly unmet measurement floor is **unsettled**, and those stay measurable: freezing them would
+   starve exactly the hypotheses still waiting for the data that would close them. ⚠️ The store stays
+   **private runtime state**: publishing it is not permitted, and nothing read there enters a repository
+   artifact or public comment. The Engineers' stores are not the Improver's: never write to them. The
    **spend evidence/proposal/realisation ledger** — snapshots, proposals with their confidence, open
-   maintainer asks, and the projected-versus-realised record — lives in the engineer's own runtime
-   store: `~/.codex/automations/daily-ai-engineer/memory.md` for Codex, whichever
-   engineer entry dispatched the run, and the
-   runtime's native project memory for Claude. These are private runtime stores, never repository
+   maintainer asks, and the projected-versus-realised record — lives in the engineer's own
+   store, in `LANE_MEMORY_DIR`. These are private runtime stores, never repository
    artifacts, and absolute financial figures live **only** here or in the private channel.
    **Agent Improver research register and cursor** — the durable store the `agent-improvement` skill's
    no-change research fallback (its section *3a*) reads, claims and advances. It is the
-   `## Research register` section of the Claude hypothesis store named above: the topic cursor, plus one
+   `## Research register` section of the hypothesis store named above: the topic cursor, plus one
    line per pass recording the topic, the sources checked, and the pass's single disposition — one of
    the skill's four outcomes (`ENGINEER-CANDIDATE`, `IMPROVER-CANDIDATE`, `RESEARCH-CANDIDATE`,
    `RESEARCH-NO-CANDIDATE`) or the deferral `QUERY-UNKNOWN` with its blocker named. 🔴 **The single
-   cursor writer is the Claude machine-local Agent Improver.** This deployment's private stores are
-   per-runtime files with no compare-and-set, so the atomic cross-instance claim with a fencing token the
-   skill prefers is unavailable, and its single-writer alternative is what is declared here. The Codex
-   Agent Improver reads the register on its cross-read and **never researches or advances the cursor**:
-   its disposition is the deferral `QUERY-UNKNOWN (not the declared cursor writer)`, recorded in its own
-   ledger — a deferral to the writer, never a blocker to escalate. Research budget: the skill's hard
+   cursor writer is the Improver run that holds the store's lease.** The harness gives that lease to one
+   run at a time, whatever its provider, so no two runs advance the cursor together. An interactive
+   session **never researches or advances the cursor**. Research budget: the skill's hard
    maxima (20 minutes, 12 calls, eight primary sources), with no tighter consumer bound. Routing and
    lifecycle: an `ENGINEER-CANDIDATE` becomes a well-formed issue on the owning repository per the
    *Stack map*, filed under the Improver's own disclosure and boarded per *Every issue belongs on the
