@@ -226,11 +226,18 @@ park record or a Wait for check, edit the existing `devantler` record in place (
 A suspected vulnerability found on the way goes to a private security advisory of its repository, or
 to an issue there when the repository itself is private
 ([advance work guide](advance-work.md#security-advisories--private-vulnerability-reports)), and
-nowhere public. While the lane's identity cannot open one, the finding stays in
-`memory/private-findings.md`, inside its role's memory archive in the role store, and every run's report
-says how many wait there, with no product and no detail, until the file is empty. The Agent Improver
-reads that report each run: a number above zero is a finding it hands to an interactive session, which
-reads the file from that archive and opens the advisories. The lane then removes what has one.
+nowhere public. The lane opens it itself: its two Apps hold the permission for advisories (checked
+2026-12-27). Write the advisory as JSON to a file outside every checkout, with `summary`,
+`description`, `severity` and `vulnerabilities`, and send it with
+`gh api -X POST repos/devantler-tech/<repo>/security-advisories --input <file> --jq .ghsa_id`. That
+creates a private draft. Delete the file once the id is back.
+
+A finding that has no advisory yet stays in `memory/private-findings.md`, inside its role's memory
+archive in the role store. Each run opens one for the oldest of them, checks that no draft for it
+exists already, and removes from the file what has one. The run's report says how many wait there, with
+no product and no detail, until the file is empty. If GitHub refuses, keep the finding in the file, do
+not try another way, and put the refusal in the report without naming the repository. Only then does
+the Agent Improver hand the findings to an interactive session.
 
 The lane leaves no transcripts on the agent host, so the host checks see it only through its role
 stores in the cluster (monorepo#4870, monorepo#5335). Every Claude Code or Codex run, whatever its
