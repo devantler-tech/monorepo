@@ -33,6 +33,11 @@
 #      reported" or "not allowed to see". The control's `triage` and `draft` advisories in the swept
 #      repositories must match the filtered reads exactly, or the sweep is UNKNOWN.
 #
+# The reads of step 2 run a few at a time, because one after another they took nearly as long as a
+# command may (monorepo#5721). Each has a file of its own in a private directory, which the exit
+# removes. It holds the four fields the verdict needs and no advisory text. It also has a marker
+# that only a finished read gets. No marker means UNKNOWN.
+#
 # A failed request, a partial set of pages, output that does not parse, an empty answer and a control
 # that disagrees are all UNKNOWN. `gh api --paginate` stops at the first failed page AFTER printing
 # the pages before it, so only its exit status, never how much it printed, says a read finished.
@@ -57,9 +62,13 @@ set -euo pipefail
 # Installed before any work: an abort before the end must never read as a verdict. bash 3.2 can
 # report it as 0 (clean) and bash 5 as 1 (a finding), so any exit before the end is UNKNOWN.
 finished=0
+answers=""
 # shellcheck disable=SC2329 # Invoked indirectly by the EXIT trap.
 cleanup() {
   local rc=$?
+  # A read still running after an abort must not write into a directory that is being removed.
+  wait
+  [ -z "$answers" ] || rm -rf "$answers"
   if [ "$finished" != 1 ]; then
     echo "security-advisory-sweep: aborted before finishing; reporting UNKNOWN" >&2
     rc=2
@@ -145,6 +154,35 @@ read_pages() { # <api path>
     jq -cse 'if length > 0 and all(.[]; type == "array") then add else error("not a page set") end' 2>/dev/null
 }
 
+# Only what the verdict needs goes to disk: never an advisory's text or its reporter.
+judged_fields='map(if type == "object" then {ghsa_id, state, severity, created_at} else null end)'
+
+# Read both states of every public repository, eight reads at a time. bash 3.2 has no `wait -n`,
+# so each group of eight ends before the next one starts.
+reads_at_once=8
+read_ahead() { # <newline-separated repositories>
+  local repo state running=0
+  answers="$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/security-advisory-sweep.XXXXXX")" || return 1
+  while read -r repo; do
+    [ -n "$repo" ] || continue
+    mkdir -p "${answers}/${repo}" || return 1
+    for state in triage draft; do
+      (
+        umask 077
+        read_pages "repos/${repo}/security-advisories?state=${state}&per_page=100" |
+          jq -c "$judged_fields" 2>/dev/null >"${answers}/${repo}/${state}.json" &&
+          : >"${answers}/${repo}/${state}.finished"
+      ) </dev/null &
+      running=$((running + 1))
+      if [ "$running" -ge "$reads_at_once" ]; then
+        wait
+        running=0
+      fi
+    done
+  done <<<"$1"
+  wait
+}
+
 ghsa_re='GHSA(-[23456789cfghjmpqrvwx]{4}){3}'
 
 # One advisory from a filtered read -> "<id>\t<severity>\t<created epoch>", or MALFORMED. The state
@@ -194,7 +232,7 @@ business_deadline() { # <epoch> <n>
 
 sweep_state() { # <owner/repo> <triage|draft>
   local repo="$1" state="$2" page rows id severity created age_s window deadline verdict
-  if ! page="$(read_pages "repos/${repo}/security-advisories?state=${state}&per_page=100")"; then
+  if [ ! -e "${answers}/${repo}/${state}.finished" ] || ! page="$(cat "${answers}/${repo}/${state}.json")"; then
     report_unknown "$repo" "the ${state} advisory read failed or returned a partial set of pages"
     failed_repos+="${repo}"$'\n'
     return 0
@@ -269,6 +307,10 @@ if in_list MALFORMED "$repo_rows"; then
 fi
 
 # 2. The filtered reads.
+if ! read_ahead "$(awk -F '\t' '$2 == "public" { print $1 }' <<<"$repo_rows")"; then
+  report_unknown "$org" "the filtered reads could not be started"
+  finish
+fi
 while IFS=$'\t' read -r repo kind; do
   case "$kind" in
   archived)
