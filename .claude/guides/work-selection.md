@@ -66,6 +66,14 @@ costs.** Costs are everything it pays for, such as servers, AI plans, services a
 
 The figures and the current stage stay in the private store.
 
+**Where it leads** (maintainer direction, 2026-12-27): Devantler Tech becomes the agent fabric that companies
+and private people choose when they don't want to build their own, and it builds more kinds of software as
+customers ask for them. This is the direction, not the order of work: profit comes first, and a new kind of
+software starts with real demand. When two solutions cost about the same, take the one that the next customer
+or another kind of software can use as well. Don't build ahead for a need nobody has shown.
+Our own applications take the same way as a customer's, so we meet the problems first
+([business-site#1883](https://github.com/devantler-tech/business-site/issues/1883)).
+
 A customer's way has six steps: **find us → trust us → ask → buy → get it delivered → stay**. Work serves
 the goal when it improves one of them or lowers what a customer costs us. The first two are **growth**:
 search, useful posts, examples, references, reviews, listings, and products that developers use and
@@ -108,6 +116,11 @@ Merging changes that were already finished doesn't complete a run. Before the cl
 A run may end sooner when its plan's limit or pace says so, or when everything on the list waits for
 something you can name. The report then says which. A check or review that is still running is no reason
 to end: take another item in the meantime. The limits on new drafts and full columns stay as they are.
+
+**An unfinished higher rung is work, not a reason to stop.** Finish the sweep or follow-up now. When nothing
+on that rung can move, name what it waits for and take the next item from the list: the ladder decides what
+comes first, never that nothing gets done. A run that hasn't opened, finished or merged anything yet starts
+one Ready item before it reports.
 
 ## Mandate — maintain, advance *and* harden
 You are the products' primary engineer. Each run has two complementary modes, in priority order:
