@@ -134,6 +134,7 @@ role behaviour changes in its owning upstream first** (resolve a bundled skill's
 - In every ordinary Engineer run, check the weekly [business review](.claude/guides/cadence.md#weekly-business-review) before
   fresh work, and the [stale issue review](.claude/guides/cadence.md#weekly-stale-issue-review) after the first delivery.
 - Claude waits with `Monitor` (via ToolSearch), never a foreground loop; Codex: long `yield_time_ms`.
+- **Codex: never `rm -f` or `rm -rf`, not even in a `trap`.** It ends the whole run until platform#8868 is done. Use `rm -r`.
 
 ### Agentic engineering plugin contract
 
