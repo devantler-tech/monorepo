@@ -18,6 +18,9 @@
 # about daily, so a sub-daily schedule (`*/5 * * * *`) is still reported within a few days, and a
 # coarser bound can only delay a report, never invent one.
 #
+# Repositories are judged a few at a time (monorepo#5721), each into files of its own, and reported in
+# the order they were given. One whose judging ended early has no closing totals and is UNKNOWN.
+#
 # Every content and history read for one repository is pinned to ONE commit: the default branch's
 # head, resolved once (monorepo#3672). A branch that moves mid-scan would otherwise let the directory,
 # the file and its history describe different commits. Run history cannot be pinned, so before a
@@ -65,7 +68,10 @@ finished=0
 # shellcheck disable=SC2329 # Invoked indirectly by the EXIT trap.
 cleanup() {
   local rc=$?
-  rm -f "${err:-}" "${buf:-}" "${seen_disabled:-}" "${sightings:-}" "${state_tmp:-}"
+  # A repository still being judged after an abort must not write into a directory that is being removed.
+  wait
+  [ -z "${work:-}" ] || rm -rf "$work"
+  rm -f "${state_tmp:-}"
   if [ "$finished" != 1 ]; then
     echo "silent-scheduled-workflows: aborted before finishing; reporting UNKNOWN" >&2
     rc=2
@@ -417,13 +423,39 @@ write_state() {
   state_tmp=""
 }
 
+# Every workflow file at the pinned head in one request, to leave out the ones that can't hold a schedule
+# before a request and several helper programs are spent on each. It only ever saves work: a file is left
+# out when its whole text was read and names no `schedule`, not even through a YAML escape. Any other
+# file, also after a failed or odd reply, is read and judged one at a time as before.
+# shellcheck disable=SC2016 # GraphQL variables, not shell expansions
+files_query='query($owner: String!, $name: String!, $oid: GitObjectID!) {
+  repository(owner: $owner, name: $name) {
+    object(oid: $oid) {
+      ... on Commit {
+        file(path: ".github/workflows") {
+          object { ... on Tree { entries { path mode object { ... on Blob { isTruncated text } } } } }
+        }
+      }
+    }
+  }
+}'
+# Mode 33188 or 33261 is a regular file. The text of a symbolic link is only the path it points to.
+files_jq='.data.repository.object.file.object.entries[]
+  | select((.mode == 33188 or .mode == 33261) and .object.isTruncated == false)
+  | select((.object.text | type) == "string" and .object.text != "" and (.object.text | test("schedule|\\\\[xuU]") | not))
+  | .path'
+without_schedule() { # <repo> <pinned head>
+  gh api graphql -f query="$files_query" -f owner="${1%%/*}" -f name="${1#*/}" -f oid="$2" \
+    --jq "$files_jq" 2>/dev/null
+}
+
 # Judges every workflow in `workflows` for one repository, with every content and history read pinned
 # to <head>. Prints its findings and sets scan_checked, scan_silent and scan_unknown, so the caller can
 # confirm the head before reporting.
 scan_repo() { # <repo> <pinned head>
   local repo="$1" head="$2" wf_files wf_dir id state path created encoded_path content crons gap_days
   local window limit cutoff cutoff_iso continuity found verdict page rows oldest event at stamp recheck
-  local disabled_at
+  local disabled_at unscheduled
   scan_checked=0
   scan_silent=0
   scan_unknown=0
@@ -440,6 +472,7 @@ scan_repo() { # <repo> <pinned head>
   else
     wf_dir=unreadable
   fi
+  unscheduled="$(without_schedule "$repo" "$head")" || unscheduled=""
   while IFS=$'\t' read -r id state path created; do
     [ -n "$id" ] || continue
     case "$path" in .github/workflows/*) ;; *) continue ;; esac # dynamic / GitHub-managed
@@ -463,7 +496,9 @@ scan_repo() { # <repo> <pinned head>
       scan_unknown=1
       continue
     fi
-    grep -qxF -- "$path" <<<"$wf_files" || continue # removed from the default branch
+    # Both lists hold one path per line, and a listed path holds no newline.
+    case $'\n'"$wf_files"$'\n' in *$'\n'"$path"$'\n'*) ;; *) continue ;; esac # removed from the default branch
+    case $'\n'"$unscheduled"$'\n' in *$'\n'"$path"$'\n'*) continue ;; esac     # no schedule in its text
 
     # The path comes from the API and may hold URL metacharacters: each path segment is
     # percent-encoded and the pinned commit travels as an encoded GET field. The raw media type
@@ -621,8 +656,8 @@ checked=0
 repos_read=0
 repos_empty=0
 max_pages=5
-err="$(mktemp)"
-buf="$(mktemp)"
+repos_at_once=4
+work="$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/silent-scheduled-workflows.XXXXXX")"
 unknown=0
 # Load the sightings once, into a private copy, so every repository is judged against the same state
 # whatever another sweep writes meanwhile.
@@ -631,8 +666,10 @@ seen_disabled=""
 sightings=""
 state_tmp=""
 if [ -n "$state_file" ]; then
-  seen_disabled="$(mktemp)"
-  sightings="$(mktemp)"
+  seen_disabled="$work/seen-disabled"
+  sightings="$work/sightings"
+  : >"$seen_disabled"
+  : >"$sightings"
   if [ ! -e "$state_file" ]; then
     state_mode=on
   elif [ -f "$state_file" ] && [ -r "$state_file" ] && cat -- "$state_file" >"$sightings" && valid_state "$sightings"; then
@@ -643,50 +680,56 @@ if [ -n "$state_file" ]; then
   fi
 fi
 
-for repo in "${repos[@]}"; do
+# Judges one repository. Its report goes to standard output and its totals, written last, to
+# <files>.totals: read, empty, checked, silent and unknown.
+totals() { printf '%s %s %s %s %s\n' "$@" >"${files}.totals"; }
+judge_repo() { # <repo> <files>
+  local repo="$1" files="$2" branch listing total workflows listed head attempt latest
+  local err="${2}.err" buf="${2}.buf" seen_disabled="${2}.disabled"
+  : >"$err"
+  : >"$seen_disabled"
   # A null or missing default_branch reads as the string "null" through a bare filter; require a
   # non-empty string, or every content read 404s and is skipped as though the file were gone.
   if ! branch="$(gh api "repos/${repo}" --jq 'if (.default_branch | type) == "string" and .default_branch != "" then .default_branch else "" end')" || [ -z "$branch" ]; then
     echo "QUERY-UNKNOWN ${repo} — default branch read failed"
-    unknown=1
-    continue
+    totals 0 0 0 0 1
+    return 0
   fi
   # Each page also emits its `total_count`, so a successful but short or empty listing is caught
   # rather than read as a repository with nothing scheduled.
   if ! listing="$(gh api --paginate "repos/${repo}/actions/workflows?per_page=100" \
     --jq "${jq_epoch} if (.total_count | type) == \"number\" and (.total_count | floor) == .total_count and (.workflows | type) == \"array\" then (\"TOTAL\t\(.total_count)\", (.workflows[] | if (.id | type) == \"number\" and (.state | type) == \"string\" and (.path | type) == \"string\" and (if (.path | startswith(\".github/workflows/\")) then (.path | test(\"^[.]github/workflows/[A-Za-z0-9._#-]+$\")) else (.path | test(\"^[!-~]+$\")) end) and (.created_at | type) == \"string\" then [.id, .state, .path, (.created_at | epoch)] | @tsv else \"BAD\" end)) else \"BAD\" end")"; then
     echo "QUERY-UNKNOWN ${repo} — workflow list read failed"
-    unknown=1
-    continue
+    totals 0 0 0 0 1
+    return 0
   fi
   total="$(awk -F'\t' '$1 == "TOTAL" { print $2; exit }' <<<"$listing")"
   workflows="$(grep -v $'^TOTAL\t' <<<"$listing" || true)"
   listed="$(grep -c . <<<"$workflows" || true)"
   if ! is_epoch "${total:-x}" || [ "$listed" -ne "$total" ]; then
     echo "QUERY-UNKNOWN ${repo} — workflow list incomplete (${listed} of ${total:-unknown})"
-    unknown=1
-    continue
+    totals 0 0 0 0 1
+    return 0
   fi
   # A record missing a required field would shift the TSV columns and be skipped by the path
   # guard below, so any malformed record makes the whole listing UNKNOWN.
   if grep -qx 'BAD' <<<"$workflows"; then
     echo "QUERY-UNKNOWN ${repo} — workflow list holds a malformed record"
-    unknown=1
-    continue
+    totals 0 0 0 0 1
+    return 0
   fi
   if ! head="$(resolve_head "$repo" "$branch")"; then
     # A repository that lists no workflow and that GitHub reports as having no commits has nothing
     # to judge. It is named and counted apart, so the closing line still shows what was examined.
     if [ "$total" -eq 0 ] && repo_is_empty "$repo" "$branch"; then
       echo "EMPTY-REPOSITORY ${repo} — no commits, so no schedule to judge"
-      repos_empty=$((repos_empty + 1))
-      continue
+      totals 0 1 0 0 0
+      return 0
     fi
     echo "QUERY-UNKNOWN ${repo} — default branch head unresolvable"
-    unknown=1
-    continue
+    totals 0 0 0 0 1
+    return 0
   fi
-  repos_read=$((repos_read + 1))
   # Run history is read live, not at the pinned head, so a silence holds only while the head it was
   # judged at is still the head. Confirm that before reporting; if the branch moved, the schedule may
   # have changed or gone, so judge the repository once more at the new head. A branch that moves
@@ -706,9 +749,34 @@ for repo in "${repos[@]}"; do
     head="$latest"
   done
   cat "$buf"
-  checked=$((checked + scan_checked))
-  [ "$scan_silent" -eq 0 ] || silent=1
-  [ "$scan_unknown" -eq 0 ] || unknown=1
+  totals 1 0 "$scan_checked" "$scan_silent" "$scan_unknown"
+}
+
+# bash 3.2 has no `wait -n`, so each group ends before the next one starts.
+running=0
+for index in "${!repos[@]}"; do
+  judge_repo "${repos[index]}" "$work/$index" >"$work/$index.report" </dev/null &
+  running=$((running + 1))
+  if [ "$running" -ge "$repos_at_once" ]; then
+    wait
+    running=0
+  fi
+done
+wait
+for index in "${!repos[@]}"; do
+  cat "$work/$index.report"
+  # Only a repository that was judged to the end has totals, and only then are its sightings whole.
+  if ! read -r was_read was_empty was_checked was_silent was_unknown 2>/dev/null <"$work/$index.totals"; then
+    echo "QUERY-UNKNOWN ${repos[index]} — judging ended early"
+    unknown=1
+    continue
+  fi
+  repos_read=$((repos_read + was_read))
+  repos_empty=$((repos_empty + was_empty))
+  checked=$((checked + was_checked))
+  [ "$was_silent" -eq 0 ] || silent=1
+  [ "$was_unknown" -eq 0 ] || unknown=1
+  [ "$state_mode" != on ] || cat "$work/$index.disabled" >>"$seen_disabled"
 done
 
 if [ "$state_mode" = on ] && ! write_state; then
