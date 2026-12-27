@@ -350,8 +350,10 @@ sweeps `<repo>/.claude/worktrees` (including a submodule's `claude/*` worktrees 
 monorepo's, [#4922](https://github.com/devantler-tech/monorepo/issues/4922)); `--lane codex` sweeps `<repo>/.codex/worktrees` (including a
 submodule's worktrees kept in the monorepo's) and the monorepo's worktrees in the Codex app's
 worktree dir. Two things run it: the `tech.devantler.worktree-cleanup` LaunchAgent (runtime-local,
-`~/Library/LaunchAgents/`) sweeps the claude lane every 6 hours and at login, and **every run starts a
-sweep of its own lane at pre-flight** (below). **Never pass another lane's `--lane`**: an
+`~/Library/LaunchAgents/`) sweeps the claude lane every 6 hours and at login, and an **interactive
+session that works as the engineer starts a sweep at pre-flight** (below). A kagent run has nothing to
+sweep, since its sandbox is new. The Codex lane has stopped (monorepo#5719), so its `--lane codex`
+sweeps only what an old checkout may still hold. **Never pass another lane's `--lane`**: an
 instance never sweeps worktrees another instance owns. The run's sweep cannot remove the run's own
 worktree, or any other live session's, because the **live process CWD** rule below keeps it — the
 sweep itself works from inside it. Measured 2026-09-29: the only sweep was the Claude-side one, so
@@ -393,6 +395,7 @@ also pinned **84 of 422** local `claude/*` branches — so leaked worktrees sile
 cleanup too, and this sweep is what unblocks it.
 
 **Pre-flight, every run: start your lane's sweep, then check free disk space before heavy work.**
+A kagent run skips the sweep and only checks the disk space.
 `<lane>` is your instance's namespace from the
 [instance registry](../plugin-consumption/agent-instances.json) (`claude` or `codex`). Issue each
 command as its own call:
