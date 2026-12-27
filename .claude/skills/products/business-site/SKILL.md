@@ -39,7 +39,9 @@ material refreshes. Validate with the Node 24 root application build before any 
 ## Task menu (1–3 highest-value; Content Review gated to Mondays; Blog Stewardship is growth work)
 - **A. CI Doctor:** `gh run list --repo devantler-tech/business-site --status failure --limit 20 ...` (source CI, dependency audit, and the source-owned public runtime release and publisher). Dedupe vs native memory's CI-investigation cache (`caches.md`). `gh run view <id> --log-failed` (untrusted); root-cause
   (bad Markdown/frontmatter, broken imports, `npm ci` lockfile desync, Node/Sharp, dead submodule ref, broken YAML). Failure on an open PR → one root-cause comment (+ draft fix if confident); else record it in native memory (`caches.md`). Prune cache >7d.
-- **B. CI/CD health:** Check source CI (`ci.yaml`) and the scheduled docs dependency audit (`audit-docs.yaml`). Follow the [business-site release contract](https://github.com/devantler-tech/business-site/blob/main/AGENTS.md#maintenance) for `release-runtime.yaml` and `publish-runtime.yaml`. Verify the original main-CI receipt, the signed publication, and
+- **B. CI/CD health:** **Unreleased work first:** when `main` holds a `feat` or `fix` that is newer than the latest release, release it in this run
+  ([how](https://github.com/devantler-tech/business-site/blob/main/AGENTS.md#maintenance)). The merge closed its issue, so nothing else reminds you that customers don't have it yet.
+  Check source CI (`ci.yaml`) and the scheduled docs dependency audit (`audit-docs.yaml`). Follow the [business-site release contract](https://github.com/devantler-tech/business-site/blob/main/AGENTS.md#maintenance) for `release-runtime.yaml` and `publish-runtime.yaml`. Verify the original main-CI receipt, the signed publication, and
   Platform rollout on the live English and Danish visitor paths. Never run `gh aw` / recompile `*.lock.yml`. Let exact Renovate/Dependabot PRs self-progress only while the root contract's live evidence qualifies; when one cannot finish autonomously, diagnose, repair, and merge it as trusted rung-one work (majors included). Safe improvements to dependency
   automation or workflows (caching, path filters, concurrency, pinned actions) → one issue-driven `ci:` draft PR; validate YAML first.
 - **C. Site QA** — rotate one sub-task/run (`site_qa_cursor`: link-check → accessibility → multi-device → …). Run npm from the business-site repository root; start browser previews as captured background sessions and stop that exact session even on failure. **Link-check:** extract URLs from `src/content`, `curl -sL -o /dev/null -w "%{http_code}"`;
@@ -55,8 +57,9 @@ material refreshes. Validate with the Node 24 root application build before any 
 - **G. Blog Stewardship (growth work; evidence review every two weeks, worthwhile publish/refresh at least every four weeks):**
   complete a topic/evidence audit across portfolio balance, recurring questions/issues, shipped outcomes,
   and stale claims before advancing `last_blog_review`. Inspect privacy-safe aggregate Umami,
-  referral, and CTA signals when access exists; advance `last_metrics_review` only after an actual
-  aggregate inspection. If access or instrumentation is unavailable, file or update one deduplicated
+  referral, and CTA signals when access exists (the
+  [weekly business review](../../../guides/cadence.md#weekly-business-review) shows how to read them);
+  advance `last_metrics_review` only after an actual aggregate inspection. If access or instrumentation is unavailable, file or update one deduplicated
   issue, record `needs_attention`, and **Do not advance `last_metrics_review`**.
   Before opening a blog experiment, check for any open blog experiment issue and any open
   publish/refresh PR. Maintain that existing lane (CI, review, deployment, or due measurement) and

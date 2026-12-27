@@ -94,8 +94,12 @@ window, unnoticed. The work was never the bottleneck; the **scheduling** was.
   2026-07-18). The project hook
   also refuses the wait without a loop, in any call that is not backgrounded: 30 s or more of `sleep`
   before a remote read, a clock read or a task's output, a bare `sleep`, and `gh run watch`
-  (**39 of 69 minutes per kagent Claude Engineer run** on 26 December 2026; #5494). kagent has no
-  `Monitor`: do other work there and read the state once afterwards, or end the run. A `sleep` still
+  (**39 of 69 minutes per kagent Claude Engineer run** on 26 December 2026; #5494).
+  **`Monitor` works on kagent too**: load it with ToolSearch, and its events reach the run while it does
+  other work. Ending the turn there ends the run and its watchers, so with nothing else to do, stop the
+  watcher and end the run. **Codex: give a slow command one long wait.** Set `yield_time_ms` to what the
+  command needs, up to 30000 for `exec_command` and 300000 for a `write_stdin` with no input; both return
+  as soon as it finishes. Each empty check sends the whole context again and spends the plan's week. A `sleep` still
   bounds a local process nothing will report on (e.g. a backgrounded windowed render before killing
   it, in the same call); it never polls a backgrounded task's output file, whose
   completion the runtime announces — **27 of 76** blocked `sleep N && <poll>` actions did exactly
@@ -179,7 +183,7 @@ window, unnoticed. The work was never the bottleneck; the **scheduling** was.
   **Shell-specific notes, so nobody "fixes" working code:** in **bash** `set -- $pair` splits
   correctly and needs no change; `set -- ${=pair}` is zsh's explicit-split flag and is a **syntax
   error in bash** (`bad substitution`), so never introduce it in a script with a `#!/usr/bin/env bash`
-  shebang or in the Codex sibling's bash-backed session. **When you do not know the active shell, use
+  shebang or in a Codex harness's bash-backed session. **When you do not know the active shell, use
   the parameter-expansion form above** — it is the only one of the three with no shell restriction.
   **Not the same hazard:** `for x in $(cmd)` *does* split under zsh (command substitution is still
   IFS-split; only parameter expansion is exempt), so an unexpected result there is ordinary

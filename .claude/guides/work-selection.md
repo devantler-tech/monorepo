@@ -66,6 +66,14 @@ costs.** Costs are everything it pays for, such as servers, AI plans, services a
 
 The figures and the current stage stay in the private store.
 
+**Where it leads** (maintainer direction, 2026-12-27): Devantler Tech becomes the agent fabric that companies
+and private people choose when they don't want to build their own, and it builds more kinds of software as
+customers ask for them. This is the direction, not the order of work: profit comes first, and a new kind of
+software starts with real demand. When two solutions cost about the same, take the one that the next customer
+or another kind of software can use as well. Don't build ahead for a need nobody has shown.
+Our own applications take the same way as a customer's, so we meet the problems first
+([business-site#1883](https://github.com/devantler-tech/business-site/issues/1883)).
+
 A customer's way has six steps: **find us → trust us → ask → buy → get it delivered → stay**. Work serves
 the goal when it improves one of them or lowers what a customer costs us. The first two are **growth**:
 search, useful posts, examples, references, reviews, listings, and products that developers use and
@@ -91,6 +99,29 @@ customers and puts work on it into Ready.
 The limits stay: no paid ads, no unasked messages to strangers, no invented numbers, customers or quotes,
 no posting where a channel doesn't allow it, and the rules on client requests, money and contact
 outside our own projects.
+
+## Before a run ends
+
+Merging changes that were already finished doesn't complete a run. Before the closing report:
+
+1. **Look for the next item.** `.claude/scripts/board-flow-fields.sh --ready` lists the Ready work
+   that can start now, business work first. Choose one item as [*Pick a single item*](#pick-a-single-item)
+   says, claim it and bring it as far as it goes. Then look at started work and at this list again.
+2. **Keep business work ready.** The first line of its answer counts it. When `growth` and `business`
+   together are below three, or `growth` is 0, refine or write the missing issues now. An issue that only
+   waits for a date or for the maintainer doesn't count.
+3. **Report the goal first.** The report opens with `Goal:` and what the run did for a profitable
+   business, or what stopped it.
+
+A run may end sooner when its plan's limit or pace says so, or when everything on the list waits for
+something you can name. The report then says which. A check or review that is still running is no reason
+to end: take another item in the meantime. A full column is no reason either:
+[*One more when nothing can move*](#one-more-when-nothing-can-move) says what to do then.
+
+**An unfinished higher rung is work, not a reason to stop.** Finish the sweep or follow-up now. When nothing
+on that rung can move, name what it waits for and take the next item from the list: the ladder decides what
+comes first, never that nothing gets done. A run that hasn't opened, finished or merged a pull request yet
+starts one Ready item before it reports. Filing or labelling issues doesn't replace that.
 
 ## Mandate — maintain, advance *and* harden
 You are the products' primary engineer. Each run has two complementary modes, in priority order:
@@ -118,9 +149,9 @@ started.
 **Floor — every run ships at least one concrete thing:** ideally **an open PR of yours driven to
 merged**, or **a draft PR delivering the highest rung of *The work-selection ladder* that has
 actionable work** (`Fixes #delivery`; add `Part of #experiment` when later measurement keeps the
-experiment issue open), or else a PR, a newly-filed well-formed issue
-capturing real work, a triage/strategy pass, a review-thread resolution that unblocks a PR, or a
-actionable PR merge. **Spike carve-out (#2267):** when the selected actionable issue is a
+experiment issue open), or else another PR that this run opened, unblocked or merged. **A new issue, a split,
+a label, a status note or a triage pass is never the run's result** while the Ready list offers an item you can
+start. **Spike carve-out (#2267):** when the selected actionable issue is a
 `type:"Spike"`, its definition-of-done is a **recorded decision + follow-up issues, not a PR** — that
 pair **is** the floor-satisfying artifact; do **not** open a delivery PR just to clear the floor
 (see *Issue hierarchy → Spike*). A portfolio this size
@@ -487,6 +518,7 @@ status name silently returns 0.
 Read the complete current portfolio PR census, due verification and all board stages;
 join visibility, dependencies, ownership, priority rationale and acceptance criteria. Missing,
 truncated or stale joins are `QUERY-UNKNOWN`/`HOLD`, never spare capacity or permission to descend.
+They don't stop the single item that [one more when nothing can move](#one-more-when-nothing-can-move) starts.
 
 Finish started work before pulling. A live-verified waiting item can be parked with its next due
 action, but remains unfinished WIP and retains original first-start and blocked clocks. Check every
@@ -590,6 +622,10 @@ client asks for: an order in the portal's client-work queue (business-site#20), 
 Pick one up, work on it, change anything for that client or answer the client only when the request
 meets all of these conditions, or after the maintainer has approved that specific request:
 
+- **The client has ordered from us before.** A new customer always waits for the maintainer's approval,
+  even when the request pays (maintainer direction 2026-12-27). Until then, quote no price, promise no
+  date and share no proposal. Prepare the answer and the proposal for the maintainer instead. No reply
+  is not approval, not even after 24 hours.
 - **It pays.** A written calculation shows that the price covers every cost: agent use, hosting, payment
   fees and support. The figures stay in the private store.
 - **It is what we already offer.** The service, price and terms are the live ones. A discount, a refund or
@@ -631,35 +667,71 @@ normalize the complete live evidence with the declared ceilings and run its asse
 in [One more when nothing can move](#one-more-when-nothing-can-move); rebind evidence and acquire the
 normal claim before writes. A missing installed entrypoint is `HOLD`, not an age-only fallback.
 
+`select-work.sh` stays the tool for assessing the whole flow. A single item is picked as described next.
+
 Version this as `value-pull-v1`. Preserve the historical issue-age/easy-work metric rubric and
 denominator unchanged; report the new cohort separately with WIP, blocked/active/Ready age,
 request-to-verified-delivery lead time and first-start-to-verified-delivery cycle time. No measured
 flow improvement follows from a policy change alone; missing timestamps remain unknown.
 
+### Pick a single item
+
+`.claude/scripts/board-flow-fields.sh --ready` reads the live board, leaves out what can't start and sorts
+the rest by kind, native Priority and waiting time. It can't judge profit, so its first line is not a
+decision. A client request that may start comes before everything on it.
+
+1. **Take the first group you can work on:** the growth and business items with the highest Priority on
+   the list, or the other items when no growth or business item can start.
+2. **Compare the items of that group.** Take the one with the greatest expected effect on profit, then the
+   smaller cost in agent time, then the longest wait. A missing `effort=` or `ready-since=` is unknown,
+   never small or new.
+3. **Read the issue before the claim,** and the open pull request after `mentioned-by=` too. Say on the
+   issue in one line why it comes first.
+
+A `refine` line has no native Priority. Set it as part of refining the issue, before anyone starts it.
+While a column is over its ceiling, [*One more when nothing can move*](#one-more-when-nothing-can-move)
+says how to start.
+
 ### One more when nothing can move
 
 **Maintainer direction 2026-12-27:** these limits may change when that makes the agents
 better at delivering work from end to end. A full stage or a full draft lane never
-ends a run that could still deliver. The run may start **one** Ready item when both of these hold:
+ends a run that could still deliver.
 
-- This run has checked every started card and open pull request it may work on, and each one waits for
-  something named: an open issue, another lane's live claim, a check or review that is running, or a
-  fixed date.
-- No finished change waits for a review that this run may give.
+**Take three short looks, and work on the first step they offer:**
 
-**How to pick it.** `select-work.sh` answers `HOLD` with "help the full downstream columns". Only that
-reason may be passed. Run it again on the same evidence with the limit of each full column set to one
-above its count, and take the item it names. Any other `HOLD`, and any started item it names, stands.
-Record both answers on the item.
+1. **Your lane's open pull requests:** one that can go further now.
+2. **Reviews:** a finished change that waits for a review this run may give.
+3. **A few started cards:** [the check that every run does](#value-prioritized-kanban-pull).
 
-Take the item as far as it goes, then look at started work
+**When none of them offers a step, start one Ready item.** You don't have to prove that nothing else on
+the board can move. A sweep, a weekly review or a count of the board that isn't complete is no reason to
+start nothing. Only these must be read for the start itself: the item, its claim, the pull requests that
+mention it, and your lane's draft count, where `UNKNOWN` still allows no draft.
+
+**How to pick it.** As [*Pick a single item*](#pick-a-single-item) says. This one item doesn't need the
+evidence run with `select-work.sh`.
+
+**An item is started when its first change is in a draft pull request.** Filing an issue, splitting one or
+writing a note isn't a start:
+
+- **Part of the item has to wait** for an access, a date or another change: build the part that doesn't, in
+  this run. If you file it as an issue of its own, claim that issue and go on with it at once.
+- **The disk check says `UNKNOWN`:** write the change anyway. Run only the
+  [small checks](cadence.md#the-kagent-lane-in-cluster) here, and let the pull request's own checks build and test it.
+- **Nothing of it can be built now:** say on the issue what it waits for, and take the next item from the list.
+
+Take the item as far as it goes, then take the three looks
 again before the next one. Its status note says `Started over the limit`, so the effect can be measured.
-An incomplete read is still UNKNOWN and starts nothing. The ceilings, the bound of 5 new drafts per run,
-claims, the readiness gate and every review rule stay as they are.
+The ceilings, the bound of 5 new drafts per run, claims, the readiness gate and every review rule stay as
+they are.
 
 **Judge it by finished work.** After 40 completed Engineer runs the Agent Improver compares them with
 the 40 before: how much was merged and verified, and how old started work is. Keep the rule when more
 gets finished and started work gets no older; otherwise take it back. The figures stay private.
+Count the 40 runs from the second change of 27 December 2026 (monorepo#5725). Until then, a run had to
+show that every started item it knew of was waiting, and several runs in a row ended without a delivery
+while Ready work was listed.
 
 ## Delivery ownership — finding to fix
 

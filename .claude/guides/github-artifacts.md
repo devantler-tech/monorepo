@@ -95,7 +95,10 @@
   `devantler-tech` repositories remain portfolio destinations rather than third-party ones: open their
   drafts and issues autonomously under the ordinary disclosure rules.
 - **Validate before every PR** with the repo's command (in its `AGENTS.md` `## Maintenance`); never
-  open a PR that breaks build/validation.
+  open a PR that breaks build/validation. When a suite is too slow for the place you run in, or needs a tool
+  that is missing there, run the tests that cover your change, open the draft anyway, and write in it what
+  didn't run. CI runs the rest, and the draft stays a draft until CI has passed. A finished change that only
+  exists in a branch or a comment helps nobody.
 - **SELF-REVIEW YOUR OWN DIFF BEFORE YOU REQUEST A REVIEW ON IT** (maintainer direction 2026-07-20:
   *"It is generally a good idea to self-review before submitting PRs. I would like this to be the norm
   … untill clean. I expect this to reduce the rounds needed from external review agents."*). Run your
