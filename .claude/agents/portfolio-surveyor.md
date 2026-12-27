@@ -1583,9 +1583,9 @@ intentional tombstone, never drift.) The list:
 `agent-plugins`, `provider-upjet-unifi`, `provider-umami`, `provider-healthchecks`, `provider-anthropic`, `provider-cloudflare`, `provider-kagent`, `provider-stalwart`, `kyverno-policies`, `fleetdm`, `aws`,
 `cloudflare`, `world-at-ruin`, `wedding-app`, `ascoachingogvaner`, `unifi`, `healthchecks`, `anthropic`, `business-site`,
 `setup-agent-skills-action`, `update-agent-skills-action`, `guard-installed-skill-edits-action`,
-`bookkeeper`.
+`bookkeeper`, `kturbine`.
 Archived repos (read `.archived` live) are
-read-only: skip them entirely —
+read-only: skip them:
 no CI-red pass, no actionable signal (their stale bot PRs are unmergeable by design).
 
 Keep your *own* footprint small: prefer `--jq` to project just the fields you need, never echo raw

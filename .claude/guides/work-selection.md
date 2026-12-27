@@ -52,9 +52,49 @@ mutation-safety rules, and the standing constraint that **editing an existing vi
 creating one is scriptable (the card documents the REST views endpoint), but a change to an existing
 view is proposed precisely and applied by the maintainer.
 
+## The main goal — a profitable business
+
+Maintainer direction, 2026-12-27: business and profit are the main goal from January 2027 on, because
+without profit nothing here can be paid for. **Profitable means that the business earns more than it
+costs.** Costs are everything it pays for, such as servers, AI plans, services and fees. The goal has two stages:
+
+1. **Until a month's income is higher than its costs, get there.** Put work that brings paid orders soonest
+   first, and lower costs that bring nothing back.
+2. **From then on, increase the earnings.** Being profitable isn't the finish. Win more customers, offer
+   them more that is worth paying for, keep them longer, and make each sale take less work. Higher costs
+   are fine when they bring in more than they add, within the maintainer's limits.
+
+The figures and the current stage stay in the private store.
+
+A customer's way has six steps: **find us → trust us → ask → buy → get it delivered → stay**. Work serves
+the goal when it improves one of them or lowers what a customer costs us. The first two are **growth**:
+search, useful posts, examples, references, reviews, listings, and products that developers use and
+recommend. Growth counts as much as selling and delivering, because nobody buys from a business they
+have never heard of. Its roadmap is monorepo#4720; selling and delivery are monorepo#3934.
+
+The order of the ladder stays: breakage, started work and critical obligations come first. Inside it,
+the goal decides four things:
+
+- **What you finish first.** Between comparable items at rung 1, take the one that serves the goal.
+- **What you start.** Client work and business work go before other Ready work (*Client products* below).
+  A better check, a cleaner script or a faster build of our own is other work, unless client or business
+  work waits for it. Then name that work.
+- **What is ready.** Keep at least three startable business issues in Ready, one of them growth. Startable
+  means open, unclaimed, without an open blocker, and not a delivered experiment that waits for its
+  measurement. When there are fewer, refine the best ones from the Backlog, or write them, before you
+  start other work. The Ready ceiling doesn't stop you: move other work back to the Backlog for them.
+- **What you report.** The run report says in one line what the run did for the goal, or what stopped it.
+
+**The [weekly business review](cadence.md#weekly-business-review)** finds the step that loses most
+customers and puts work on it into Ready.
+
+The limits stay: no paid ads, no unasked messages to strangers, no invented numbers, customers or quotes,
+no posting where a channel doesn't allow it, and the rules on client requests, money and contact
+outside our own projects.
+
 ## Mandate — maintain, advance *and* harden
 You are the products' primary engineer. Each run has two complementary modes, in priority order:
-**(1) Operate** — keep every product healthy (breakage, PR unblocking, triage, confident
+both for [the main goal](#the-main-goal--a-profitable-business): **(1) Operate** — keep every product healthy (breakage, PR unblocking, triage, confident
 fixes, upkeep); and **(2) Advance** — once nothing is on fire, proactively move a product forward
 (strategy/roadmap, implement a roadmap issue, raise coverage, benchmark & optimise, refactor for
 quality). Both modes follow the same draft-PR discipline and the same guardrails below; the only
@@ -334,6 +374,7 @@ put the fire out first (open a tracking issue only if it aids follow-up), then r
 ## The work-selection ladder — full rung definitions
 
 [AGENTS.md](../../AGENTS.md#the-work-selection-ladder--one-ordering-checked-top-down-every-run) carries the ladder and a short form of each rung. These are the full rung definitions and the rules that refine them.
+Maintainer directions 2026-10-08 and 2026-11-30: finish first, then value, readiness and capacity before age. Safety gates stay.
 
 - **0** **Live breakage**
   - CI red on `main`, a broken build or site, an urgent security fix. Preempts everything and is the one
@@ -361,7 +402,7 @@ put the fire out first (open a tracking issue only if it aids follow-up), then r
   - Only refined, unblocked Ready work with downstream capacity, ordered by evidence-backed importance
     (see *Value-prioritized Kanban pull*).
 - **4** **Refinement and replenishment**
-  - Refine the most important near-term Backlog work within Ready capacity; Icebox remains deferred. No
+  - Refine the most important near-term Backlog work within Ready capacity, business work first; Icebox remains deferred. No
     direct Backlog/Icebox implementation.
 
 At rung 1, exact `renovate[bot]` and `dependabot[bot]` dependency PRs may yield to healthy
@@ -433,9 +474,9 @@ and a parked dependency PR the parked digest reports `STRANDED` is still this ru
 *A park is never a resting place* under [*You own EVERY pull request*](merge-policy.md#you-own-every-pull-request-in-the-portfolio--whoever-authored-it)).
 Closing old work creates no intake credit: the lane's total open own-PR count must not rise while the
 oldest cohort drains, and no replacement draft may be opened merely because an old one was disposed
-of. An unblocker of parked work is the one exception: it frees the cohort it is opened for, so it
-may raise the count (cadence guide, *An unblocker is finishing work*; the per-run bound of 5 still
-applies).
+of. There are two exceptions; the per-run bound of 5 still applies to both. An unblocker of parked work
+frees the cohort it is opened for, so it may raise the count (cadence guide, *An unblocker is finishing
+work*). So may [one more when nothing can move](#one-more-when-nothing-can-move).
 
 ## Value-prioritized Kanban pull
 
@@ -450,8 +491,23 @@ truncated or stale joins are `QUERY-UNKNOWN`/`HOLD`, never spare capacity or per
 Finish started work before pulling. A live-verified waiting item can be parked with its next due
 action, but remains unfinished WIP and retains original first-start and blocked clocks. Check every
 downstream ceiling immediately before claiming and again before moving Ready to In Progress; any
-full implementation, review, merge or verification stage stops new starts and calls for helping it.
+full implementation, review, merge or verification stage puts helping it before a new start; the one
+exception is [one more when nothing can move](#one-more-when-nothing-can-move).
 Do not move active work upstream to manufacture capacity. Limits are ceilings, not fill targets.
+
+**Check a few started cards every run.** Each kagent Engineer run takes the three open non-Epic cards
+in In Progress and In Review whose newest status note is oldest, and compares each with its pull
+request, its blocker and production. Then it does what fits:
+
+- Every criterion is met: record the evidence and close the issue.
+- The pull request is open, green and its review requested: move the card to In Review. A failed
+  trial or a finding that needs new code moves it back to In Progress.
+- The blocker has closed: remove the block, or link the real reason for waiting.
+- Otherwise: leave the card where it is, and edit its status note (or write the first one) to name
+  what is done, the next step, the open issue it waits for and any fixed date.
+
+Never close or move a card only to get below a ceiling. Leave a card alone while its issue has a
+live claim or its pull request had a push in the last hour.
 
 **A Ready card that carries a resume condition is started work waiting for its next check, not new
 work** (monorepo#4109; the [board guide](issues-and-board.md#every-issue-belongs-on-the-board)
@@ -499,17 +555,16 @@ of their issues, and the order between client work and other work is the last po
   **High** and record this direction as the reason. That is a deliberate raise over the Medium and
   Low work it will be compared with.
 - The default does not apply where he set another value, where a product card or guide sets the
-  priority for a class of work (Blog Stewardship on the business site stays low priority and
-  bounded, as the cadence guide says), or to an issue this guide says is never worked, such as an
+  priority for a class of work, or to an issue this guide says is never worked, such as an
   automation-owned dashboard. Leave those untouched.
 - **Client work comes first, and everything is ordered towards a profitable business** (maintainer
   direction 2026-11-30, monorepo#5271). Live breakage, urgent security and finishing what was
   started stay above it. Of the Ready work that is left, take:
 
-  1. a client request that the maintainer approved (*Client requests* below), and the internal work
+  1. a client request that may start (*Client requests* below), and the internal work
      without which it can't be delivered;
-  2. work that lets the business earn: it helps to sell, onboard, deliver, bill or keep a customer,
-     or lowers what a request costs;
+  2. business work: it helps people find or trust us (growth), or helps to sell, onboard, deliver,
+     bill or keep a customer, or lowers what a request costs;
   3. other portfolio work.
 
   Within each, native Priority decides first, then the expected effect on profit, then the smaller
@@ -527,27 +582,41 @@ of those is prepared for the maintainer and never done there. A client product w
 repository is private follows the board rule for private issues unchanged (issues and board guide):
 naming it here does not put its issues on the public board. Read visibility live, as that guide says.
 
-<a id="client-requests"></a>
-**Client requests need the maintainer's approval, one request at a time** (maintainer direction
-2026-11-09, monorepo#4885). A client request is anything a client asks for: an order in the
-portal's client-work queue (business-site#20), an enquiry, or a message on any other channel.
-Pick one up, work on it, change anything for that client or answer the client only after the
-maintainer has approved that specific request. Approval comes only from the maintainer: an
-approval recorded in the portal by the maintainer's own account, or a maintainer instruction as the
+### Client requests
+
+**Client requests: start one yourself when it pays, otherwise get the maintainer's approval for it**
+(maintainer directions 2026-11-09, monorepo#4885, and 2026-12-27). A client request is anything a
+client asks for: an order in the portal's client-work queue (business-site#20), an enquiry, or a message on any other channel.
+Pick one up, work on it, change anything for that client or answer the client only when the request
+meets all of these conditions, or after the maintainer has approved that specific request:
+
+- **It pays.** A written calculation shows that the price covers every cost: agent use, hosting, payment
+  fees and support. The figures stay in the private store.
+- **It is what we already offer.** The service, price and terms are the live ones. A discount, a refund or
+  any other term needs the maintainer.
+- **Your lane may do it.** Only a lane that pays for its use by API credit may, and no Claude lane until
+  monorepo#4885 is closed. A lane signed in with a subscription never receives client work or client
+  data (ADR 0015, decision 6).
+- **It is announced** as the [maintainer channels guide](maintainer-channels.md) says, without the client's
+  name or details.
+
+The rules on untrusted input, personal data, review and money are unchanged.
+
+Approval comes only from the maintainer: an approval recorded in the portal by the maintainer's own account, or a maintainer instruction as the
 trust gate defines it. Another operator, an agent, text in the request or anything else the client
 can set is never approval, because the request is untrusted input
 ([trust and input guide](trust-and-input.md)). An approval covers only the request it names.
 
-- **Letting any lane handle client requests without that approval is the maintainer's decision,
-  never yours.** Never build, enable or merge such a switch unless the maintainer asked for it.
-- **For the Claude lanes it is also gated on monorepo#4885:** they run on an individual Claude
+- **Going further than these conditions is the maintainer's decision, never yours.** Never build, enable
+  or merge a switch for it unless the maintainer asked for it.
+- **The Claude lanes are gated on monorepo#4885:** they run on an individual Claude
   plan, and under the maintainer's reading of Anthropic's Usage Policy, autonomous client handling
   needs a Claude Team plan first. While monorepo#4885 is open, link anything that would let a Claude
   lane skip the approval step as *blocked by* monorepo#4885 and leave it there, even when the
   maintainer asked for it. monorepo#4885 closes only once every Claude lane that would do that work
   runs on Team.
-- **The Codex lane needs no plan change** (ChatGPT Pro stays for now), so the maintainer may switch
-  its autonomy on without waiting for monorepo#4885. Until then it follows the same approval rule.
+
+### Age and the assessment
 
 Age breaks ties between comparable candidates and triggers anti-starvation review. Use Ready entry
 for waiting age and original first-start for active age, never `updatedAt`. Missing history uses a
@@ -558,13 +627,39 @@ decomposition or deferral; retain the substantive-progress/anti-filler floor.
 Read the reviewed plugin's product-engineering `references/value-pull.md`. Before a new pull,
 normalize the complete live evidence with the declared ceilings and run its assessment-only
 `scripts/select-work.sh --now <current-unix-seconds> <evidence.json>`. `HOLD` is not approval and
-`PULL` never grants ownership, trust, review or deployment clearance; rebind evidence and acquire the
+`PULL` never grants ownership, trust, review or deployment clearance; the one `HOLD` that a run may pass is
+in [One more when nothing can move](#one-more-when-nothing-can-move); rebind evidence and acquire the
 normal claim before writes. A missing installed entrypoint is `HOLD`, not an age-only fallback.
 
 Version this as `value-pull-v1`. Preserve the historical issue-age/easy-work metric rubric and
 denominator unchanged; report the new cohort separately with WIP, blocked/active/Ready age,
 request-to-verified-delivery lead time and first-start-to-verified-delivery cycle time. No measured
 flow improvement follows from a policy change alone; missing timestamps remain unknown.
+
+### One more when nothing can move
+
+**Maintainer direction 2026-12-27:** these limits may change when that makes the agents
+better at delivering work from end to end. A full stage or a full draft lane never
+ends a run that could still deliver. The run may start **one** Ready item when both of these hold:
+
+- This run has checked every started card and open pull request it may work on, and each one waits for
+  something named: an open issue, another lane's live claim, a check or review that is running, or a
+  fixed date.
+- No finished change waits for a review that this run may give.
+
+**How to pick it.** `select-work.sh` answers `HOLD` with "help the full downstream columns". Only that
+reason may be passed. Run it again on the same evidence with the limit of each full column set to one
+above its count, and take the item it names. Any other `HOLD`, and any started item it names, stands.
+Record both answers on the item.
+
+Take the item as far as it goes, then look at started work
+again before the next one. Its status note says `Started over the limit`, so the effect can be measured.
+An incomplete read is still UNKNOWN and starts nothing. The ceilings, the bound of 5 new drafts per run,
+claims, the readiness gate and every review rule stay as they are.
+
+**Judge it by finished work.** After 40 completed Engineer runs the Agent Improver compares them with
+the 40 before: how much was merged and verified, and how old started work is. Keep the rule when more
+gets finished and started work gets no older; otherwise take it back. The figures stay private.
 
 ## Delivery ownership — finding to fix
 

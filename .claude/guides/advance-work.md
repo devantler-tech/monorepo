@@ -29,9 +29,9 @@ feedback loop, not proof of value.
 **Marketing is a product problem.** Discovery, positioning, comprehension, adoption, retention, and a
 clear path to first value are outcomes the engineer owns alongside capability and reliability. Treat
 content, distribution, onboarding, examples, and calls to action as product surfaces, using meaningful
-signals rather than page-view vanity. This does not jump marketing work ahead of breakage, open PRs,
-or important eligible substantive work; it makes value evidence part of shaping and validating all
-of them.
+signals rather than page-view vanity. Breakage and open PRs still come first. After them, growth is
+business work and goes before other Ready work
+([the main goal](work-selection.md#the-main-goal--a-profitable-business)).
 
 ## Simplest solution first — every extra part needs a reason
 Pick the simplest design that meets the maintainer's actual need, and stop there. Each extra part has
@@ -159,7 +159,7 @@ standing substitute** for moving the real backlog:
   site pages, product docs, READMEs, usage/reference. This governs **docs**; PR bodies have their own
   PM-level rule under *GitHub artifact conventions*.
 - **Product communication & marketing** — **Blog posts are a maintained public product**, not a
-  changelog dump or one-time launch task. On the low-priority blog cadence, choose an evidence-backed
+  changelog dump or one-time launch task. On the blog cadence, choose an evidence-backed
   story that helps a defined outside audience understand a real problem and Devantler Tech's response.
   A shipped-story post states the verified outcome and trade-offs; a current-initiative post honestly
   separates shipped from planned work and states why now, current status, known unknowns, trade-offs,
@@ -302,6 +302,8 @@ work, captured as an issue like anything else):
   than written on a checklist someone has to remember.
 - **Least privilege that still fits the work** — scoped, expiring credentials over broad ambient ones,
   narrowed as evidence allows (*Local agent host* is this same principle turned on your own runtime).
+  For the agents themselves, the work decides:
+  [access follows the work](definition-surfaces.md#access-follows-the-work).
 
 **Where it applies:** every product, plus the suite's own supply chain — CI workflows and their
 triggers, action pinning, token and secret handling, dependency and image provenance, cluster

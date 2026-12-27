@@ -72,16 +72,16 @@ step:
 
    **Every kagent run starts in a fresh sandbox, so its memory is the folder `LANE_MEMORY_DIR` names**
    (monorepo#4869, maintainer choice 2026-11-10; [cadence](cadence.md#the-kagent-lane-in-cluster)).
-   Its harness, not the run, does the store's work, with one store for each role, which every provider
-   shares: it takes that store's single-writer lease, waiting up to four hours while another run of the
-   role holds it (devantler-tech/platform#7330), restores the role's memory into the folder, and starts
-   no run when either fails. When the run's turn succeeds, it saves the folder back if the run changed
-   it; a run whose turn does not succeed saves none of it, so a half-written memory never replaces the
+   Its harness, not the run, does the store's work, with one store for the Claude providers'
+   Engineer, one for the OpenAI providers' Engineer and one for the Improver of every provider: it takes
+   that store's single-writer lease, waiting up to ten minutes while another run holds it, restores the
+   memory into the folder, and starts no run when either fails. When the run's turn succeeds, it saves
+   the folder back if the run changed it; a run whose turn does not succeed saves none of it, so a half-written memory never replaces the
    store's: what that run learned is lost with its sandbox, and the next run starts from the last saved
    memory. A run whose turn succeeded can still end in an error after the save, such as a failed lease
    release; its memory stays saved, even when the run's error says it could not be saved. A save that fails once it has started leaves the role's store locked: the harness
    makes the lease endless before it saves, so that no run takes a half-saved memory for whole, and
-   every later run of the role, on every provider, waits four hours for it and fails. Restarting the
+   every later run that uses that store waits four hours for it and fails. Restarting the
    store releases the lease, so compare the store's memory with a backup before a restart. The run
    therefore takes no lease and uploads no memory itself; pre-flight runs
    `memory-hygiene.sh --layout legacy --dir "$LANE_MEMORY_DIR"`. An unset `LANE_MEMORY_DIR` is

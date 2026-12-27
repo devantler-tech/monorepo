@@ -310,8 +310,8 @@ Until that is solved, backfill is a standing duty, not an exception.
   writes, never recreate project-local counterparts. Service class, Ready since and Blocked since
   remain project-local; First started records actual work with issue evidence. Missing
   priorities require refinement, never an inferred Medium. Preserve
-  original ages and keep parked unfinished work in WIP. A full downstream stage stops new starts;
-  Backlog is refinement and Icebox deferred. Do not manufacture capacity through card moves.
+  original ages and keep parked unfinished work in WIP. A full downstream stage stops new starts,
+  except for *One more when nothing can move* (work selection guide); Backlog is refinement and Icebox deferred. Do not manufacture capacity through card moves.
 - **Issue Types are mandatory** — every issue carries exactly one of **Epic, Feature, Bug, Security,
   Performance, Refactor, Docs, Spike, Kata, Chore** (see the contract's *Issue hierarchy* for the
   definition-of-done each implies). An untyped issue is an incomplete issue. Setting one always works,

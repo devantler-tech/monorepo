@@ -131,6 +131,8 @@ assert_prose "${constitution}" 'Codex answers only a request a user account post
   "the contract does not say which identities Codex answers"
 assert_prose "${constitution}" 'Kagent keeps Botantler for normal PR operations and posts eligible Codex requests through the approved scheduled user-account route' \
   "the contract does not bind scheduled Codex requests to the approved account"
+assert_prose "${constitution}" 'request independent review for every open devantler-tech pull request that needs one, whoever opened it' \
+  "the contract limits scheduled review requests to the lane's own pull requests"
 assert_prose "${constitution}" 'This retires the host sweep in monorepo#5387' \
   "the contract does not retire the host review sweep after scheduled acceptance"
 assert_prose "${constitution}" 'An App'"'""s Codex request marker or \`codex:no-gate\` record is never a live request or a completed Codex step at that head" \
