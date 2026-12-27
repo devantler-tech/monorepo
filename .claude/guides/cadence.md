@@ -162,8 +162,8 @@ store, the schedules stagger the start times:
   paused while they are spent: the plan refuses each run, which ends at once, and the lane works again as
   soon as they reset (maintainer decision 2026-12-08).
 - The `claude-api` Engineer runs once a day, and its Improver once a week, halfway between the
-  subscription's (maintainer decision 2026-12-08). The Engineer starts at 00:05 together with the
-  `openai-subscription` one, so on days with credit one of the two may give up its turn. That is
+  subscription's (maintainer decision 2026-12-08). The Engineer starts at 00:05 and shares a store with the
+  Claude subscription's, so it gives up its turn when the 22:50 run is still going at 00:15. That is
   fewer runs than December's two a day, as the rule below asks. They are not paused while the Anthropic
   workspace's credit is used up: the provider refuses each run, which ends at once, and the lane works
   again when the next billing cycle brings the credit back.
