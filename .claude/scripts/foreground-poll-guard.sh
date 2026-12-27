@@ -33,9 +33,15 @@
 # (`/bin/sleep`) counts as `sleep` for every reason: 4 such calls slipped past in 2026-11-23/24
 # (monorepo#5164).
 #
+# A fourth reason covers the same wait without a loop (monorepo#5494): `sleep 280; gh pr checks 1`,
+# `sleep 280; date`, a bare `sleep 118`, `timeout 570 tail --pid=<pid> …; gh pr checks 1` and
+# `gh run watch`. The kagent Claude Engineer spent 39 of 69 minutes per run in such calls on
+# 26 December 2026. Monitor does not exist there, so the reason names what does: other work, or
+# the end of the run. The sleeps of one call count together, from 30 s.
+#
 # Everything else exits 0: a loop that waits on a local process (the clock may be its deadline),
-# a short sampling loop (sleep under 5 s), a `for` over a list of repositories, a settle `sleep`
-# outside any loop, and every backgrounded call.
+# a short sampling loop (sleep under 5 s), a `for` over a list of repositories, a settle `sleep` of
+# less than 30 s outside any loop, a longer one before purely local work, and every backgrounded call.
 #
 # MONITOR (monorepo#5028). A `Monitor` call IS the watcher this guard asks for. A hook whose
 # matcher is only `Bash` also receives Monitor calls, as tool_name "Bash" with just `command`
@@ -89,6 +95,7 @@ verdict=$(printf '%s\n' "${cmd}" | awk '
     # The directory may also be held in a variable (`F=.../tasks; ... $F/<id>.output`, #5164).
     taskf = (text ~ /\/tasks\/[A-Za-z0-9_-]+\.output/ || taskvar(text))
     text = unquote(text)
+    waiting = waits(text)
     gsub(/&&|\|\||[;|(){}`]/, " ; ", text)
     n = split(text, t, /[[:space:]]+/)
     found = 0; cmdpos = 1
@@ -126,7 +133,54 @@ verdict=$(printf '%s\n' "${cmd}" | awk '
       }
       cmdpos = (w == ";" || (cmdpos && (w == "do" || w == "then" || w == "else" || w == "if" || w == "elif" || w == "!" || w ~ /^[A-Za-z_][A-Za-z0-9_]*=/)) || w ~ /=["\047]?\$$/ || w ~ /^["\047]?\$$/)
     }
-    print (found ? "deny" : task ? "deny-task" : clock ? "deny-clock" : "allow")
+    print (found ? "deny" : task ? "deny-task" : clock ? "deny-clock" : waiting ? "deny-wait" : "allow")
+  }
+  # Is this call a wait without a loop (#5494)? It is when 30 s or more of `sleep`, or a
+  # `tail --pid`, comes before a remote read; when the sleep comes before the output file of a
+  # background task (a `{a,b}` list of them is cut at the brace); when after the sleep only the
+  # clock is read; when the call does nothing but sleep; or when it is `gh run watch` or
+  # `gh pr checks --watch`.
+  # A sleep in an `until`/`while` loop is judged by the loop rules above, and one in the
+  # background holds nothing up.
+  function waits(s,   t, n, i, j, w, cp, kinds, slept, piped, clock, later, other, words) {
+    while (match(s, /\([^()]*\)[[:space:]]*&([^&]|$)/)) s = substr(s, 1, RSTART - 1) " ; " substr(s, RSTART + RLENGTH)
+    gsub(/&&|\|\||[;|(){}`]/, " ; ", s)
+    n = split(s, t, /[[:space:]]+/)
+    cp = 1; kinds = ""
+    for (i = 1; i <= n; i++) {
+      w = t[i]
+      if (w == "") continue
+      if (w == ";" || w == "&") { cp = 1; continue }
+      if (!cp) { cp = (w ~ /=["\047]?\$$/ || w ~ /^["\047]?\$$/); continue }
+      if (w ~ /^[A-Za-z_][A-Za-z0-9_]*=/ || w == "do" || w == "then" || w == "else" || w == "if" || w == "elif" || w == "!") continue
+      if (w == "until" || w == "while") { kinds = kinds "w"; continue }
+      if (w == "for") { kinds = kinds "f"; cp = 0; continue }
+      if (w == "done") { kinds = substr(kinds, 1, length(kinds) - 1); cp = 0; continue }
+      # A wrapper runs the command that follows its own options.
+      if (w == "timeout" || w == "gtimeout" || w == "nice" || w == "command" || w == "time" || w == "exec") {
+        while (t[i + 1] ~ /^-/) { i++; if (t[i] ~ /^-[nks]$/) i++ }
+        if (w ~ /timeout$/) i++
+        continue
+      }
+      cp = 0
+      words = ""
+      for (j = i + 1; j <= n && t[j] != ";" && t[j] != "&"; j++) words = words " " t[j]
+      if (w == "sleep" || w ~ /^\/([A-Za-z0-9_.-]+\/)*sleep$/) {
+        if (kinds !~ /w/ && t[j] != "&" && words !~ /[^>&]&$/) { slept += seconds(t[i + 1]); clock = later = 0 }
+        continue
+      }
+      if (w == "tail" && words ~ / --pid/) { if (kinds !~ /w/) piped = 1; later = other = 1; continue }
+      if (w == "gh" && (words ~ /^ run watch( |$)/ || words ~ /^ pr checks .*--watch( |$)/)) return 1
+      if (slept >= 30 && words ~ /\/tasks\/([^ ]*\.output|$)/) return 1
+      if (slept >= 30 || piped) {
+        if (w == "gh" || w == "kubectl" || w == "flux" || w == "talosctl") return 1
+        if (w == "curl" && words !~ /localhost|127\.0\.0\.1|\[::1\]/) return 1
+        if (w == "git" && words ~ /^( -C [^ ]+)? (ls-remote|fetch)( |$)/) return 1
+      }
+      if (w == "date") clock = 1
+      else if (w !~ /^(echo|printf|cd|true|:|#.*)$/) later = other = 1
+    }
+    return slept >= 30 && (!other || (clock && !later))
   }
   # Quoted text is an argument, never a command: drop single-quoted text, and keep only the
   # command substitutions ($(...) and backticks) inside double quotes, which the shell runs.
@@ -225,6 +279,16 @@ wait"), and waiting for a minute and then reading GitHub once is the same wait c
 Do other work and arm ONE watcher for the condition itself: the Monitor tool, or the same call
 with run_in_background. In a delegated run with nothing else to do, stop and report the state
 to your parent.
+EOF
+  exit 2
+fi
+if [ "${verdict}" = deny-wait ]; then
+  cat >&2 <<'EOF'
+deny: foreground wait. Sleeping here and then reading GitHub, a cluster, a background task
+or the clock blocks the run just as a poll loop does (.claude/guides/tool-call-discipline.md,
+"NEVER foreground-block on a remote wait"). A shorter sleep, or the sleep in a call of its own, is the same wait. Do other work now and
+read the state once afterwards. If nothing else is actionable, end the run: the item stays first for
+the next one. In a delegated run, stop and report the state to your parent.
 EOF
   exit 2
 fi

@@ -715,7 +715,7 @@ kagent_fetch_runs() {
       continue
     fi
     case "$store" in
-    agentic-engineer) KAGENT_RUNS_AE=$((KAGENT_RUNS_AE + 1)) ;;
+    agentic-engineer | agentic-engineer-openai) KAGENT_RUNS_AE=$((KAGENT_RUNS_AE + 1)) ;;
     *) KAGENT_RUNS_AI=$((KAGENT_RUNS_AI + 1)) ;;
     esac
     case "$kind" in
@@ -897,7 +897,8 @@ kagent_collect() {
     KAGENT_REASON=scratch-unwritable
   elif ! kagent_resolve_context; then
     KAGENT_REASON=no-prod-context
-  elif kagent_list_store agentic-engineer && kagent_list_store agent-improver && kagent_fetch_runs; then
+  elif kagent_list_store agentic-engineer && kagent_list_store agentic-engineer-openai &&
+    kagent_list_store agent-improver && kagent_fetch_runs; then
     if kagent_take_files "$KAGENT_TMP"; then
       KAGENT_STATE=observed KAGENT_REASON=none
     else

@@ -191,6 +191,28 @@ tightening.** An issue whose blocker cannot be named at all is under-specified f
 Silence there is the failure mode that clause exists to prevent, so the class is published and only
 the detail is held back.
 
+### What our agents learn stays private
+
+What our agents learn from doing real work is what sets this business apart, so the measured results
+stay with us *(maintainer direction 2026-12-27)*. This covers their runs and transcripts, success and
+failure rates, time and usage per task, comparisons of models, prompts and ways of working, and the
+results of improvement experiments.
+
+| Public: issue, PR, comment, guide, commit                                 | Private store only                             |
+|---------------------------------------------------------------------------|------------------------------------------------|
+| the problem, the change and the decision                                  | the figures, samples and baselines behind them |
+| that it was measured, and whether it got better, worse or stayed the same | the comparison itself, and what it teaches us  |
+| what a reviewer needs to check the change, such as a failing test         | run records, transcripts and extracts of them  |
+
+The private store is the out-of-repository memory described above. Save the figures there first, then
+write in public that they are recorded, without a path. If no private store can be written, keep the
+figures out of the public text and say that they could not be saved.
+
+Measurements of a **product** stay public: benchmarks, test results, build times and defects help
+people use it. A tool of ours that measures agents may be public; its real results are not. When it
+is unclear which side something is on, keep it private. This applies to new text. Figures already
+published stay where they are unless the maintainer decides otherwise.
+
 ## Local agent host — least-privilege runtime (part of the portfolio)
 The machine that runs the scheduled AI engineers (this Claude Code agent and the Codex sibling) is
 **itself part of the portfolio** and is operated under least privilege: the credentials and runtime

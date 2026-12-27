@@ -183,11 +183,18 @@ day and one Improver run a week, about 35 runs a month. A changed pace changes t
 in the platform, and here the AGENTS.md row and this section's table.
 
 **Every kagent run is a whole run of its role**, with no focus runs. The harness restores the role's memory
-into the folder `LANE_MEMORY_DIR` names before the run and saves it once the run's turn has succeeded, one
-store for each role, which every provider shares ([durable memory](durable-memory.md)). So a run takes no
+into the folder `LANE_MEMORY_DIR` names before the run and saves it once the run's turn has succeeded
+([durable memory](durable-memory.md)). So a run takes no
 lease and uploads no memory itself. A run whose turn does not succeed saves no memory: what it learned is
 lost with its sandbox, and the next run starts from the last saved memory. A run whose turn succeeded can
 still end in an error after the save, such as a failed lease release; its memory stays saved.
+
+**A Claude and an OpenAI Engineer often work at the same time.** They write to the same `kagent/*`
+namespace and share one draft limit, so an own draft can be the other's current work. Hold the claim
+before you change anything: `agent-claim/<issue>` for an issue, `agent-claim/<pr-number>` for fixes on an
+open pull request, your lane's own included ([claim protocol](claim-protocol.md)). When the claim is held,
+take the next item. Neither sees the other's memory, so what the other must know goes on the issue or
+pull request.
 
 **Pre-flight checks in the kagent sandbox.** Each run starts with a fresh workspace and restores
 shared role memory separately. Apply the following limits (monorepo#4867):
@@ -196,16 +203,25 @@ shared role memory separately. Apply the following limits (monorepo#4867):
   implausible free-space value. Follow the [GitHub-only fallback](git-and-worktrees.md#git-safety)
   and use CI to run changed code, except for the small checks below.
 - **Small checks allowed after that `UNKNOWN`** (monorepo#5394): shell tests that start neither Docker
-  nor Go, and `kubectl kustomize` renders. Run one at a time, and only on your own work. The ones
-  measured stay well within the workspace's memory. `run-affected-tests.sh` runs Go modules too, so use
+  nor Go, `kubectl kustomize` renders, and the small Go tests below. Run one at a time, and only on your
+  own work. The ones measured stay well within the workspace's memory. `run-affected-tests.sh` runs Go modules too, so use
   only its `--list` and run a listed shell test by its own path. First check that neither the test nor
   any script it runs, directly or through another script, calls `go`, `go-helper-build.sh` or `docker`.
   If you cannot tell, or the test declares a `test-timeout-seconds` of 180 or more, leave it to CI. Stop
   a check after 300 seconds, the runner's default, and leave it to CI. The verdict is still `UNKNOWN`,
-  never a pass: record it as before, and leave Go builds and tests, image builds, Docker, clusters and
-  full validation to CI. After a `LOW`, run none of them. The
+  never a pass: record it as before, and leave other Go builds and tests, image builds, Docker, clusters
+  and full validation to CI. After a `LOW`, run none of them. The
   [trust gate](../../AGENTS.md#trust-gate--who-may-be-auto-driven--pushed-to--have-branch-code-run) is
   unchanged: never run or render an untrusted author's branch.
+- **Small Go tests** (monorepo#5394) run through `small-go-test-go`, with `TMPDIR` in the workspace:
+  `go run -C <checkout>/.claude/scripts/small-go-test-go . <module directory> ./pkg/client/kustomize`.
+  Downloads, build cache and processes share the worker's memory, and going over it ends the whole run,
+  so never call `go test` directly. The program stops a test at 2 GiB. Its last line is the verdict:
+  `PASS` and `FAIL` are about the code; `STOPPED` and `UNKNOWN` are not, so leave that test to CI and
+  don't repeat it. Name single packages; `./...` only fits small modules such as KTurbine and this
+  repository's helpers. In KSail, leaf packages such as the one above fit, while
+  `pkg/svc/provisioner/cluster/k3d` and `pkg/cli/cmd/cluster` don't. Packages with dependencies also
+  need the module servers to be reachable (devantler-tech/platform#8752).
 - `worktree-lane-sweep.sh` accepts the host lanes. Keep that sweep on the host, since kagent creates a
   fresh workspace for every run.
 - `sibling-lane-watch.sh` depends on the host transcripts. Use the host result to decide whether a
@@ -213,17 +229,27 @@ shared role memory separately. Apply the following limits (monorepo#4867):
 
 The lane writes as `botantler-1[bot]` or `botantler-2[bot]`. Its eligible drafts follow the
 [host review handoff](review-lanes.md#requesting-reviews--lane-order-and-request-discipline)
-until kagent can request reviews using the approved account. For `blocked-check.sh` to recognize a
-park record or a Wait for check, edit the existing `devantler` record in place (monorepo#5061).
+until kagent can request reviews using the approved account. `blocked-check.sh` recognizes its park
+records and Wait for checks when they carry their marker: `<!-- park-record: <repo>#<n> -->` naming
+the PR, or `<!-- wait-check: <repo>#<n> -->` naming the issue
+([merge policy](merge-policy.md#merge-policy--drive-every-actionable-pr-to-merge-incl-majors)).
+A park also needs the `blocked` label, and its blocker is an issue, never a pull request.
 
 A suspected vulnerability found on the way goes to a private security advisory of its repository, or
 to an issue there when the repository itself is private
 ([advance work guide](advance-work.md#security-advisories--private-vulnerability-reports)), and
-nowhere public. While the lane's identity cannot open one, the finding stays in
-`memory/private-findings.md`, inside its role's memory archive in the role store, and every run's report
-says how many wait there, with no product and no detail, until the file is empty. The Agent Improver
-reads that report each run: a number above zero is a finding it hands to an interactive session, which
-reads the file from that archive and opens the advisories. The lane then removes what has one.
+nowhere public. The lane opens it itself: its two Apps hold the permission for advisories (checked
+2026-12-27). Write the advisory as JSON to a file outside every checkout, with `summary`,
+`description`, `severity` and `vulnerabilities`, and send it with
+`gh api -X POST repos/devantler-tech/<repo>/security-advisories --input <file> --jq .ghsa_id`. That
+creates a private draft. Delete the file once the id is back.
+
+A finding that has no advisory yet stays in `memory/private-findings.md`, inside its role's memory
+archive in the role store. Each run opens one for the oldest of them, checks that no draft for it
+exists already, and removes from the file what has one. The run's report says how many wait there, with
+no product and no detail, until the file is empty. If GitHub refuses, keep the finding in the file, do
+not try another way, and put the refusal in the report without naming the repository. Only then does
+the Agent Improver hand the findings to an interactive session.
 
 The lane leaves no transcripts on the agent host, so the host checks see it only through its role
 stores in the cluster (monorepo#4870, monorepo#5335). Every Claude Code or Codex run, whatever its
@@ -232,11 +258,12 @@ by its UTC start time: `runs/<UTC date>/report-<HHMMSS>.md`,
 `runs/<UTC date>/transcript-<HHMMSS>.jsonl.gz`, and its subagents' transcripts in
 `runs/<UTC date>/transcript-<HHMMSS>/agent-<id>.jsonl.gz`. The report is plain Markdown and written
 last, so a run listed without one is still uploading or failed to. Each role store has a read-only
-reader, the Service `agentic-engineer-lane-store-reader` or `agent-improver-lane-store-reader`, read at
-`/api/v1/namespaces/agentic-engineer/services/<role>-lane-store-reader/proxy/runs/`.
+reader, the Service `<store>-lane-store-reader`, read at
+`/api/v1/namespaces/agentic-engineer/services/<store>-lane-store-reader/proxy/runs/`.
 [`kagent-lane-runs.sh`](../scripts/kagent-lane-runs.sh) reads them through the Kubernetes API, using
 the context `prod-kube-context.sh` resolves. `--store` picks the store: `agentic-engineer` (the
-default) or `agent-improver`. The lane's first store is retired, and its runs before 2026-12-06 are
+default, the Claude providers' Engineer runs), `agentic-engineer-openai` (the OpenAI providers') or
+`agent-improver`. The lane's first store is retired, and its runs before 2026-12-06 are
 not kept. `list` prints a store's run dates, and `list <date>` lists the runs on that UTC date.
 Pass a selector from that list to `report`, `transcript`, or `subagents`: `<date>/<HHMMSS>`, or
 the date alone for that date's first run. Pass a filename from `subagents` to
@@ -256,11 +283,12 @@ parse exits `2`, never an empty list. The other checks treat the lane like this:
   `job-schedule-agents.yaml` before runs reach it (devantler-tech/platform#7977). It exits `1`
   (`NOT-PRODUCING`) when that run is overdue or left no report, and `2` when it cannot tell. A run
   listed without its report reads as `NOT-PRODUCING`. The verdict
-  counts the runs of every provider, so one provider that stops, such as `claude-api` once a month's
+  counts the runs of both Claude providers, so one that stops, such as `claude-api` once a month's
   credit is used up, does not make it `NOT-PRODUCING`. The same line ends with the `agent-improver`
   store judged the same way, as `improver=<verdict>` and fields that start with `improver_`, or
-  `improver=NOT-SCHEDULED` while the row's improver cell is `—`. That part never changes the verdict
-  or the exit. While this table row says `suspended`, the verdict is `NOT-SCHEDULED` with exit `2`, and
+  `improver=NOT-SCHEDULED` while the row's improver cell is `—`. Last comes the
+  `agentic-engineer-openai` store in the same form, as `openai=<verdict>` and `openai_` fields. Neither
+  part changes the verdict or the exit. While this table row says `suspended`, the verdict is `NOT-SCHEDULED` with exit `2`, and
   no store is read: the lane is neither producing nor down. `sibling-lane-watch.sh` watches only the
   host lanes.
 - **Drift:** `agent-telemetry.sh --section drift` reads this row as the lane's schedules summed: the
@@ -268,10 +296,10 @@ parse exits `2`, never an empty list. The other checks treat the lane like this:
   them as `UNOBSERVED` because the schedules are not on this host, and keeps them out of the local start
   figures. Any other cell shape is `UNKNOWN`, including runs a week without runs a day: such a store would
   stay empty longer than the two days *Liveness* allows. It is never a `MATCH`, and never `DRIFT`.
-- **Telemetry:** the transcript sections of `agent-telemetry.sh` read the runs in both role stores
+- **Telemetry:** the transcript sections of `agent-telemetry.sh` read the runs in every role store
   through `kagent-lane-runs.sh`, from the UTC date before the window's first: a run is filed by the
   date it started and can end after midnight. `--max-files` caps the lane's transcript files as one
-  set, main and subagent, across both stores, newest run first, and the banner prints the cap and the
+  set, main and subagent, across the stores, newest run first, and the banner prints the cap and the
   runs it left out. The stores are read once a report, in one kube context, and the safety workers
   take that fetch. Claude Code transcripts join the Claude figures and Codex transcripts the Codex
   figures, and the banner names `kagent-cluster: OBSERVED` with the runs per store, harness and
@@ -479,6 +507,10 @@ from 2026-11-16 to 2026-11-21 the Claude lane held 21 to 23 drafts and **every o
 the bound forbade exactly the drafts that would free them (ksail#8413, which five parked PRs wait on;
 platform#6465), and it also kept the Agent Improver from shipping. Parked drafts spend no review
 capacity, which is what the bound exists to protect.
+
+**One more when nothing can move.** An `OVER` count also allows one new draft under the conditions in the
+[work selection guide](work-selection.md#one-more-when-nothing-can-move). An `UNKNOWN` count stays not permitted.
+
 ⚠️ **A cap is NOT licence to stop early, and it never blocks the floor.** *Work as long as there is
 work* below is unchanged: the cap redirects a run **from starting toward finishing**, and finishing is
 unbounded — a run that hits the cap and then idles has stopped too soon. The floor is unaffected for
@@ -500,10 +532,10 @@ concern, not value.) Cadence
 gates: a **per-product strategy review** (roadmap refresh) and **per-product docs pass** weekly-to-monthly
 per product (oldest first); heavy tasks (E2E audits, live-cluster reliability, site content review,
 and the **cost pass** of *Spend contract*)
-~weekly; review blog evidence/topics about monthly and publish or materially refresh a worthwhile post
-roughly every 4–8 weeks. Blog work stays low priority and bounded to at most one due action per run:
-**after operate work and one important-substantive slice**, a due review/publication/refresh may run before
-the next eligible Ready issue, then normal value-prioritized work resumes. A review with no worthwhile story does
+~weekly; review blog evidence/topics every two weeks and publish or materially refresh a worthwhile post
+at least every four weeks, at most once a week. Blog work is growth, so it is business work
+([the main goal](work-selection.md#the-main-goal--a-profitable-business)). It takes at most one due action per run:
+a due review/publication/refresh runs before the next Ready issue that is other work. A review with no worthwhile story does
 not move the publication clock; never publish filler. The KSail Monthly Strategy runs at month start;
 **autonomous real-cluster trials run at most once a day** portfolio-wide. Maintainer-requested trials
 and their standing temporary-cost authorization follow
@@ -536,6 +568,24 @@ visibly move** — a feature increment shipped, an epic's first child landed, a 
 merely its coverage % and docs freshness. If the substantive backlog *is* genuinely all blocked, that is
 **rare**: say so in the report with the **specific, live-verified blocker per issue**, rather than
 quietly defaulting to another easy artifact.
+
+### Weekly business review
+
+One Agentic Engineer run a week looks at [the main goal](work-selection.md#the-main-goal--a-profitable-business)
+before it starts new work. Breakage, started work and pacing come first. It is due seven days after
+`last_business_review` in your native Engineer memory, or when no completion is recorded. A peer's
+completed review counts when you can read its record.
+
+1. **Read the numbers you have access to** for the last seven days and the seven before: visitors and
+   where they came from, enquiries, quotes, orders, paid income, customers who left, and costs. A number
+   you can't read is `UNKNOWN`, never 0. File or update one issue to make it readable. Then say which
+   stage of the goal we are in: does the business earn more than it costs, and are the earnings rising?
+2. **Name the one step that loses most customers**: find, trust, ask, buy, delivery or stay. Without
+   enough visitors to judge the later steps, it is "find".
+3. **Make work for it.** Have at least one startable issue for that step in Ready, with the expected effect
+   in one line and a native Priority. Decide each business experiment whose measurement date has come.
+4. **Record it.** Figures, the stage, the chosen step and `last_business_review: YYYY-MM-DDTHH:MM:SSZ` go to the private
+   store. In public, write only the decision and its reason in words.
 
 ### Weekly stale issue review
 
