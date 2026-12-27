@@ -131,24 +131,27 @@ Agent. A Job in the platform repository keeps the schedules equal to their manif
 the kagent UI. Its row in the AGENTS.md cadence table sums, for each role, the schedules that are not paused,
 as runs a day, then ` + ` and the runs a week of the schedules that run on one weekday:
 
-| Provider              | Agentic Engineer                                                                                | Agent Improver                                              | What stops it                                                                     |
-|-----------------------|-------------------------------------------------------------------------------------------------|-------------------------------------------------------------|-----------------------------------------------------------------------------------|
-| `claude-api`          | once a day at 00:05 (`agentic-engineer-claude-api`)                                             | Mondays at 12:00 (`agent-improver-claude-api`)              | the workspace's credit; while it is used up, each run is refused and ends at once |
-| `claude-subscription` | offered at `:20` and `:50`, except from 19:00 to 21:59 (`agentic-engineer-claude-subscription`) | 06:00 and 18:00 (`agent-improver-claude-subscription`)      | the plan's limits                                                                 |
-| `openai-api`          | every hour at `:20` (`agentic-engineer-openai-api`)                                             | 01:00, 07:00, 13:00 and 19:00 (`agent-improver-openai-api`) | the API grant or enforced spend limit, whichever stops requests first             |
-| `openai-subscription` | offered at `:10` and `:40`, except from 20:00 to 21:59 (`agentic-engineer-openai-subscription`) | 03:05 and 15:05 (`agent-improver-openai-subscription`)      | the plan's limits; while they are spent, each run is refused and ends at once     |
+| Provider              | Agentic Engineer                                                                                | Agent Improver                                              | What stops it                                                                                          |
+|-----------------------|-------------------------------------------------------------------------------------------------|-------------------------------------------------------------|--------------------------------------------------------------------------------------------------------|
+| `claude-api`          | once a day at 00:05 (`agentic-engineer-claude-api`)                                             | Mondays at 12:00 (`agent-improver-claude-api`)              | the workspace's credit; while it is used up, each run is refused and ends at once                      |
+| `claude-subscription` | offered at `:20` and `:50`, except from 19:00 to 21:59 (`agentic-engineer-claude-subscription`) | 06:00 and 18:00 (`agent-improver-claude-subscription`)      | its own pace against the plan's weekly limit, then the limit                                           |
+| `openai-api`          | every hour at `:20` (`agentic-engineer-openai-api`)                                             | 01:00, 07:00, 13:00 and 19:00 (`agent-improver-openai-api`) | the API grant or enforced spend limit, whichever stops requests first                                  |
+| `openai-subscription` | offered at `:10` and `:40`, except from 20:00 to 21:59 (`agentic-engineer-openai-subscription`) | 03:05 and 15:05 (`agent-improver-openai-subscription`)      | its own pace against the plan's weekly limit; once that is spent, each run is refused and ends at once |
 
 Times are Europe/Copenhagen. A run has no time limit and goes until the agent ends it. No kagent run reads
-`get_usage`, so *Weekly pacing* does not apply, and neither do the two-entry rules below. A paused
+`get_usage`: the two subscriptions' Engineers pace themselves as described next, so *Weekly pacing* does not
+apply, and neither do the two-entry rules below. A paused
 schedule is not scheduled at all, so the change that unpauses one also raises the AGENTS.md row.
 
 **The two subscriptions' Engineers are offered a start every 30 minutes** (maintainer direction 2026-12-26 and
-2026-12-27: use each plan's whole week before it resets; it replaces the low pace of 2026-12-06). A start that
-finds its store held ends after ten minutes, so each plan has one run at a time, and the next one starts soon
-after it. The evening gap keeps the agents quiet for planned storage work and comes out after it. A run cannot
-read its weekly limit yet: `get_usage` is a tool of the desktop app, and the subscription's sign-in may not read
-Anthropic's usage page. Until it can (monorepo#5687), a plan may run out before its reset. Its runs are then
-refused and cost nothing.
+2026-12-27: use each plan's whole week before it resets; monorepo#5687). Before a run takes its role's memory,
+the harness reads the plan's weekly limit from the provider. The run ends at once while the week's use is ahead
+of an even line that reaches the whole limit six hours before the reset (`LANE_PACE_LEAD` in the platform's
+manifests). A limit that cannot be read never stops a run. Only scheduled Engineer runs are paced: the
+Improvers keep their set times, and a person's message is always answered. One Claude and one OpenAI Engineer
+can work at the same time. A start that finds its store held ends after ten minutes without running, so a plan
+can still end its week with something left. The evening gap keeps the agents quiet for planned storage work and
+comes out after it.
 
 **The OpenAI API runs faster to use the remaining December grant.**
 Runs that share a memory store take turns: a run waits ten minutes while another holds the store, then
@@ -158,10 +161,10 @@ store, the schedules stagger the start times:
 
 - Recheck `openai-api` usage after two full days and adjust to the remaining grant and its expiry.
   Recalculate the pace for a full credit cycle rather than carrying the December catch-up pace forward.
-- The `openai-subscription` Improver starts five minutes before one of its Engineer's offers, because both its Agents hold the ChatGPT plan's
-  one sign-in for a whole run. It shares the plan's limits with the maintainer's own Codex use. It is not
-  paused while they are spent: the plan refuses each run, which ends at once, and the lane works again as
-  soon as they reset (maintainer decision 2026-12-08).
+- The `openai-subscription` Improver starts five minutes before one of its Engineer's offers, because both its
+  Agents hold the ChatGPT plan's one sign-in for a whole run. They share the plan's limits with the maintainer's
+  own Codex use. They are not paused while the limits are spent: the plan refuses each run, which ends at once,
+  and the lane works again as soon as they reset (maintainer decision 2026-12-08).
 - The `claude-api` Engineer runs once a day, and its Improver once a week, halfway between the
   subscription's (maintainer decision 2026-12-08). The Engineer starts at 00:05 and shares a store with the
   Claude subscription's, so on days with credit it may give up its turn. That is
