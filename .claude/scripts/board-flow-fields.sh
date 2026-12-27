@@ -23,16 +23,20 @@
 #   closes it or says "Part of" it, a claim younger than two hours, or a delivered experiment whose
 #   measurement date has not come (kata-measure-date.sh decides). Issues of the dependency bots are
 #   not listed at all. The first line counts what is left out, and the startable growth and business
-#   issues. Then one line per issue: `<kind> <priority> <repo>#<number> <created>`, followed by
-#   ` mentioned-by=<repo>#<number>` when an open pull request names the issue in another way: read
-#   that pull request before the claim. The kind is
+#   issues. Then one line per issue:
+#     <kind> <priority> <repo>#<number> effort=<native Effort> ready-since=<date>
+#   with `-` for a value nobody set, and ` mentioned-by=<repo>#<number>` when an open pull request names
+#   the issue in another way: read that pull request before the claim. The kind is
 #     growth    below monorepo#4720 (being found and trusted)
 #     business  below monorepo#3934 or monorepo#3896 (selling and delivering), or a Feature, a Bug or
 #               an issue without a type in business-site
 #     other     everything else
-#   Growth and business count the same. This is a list of candidates: it grants no ownership or trust,
-#   so read the issue and take the claim before the first change. Client requests live in the portal,
-#   not on the board: portal-view.sh shows them.
+#     refine    startable once it has a native Priority; listed last and not counted as startable
+#   Growth and business count the same. The order is kind, Priority, then waiting time. It can't judge
+#   the effect on profit, so the first line is not a decision: the work selection guide says how to
+#   choose within a group. The list grants no ownership or trust, so read the issue and take the claim
+#   before the first change. Client requests live in the portal, not on the board: portal-view.sh
+#   shows them.
 #
 # EXIT CODES
 #   0  every In Progress card has the fields it needs; with --ready, the whole column was read, and the
@@ -89,7 +93,7 @@ while [ $# -gt 0 ]; do
     shift 2
     ;;
   -h | --help)
-    sed -n '2,61p' "$0"
+    sed -n '2,64p' "$0"
     exit 0
     ;;
   *)
@@ -128,7 +132,8 @@ ready_list() {
       query($q:String!, $endCursor:String){organization(login:"devantler-tech"){projectV2(number:5){
         items(first:100, after:$endCursor, query:$q){
           totalCount pageInfo{hasNextPage endCursor}
-          nodes{isArchived content{... on Issue{number createdAt author{__typename login} repository{name isArchived} issueType{name}
+          nodes{isArchived rs:fieldValueByName(name:"Ready since"){... on ProjectV2ItemFieldDateValue{date}}
+            content{... on Issue{number createdAt author{__typename login} repository{name isArchived} issueType{name}
             subIssuesSummary{total completed}
             issueDependenciesSummary{blockedBy} labels(first:100){totalCount nodes{name}} body
             closedByPullRequestsReferences(first:1, includeClosedPrs:false){totalCount}
@@ -218,7 +223,7 @@ ready_list() {
         elif ($a | index("monorepo#3934")) or ($a | index("monorepo#3896"))
           or (.repository.name == "business-site" and ((.issueType.name // "Feature") | IN("Feature", "Bug")))
         then "business" else "other" end;
-    def priority: [.issueFieldValues.nodes[]? | select(.field.name? == "Priority") | .name][0] // "-";
+    def field($f): [.issueFieldValues.nodes[]? | select(.field.name? == $f) | .name][0] // "-";
     # An empty column only counts when the unfiltered board is not empty.
     if (.board | type) != "number" or .board == 0 or .board < .total then error("the unfiltered board was not read") else . end
     | if (.total | type) != "number" or (.items | type) != "array" or (.claims | type) != "array" or (.pulls | type) != "array"
@@ -226,7 +231,7 @@ ready_list() {
     | [.claims[] | select(live) | .id] as $claims
     | [.pulls[] | started[]] as $started
     | (reduce (.pulls[] | {by: "\(.repository.name)#\(.number)", ids: mentions}) as $p ({}; reduce $p.ids[] as $i (.; .[$i] += [$p.by]))) as $mentions
-    | [.items[] | select(.isArchived != true) | .content // {} | select(.repository.isArchived? != true and (bot | not))] as $cards
+    | [.items[] | select(.isArchived != true) | (.content // {}) + {waits: (.rs.date? // "-")} | select(.repository.isArchived? != true and (bot | not))] as $cards
     | [$cards[] | select(readable)] as $ok
     | [$ok[] | . + {why: (
           if .issueDependenciesSummary.blockedBy > 0 or any(.labels.nodes[]; .name == "blocked" or .name == "maintainer-ask")
@@ -234,19 +239,23 @@ ready_list() {
           elif .closedByPullRequestsReferences.totalCount > 0 or (id as $i | $started | index($i)) then "pr"
           elif (id as $i | $claims | index($i)) then "claimed"
           elif $dates[id] == "measuring" then "measuring"
+          elif field("Priority") == "-" then "refine"
           else "" end)}] as $all
     | {unreadable: (($cards | length) - ($ok | length)), ready: ($cards | length),
        blocked: ([$all[] | select(.why == "blocked")] | length),
        pr: ([$all[] | select(.why == "pr")] | length),
        claimed: ([$all[] | select(.why == "claimed")] | length),
        measuring: ([$all[] | select(.why == "measuring")] | length),
-       lines: ([$all[] | select(.why == "") | {k: kind, p: priority, i: id, c: (.createdAt // "" | .[0:10]), m: ($mentions[id] // [])}]
-         | sort_by([(if .k == "other" then 1 else 0 end),
-                    ({"Urgent": 0, "High": 1, "Medium": 2, "Low": 3}[.p] // 4), .c, .i])
-         | map("\(.k) \(.p) \(.i) \(.c)" + (if .m == [] then "" else " mentioned-by=" + (.m | join(",")) end)))}' 2>/dev/null) || unknown "the board read is not the expected shape"
+       refine: ([$all[] | select(.why == "refine")] | length),
+       lines: ([$all[] | select(.why | IN("", "refine"))
+           | {k: (if .why == "refine" then "refine" else kind end), p: field("Priority"), i: id, e: field("Effort"), w: .waits,
+              c: (.createdAt // ""), m: ($mentions[id] // [])}]
+         | sort_by([({"growth": 0, "business": 0, "other": 1}[.k] // 2),
+                    ({"Urgent": 0, "High": 1, "Medium": 2, "Low": 3}[.p] // 4), (if .w == "-" then "9" else .w end), .c, .i])
+         | map("\(.k) \(.p) \(.i) effort=\(.e) ready-since=\(.w)" + (if .m == [] then "" else " mentioned-by=" + (.m | join(",")) end)))}' 2>/dev/null) || unknown "the board read is not the expected shape"
 
   printf '%s' "$result" | jq -r --argjson n "${LIMIT:-10}" '
-    "board-flow-fields: ready=\(.ready) startable=\(.lines | length) growth=\([.lines[] | select(startswith("growth "))] | length) business=\([.lines[] | select(startswith("business "))] | length) blocked=\(.blocked) has-pull-request=\(.pr) claimed=\(.claimed) measuring=\(.measuring) unreadable=\(.unreadable)",
+    "board-flow-fields: ready=\(.ready) startable=\([.lines[] | select(startswith("refine ") | not)] | length) growth=\([.lines[] | select(startswith("growth "))] | length) business=\([.lines[] | select(startswith("business "))] | length) blocked=\(.blocked) has-pull-request=\(.pr) claimed=\(.claimed) measuring=\(.measuring) without-priority=\(.refine) unreadable=\(.unreadable)",
     (if $n == 0 then .lines[] else .lines[:$n][] end)'
 
   # The cards with dates to repair are named: putting the two lines first in the issue is the fix.

@@ -276,7 +276,7 @@ card() {
     createdAt: "2026-12-01T00:00:00Z", author: {__typename: "User", login: "devantler"},
     subIssuesSummary: {total: 0, completed: 0}, repository: {name: $r, isArchived: false}, issueType: {name: "Feature"},
     issueDependenciesSummary: {blockedBy: 0}, labels: {nodes: []},
-    closedByPullRequestsReferences: {totalCount: 0}, issueFieldValues: {nodes: []}, parent: null}}' |
+    closedByPullRequestsReferences: {totalCount: 0}, issueFieldValues: {nodes: [{}, {name: "Medium", field: {name: "Priority"}}]}, parent: null}}' |
     jq "$3" | jq 'if .content.labels.nodes and .content.issueFieldValues.nodes then
       .content.labels.totalCount //= (.content.labels.nodes | length)
       | .content.issueFieldValues.totalCount //= (.content.issueFieldValues.nodes | length) else . end'
@@ -301,21 +301,27 @@ ready_expect() { # ready_expect <name> <exit code> <exact output>
 $out"; fi
 }
 
-# Ready 1. Order: growth and business before other work, then Priority, then age.
+# Ready 1. Order: growth and business before other work, then Priority, then the date the issue became
+# Ready. An unknown date comes last. An issue without a Priority is listed at the end and not counted.
 {
   card ksail 1 "$(priority Urgent)"
   card platform 2 "$(below 3934)"
-  card platform 3 "$(below 4720) | $(priority High)"
-  card business-site 4 "$(priority High) | .content.createdAt = \"2026-11-01T00:00:00Z\""
-  card business-site 5 '.content.issueType.name = "Chore"'
+  card platform 3 "$(below 4720) | $(priority High) | .rs = {date: \"2026-12-20\"}"
+  card business-site 4 "$(priority High) | .rs = {date: \"2026-12-10\"}"
+  card business-site 5 "$(priority High) | .content.createdAt = \"2026-01-01T00:00:00Z\"
+    | .content.issueFieldValues.nodes += [{name: \"Low\", field: {name: \"Effort\"}}]"
+  card business-site 6 '.content.issueType.name = "Chore"'
+  card business-site 7 '.content.issueFieldValues.nodes = [{}]'
 } | ready_board '[]'
 ready_run
-ready_expect "order" 0 "board-flow-fields: ready=5 startable=5 growth=1 business=2 blocked=0 has-pull-request=0 claimed=0 measuring=0 unreadable=0
-business High business-site#4 2026-11-01
-growth High platform#3 2026-12-01
-business - platform#2 2026-12-01
-other Urgent ksail#1 2026-12-01
-other - business-site#5 2026-12-01"
+ready_expect "order" 0 "board-flow-fields: ready=7 startable=6 growth=1 business=3 blocked=0 has-pull-request=0 claimed=0 measuring=0 without-priority=1 unreadable=0
+business High business-site#4 effort=- ready-since=2026-12-10
+growth High platform#3 effort=- ready-since=2026-12-20
+business High business-site#5 effort=Low ready-since=-
+business Medium platform#2 effort=- ready-since=-
+other Urgent ksail#1 effort=- ready-since=-
+other Medium business-site#6 effort=- ready-since=-
+refine - business-site#7 effort=- ready-since=-"
 
 ready_run --limit 1
 if [ "$rc" = 0 ] && [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 2 ]; then ok; else bad "limit: $out"; fi
@@ -334,7 +340,7 @@ if [ "$rc" = 0 ] && [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 2 ]; then 
   card ksail 10 '.content.author = {__typename: "Bot", login: "dependabot"}'
 } | ready_board '[{"id": "ksail#5", "at": "2026-12-27T10:00:01Z"}, {"id": "platform#6", "at": "2026-12-27T11:00:00Z"}]'
 ready_run
-ready_expect "left out" 0 "board-flow-fields: ready=6 startable=0 growth=0 business=0 blocked=3 has-pull-request=1 claimed=1 measuring=1 unreadable=0"
+ready_expect "left out" 0 "board-flow-fields: ready=6 startable=0 growth=0 business=0 blocked=3 has-pull-request=1 claimed=1 measuring=1 without-priority=0 unreadable=0"
 
 # Ready 3. A due measurement can start, and so can an experiment nobody has delivered yet.
 {
@@ -352,7 +358,7 @@ case "$rc:$out" in 0:*"startable=2 "*"measuring=0 "*) ok ;; *) bad "measurement 
   card ksail 4 'del(.content.author)'
 } | ready_board '[]'
 ready_run
-case "$rc:$out" in 2:*"unreadable=3"*"other - ksail#1 "*"UNKNOWN"*) ok ;; *) bad "unreadable card: exit $rc $out" ;; esac
+case "$rc:$out" in 2:*"unreadable=3"*"other Medium ksail#1 "*"UNKNOWN"*) ok ;; *) bad "unreadable card: exit $rc $out" ;; esac
 
 # A claim older than two hours, a ghost author and a person called like a bot do not hide an issue.
 {
@@ -367,7 +373,7 @@ case "$rc:$out" in 0:*"startable=3 "*"claimed=0 "*) ok ;; *) bad "expired claim:
 while IFS='|' read -r name body; do
   card ksail 1 ".content.body = \"$body\"" | ready_board '[]'
   ready_run
-  case "$rc:$out" in 2:*"measuring=0 unreadable=1"*UNKNOWN*"ksail#1"*) ok ;; *) bad "$name: exit $rc $out" ;; esac
+  case "$rc:$out" in 2:*"measuring=0 without-priority=0 unreadable=1"*UNKNOWN*"ksail#1"*) ok ;; *) bad "$name: exit $rc $out" ;; esac
 done <<'CASES'
 an example in a code block|```\n**Delivered on:** 2026-12-20\n**Measure on:** 2027-01-20\n```
 two dates|**Delivered on:** 2026-12-20\n**Measure on:** 2027-01-20\n\n**Measure on:** 2027-01-21
@@ -391,9 +397,9 @@ case "$rc:$out" in 0:*"startable=1 "*"measuring=1 "*"ksail#1 "*) ok ;; *) bad "q
   pull platform 95 'After ksail#5 and #6, not ksail#61.'
 } | jq -s .)"
 ready_run --limit 0
-expect_lines="other - ksail#5 2026-12-01 mentioned-by=ksail#91,platform#95
-other - ksail#6 2026-12-01
-other - ksail#7 2026-12-01"
+expect_lines="other Medium ksail#5 effort=- ready-since=- mentioned-by=ksail#91,platform#95
+other Medium ksail#6 effort=- ready-since=-
+other Medium ksail#7 effort=- ready-since=-"
 case "$rc:$out" in 0:*"startable=3 "*"has-pull-request=4 "*"unreadable=0
 $expect_lines") ok ;; *) bad "pull requests: exit $rc $out" ;; esac
 
@@ -421,7 +427,7 @@ case "$rc:$out" in 2:*"unreadable=1"*) ok ;; *) bad "ninth parent: exit $rc $out
 # Ready 5. An empty column is a real answer. A read of the wrong shape is not.
 printf '' | ready_board '[]'
 ready_run
-ready_expect "empty column" 0 "board-flow-fields: ready=0 startable=0 growth=0 business=0 blocked=0 has-pull-request=0 claimed=0 measuring=0 unreadable=0"
+ready_expect "empty column" 0 "board-flow-fields: ready=0 startable=0 growth=0 business=0 blocked=0 has-pull-request=0 claimed=0 measuring=0 without-priority=0 unreadable=0"
 good=$(cat "$tmp/board.json")
 while IFS='|' read -r name change; do
   printf '%s' "$good" | jq "$change" >"$tmp/board.json"

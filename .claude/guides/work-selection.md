@@ -97,9 +97,8 @@ outside our own projects.
 Merging changes that were already finished doesn't complete a run. Before the closing report:
 
 1. **Look for the next item.** `.claude/scripts/board-flow-fields.sh --ready` lists the Ready work
-   that can start now, business work first. Take the first item you can do, claim it and bring it as
-   far as it goes. After `mentioned-by=` stands an open pull request that names the issue: read it
-   first. Then look at started work and at this list again.
+   that can start now, business work first. Choose one item as [*Pick a single item*](#pick-a-single-item)
+   says, claim it and bring it as far as it goes. Then look at started work and at this list again.
 2. **Keep business work ready.** The first line of its answer counts it. When `growth` and `business`
    together are below three, or `growth` is 0, refine or write the missing issues now. An issue that only
    waits for a date or for the maintainer doesn't count.
@@ -649,16 +648,30 @@ normalize the complete live evidence with the declared ceilings and run its asse
 in [One more when nothing can move](#one-more-when-nothing-can-move); rebind evidence and acquire the
 normal claim before writes. A missing installed entrypoint is `HOLD`, not an age-only fallback.
 
-**To pick a single item, use `.claude/scripts/board-flow-fields.sh --ready` instead.** It reads the
-live board, leaves out what can't start and puts the rest in this section's order. While a column is
-over its ceiling, the rule
-[below](#one-more-when-nothing-can-move) decides whether you may start. `select-work.sh` stays the tool for
-assessing the whole flow.
+`select-work.sh` stays the tool for assessing the whole flow. A single item is picked as described next.
 
 Version this as `value-pull-v1`. Preserve the historical issue-age/easy-work metric rubric and
 denominator unchanged; report the new cohort separately with WIP, blocked/active/Ready age,
 request-to-verified-delivery lead time and first-start-to-verified-delivery cycle time. No measured
 flow improvement follows from a policy change alone; missing timestamps remain unknown.
+
+### Pick a single item
+
+`.claude/scripts/board-flow-fields.sh --ready` reads the live board, leaves out what can't start and sorts
+the rest by kind, native Priority and waiting time. It can't judge profit, so its first line is not a
+decision. A client request that may start comes before everything on it.
+
+1. **Take the first group you can work on:** the growth and business items with the highest Priority on
+   the list, or the other items when no growth or business item can start.
+2. **Compare the items of that group.** Take the one with the greatest expected effect on profit, then the
+   smaller cost in agent time, then the longest wait. A missing `effort=` or `ready-since=` is unknown,
+   never small or new.
+3. **Read the issue before the claim,** and the open pull request after `mentioned-by=` too. Say on the
+   issue in one line why it comes first.
+
+A `refine` line has no native Priority. Set it as part of refining the issue, before anyone starts it.
+While a column is over its ceiling, [*One more when nothing can move*](#one-more-when-nothing-can-move)
+decides whether you may start.
 
 ### One more when nothing can move
 
@@ -671,8 +684,8 @@ ends a run that could still deliver. The run may start **one** Ready item when b
   fixed date.
 - No finished change waits for a review that this run may give.
 
-**How to pick it.** Take the first item from `.claude/scripts/board-flow-fields.sh --ready` that you can do. This one item
-doesn't need the evidence run with `select-work.sh`.
+**How to pick it.** As [*Pick a single item*](#pick-a-single-item) says. This one item doesn't need the
+evidence run with `select-work.sh`.
 
 Take the item as far as it goes, then look at started work
 again before the next one. Its status note says `Started over the limit`, so the effect can be measured.
