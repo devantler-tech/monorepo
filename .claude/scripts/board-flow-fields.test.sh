@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test-inputs: .claude/scripts/test-fixture-lib.shlib
-# test-inputs: .claude/guides/issues-and-board.md .claude/plugin-consumption/agent-instances.json
+# test-inputs: .claude/guides/issues-and-board.md .claude/guides/work-selection.md .claude/plugin-consumption/agent-instances.json
 # test-inputs: .claude/scripts/finops-snapshot.sh .claude/scripts/flow-scorecard.sh
 # test-inputs: .claude/scripts/flow-scorecard.test.sh .claude/scripts/kagent-lane-runs.sh
 # test-inputs: .claude/scripts/kagent-lane-runs.test.sh .claude/scripts/platform-live-health.sh
@@ -261,6 +261,157 @@ verifying:Verifying
 COLUMNS
 if [ "$query" = "$want" ]; then same=0; else same=1; fi
 check "the query reads every column by quoted wildcard beside its controls" 0 "$same" "$query"
+
+# --ready (monorepo#5725). It answers "what can I start?", so two mistakes matter: naming work that
+# can't start, and printing an empty or short list for a board it did not read.
+ok() { pass=$((pass + 1)); }
+bad() {
+  printf 'FAIL %s\n' "$*" >&2
+  fail=$((fail + 1))
+}
+
+# card <repo> <number> <jq that changes it> — a startable issue, changed by the filter
+card() {
+  jq -n --arg r "$1" --argjson n "$2" '{isArchived: false, content: {number: $n, body: "text",
+    createdAt: "2026-12-01T00:00:00Z", repository: {name: $r, isArchived: false}, issueType: {name: "Feature"},
+    issueDependenciesSummary: {blockedBy: 0}, labels: {nodes: []},
+    closedByPullRequestsReferences: {totalCount: 0}, issueFieldValues: {nodes: []}, parent: null}}' |
+    jq "$3"
+}
+priority() { printf '.content.issueFieldValues.nodes = [{}, {name: "%s", field: {name: "Priority"}}]' "$1"; }
+below() { printf '.content.parent = {number: 7, repository: {name: "platform"}, parent: {number: %s, repository: {name: "monorepo"}, parent: null}}' "$1"; }
+
+# ready_board <claims JSON> — reads cards on stdin, writes the fixture
+ready_board() {
+  jq -s --argjson c "$1" '{options: ["📋 Backlog", "🫴 Ready", "🚀 Ready to Merge"], total: length, board: 500, items: ., claims: $c}' >"$tmp/board.json"
+}
+out=""
+rc=0
+ready_run() {
+  rc=0
+  out=$(BOARD_READY_TODAY=2026-12-27 BOARD_READY_FIXTURE="$tmp/board.json" bash "$script" --ready "$@" 2>&1) || rc=$?
+}
+ready_expect() { # ready_expect <name> <exit code> <exact output>
+  if [ "$rc" = "$2" ] && [ "$out" = "$3" ]; then ok; else bad "$1: exit $rc, wanted $2; output:
+$out"; fi
+}
+
+# Ready 1. Order: growth and business before other work, then Priority, then age.
+{
+  card ksail 1 "$(priority Urgent)"
+  card platform 2 "$(below 3934)"
+  card platform 3 "$(below 4720) | $(priority High)"
+  card business-site 4 "$(priority High) | .content.createdAt = \"2026-11-01T00:00:00Z\""
+  card business-site 5 '.content.issueType.name = "Chore"'
+} | ready_board '[]'
+ready_run
+ready_expect "order" 0 "board-flow-fields: ready=5 startable=5 growth=1 business=2 blocked=0 has-pull-request=0 claimed=0 measuring=0 unreadable=0
+business High business-site#4 2026-11-01
+growth High platform#3 2026-12-01
+business - platform#2 2026-12-01
+other Urgent ksail#1 2026-12-01
+other - business-site#5 2026-12-01"
+
+ready_run --limit 1
+if [ "$rc" = 0 ] && [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 2 ]; then ok; else bad "limit: $out"; fi
+
+# Ready 2. What can't be started is left out, each for its own reason, and counted.
+{
+  card ksail 1 '.content.issueDependenciesSummary.blockedBy = 1'
+  card ksail 2 '.content.labels.nodes = [{name: "blocked"}]'
+  card ksail 3 '.content.labels.nodes = [{name: "maintainer-ask"}]'
+  card ksail 4 '.content.closedByPullRequestsReferences.totalCount = 1'
+  card ksail 5 .
+  card ksail 6 '.content.body = "**Delivered on:** 2026-12-20\n**Measure on:** 2027-01-20"'
+  card ksail 7 '.isArchived = true'
+  card ksail 8 '.content.repository.isArchived = true'
+} | ready_board '["ksail#5", "platform#6"]'
+ready_run
+ready_expect "left out" 0 "board-flow-fields: ready=6 startable=0 growth=0 business=0 blocked=3 has-pull-request=1 claimed=1 measuring=1 unreadable=0"
+
+# Ready 3. A due measurement can start, and so can an experiment nobody has delivered yet.
+{
+  card ksail 1 '.content.body = "**Delivered on:** 2026-11-20\n**Measure on:** 2026-12-27"'
+  card ksail 2 '.content.body = "**Measure on:** 2027-01-20"'
+} | ready_board '[]'
+ready_run
+case "$rc:$out" in 0:*"startable=2 "*"measuring=0 "*) ok ;; *) bad "measurement dates: $out" ;; esac
+
+# Ready 4. A card that can't be read is UNKNOWN, but the others are still shown.
+{
+  card ksail 1 .
+  card ksail 2 '.content = {}'
+  card ksail 3 'del(.content.repository.isArchived)'
+} | ready_board '[]'
+ready_run
+case "$rc:$out" in 2:*"unreadable=2"*"other - ksail#1 "*"UNKNOWN"*) ok ;; *) bad "unreadable card: exit $rc $out" ;; esac
+
+# Ready 5. An empty column is a real answer. A read of the wrong shape is not.
+printf '' | ready_board '[]'
+ready_run
+ready_expect "empty column" 0 "board-flow-fields: ready=0 startable=0 growth=0 business=0 blocked=0 has-pull-request=0 claimed=0 measuring=0 unreadable=0"
+good=$(cat "$tmp/board.json")
+while IFS='|' read -r name change; do
+  printf '%s' "$good" | jq "$change" >"$tmp/board.json"
+  ready_run
+  case "$rc:$out" in 2:*UNKNOWN*) ok ;; *) bad "$name: exit $rc $out" ;; esac
+done <<'CASES'
+a page is missing|.total = 3
+the unfiltered board is empty|.board = 0
+the unfiltered board was not read|del(.board)
+no items|del(.items)
+no claims|.claims = null
+no Ready status|.options = ["📋 Backlog", "🚀 Ready to Merge"]
+two Ready statuses|.options += ["✅ Ready"]
+CASES
+if BOARD_READY_FIXTURE="$tmp/none.json" bash "$script" --ready >/dev/null 2>&1; then bad "a missing fixture passed"; else ok; fi
+for args in "--limit" "--limit x" "--limit 99999" "--all" "--summary"; do
+  # shellcheck disable=SC2086 # each case is a list of words
+  ready_run $args
+  if [ "$rc" = 2 ]; then ok; else bad "arguments '$args' were accepted"; fi
+done
+
+# Ready 6. The live path: a failed read at any of the three requests is UNKNOWN.
+mkdir "$tmp/ready-bin"
+cat >"$tmp/ready-bin/gh" <<'GH'
+#!/usr/bin/env bash
+case "$*" in *'field(name:"Status")'*) step=1 ;; *'items(first:100'*) step=2 ;; *) step=3 ;; esac
+[ "$step" = "${GH_FAIL_AT:-0}" ] && exit 1
+case "$step" in
+1) echo "{\"board\":${GH_BOARD:-500},\"options\":[\"🫴 Ready\"]}" ;;
+2) cat "$GH_ITEMS" ;;
+3) echo '["ksail#1"]' ;;
+esac
+GH
+chmod +x "$tmp/ready-bin/gh"
+{
+  card ksail 1 .
+  card ksail 2 .
+} | jq -s '{totalCount: 2, nodes: .}' >"$tmp/items.json"
+ready_live() {
+  rc=0
+  out=$(GH_ITEMS="$tmp/items.json" GH_FAIL_AT="$1" PATH="$tmp/ready-bin:$PATH" bash "$script" --ready 2>&1) || rc=$?
+}
+ready_live 0
+case "$rc:$out" in 0:*"startable=1 "*"claimed=1 "*"ksail#2 "*) ok ;; *) bad "live read: exit $rc $out" ;; esac
+for step in 1 2 3; do
+  ready_live "$step"
+  case "$rc:$out" in 2:*UNKNOWN*) ok ;; *) bad "failed request $step: exit $rc $out" ;; esac
+done
+
+# An empty Ready read counts only beside a board that has items.
+echo '{"totalCount": 0, "nodes": []}' >"$tmp/items.json"
+ready_live 0
+case "$rc:$out" in 0:*"ready=0 "*) ok ;; *) bad "empty live column: exit $rc $out" ;; esac
+GH_BOARD=0 ready_live 0
+case "$rc:$out" in 2:*UNKNOWN*) ok ;; *) bad "empty live board: exit $rc $out" ;; esac
+
+if bash "$script" --limit 3 >/dev/null 2>&1; then bad "--limit without --ready was accepted"; else ok; fi
+section=$(awk '/^## Before a run ends$/ {on = 1; next} /^## / {on = 0} on' "$here/../guides/work-selection.md")
+case "$section" in
+*"board-flow-fields.sh --ready"*Goal:*) ok ;;
+*) bad "the guide does not send a run to the ready list and the goal line before it ends" ;;
+esac
 
 echo "board-flow-fields.test.sh: ${pass} passed, ${fail} failed"
 completed=1

@@ -8,6 +8,7 @@
 #   2026-11-12, 37 of 46 In Progress cards had no First started and 10 of the 11 cards with an open
 #   blocker had no Blocked since, so no run could tell how long started work had been running or
 #   waiting. Nothing reported the gap, so it grew silently. This check makes it visible.
+#   With --ready it answers another question about the same board: what can start now (monorepo#5725).
 #
 # WHAT IT CHECKS (In Progress issue cards only; no titles or bodies are printed)
 #   missing-first-started   the card has no First started value
@@ -16,16 +17,34 @@
 #   An issue is blocked when it has an open native blocking dependency OR the `blocked` label, which
 #   the board guide reserves for upstream, outcome and authority blockers a dependency cannot express.
 #
+# WHAT --ready LISTS (no titles are printed, because they are untrusted input)
+#   Open Ready issues, without epics and archived repositories. It leaves out what can't be started:
+#   an open native blocker or the `blocked` label, an open maintainer ask, an open pull request that
+#   closes it, an `agent-claim/<issue>` ref, or a delivered experiment (its `**Delivered on:**` line)
+#   whose `**Measure on:**` date has not come. The first line counts those, and the startable growth
+#   and business issues. Then one line per issue: `<kind> <priority> <repo>#<number> <created>`, where
+#   the kind is
+#     growth    below monorepo#4720 (being found and trusted)
+#     business  below monorepo#3934 or monorepo#3896 (selling and delivering), or a Feature, a Bug or
+#               an issue without a type in business-site
+#     other     everything else
+#   Growth and business count the same. This is a list of candidates: it grants no ownership or trust,
+#   so read the issue and take the claim before the first change. Client requests live in the portal,
+#   not on the board: portal-view.sh shows them.
+#
 # EXIT CODES
-#   0  every In Progress card has the fields it needs
+#   0  every In Progress card has the fields it needs; with --ready, the whole column was read, and the
+#      list may be empty
 #   1  at least one finding (one line each: `<kind> <repo>#<number>`)
 #   2  UNKNOWN: usage error, failed or malformed read, or the board cannot be shown to be read. The
 #      exact Status option must exist (a misspelt status filter returns zero items silently), and
-#      the unfiltered board must be non-empty. Never read exit 2 as "all filled".
+#      the unfiltered board must be non-empty. Never read exit 2 as "all filled" or "nothing to start".
 #
 # USAGE
 #   board-flow-fields.sh [--summary]
 #     --summary  print only the counts line, not each finding
+#   board-flow-fields.sh --ready [--limit N]
+#     --limit    how many issues to list: 10 by default, 0 for all
 #
 # TEST SEAM
 #   BOARD_FLOW_FIXTURE  file: {"total": N, "options": ["<Status>", ...], "items": [<item node>, ...]}
@@ -33,10 +52,20 @@
 #                       ({isArchived, fs:{date}|null, bs:{date}|null, content:{number, repository:{name},
 #                       issueDependenciesSummary:{blockedBy}, labels:{totalCount, nodes:[{name}]}}}).
 #                       When set, gh is never invoked.
+#   BOARD_READY_FIXTURE the same for --ready: {"board": N, "options": [...], "total": N, "items": [...],
+#                       "claims": ["<repo>#<number>", ...]}. "board" counts the unfiltered board.
+#   BOARD_READY_TODAY   the UTC date --ready compares measurement dates with
 set -euo pipefail
+
+unknown() {
+  echo "board-flow-fields: UNKNOWN — $1" >&2
+  exit 2
+}
 
 STATUS='🏃🏻‍♂️ In Progress'
 SUMMARY=0
+READY=0
+LIMIT=
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -44,8 +73,18 @@ while [ $# -gt 0 ]; do
     SUMMARY=1
     shift
     ;;
+  --ready)
+    READY=1
+    shift
+    ;;
+  --limit)
+    LIMIT=${2:-}
+    case "$LIMIT" in '' | *[!0-9]* | ?????*) unknown "--limit needs a number below 10000" ;; esac
+    LIMIT=$((10#$LIMIT))
+    shift 2
+    ;;
   -h | --help)
-    sed -n '2,35p' "$0"
+    sed -n '2,57p' "$0"
     exit 0
     ;;
   *)
@@ -54,13 +93,112 @@ while [ $# -gt 0 ]; do
     ;;
   esac
 done
-
-unknown() {
-  echo "board-flow-fields: UNKNOWN — $1" >&2
-  exit 2
-}
+[ "$READY" -eq 1 ] || [ -z "$LIMIT" ] || unknown "--limit belongs to --ready"
+[ "$READY" -eq 0 ] || [ "$SUMMARY" -eq 0 ] || unknown "--summary does not belong to --ready"
 
 command -v jq >/dev/null 2>&1 || unknown "jq is not installed"
+
+# --ready: what can start now.
+ready_list() {
+  # The Ready status, found by its words: its emoji may change, and a filter on a name the board does
+  # not have returns zero items without an error. "Ready to Merge" is another column.
+  # shellcheck disable=SC2016 # a jq program, meant literally
+  ready_name='[.options[]? | select(test("(^| )Ready$"))] | if length == 1 then .[0] else error("no single Ready status") end'
+
+  if [ -n "${BOARD_READY_FIXTURE:-}" ]; then
+    data=$(cat "$BOARD_READY_FIXTURE" 2>/dev/null) || unknown "fixture unreadable"
+    printf '%s' "$data" | jq -e "$ready_name" >/dev/null 2>&1 || unknown "the board has no single Ready status"
+  else
+    command -v gh >/dev/null 2>&1 || unknown "gh is not installed"
+    meta=$(gh api graphql -f query='query{organization(login:"devantler-tech"){projectV2(number:5){
+        items{totalCount} status:field(name:"Status"){... on ProjectV2SingleSelectField{options{name}}}}}}' \
+      --jq '.data.organization.projectV2 | {board: .items.totalCount, options: [.status.options[]?.name]}') || unknown "board control read failed"
+    status=$(printf '%s' "$meta" | jq -r "$ready_name" 2>/dev/null) || unknown "the board has no single Ready status"
+    # `--paginate` advances only with a variable named exactly `$endCursor`.
+    # shellcheck disable=SC2016
+    pages=$(gh api graphql --paginate -f q="status:\"${status}\" is:open is:issue -type:Epic" -f query='
+      query($q:String!, $endCursor:String){organization(login:"devantler-tech"){projectV2(number:5){
+        items(first:100, after:$endCursor, query:$q){
+          totalCount pageInfo{hasNextPage endCursor}
+          nodes{isArchived content{... on Issue{number createdAt repository{name isArchived} issueType{name}
+            issueDependenciesSummary{blockedBy} labels(first:100){nodes{name}} body
+            closedByPullRequestsReferences(first:1, includeClosedPrs:false){totalCount}
+            issueFieldValues(first:20){nodes{... on IssueFieldSingleSelectValue{name
+              field{... on IssueFieldSingleSelect{name}}}}}
+            parent{number repository{name} parent{number repository{name} parent{number repository{name}
+              parent{number repository{name} parent{number repository{name}
+                parent{number repository{name}}}}}}}}}}}}}}' \
+      --jq '.data.organization.projectV2.items') || unknown "Ready item read failed"
+    data=$(printf '%s\n' "$pages" | jq -s --argjson m "$meta" '
+      if length == 0 or any(.[]; (.nodes | type) != "array") then error("a page is missing") else . end
+      | $m + {total: .[0].totalCount, items: [.[].nodes[]], claims: []}') ||
+      unknown "Ready pages are missing or did not parse"
+
+    # Claims, in one read: a ref per candidate. A repository that can't be read counts as unreadable
+    # further down, because its cards can't be read either.
+    query=$(printf '%s' "$data" | jq -r '
+      [.items[].content | select((.number | type) == "number" and (.repository.name | type) == "string")
+       | select(.repository.name | test("^[A-Za-z0-9._-]+$"))
+       | "\(.repository.name)#\(.number)"] | unique
+      | to_entries | map(.value as $v | ($v | split("#")) as $p
+          | "c\(.key):repository(owner:\"devantler-tech\",name:\"\($p[0])\"){name ref(qualifiedName:\"refs/heads/agent-claim/\($p[1])\"){name}}")
+      | if length == 0 then "" else "query{" + join(" ") + "}" end') || unknown "could not build the claim read"
+    if [ -n "$query" ]; then
+      claims=$(gh api graphql -f query="$query" --jq '
+        [.data[] | select(.ref != null) | "\(.name)#\(.ref.name | sub("^.*/"; ""))"]') || unknown "claim read failed"
+      data=$(printf '%s' "$data" | jq --argjson c "$claims" '.claims = $c') || unknown "claims did not parse"
+    fi
+  fi
+
+  today=${BOARD_READY_TODAY:-$(date -u +%F)}
+  result=$(printf '%s' "$data" | jq --arg today "$today" '
+    def id: "\(.repository.name)#\(.number)";
+    def readable: (.number | type) == "number" and (.repository.name | type) == "string"
+      and (.repository.isArchived | type) == "boolean" and (.issueDependenciesSummary.blockedBy | type) == "number" and (.labels.nodes | type) == "array"
+      and (.closedByPullRequestsReferences.totalCount | type) == "number" and (.body | type) == "string";
+    # Only the date is taken from the body, which is untrusted input.
+    def dated($l): [.body | scan("(?m)^\\*\\*" + $l + ":\\*\\* *([0-9]{4}-[0-9]{2}-[0-9]{2})") | .[0]][0] // "";
+    def above: [.parent | recurse(.parent; . != null) | select(. != null) | id];
+    def kind: above as $a
+      | if ($a | index("monorepo#4720")) then "growth"
+        elif ($a | index("monorepo#3934")) or ($a | index("monorepo#3896"))
+          or (.repository.name == "business-site" and ((.issueType.name // "Feature") | IN("Feature", "Bug")))
+        then "business" else "other" end;
+    def priority: [.issueFieldValues.nodes[]? | select(.field.name? == "Priority") | .name][0] // "-";
+    # An empty column only counts when the unfiltered board is not empty.
+    if (.board | type) != "number" or .board == 0 or .board < .total then error("the unfiltered board was not read") else . end
+    | if (.total | type) != "number" or (.items | type) != "array" or (.claims | type) != "array"
+      or (.items | length) != .total then error("not the expected shape") else . end
+    | .claims as $claims
+    | [.items[] | select(.isArchived != true) | .content // {} | select(.repository.isArchived? != true)] as $cards
+    | [$cards[] | select(readable)] as $ok
+    | [$ok[] | . + {why: (
+          if .issueDependenciesSummary.blockedBy > 0 or any(.labels.nodes[]; .name == "blocked" or .name == "maintainer-ask")
+          then "blocked"
+          elif .closedByPullRequestsReferences.totalCount > 0 then "pr"
+          elif (id as $i | $claims | index($i)) then "claimed"
+          elif dated("Measure on") > $today and (dated("Delivered on") | . != "" and . <= $today) then "measuring"
+          else "" end)}] as $all
+    | {unreadable: (($cards | length) - ($ok | length)), ready: ($cards | length),
+       blocked: ([$all[] | select(.why == "blocked")] | length),
+       pr: ([$all[] | select(.why == "pr")] | length),
+       claimed: ([$all[] | select(.why == "claimed")] | length),
+       measuring: ([$all[] | select(.why == "measuring")] | length),
+       lines: ([$all[] | select(.why == "") | {k: kind, p: priority, i: id, c: (.createdAt // "" | .[0:10])}]
+         | sort_by([(if .k == "other" then 1 else 0 end),
+                    ({"Urgent": 0, "High": 1, "Medium": 2, "Low": 3}[.p] // 4), .c, .i])
+         | map("\(.k) \(.p) \(.i) \(.c)"))}' 2>/dev/null) || unknown "the board read is not the expected shape"
+
+  printf '%s' "$result" | jq -r --argjson n "${LIMIT:-10}" '
+    "board-flow-fields: ready=\(.ready) startable=\(.lines | length) growth=\([.lines[] | select(startswith("growth "))] | length) business=\([.lines[] | select(startswith("business "))] | length) blocked=\(.blocked) has-pull-request=\(.pr) claimed=\(.claimed) measuring=\(.measuring) unreadable=\(.unreadable)",
+    (if $n == 0 then .lines[] else .lines[:$n][] end)'
+
+  [ "$(printf '%s' "$result" | jq '.unreadable')" = 0 ] || unknown "some Ready cards could not be read"
+}
+if [ "$READY" -eq 1 ]; then
+  ready_list
+  exit 0
+fi
 
 if [ -n "${BOARD_FLOW_FIXTURE:-}" ]; then
   data=$(cat "$BOARD_FLOW_FIXTURE" 2>/dev/null) || unknown "fixture unreadable"

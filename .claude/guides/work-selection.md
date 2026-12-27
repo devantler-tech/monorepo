@@ -96,9 +96,9 @@ outside our own projects.
 
 Merging changes that were already finished doesn't complete a run. Before the closing report:
 
-1. **Look for the next item.** `bash .claude/scripts/ready-next.sh` lists the Ready work that can start now,
-   business work first. Take the first item you can do, claim it and bring it as far as it goes. Then
-   look at started work and at this list again.
+1. **Look for the next item.** `.claude/scripts/board-flow-fields.sh --ready` lists the Ready work
+   that can start now, business work first. Take the first item you can do, claim it and bring it as
+   far as it goes. Then look at started work and at this list again.
 2. **Keep business work ready.** The first line of its answer counts it. When `growth` and `business`
    together are below three, or `growth` is 0, refine or write the missing issues now. An issue that only
    waits for a date or for the maintainer doesn't count.
@@ -648,8 +648,9 @@ normalize the complete live evidence with the declared ceilings and run its asse
 in [One more when nothing can move](#one-more-when-nothing-can-move); rebind evidence and acquire the
 normal claim before writes. A missing installed entrypoint is `HOLD`, not an age-only fallback.
 
-**To pick a single item, use `bash .claude/scripts/ready-next.sh` instead.** It reads the live board, leaves out what
-can't start and puts the rest in this section's order. While a column is over its ceiling, the rule
+**To pick a single item, use `.claude/scripts/board-flow-fields.sh --ready` instead.** It reads the
+live board, leaves out what can't start and puts the rest in this section's order. While a column is
+over its ceiling, the rule
 [below](#one-more-when-nothing-can-move) decides whether you may start. `select-work.sh` stays the tool for
 assessing the whole flow.
 
@@ -669,7 +670,7 @@ ends a run that could still deliver. The run may start **one** Ready item when b
   fixed date.
 - No finished change waits for a review that this run may give.
 
-**How to pick it.** Take the first item from `bash .claude/scripts/ready-next.sh` that you can do. This one item
+**How to pick it.** Take the first item from `.claude/scripts/board-flow-fields.sh --ready` that you can do. This one item
 doesn't need the evidence run with `select-work.sh`.
 
 Take the item as far as it goes, then look at started work
