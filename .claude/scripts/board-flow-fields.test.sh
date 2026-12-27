@@ -277,14 +277,18 @@ card() {
     subIssuesSummary: {total: 0, completed: 0}, repository: {name: $r, isArchived: false}, issueType: {name: "Feature"},
     issueDependenciesSummary: {blockedBy: 0}, labels: {nodes: []},
     closedByPullRequestsReferences: {totalCount: 0}, issueFieldValues: {nodes: []}, parent: null}}' |
-    jq "$3"
+    jq "$3" | jq 'if .content.labels.nodes and .content.issueFieldValues.nodes then
+      .content.labels.totalCount //= (.content.labels.nodes | length)
+      | .content.issueFieldValues.totalCount //= (.content.issueFieldValues.nodes | length) else . end'
 }
 priority() { printf '.content.issueFieldValues.nodes = [{}, {name: "%s", field: {name: "Priority"}}]' "$1"; }
 below() { printf '.content.parent = {number: 7, repository: {name: "platform"}, parent: {number: %s, repository: {name: "monorepo"}, parent: null}}' "$1"; }
 
-# ready_board <claims JSON> — reads cards on stdin, writes the fixture
+# pull <repo> <number> <body> — an open pull request
+pull() { jq -n --arg r "$1" --argjson n "$2" --arg b "$3" '{number: $n, body: $b, repository: {name: $r}}'; }
+# ready_board <claims JSON> [pull requests JSON] — reads cards on stdin, writes the fixture
 ready_board() {
-  jq -s --argjson c "$1" '{options: ["📋 Backlog", "🫴 Ready", "🚀 Ready to Merge"], total: length, board: 500, items: ., claims: $c}' >"$tmp/board.json"
+  jq -s --argjson c "$1" --argjson p "${2:-[]}" '{options: ["📋 Backlog", "🫴 Ready", "🚀 Ready to Merge"], total: length, board: 500, items: ., claims: $c, pulls: $p}' >"$tmp/board.json"
 }
 out=""
 rc=0
@@ -377,6 +381,30 @@ CASES
 ready_run
 case "$rc:$out" in 0:*"startable=1 "*"measuring=1 "*"ksail#1 "*) ok ;; *) bad "quoted date: exit $rc $out" ;; esac
 
+# An open pull request that says "Part of" an issue is started work, whatever repository it is in. One
+# that only mentions the issue is named beside it. Numbers of other projects are neither.
+{ for n in 1 2 3 4 5 6 7; do card ksail "$n" .; done; } | ready_board '[]' "$({
+  pull ksail 91 $'Part of #1\r\n\nSee #5, siderolabs/ksail#6 and siderolabs/talos#7.'
+  pull monorepo 92 $'Text\n\nFixes devantler-tech/ksail#2\nIt is not part of #7.'
+  pull platform 93 'Part of [#3](https://github.com/devantler-tech/ksail/issues/3)'
+  pull platform 94 'Part of https://github.com/devantler-tech/ksail/issues/4'
+  pull platform 95 'After ksail#5 and #6, not ksail#61.'
+} | jq -s .)"
+ready_run --limit 0
+expect_lines="other - ksail#5 2026-12-01 mentioned-by=ksail#91,platform#95
+other - ksail#6 2026-12-01
+other - ksail#7 2026-12-01"
+case "$rc:$out" in 0:*"startable=3 "*"has-pull-request=4 "*"unreadable=0
+$expect_lines") ok ;; *) bad "pull requests: exit $rc $out" ;; esac
+
+# A label or field list that was not read to its end can hide a `blocked` label or the priority.
+{
+  card ksail 1 '.content.labels.totalCount = 101'
+  card ksail 2 '.content.issueFieldValues.totalCount = 101'
+} | ready_board '[]'
+ready_run
+case "$rc:$out" in 2:*"startable=0 "*"unreadable=2"*) ok ;; *) bad "cut lists: exit $rc $out" ;; esac
+
 # The board nests eight levels: the eighth parent still counts, and a ninth is an unread chain.
 chain() { # chain <parents above the issue>, the last one the growth roadmap
   local up='{number: 4720, repository: {name: "monorepo"}, parent: null}' i
@@ -405,11 +433,12 @@ the unfiltered board is empty|.board = 0
 the unfiltered board was not read|del(.board)
 no items|del(.items)
 no claims|.claims = null
+no pull requests read|del(.pulls)
 a claim without a time|.claims = [{id: "ksail#1"}]
 no Ready status|.options = ["📋 Backlog", "🚀 Ready to Merge"]
 two Ready statuses|.options += ["✅ Ready"]
 CASES
-if BOARD_READY_FIXTURE="$tmp/none.json" bash "$script" --ready >/dev/null 2>&1; then bad "a missing fixture passed"; else ok; fi
+if BOARD_READY_FIXTURE="$tmp/absent.json" bash "$script" --ready >/dev/null 2>&1; then bad "a missing fixture passed"; else ok; fi
 for args in "--limit" "--limit x" "--limit 99999" "--all" "--summary"; do
   # shellcheck disable=SC2086 # each case is a list of words
   ready_run $args
@@ -420,26 +449,28 @@ done
 mkdir "$tmp/ready-bin"
 cat >"$tmp/ready-bin/gh" <<'GH'
 #!/usr/bin/env bash
-case "$*" in *'field(name:"Status")'*) step=1 ;; *'items(first:100'*) step=2 ;; *) step=3 ;; esac
+case "$*" in *'field(name:"Status")'*) step=1 ;; *'items(first:100'*) step=2 ;; *'search(query'*) step=3 ;; *) step=4 ;; esac
 [ "$step" = "${GH_FAIL_AT:-0}" ] && exit 1
 case "$step" in
 1) echo "{\"board\":${GH_BOARD:-500},\"options\":[\"🫴 Ready\"]}" ;;
 2) cat "$GH_ITEMS" ;;
-3) echo "[{\"id\":\"ksail#1\",\"at\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}]" ;;
+3) cat "$GH_PULLS" ;;
+4) echo "[{\"id\":\"ksail#1\",\"at\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}]" ;;
 esac
 GH
 chmod +x "$tmp/ready-bin/gh"
+jq -n --argjson p "$(pull ksail 9 "Text")" '{issueCount: 1, nodes: [$p]}' >"$tmp/pulls.json"
 {
   card ksail 1 .
   card ksail 2 .
 } | jq -s '{totalCount: 2, nodes: .}' >"$tmp/items.json"
 ready_live() {
   rc=0
-  out=$(GH_ITEMS="$tmp/items.json" GH_FAIL_AT="$1" PATH="$tmp/ready-bin:$PATH" bash "$script" --ready 2>&1) || rc=$?
+  out=$(GH_ITEMS="$tmp/items.json" GH_PULLS="$tmp/${GH_PULLS_FILE:-pulls}.json" GH_FAIL_AT="$1" PATH="$tmp/ready-bin:$PATH" bash "$script" --ready 2>&1) || rc=$?
 }
 ready_live 0
 case "$rc:$out" in 0:*"startable=1 "*"claimed=1 "*"ksail#2 "*) ok ;; *) bad "live read: exit $rc $out" ;; esac
-for step in 1 2 3; do
+for step in 1 2 3 4; do
   ready_live "$step"
   case "$rc:$out" in 2:*UNKNOWN*) ok ;; *) bad "failed request $step: exit $rc $out" ;; esac
 done
@@ -450,6 +481,13 @@ ready_live 0
 case "$rc:$out" in 0:*"ready=0 "*) ok ;; *) bad "empty live column: exit $rc $out" ;; esac
 GH_BOARD=0 ready_live 0
 case "$rc:$out" in 2:*UNKNOWN*) ok ;; *) bad "empty live board: exit $rc $out" ;; esac
+# The same holds for the open pull requests: none, or fewer than GitHub counted, is a failed read.
+echo '{"issueCount": 0, "nodes": []}' >"$tmp/none.json"
+jq '.issueCount = 2' "$tmp/pulls.json" >"$tmp/cut.json"
+for pulls in none cut; do
+  GH_PULLS_FILE=$pulls ready_live 0
+  case "$rc:$out" in 2:*UNKNOWN*) ok ;; *) bad "pull request read $pulls: exit $rc $out" ;; esac
+done
 
 if bash "$script" --limit 3 >/dev/null 2>&1; then bad "--limit without --ready was accepted"; else ok; fi
 section=$(awk '/^## Before a run ends$/ {on = 1; next} /^## / {on = 0} on' "$here/../guides/work-selection.md")

@@ -98,7 +98,8 @@ Merging changes that were already finished doesn't complete a run. Before the cl
 
 1. **Look for the next item.** `.claude/scripts/board-flow-fields.sh --ready` lists the Ready work
    that can start now, business work first. Take the first item you can do, claim it and bring it as
-   far as it goes. Then look at started work and at this list again.
+   far as it goes. After `mentioned-by=` stands an open pull request that names the issue: read it
+   first. Then look at started work and at this list again.
 2. **Keep business work ready.** The first line of its answer counts it. When `growth` and `business`
    together are below three, or `growth` is 0, refine or write the missing issues now. An issue that only
    waits for a date or for the maintainer doesn't count.
