@@ -6,7 +6,7 @@
 # `#!/usr/bin/env bash` script runs the BSD binaries in /usr/bin. A command hand-verified in the
 # interactive shell can therefore fail inside the script, and with the usual `2>/dev/null` the
 # failure reads as an empty result rather than an error. `find -newermt @<epoch>` did exactly that in
-# claude-lane-liveness.sh: BSD find rejects it, the enumeration came back empty, and a healthy lane
+# a lane check, since removed: BSD find rejects it, the enumeration came back empty, and a healthy lane
 # was reported NOT-PRODUCING. Hand-verification cannot catch this class, so a static check does.
 #
 # Rules (extend the rule block in the awk program when a new instance is measured):

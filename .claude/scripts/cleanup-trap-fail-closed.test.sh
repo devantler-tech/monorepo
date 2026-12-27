@@ -251,7 +251,6 @@ gnu-only-syntax-guard.sh|
 maintainer-comment-candidates.sh|
 pr-worktree-holder.sh|--input -|exit:2
 required-gate-completeness.sh|--input -|exit:2
-sibling-lane-watch.sh|
 silent-scheduled-workflows.sh|
 security-advisory-sweep.sh|
 worktree-inventory-classify.sh|--inventory $tmp/converted/memory.md|exit:2
@@ -310,11 +309,8 @@ python-ban-guard.test.sh|
 review-lane-health.test.sh|
 safe-clone.test.sh|
 unsigned-push-guard.test.sh|
-claude-dispatch-rate.test.sh|
-codex-lane-liveness.test.sh|
 inference-routing-contract.test.sh|
 prod-kube-context.test.sh|
-claude-lane-liveness.test.sh|
 submodule-agents-drift.test.sh|
 inference-routing-scorecard.test.sh|
 submodule-pin-currency.test.sh|
@@ -324,14 +320,12 @@ consumer-census.test.sh|
 skill-owner.test.sh|
 silent-scheduled-workflows.test.sh|
 security-advisory-sweep.test.sh|
-claude-task-live-runs.test.sh|
 delivered-open-candidates.test.sh|
 lane-draft-count.test.sh|
 kagent-lane-runs.sh|
 kagent-lane-runs.test.sh|
 portfolio-surveyor.test.sh|
 review-request-comment.test.sh|
-sibling-lane-watch.test.sh|
 squash-closing-keywords.test.sh|
 surveyor-hook-dispatch.test.sh|
 foreground-poll-guard.test.sh|

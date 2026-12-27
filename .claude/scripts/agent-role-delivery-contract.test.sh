@@ -888,46 +888,20 @@ grep -Fq 'agent-instances.json' "${constitution}" ||
   fail "consumer does not resolve registered writer namespaces"
 assert_prose 'the in-session read-back is necessary but not sufficient' \
   "runtime-local delivery incorrectly treats an in-session read-back as persistence proof"
-assert_prose 're-read after at least one dispatch of that schedule' \
+assert_prose 're-read after the runtime has next used it' \
   "runtime-local delivery does not require a post-dispatch persistence check"
-assert_prose 'a reverted value with an advanced marker means the runtime overwrote the file' \
+assert_prose 'A reverted value with an advanced marker means the runtime overwrote the file' \
   "runtime-local delivery does not recognise the dispatch-time rewrite failure mode"
-for marker_baseline in \
-  "\`CLAUDE_ENGINEER_MARKER_BASELINE\`" \
-  "\`CLAUDE_IMPROVER_MARKER_BASELINE\`" \
-  "\`CODEX_ENGINEER_MARKER_BASELINE\`" \
-  "\`CODEX_IMPROVER_MARKER_BASELINE\`"; do
-  assert_prose "${marker_baseline}" \
-    "runtime-local delivery does not name ${marker_baseline} for persistence verification"
-done
-assert_prose "authoritative \`scheduled-tasks.json\` record selected by exact task id plus pointer path" \
-  "runtime-local delivery does not require the authoritative Claude scheduler record"
-assert_prose "\`lastRunAt\` as its marker; the \`SKILL.md\` description is not scheduler state" \
-  "runtime-local delivery can mistake Claude loader prose for deployed cadence"
-# The natural guess, `~/.claude/scheduled-tasks.json`, does not exist, and searching `$HOME` for the
-# real store timed out a run (#2656), so the contract names the path the scripts already read.
-assert_prose "That record lives at \`~/Library/Application Support/Claude/claude-code-sessions/<session-uuid>/<task-uuid>/scheduled-tasks.json\`, not under \`~/.claude\`." \
-  "runtime-local delivery does not say where the Claude scheduler record lives"
-assert_prose "never a \`.bak-<epoch>\` sibling" \
-  "runtime-local delivery can select a stale Claude scheduler backup"
-grep -Fq 'Library/Application Support/Claude/claude-code-sessions' "${repo_root}/.claude/scripts/agent-telemetry.sh" ||
-  fail "the contract's Claude scheduler path no longer matches the store agent-telemetry.sh reads"
-assert_prose "A missing or ambiguous store, missing baseline, marker that did not advance, or incomplete recurrence rule is \`UNKNOWN\`, never \`MATCH\`." \
+assert_prose "A missing store or a marker that did not advance is \`UNKNOWN\`, never proof." \
   "runtime-local delivery does not fail closed on incomplete persistence evidence"
+assert_prose 'A start is never proof of life.' \
+  "a lane can be called alive because its scheduler started a run"
 
 # --- Scheduled cadence is not delivered cadence (#2716) -----------------------
-# The schedule fires hourly in both machine-local lanes; only ONE of them keeps it.
-# The Claude runtime refuses a dispatch that would overlap the previous run of the
-# same task and drops it silently, so a third of ticks never happen — while Codex
-# starts the overlapping run instead. A run that plans off "the next tick" is
-# therefore wrong about a third of the time on one lane and right on the other,
-# which is the undeliberate instance asymmetry this contract must state outright.
-assert_prose "\`per_task_limit\`" \
-  "cadence does not name the mechanism by which Claude dispatches are dropped"
-assert_prose 'Claude dispatched 108/161' \
-  "cadence does not state the measured Claude dispatch shortfall"
-assert_prose 'Codex dispatched 161/161' \
-  "cadence does not state the Codex control that makes the shortfall a lane asymmetry"
+# A start that finds its store held, or its plan spent, does no work. A run that plans off "the next
+# tick" is wrong whenever that happens, so the contract states it outright.
+assert_prose 'Scheduled is not delivered, and a start is not work' \
+  "cadence does not separate a scheduled start from work done"
 assert_prose 'never time anything off' \
   "cadence does not tell a run to stop planning against the next scheduled tick"
 
@@ -967,34 +941,6 @@ assert_maintenance_prose 'pass the prior digest' \
   "portfolio maintenance does not pass continuation state when requesting the next survey shard"
 assert_maintenance_prose 'cursor is invalidated when any recorded candidate head changes' \
   "portfolio maintenance can reuse stale shard state after a candidate head changes"
-# A `per_task_limit` record is a per-MINUTE liveness sample of "a run is currently open",
-# not a per-slot drop record — so counting those records, raw or hour-bucketed, counts a
-# slot that merely started LATE as one that never ran. Measured 2026-08-12 over 164 slots:
-# 37 of 66 refused hours dispatched anyway. Without this distinction every run re-derives
-# the rate from the skip store and gets a different answer; four measurements across both
-# instances spanned 32.9%-58.3% doing exactly that. Pin the METHOD, not only the number,
-# or the wrong method comes back the next time someone re-measures.
-assert_prose 'liveness sample' \
-  "cadence does not say what a per_task_limit record actually samples"
-assert_prose 'delayed into the next hour' \
-  "cadence does not distinguish a delayed dispatch from a dropped one"
-# The two assertions above are satisfied by the historical EXPLANATION alone, so an edit that
-# dropped the correction while keeping the story would still pass them — which would leave the
-# discredited method as the operative instruction. Pin the DIRECTIVE and the corrected reading,
-# not only the account of why the old one was wrong.
-assert_prose 'comparing actual dispatches to scheduled slots' \
-  "cadence does not name the only method that yields a drop rate"
-assert_prose '133 of 164 slots' \
-  "cadence does not state the corrected, transcript-cross-validated dispatch count"
-# A zero skip count cannot establish the Improver's health: the second failure cause carries no
-# skip record at all, and one of its two instances IS an Improver dispatch. Reading that zero as
-# a clean bill is the same absence-as-evidence error, one lane over.
-assert_prose 'zero skip count is exactly why not' \
-  "cadence still infers Improver health from an absent skip record"
-# `constitution_flat` collapses newlines to single spaces, so the superseded sentence is matched
-# in its flattened form — it was wrapped across two lines in the source.
-refute_prose 'The Agent Improver is otherwise unaffected' \
-  "cadence again declares the Improver unaffected on the strength of a zero skip count"
 # The superseded absolute. Left in place it reads as the operative rule, because it is
 # stated as a flat invariant while the correction reads as a caveat about it.
 refute_prose 'next scheduled tick is always one hour later' \

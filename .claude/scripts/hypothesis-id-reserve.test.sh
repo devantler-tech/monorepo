@@ -306,7 +306,7 @@ else
   needs "exit 2 means do not mint" 'never mint one by hand'
   needs "every store is scanned, the sibling's included" "sibling's"
   needs "the ledger is appended to in a section of the run's own" 'section of its own'
-  needs "a whole-file rewrite needs the live-run check" 'claude-task-live-runs.sh'
+  needs "a whole-file rewrite needs the store's lease" "holds the store's lease"
 fi
 
 echo
