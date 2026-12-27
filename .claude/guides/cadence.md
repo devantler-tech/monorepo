@@ -220,8 +220,11 @@ shared role memory separately. Apply the following limits (monorepo#4867):
 
 The lane writes as `botantler-1[bot]` or `botantler-2[bot]`. Its eligible drafts follow the
 [host review handoff](review-lanes.md#requesting-reviews--lane-order-and-request-discipline)
-until kagent can request reviews using the approved account. For `blocked-check.sh` to recognize a
-park record or a Wait for check, edit the existing `devantler` record in place (monorepo#5061).
+until kagent can request reviews using the approved account. `blocked-check.sh` recognizes its park
+records and Wait for checks when they carry their marker: `<!-- park-record: <repo>#<n> -->` naming
+the PR, or `<!-- wait-check: <repo>#<n> -->` naming the issue
+([merge policy](merge-policy.md#merge-policy--drive-every-actionable-pr-to-merge-incl-majors)).
+A park also needs the `blocked` label, and its blocker is an issue, never a pull request.
 
 A suspected vulnerability found on the way goes to a private security advisory of its repository, or
 to an issue there when the repository itself is private
