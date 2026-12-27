@@ -305,7 +305,7 @@ Do not fill columns to their limits or hide WIP by moving started work upstream;
 exception is a post-merge check that can only wait, which returns from Verifying to Ready as described
 above and still counts as started work. A saturated active
 stage redirects effort toward finishing/unblocking it. It stops new implementation, except for
-[one more when nothing can move](work-selection.md#one-more).
+[one more when nothing can move](work-selection.md#one-more-when-nothing-can-move).
 Selection freshness is **15 minutes** (`maxAgeSeconds=900`), measured from the oldest required observation,
 not the last page; re-read capacity before claim and before the Ready-to-In-Progress write.
 

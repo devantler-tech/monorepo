@@ -488,7 +488,7 @@ platform#6465), and it also kept the Agent Improver from shipping. Parked drafts
 capacity, which is what the bound exists to protect.
 
 **One more when nothing can move.** An `OVER` count also allows one new draft under the conditions in the
-[work selection guide](work-selection.md#one-more). An `UNKNOWN` count stays not permitted.
+[work selection guide](work-selection.md#one-more-when-nothing-can-move). An `UNKNOWN` count stays not permitted.
 
 ⚠️ **A cap is NOT licence to stop early, and it never blocks the floor.** *Work as long as there is
 work* below is unchanged: the cap redirects a run **from starting toward finishing**, and finishing is

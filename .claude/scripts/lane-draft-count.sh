@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # lane-draft-count.sh — answer the PER-LANE half of the WIP intake cap in AGENTS.md (Cadence &
-# focus): "While your own lane holds more than 20 open drafts, open no new ones." Counts every open
+# focus): what a lane with more than 20 open drafts may still open. Counts every open
 # draft PR across the devantler-tech organisation by lane. A draft belongs to a lane only when its
 # branch is in the lane's namespace, it comes from the same repository, AND its author is the
 # lane's registered identity: every instance authors as the same login, so the namespace is what

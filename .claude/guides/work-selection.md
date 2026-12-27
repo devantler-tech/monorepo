@@ -435,7 +435,7 @@ Closing old work creates no intake credit: the lane's total open own-PR count mu
 oldest cohort drains, and no replacement draft may be opened merely because an old one was disposed
 of. There are two exceptions; the per-run bound of 5 still applies to both. An unblocker of parked work
 frees the cohort it is opened for, so it may raise the count (cadence guide, *An unblocker is finishing
-work*). So may [one more when nothing can move](#one-more).
+work*). So may [one more when nothing can move](#one-more-when-nothing-can-move).
 
 ## Value-prioritized Kanban pull
 
@@ -451,27 +451,8 @@ Finish started work before pulling. A live-verified waiting item can be parked w
 action, but remains unfinished WIP and retains original first-start and blocked clocks. Check every
 downstream ceiling immediately before claiming and again before moving Ready to In Progress; any
 full implementation, review, merge or verification stage puts helping it before a new start; the one
-exception is [one more when nothing can move](#one-more).
+exception is [one more when nothing can move](#one-more-when-nothing-can-move).
 Do not move active work upstream to manufacture capacity. Limits are ceilings, not fill targets.
-
-<a id="one-more"></a>
-**One more when nothing can move** (maintainer direction 2026-12-27: these limits may change when that
-makes the agents better at delivering work from end to end). A full stage or a full draft lane never
-ends a run that could still deliver. The run may start **one** Ready item when both of these hold:
-
-- This run has checked every started card and open pull request it may work on, and each one waits for
-  something named: an open issue, another lane's live claim, a check or review that is running, or a
-  fixed date.
-- No finished change waits for a review that this run may give.
-
-Prefer the item that needs the full stage least. Take it as far as it goes, then look at started work
-again before the next one. Its status note says `Started over the limit`, so the effect can be measured.
-An incomplete read is still UNKNOWN and starts nothing. The ceilings, the bound of 5 new drafts per run,
-claims, the readiness gate and every review rule stay as they are.
-
-**Judge it by finished work.** After 40 completed Engineer runs the Agent Improver compares them with
-the 40 before: how much was merged and verified, and how old started work is. Keep the rule when more
-gets finished and started work gets no older; otherwise take it back. The figures stay private.
 
 **Check a few started cards every run.** Each kagent Engineer run takes the three open non-Epic cards
 in In Progress and In Review whose newest status note is oldest, and compares each with its pull
@@ -599,6 +580,26 @@ Version this as `value-pull-v1`. Preserve the historical issue-age/easy-work met
 denominator unchanged; report the new cohort separately with WIP, blocked/active/Ready age,
 request-to-verified-delivery lead time and first-start-to-verified-delivery cycle time. No measured
 flow improvement follows from a policy change alone; missing timestamps remain unknown.
+
+### One more when nothing can move
+
+**Maintainer direction 2026-12-27:** these limits may change when that makes the agents
+better at delivering work from end to end. A full stage or a full draft lane never
+ends a run that could still deliver. The run may start **one** Ready item when both of these hold:
+
+- This run has checked every started card and open pull request it may work on, and each one waits for
+  something named: an open issue, another lane's live claim, a check or review that is running, or a
+  fixed date.
+- No finished change waits for a review that this run may give.
+
+Prefer the item that needs the full stage least. Take it as far as it goes, then look at started work
+again before the next one. Its status note says `Started over the limit`, so the effect can be measured.
+An incomplete read is still UNKNOWN and starts nothing. The ceilings, the bound of 5 new drafts per run,
+claims, the readiness gate and every review rule stay as they are.
+
+**Judge it by finished work.** After 40 completed Engineer runs the Agent Improver compares them with
+the 40 before: how much was merged and verified, and how old started work is. Keep the rule when more
+gets finished and started work gets no older; otherwise take it back. The figures stay private.
 
 ## Delivery ownership — finding to fix
 
