@@ -658,8 +658,9 @@ kagent_fetch_runs() {
       KAGENT_REASON="$store store, native-report-names-a-transcript-or-subagent"
       return 1
     fi
+    # A further Engineer on the same provider is numbered, such as claude-subscription-2.
     provider=unrecognised
-    if [[ "$agent" =~ ^agentic-engineer/(agentic-engineer|agent-improver)-(claude-api|claude-subscription|openai-api|openai-subscription)$ ]]; then
+    if [[ "$agent" =~ ^agentic-engineer/(agentic-engineer|agent-improver)-(claude-api|claude-subscription|openai-api|openai-subscription)(-[2-9])?$ ]]; then
       provider=${BASH_REMATCH[2]}
     fi
     if [ "$transcript" != none ]; then

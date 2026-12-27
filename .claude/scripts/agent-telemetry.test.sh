@@ -14367,6 +14367,18 @@ KUBECTL_STUB
     bad "kagent stores: a run without its report is never read in part" "$(grep transcript-230000 <<<"$requests")"
   else ok "kagent stores: a run without its report is never read in part"; fi
 
+  # A run of the second Claude engineer is an engineer run on the same provider.
+  kidx 2026-12-07/ >"$C2/runs_"
+  kidx report-100000.md >"$C2/runs_2026-12-07_"
+  kreport agentic-engineer-claude-subscription-2 claude-code none >"$C2/runs_2026-12-07_report-100000.md"
+  out=$(kagent_run efficiency)
+  check "kagent stores: the second Claude engineer's runs count as engineer runs" "$out" \
+    "agentic-engineer 4, agent-improver 0; Claude Code 3, Codex 1,"
+  check "kagent stores: the second Claude engineer's runs count under their provider" "$out" \
+    "by provider: claude-api 1, claude-subscription 2, openai-api 1."
+  kidx >"$C2/runs_"
+  rm "$C2/runs_2026-12-07_" "$C2/runs_2026-12-07_report-100000.md"
+
   # The lane's Claude transcripts join the numerator files but are not this host's dispatches, so
   # the dispatch section states the population mismatch whenever the lane adds any, even beside one
   # host dispatch under both caps. The same host dispatch with the lane off is the control.
