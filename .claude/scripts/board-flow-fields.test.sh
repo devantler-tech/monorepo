@@ -526,10 +526,21 @@ ready_expect "continue before starting" 0 "board-flow-fields: ready=1 startable=
 continue High ksail#1
 continue Medium ksail#2
 other Medium platform#18 effort=- ready-since=-"
-jq '.progress.nodes[0].content.timelineItems.totalCount = 101' "$tmp/board.json" >"$tmp/partial-progress.json"
+# GitHub hands out the last 100 mentions. A merged part among them still settles it, and without one only
+# that card is unreadable: the list has to survive an issue that many pull requests mention.
+jq '.progress.nodes[0].content.timelineItems.totalCount = 101
+  | .progress.nodes[1].content.timelineItems.nodes[0].source.body = "Part of #98, [#2](https://github.com/devantler-tech/ksail/issues/2) and #97, see #8."' "$tmp/board.json" >"$tmp/busy-progress.json"
+mv "$tmp/busy-progress.json" "$tmp/board.json"
+ready_run --limit 1
+case "$rc:$out" in 0:*"unreadable=0 continuing=2
+continue High ksail#1
+continue Medium ksail#2
+other Medium platform#18 "*) ok ;; *) bad "busy issue and a line with several issues: exit $rc $out" ;; esac
+jq '.progress.nodes[0].content.timelineItems.nodes[0].source.body = "See #1"' "$tmp/board.json" >"$tmp/partial-progress.json"
 mv "$tmp/partial-progress.json" "$tmp/board.json"
 ready_run
-case "$rc:$out" in 2:*UNKNOWN*) ok ;; *) bad "partial continuation history: exit $rc $out" ;; esac
+case "$rc:$out" in 2:*"unreadable=1 continuing=1
+continue Medium ksail#2"*UNKNOWN*) ok ;; *) bad "partial continuation history: exit $rc $out" ;; esac
 
 # Ready 6. The live path: a failed read at any request is UNKNOWN.
 mkdir "$tmp/ready-bin"
