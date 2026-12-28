@@ -121,9 +121,6 @@ plugin role, this contract with its guides, and the declared overlays under `.cl
 role behaviour changes in its owning upstream first** (resolve a bundled skill's owner with
 `.claude/scripts/skill-owner.sh`); **deployment facts change here.** Never edit a plugin cache. Every run:
 
-- Claude `agentic-engineer-2` and `daily-ai-assistant` read `get_usage` first; ahead of the week (5 and
-  15 points) they end after rung 0 ([pacing](.claude/guides/cadence.md#weekly-pacing-claude-lane)). A run unsure of its entry is not paced.
-  Codex engineers pace first too (same guide).
 - **Before acting on a plugin-sourced role**, run `.claude/scripts/plugin-definition-currency.sh
   --runtime <claude|codex|git-ref>` with your registered adapter: kagent passes `--runtime claude
   --installed <mounted plugin>` on either harness. On `DRIFT` or `UNKNOWN` (exit `2` is never
@@ -132,11 +129,11 @@ role behaviour changes in its owning upstream first** (resolve a bundled skill's
 - **Codex runs the portfolio survey inline** and never dispatches a surveyor subagent (monorepo#3057).
 - Run `.claude/scripts/platform-live-health.sh`: `nothing_on_fire` holds only when it exits `0`.
   Run `.claude/scripts/review-lane-health.sh` before requesting any review.
-- Run `.claude/scripts/sibling-lane-watch.sh --lane <sibling>`; obey `ESCALATE`.
-- Sweep your own lane's worktrees, then run `.claude/scripts/disk-preflight.sh`.
-- In every ordinary Engineer run, check the weekly [business](.claude/guides/cadence.md#weekly-business-review) and
-  [stale issue](.claude/guides/cadence.md#weekly-stale-issue-review) reviews before fresh work.
-- Claude waits with `Monitor` (via ToolSearch), never a foreground loop.
+- Run `.claude/scripts/kagent-lane-runs.sh liveness` and act on [a lane that is down](.claude/guides/maintainer-channels.md#lane-outage).
+- Run `.claude/scripts/disk-preflight.sh`; on the maintainer's machine, sweep your worktrees first.
+- In every ordinary Engineer run, check the weekly [business review](.claude/guides/cadence.md#weekly-business-review) before
+  fresh work, and the [stale issue review](.claude/guides/cadence.md#weekly-stale-issue-review) after the first delivery.
+- Claude waits with `Monitor` (via ToolSearch), never a foreground loop; Codex: long `yield_time_ms`.
 
 ### Agentic engineering plugin contract
 
@@ -176,26 +173,22 @@ Plugin agents and skills fail closed unless these sections resolve:
 
 ### Cadence & focus
 **This table IS the deployment's dispatch schedule** — the concrete cadence the plugin's
-`cadenceFrom: AGENTS.md#Cadence` pointer resolves to. Times are host-local. Each
-host lane's engineer has two entries: its first, and `agentic-engineer-2` half an hour later. The
-runtime-local scheduler entries are **thin pointers that must match this table**; if they
-differ, fix the scheduler, per *Agent definition locations*.
+`cadenceFrom: AGENTS.md#Cadence` pointer resolves to. Every
+scheduled run is a kagent run; its schedules are manifests in the platform repository and **must match
+this table**.
 
-| Lane                                     | Agentic Engineer              | Agent Improver             |
-|------------------------------------------|-------------------------------|----------------------------|
-| **Claude** — `claude/*`, hourly at `:50` | Every hour at `:20` and `:50` | 00:00, 06:00, 12:00, 18:00 |
-| **Codex** — `codex/*`, hourly at `:10`   | Every hour at `:10` and `:40` | 03:00, 09:00, 15:00, 21:00 |
-| **kagent** — `kagent/*`                  | 153 runs/day                  | 8 runs/day + 1 run/week    |
+| Lane                    | Agentic Engineer | Agent Improver          |
+|-------------------------|------------------|-------------------------|
+| **kagent** — `kagent/*` | 111 runs/day     | 8 runs/day + 1 run/week |
 
 Work [*The work-selection ladder*](#the-work-selection-ladder--one-ordering-checked-top-down-every-run)
-top-down every run and **keep going while actionable work remains** — the floor is at least one
-shipped artifact, never a ceiling. **Finish before you start**: drive in-flight PRs to a terminal
-state before opening new ones. Never time anything off "the next tick": the Claude scheduler drops
-overlapping dispatches. Autonomous real-cluster trials run at most once/day.
-Draft intake is capped:
+top-down every run and **keep going while actionable work remains**. **Finish before you start**: drive
+in-flight PRs to a terminal state before new ones. [Before you end](.claude/guides/work-selection.md#before-a-run-ends),
+start what `.claude/scripts/board-flow-fields.sh --ready` lists; report `Goal:` first. Real-cluster
+trials: at most once/day. Draft intake is capped:
 
-- **Per run** — Open at most **5** new own drafts.
-- **Per lane** — While your own lane holds **more than 20** open drafts, finish; one more only if nothing can move.
+- **Per run** — At most **5** new own drafts not merged yet; a merged one frees its place.
+- **Per lane** — While your own lane holds **more than 20** open drafts, finish; when nothing can move, one more at a time.
 
 Check the per-lane bound with `.claude/scripts/lane-draft-count.sh --lane <namespace>` (exit `2` is
 UNKNOWN: not permitted). Hotfixes and filing issues are exempt; an unblocker of parked work
@@ -210,8 +203,8 @@ only from the per-lane bound. Full rules and kagent exceptions: [cadence guide](
   runtime-managed and changes only through its supported path.
 - Memory has several writers: re-read before writing and append. A whole-file rewrite goes only through
   `.claude/scripts/memory-rewrite.sh`, after `.claude/scripts/memory-backup.sh`.
-- Sensitive notes go only to the private, out-of-repository stores (Claude's project memory under
-  `~/.claude/projects/`, Codex's `automations/<first entry>/memory.md`) — never a `memory/` directory
+- Sensitive notes go only to the private, out-of-repository stores (kagent's `LANE_MEMORY_DIR`, Claude's
+  project memory under `~/.claude/projects/`) — never a `memory/` directory
   in a checkout.
 
 ### Maintainer channels
@@ -224,8 +217,9 @@ for blockers, share asks and announcements. Read asks and digests every run; rec
 the work and act. Never repeat answered asks. Confidential asks need the ask tool or an approved
 private channel. Reports, `@devantler` mentions and push notifications are not channels.
 
-- **AI-disclosure line:** every `devantler-tech` artifact this deployment authors begins with
-  `> 🤖 Generated by the Agentic Engineer` (or `> 🤖 Generated by the Agent Improver`). Any
+- **AI-disclosure line:** every `devantler-tech` artifact an agent posts as `devantler` begins with
+  `> 🤖 Generated by the Agentic Engineer` (or `> 🤖 Generated by the Agent Improver`). A registered
+  App's name already says so: there only the Improver adds its line. Any
   `> 🤖 Generated by the …` prefix, including the legacy *Daily AI* forms, marks own output.
   Third-party artifacts follow target policy; never deny AI assistance.
 - **Interactive-session marker:** the literal `Generated with [Claude Code]` identifies the
@@ -249,7 +243,7 @@ installed plugins or caches.
 - **Version-controlled**: `AGENTS.md`, guides, `.claude/scripts/*.test.sh`, `.github/workflows/ci.yaml`;
   observers: `.claude/scripts/agent-telemetry.sh`, `.claude/scripts/automation-memory-read.sh`;
   deployment: `.claude/`.
-- **Runtime-local**: schedules, permissions and hooks.
+- **Runtime-local**: permissions and hooks.
 
 ### Authority model
 
@@ -321,8 +315,8 @@ Details: [work selection guide](.claude/guides/work-selection.md).
 - **Fix at the root cause.** Never skip, disable or silence a check, or hand-edit generated files.
 - **Simplest first.** Add parts only for a named gain to the maintainer.
 - **Scripting is bash or Go, never Python.**
-- **Conventions.** Conventional-Commit PR titles; open work as drafts; a scheduled role begins every
-  `devantler-tech` PR, issue and comment with its disclosure line (interactive: Claude Code marker);
+- **Conventions.** Conventional-Commit PR titles; open work as drafts; a scheduled role follows the
+  AI-disclosure rule on every `devantler-tech` PR, issue and comment (interactive: Claude Code marker);
   third-party artifacts follow target attribution policy. Validate every PR; issue first for non-trivial work.
 
 ## Agent guides
