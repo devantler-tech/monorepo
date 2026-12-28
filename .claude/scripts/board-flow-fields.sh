@@ -39,6 +39,7 @@
 #   shows them.
 #   A last line `without a column: <repo>#<number> ...` names open issues that are on the board with no
 #   Status, so that no list shows them. GitHub adds sub-issues that way. It is missing when there are none.
+#   GitHub hands out 100 at a time: with more, it says `without a column, 100 of <total> read: ...`.
 #
 # EXIT CODES
 #   0  every In Progress card has the fields it needs; with --ready, the whole column was read, and the
@@ -62,7 +63,7 @@
 #                       When set, gh is never invoked.
 #   BOARD_READY_FIXTURE the same for --ready: {"board": N, "options": [...], "total": N, "items": [...],
 #                       "claims": [{"id": "<repo>#<number>", "at": "<UTC time>"}, ...],
-#                       "pulls": [{"number", "body", "repository": {"name"}}, ...], "loose": [<item node>, ...]}.
+#                       "pulls": [{"number", "body", "repository": {"name"}}, ...], "loose": {"totalCount": N, "nodes": [...]}}.
 #                       "board" counts the unfiltered board, "loose" are the cards without a Status.
 #   BOARD_READY_NOW     the UTC time --ready compares claims and measurement dates with
 set -euo pipefail
@@ -95,7 +96,7 @@ while [ $# -gt 0 ]; do
     shift 2
     ;;
   -h | --help)
-    sed -n '2,67p' "$0"
+    sed -n '2,68p' "$0"
     exit 0
     ;;
   *)
@@ -123,9 +124,9 @@ ready_list() {
     command -v gh >/dev/null 2>&1 || unknown "gh is not installed"
     meta=$(gh api graphql -f query='query{organization(login:"devantler-tech"){projectV2(number:5){
         items{totalCount} status:field(name:"Status"){... on ProjectV2SingleSelectField{options{name}}}
-        loose:items(first:100, query:"no:status is:open is:issue"){nodes{isArchived content{... on Issue{number
+        loose:items(first:100, query:"no:status is:open is:issue"){totalCount nodes{isArchived content{... on Issue{number
           repository{name isArchived} author{__typename login}}}}}}}}' \
-      --jq '.data.organization.projectV2 | {board: .items.totalCount, options: [.status.options[]?.name], loose: .loose.nodes}') || unknown "board control read failed"
+      --jq '.data.organization.projectV2 | {board: .items.totalCount, options: [.status.options[]?.name], loose: .loose}') || unknown "board control read failed"
     status=$(printf '%s' "$meta" | jq -r "$ready_name" 2>/dev/null) || unknown "the board has no single Ready status"
     # The board nests eight levels. A ninth parent shows that the chain was not read to its end.
     parents="parent{number repository{name}}"
@@ -231,8 +232,10 @@ ready_list() {
     # An empty column only counts when the unfiltered board is not empty.
     if (.board | type) != "number" or .board == 0 or .board < .total then error("the unfiltered board was not read") else . end
     | if (.total | type) != "number" or (.items | type) != "array" or (.claims | type) != "array" or (.pulls | type) != "array"
-      or (.loose | type) != "array" or (.items | length) != .total then error("not the expected shape") else . end
-    | [.loose[] | select(.isArchived != true) | .content // {} | select((.number | type) == "number" and .repository.isArchived != true and (bot | not)) | id] as $loose
+      or (.loose.nodes | type) != "array" or (.loose.totalCount | type) != "number"
+      or .loose.totalCount < (.loose.nodes | length) or (.items | length) != .total then error("not the expected shape") else . end
+    | (.loose | if .totalCount > (.nodes | length) then ", \(.nodes | length) of \(.totalCount) read" else "" end) as $cut
+    | [.loose.nodes[] | select(.isArchived != true) | .content // {} | select((.number | type) == "number" and .repository.isArchived != true and (bot | not)) | id] as $loose
     | [.claims[] | select(live) | .id] as $claims
     | [.pulls[] | started[]] as $started
     | (reduce (.pulls[] | {by: "\(.repository.name)#\(.number)", ids: mentions}) as $p ({}; reduce $p.ids[] as $i (.; .[$i] += [$p.by]))) as $mentions
@@ -246,7 +249,7 @@ ready_list() {
           elif $dates[id] == "measuring" then "measuring"
           elif field("Priority") == "-" then "refine"
           else "" end)}] as $all
-    | {loose: ($loose | sort), unreadable: (($cards | length) - ($ok | length)), ready: ($cards | length),
+    | {loose: ($loose | sort), cut: $cut, unreadable: (($cards | length) - ($ok | length)), ready: ($cards | length),
        blocked: ([$all[] | select(.why == "blocked")] | length),
        pr: ([$all[] | select(.why == "pr")] | length),
        claimed: ([$all[] | select(.why == "claimed")] | length),
@@ -262,7 +265,7 @@ ready_list() {
   printf '%s' "$result" | jq -r --argjson n "${LIMIT:-10}" '
     "board-flow-fields: ready=\(.ready) startable=\([.lines[] | select(startswith("refine ") | not)] | length) growth=\([.lines[] | select(startswith("growth "))] | length) business=\([.lines[] | select(startswith("business "))] | length) blocked=\(.blocked) has-pull-request=\(.pr) claimed=\(.claimed) measuring=\(.measuring) without-priority=\(.refine) unreadable=\(.unreadable)",
     (if $n == 0 then .lines[] else .lines[:$n][] end),
-    (if .loose == [] then empty else "without a column: " + (.loose | join(" ")) end)'
+    (if .loose == [] and .cut == "" then empty else "without a column\(.cut): " + (.loose | join(" ")) end)'
 
   # The cards with dates to repair are named: putting the two lines first in the issue is the fix.
   repair=$(printf '%s' "$dates" | jq -r '[to_entries[] | select(.value == "unreadable") | .key] | join(", ")') || unknown "the measurement dates did not parse"
