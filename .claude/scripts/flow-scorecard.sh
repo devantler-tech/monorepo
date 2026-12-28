@@ -139,7 +139,7 @@ fetch_delivery_pages() {
           }
         }}
       }}' 2>/dev/null) || return 1
-    count=$(jq -er '.[0].data.search.issueCount' <<< "$pages" 2>/dev/null) || return 1
+    count=$(jq -er '.[0].data.search.issueCount' <<<"$pages" 2>/dev/null) || return 1
     if [ "$count" = 0 ]; then
       # shellcheck disable=SC2016 # GraphQL variables are literal query text.
       control=$(gh api graphql -f q="$query" -f query='query($q:String!){search(query:$q,type:ISSUE,first:1){issueCount}}' \
@@ -147,14 +147,15 @@ fetch_delivery_pages() {
       [ "$control" = 0 ] || return 1
     fi
     printf '%s\n' "$pages"
-  done <<< "$windows"
+  done <<<"$windows"
 }
 
 if [ "$SECTION" = delivery ]; then
   script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
   # Buffer the result so a malformed later record cannot leave a partial report on stdout.
   report=$(
-    if [ -n "${FLOW_DELIVERY_JSON:-}" ]; then cat -- "$FLOW_DELIVERY_JSON" 2>/dev/null
+    if [ -n "${FLOW_DELIVERY_JSON:-}" ]; then
+      cat -- "$FLOW_DELIVERY_JSON" 2>/dev/null
     else fetch_delivery_pages; fi |
       jq -ces --arg now "$NOW_UTC" --argjson days "$WINDOW_DAYS" \
         -f "$script_dir/flow-delivery.jq" 2>/dev/null

@@ -682,14 +682,14 @@ jq -n '
     pr("pr2"; "02:00"; [event("AddedToMergeQueueEvent"; "01:00")]; false),
     pr("pr3"; "02:00"; []; false),
     pr("pr4"; "02:00"; [event("AddedToMergeQueueEvent"; "01:00")]; true)
-  ]}}}]' > "$tmp/delivery.json"
+  ]}}}]' >"$tmp/delivery.json"
 if FLOW_NOW_UTC=2026-07-15T00:00:00Z FLOW_DELIVERY_JSON="$tmp/delivery.json" \
-  bash "$tool" --section delivery > "$tmp/delivery-out" && jq -e '
+  bash "$tool" --section delivery >"$tmp/delivery-out" && jq -e '
     .merged == 4 and (.repositories[0] |
       .checks_and_review.known == 2 and .checks_and_review.unknown == 2 and
       .checks_and_review.active_seconds == {p50: 3600, p90: 3600} and
       .checks_and_review.blocked_seconds == {p50: 1800, p90: 3600} and .merge_queue == .checks_and_review)' \
-    "$tmp/delivery-out" >/dev/null; then
+  "$tmp/delivery-out" >/dev/null; then
   pass "delivery counts blocked time separately and keeps missing timelines in coverage"
 else
   fail "delivery timings or coverage are wrong"
@@ -697,17 +697,17 @@ fi
 not_contains "delivery omits PR titles" "$tmp/delivery-out" "private fixture title"
 jq -c '.[0] | .data.search.issueCount = 2
   | [(.data.search.nodes |= .[0:2])], [(.data.search.nodes |= .[2:4])]' \
-  "$tmp/delivery.json" > "$tmp/delivery-split.json"
+  "$tmp/delivery.json" >"$tmp/delivery-split.json"
 if FLOW_NOW_UTC=2026-07-15T00:00:00Z FLOW_DELIVERY_JSON="$tmp/delivery-split.json" \
-  bash "$tool" --section delivery > "$tmp/delivery-split-out" && cmp -s "$tmp/delivery-out" "$tmp/delivery-split-out"; then
+  bash "$tool" --section delivery >"$tmp/delivery-split-out" && cmp -s "$tmp/delivery-out" "$tmp/delivery-split-out"; then
   pass "delivery combines complete search intervals"
 else
   fail "delivery changed timings across search intervals"
 fi
-jq '.[0].data.search.pageInfo.hasNextPage = true' "$tmp/delivery.json" > "$tmp/delivery-cut.json"
+jq '.[0].data.search.pageInfo.hasNextPage = true' "$tmp/delivery.json" >"$tmp/delivery-cut.json"
 rc=0
 FLOW_NOW_UTC=2026-07-15T00:00:00Z FLOW_DELIVERY_JSON="$tmp/delivery-cut.json" \
-  bash "$tool" --section delivery > "$tmp/delivery-cut-out" 2> "$tmp/delivery-err" || rc=$?
+  bash "$tool" --section delivery >"$tmp/delivery-cut-out" 2>"$tmp/delivery-err" || rc=$?
 if [ "$rc" -eq 2 ] && [ ! -s "$tmp/delivery-cut-out" ]; then
   contains "delivery reports truncated searches as UNKNOWN" "$tmp/delivery-err" "delivery: UNKNOWN"
 else

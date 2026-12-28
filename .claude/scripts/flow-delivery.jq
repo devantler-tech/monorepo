@@ -8,17 +8,17 @@ def merged_partition:
   | (.[0].issueCount) as $count
   | [.[].nodes[]] as $rows
   | if ($count | type) == "number" and $count >= 0 and $count < 1000
-       and all(.[]; .issueCount == $count)
-       and all(.[0:-1][]; .pageInfo.hasNextPage == true)
-       and .[-1].pageInfo.hasNextPage == false
-       and ($rows | length) == $count
-       and all($rows[];
+      and all(.[]; .issueCount == $count)
+      and all(.[0:-1][]; .pageInfo.hasNextPage == true)
+      and .[-1].pageInfo.hasNextPage == false
+      and ($rows | length) == $count
+      and all($rows[];
           (.id | type) == "string" and (.id | length) > 0
           and (.mergedAt | timestamp) != null
           and .repository.isArchived == false
           and (.repository.nameWithOwner | type) == "string"
           and (.repository.nameWithOwner | test("^devantler-tech/[A-Za-z0-9._-]+$")))
-       and ([$rows[].id] | unique | length) == $count
+      and ([$rows[].id] | unique | length) == $count
     then $rows else error("incomplete merged pull request search") end;
 
 def merged_rows:
@@ -40,10 +40,10 @@ def overlap($start; $end; $from; $to):
 def blocked_seconds($events; $from; $to):
   reduce ($events[] | select(.label == "blocked")) as $event
     ({open: null, seconds: 0, incomplete: false};
-     if $event.kind == "LabeledEvent" then .open //= $event.time
-     elif .open == null then .incomplete = true
-     else .seconds += overlap(.open; $event.time; $from; $to) | .open = null
-     end)
+      if $event.kind == "LabeledEvent" then .open //= $event.time
+      elif .open == null then .incomplete = true
+      else .seconds += overlap(.open; $event.time; $from; $to) | .open = null
+      end)
   | if .incomplete then null
     elif .open == null then .seconds
     else .seconds + overlap(.open; $to; $from; $to)
@@ -58,7 +58,9 @@ def stages:
   | (.mergedAt | timestamp) as $merged
   | (.commits.nodes[0].commit.committedDate | timestamp) as $head
   | (.timelineItems | events) as $events
-  | ([$events[]? | select(.kind == "AddedToMergeQueueEvent" and .time >= $head and .time <= $merged) | .time] | min) as $ready
+  | ([$events[]?
+      | select(.kind == "AddedToMergeQueueEvent" and .time >= $head and .time <= $merged)
+      | .time] | min) as $ready
   | if $head == null or $ready == null or $events == null then
       {repo: $repo, review: null, queue: null}
     else {repo: $repo, review: stage($events; $head; $ready), queue: stage($events; $ready; $merged)}
@@ -74,16 +76,22 @@ def percentiles:
 def summarize:
   length as $total
   | map(select(. != null)) as $known
-  | {known: ($known | length), unknown: ($total - ($known | length)),
-     active_seconds: ($known | map(.active) | percentiles),
-     blocked_seconds: ($known | map(.blocked) | percentiles)};
+  | {
+      known: ($known | length),
+      unknown: ($total - ($known | length)),
+      active_seconds: ($known | map(.active) | percentiles),
+      blocked_seconds: ($known | map(.blocked) | percentiles)
+    };
 
 ($now | timestamp) as $end
 | ($end - ($days * 86400)) as $start
 | merged_rows
 | map(select((.mergedAt | timestamp) >= $start and (.mergedAt | timestamp) <= $end) | stages) as $rows
-| {merged: ($rows | length), repositories: ($rows | group_by(.repo) | map({
-     repository: .[0].repo,
-     checks_and_review: (map(.review) | summarize),
-     merge_queue: (map(.queue) | summarize)
-   }))}
+| {
+    merged: ($rows | length),
+    repositories: ($rows | group_by(.repo) | map({
+      repository: .[0].repo,
+      checks_and_review: (map(.review) | summarize),
+      merge_queue: (map(.queue) | summarize)
+    }))
+  }
