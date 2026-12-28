@@ -30,7 +30,7 @@ as runs a day, then ` + ` and the runs a week of the schedules that run on one w
 | Provider              | Agentic Engineer                                                                                                                                                                     | Agent Improver                                              | What stops it                                                                                          |
 |-----------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------|--------------------------------------------------------------------------------------------------------|
 | `claude-api`          | once a day at 00:05 (`agentic-engineer-claude-api`)                                                                                                                                  | Mondays at 12:00 (`agent-improver-claude-api`)              | the workspace's credit; while it is used up, each run is refused and ends at once                      |
-| `claude-subscription` | offered at `:20` and `:50` (`agentic-engineer-claude-subscription`) and at `:00` and `:30` (`agentic-engineer-claude-subscription-2`), except from 08:00 to 11:59 and 19:00 to 21:59 | 06:00 and 18:00 (`agent-improver-claude-subscription`)      | the plan's limits                                                                                      |
+| `claude-subscription` | offered at `:20` and `:50` (`agentic-engineer-claude-subscription`) and at `:00` and `:30` (`agentic-engineer-claude-subscription-2`), except from 08:00 to 11:59 and 19:00 to 21:59 | 06:00 and 18:00 (`agent-improver-claude-subscription`)      | its own pace against the plan's weekly limit, then the limit                                           |
 | `openai-api`          | every hour at `:20` (`agentic-engineer-openai-api`)                                                                                                                                  | 01:00, 07:00, 13:00 and 19:00 (`agent-improver-openai-api`) | the API grant or enforced spend limit, whichever stops requests first                                  |
 | `openai-subscription` | all day at `:10` and `:40` (`agentic-engineer-openai-subscription`) and at `:25` and `:55` (`agentic-engineer-openai-subscription-2`)                                                | 03:05 and 15:05 (`agent-improver-openai-subscription`)      | its own pace against the plan's weekly limit; once that is spent, each run is refused and ends at once |
 
@@ -44,10 +44,12 @@ hours), and a cancelled run saves no memory. So a run starts nothing new after t
 Before a run takes the role's memory, the harness reads the plan's weekly limit from the provider. The
 run ends early while the week's use is ahead of a line that reaches the limit some time before the reset
 (`LANE_PACE_LEAD` in the platform's manifests). It may be a little ahead of that line (`LANE_PACE_SLACK`),
-and OpenAI's keeps a small share for code reviews on the same plan (`LANE_PACE_RESERVE`).
+and OpenAI's keeps a small share for code reviews on the same plan until the last six hours at the latest
+(`LANE_PACE_RESERVE`). OpenAI's runs use the model's fast tier while the week is far enough behind the line
+(`LANE_PACE_FAST`).
 It first proves that nothing is broken, with `platform-live-health.sh` and
 `main-head-rung0-probe.sh --org devantler-tech`; if something is broken or a check cannot tell, it goes on.
-A limit that cannot be read never stops a run. Only scheduled Engineer runs are paced: the Improver keeps its
+A limit that cannot be read never stops a run. Only scheduled Engineer runs are paced: the Improvers keep their
 set times, and a person's message is always answered. The maintainer's own machine showed what an unpaced plan
 does: its Claude week ran out after 4.5 to 5.3 days (monorepo#4116, monorepo#5225), and its Codex week once
 after 48 hours (monorepo#4718).
