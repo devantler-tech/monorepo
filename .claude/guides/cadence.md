@@ -166,6 +166,12 @@ shared role memory separately. Apply the following limits (monorepo#4867):
   repository's helpers. In KSail, leaf packages such as the one above fit, while
   `pkg/svc/provisioner/cluster/k3d` and `pkg/cli/cmd/cluster` don't. Packages with dependencies also
   need the module servers to be reachable (devantler-tech/platform#8752).
+- **Keep `/data` below 8 GB, and clear it before the run ends** (devantler-tech/platform#8966). Everything a
+  run writes there lands on its server's disk, and the agent service copies it once more at the end. A server
+  that runs low evicts other services. After each finished piece of work, read `Used` from `df -h /data`. At
+  8 GB or more, remove the worktrees and clones you are done with, run `go clean -cache` and delete
+  `/data/.npm`. Before the final message, also remove every other worktree and clone whose work is pushed,
+  and run `go clean -modcache`. Keep the monorepo checkout and your notes.
 - `worktree-lane-sweep.sh` has nothing to do here, since kagent creates a fresh workspace for every run.
 
 The lane writes as `botantler-1[bot]` or `botantler-2[bot]`. Its eligible drafts follow the
