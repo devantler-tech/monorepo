@@ -28,8 +28,9 @@ MP-028	you-own-every-pull-request-in-the-portfolio--whoever-authored-it	🔴 **W
 MP-029	you-own-every-pull-request-in-the-portfolio--whoever-authored-it	So an actionable requirement in a maintainer comment	none	-	-
 MP-030	you-own-every-pull-request-in-the-portfolio--whoever-authored-it	You may now review, drive and merge an outside contribution,	none	-	-
 MP-123	you-own-every-pull-request-in-the-portfolio--whoever-authored-it	**A part that is hard to walk back** (the classes above) is never merged on trust	none	-	-
-MP-124	you-own-every-pull-request-in-the-portfolio--whoever-authored-it	**When a required analysis never starts for a fork**	narrative	-	-
+MP-124	you-own-every-pull-request-in-the-portfolio--whoever-authored-it	**GitHub never starts its Code Quality check for a fork**	narrative	-	-
 MP-125	you-own-every-pull-request-in-the-portfolio--whoever-authored-it	Never check it out, build or run it locally, and never use the review exemption for programmed bots	none	-	-
+MP-126	you-own-every-pull-request-in-the-portfolio--whoever-authored-it	Never leave one out before that, and never bypass the rule	none	-	-
 MP-031	you-own-every-pull-request-in-the-portfolio--whoever-authored-it	A pipeline that only builds and lints observes nothing,	none	-	-
 MP-032	you-own-every-pull-request-in-the-portfolio--whoever-authored-it	**When a change HAS a reachable code path and no	none	-	-
 MP-033	you-own-every-pull-request-in-the-portfolio--whoever-authored-it	The three genuine-readiness conditions, the hygiene	none	-	-
