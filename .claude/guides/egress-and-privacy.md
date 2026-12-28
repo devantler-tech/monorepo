@@ -222,10 +222,15 @@ A skill, role, guide or plugin gets the first answer that fits *(maintainer dire
 3. It describes how we choose, pace, measure, improve or sell our work: keep it private from now on.
 
 The [list in #5713](https://github.com/devantler-tech/monorepo/issues/5713) answers this for
-everything we had that day. Until there is a private place that every lane loads from, a **new**
-resource of the third kind waits for it, and that issue names only its purpose. Fixes to rules that
-are already public still go where those rules are. Making a public repository private, or removing
-something already published, is the maintainer's decision.
+everything we had that day. A **new** resource of the third kind goes into `guides/` in the private
+repository `devantler-tech/handbook`. Fixes to rules that are already public still go where those rules
+are. Making a public repository private, or removing something already published, is the maintainer's
+decision.
+
+Every lane reads the handbook with its normal GitHub login:
+`gh api repos/devantler-tech/handbook/contents/<path> -H 'Accept: application/vnd.github.raw'`. Read its
+`AGENTS.md` before you write there. In public, name the repository and nothing from inside it: its issues
+hold details about people who wrote to us.
 
 ## Local agent host — least-privilege runtime (part of the portfolio)
 The maintainer's machine, where the interactive agent sessions run, is
