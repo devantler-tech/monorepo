@@ -383,7 +383,7 @@ ready_progress() {
 merged() { part ksail 90 MERGED "Part of #$1"; }
 card ksail 50 . | ready_board '[{"id": "ksail#12", "at": "2026-12-27T11:00:00Z"}]' "$(pull platform 91 'Part of devantler-tech/ksail#4' | jq -s .)"
 {
-  card ksail 1 "$(merged 1)"
+  card ksail 1 "$(part ksail 90 MERGED 'Part of #98, [#2](https://github.com/devantler-tech/platform/issues/2) and #1, see #10.')"
   card platform 2 "$(part ksail 90 MERGED $'Why\n\nPart of [#2](https://github.com/devantler-tech/platform/issues/2)') | $(priority High)"
   card ksail 3 "$(merged 3) | .content.issueFieldValues.nodes = [{}]"
   card ksail 4 "$(merged 4)"
@@ -392,7 +392,7 @@ card ksail 50 . | ready_board '[{"id": "ksail#12", "at": "2026-12-27T11:00:00Z"}
   card ksail 7 "$(merged 7) | .content.labels.nodes = [{name: \"blocked\"}]"
   card ksail 8 "$(merged 8) | .content.labels.nodes = [{name: \"maintainer-ask\"}]"
   card ksail 9 "$(merged 9) | .content.subIssuesSummary = {total: 2, completed: 1}"
-  card ksail 10 "$(part ksail 90 CLOSED 'Part of #10')"
+  card ksail 10 "$(part ksail 90 CLOSED 'Part of #7, #10')"
   card ksail 11 "$(part ksail 90 MERGED 'See #11. It is no part of #11.') | $(part platform 90 MERGED 'Part of #11') | .content.timelineItems.nodes += [{}]"
   card ksail 12 "$(merged 12)"
   card ksail 13 "$(merged 13) | .isArchived = true"

@@ -236,12 +236,14 @@ ready_list() {
       and (.closedByPullRequestsReferences.totalCount | type) == "number" and has("author");
     def readable: complete and (.body | type) == "string" and (above | length) <= 8 and $dates[id] != "unreadable";
     # The issues a pull request names, as <repo>#<number>. "started" are those on a line of their own
-    # that begins with a closing keyword or "Part of", as every pull request here names its issue.
+    # that begins with a closing keyword or "Part of", as every pull request here names its issue. Such a line may list several.
     def ref: "(?:https://github\\.com/devantler-tech/(?<ur>[\\w.-]+)/issues/(?<un>[0-9]+)|(?:(?:devantler-tech/)?(?<r>[\\w.-]+))?#(?<n>[0-9]+))(?![\\w])";
     def named($repo): "\(.ur // .r // $repo)#\(.un // .n)";
     def mentions: .repository.name as $repo | [.body | match("(?<![\\w./-])" + ref; "g") | [.captures[] | {(.name): .string}] | add | named($repo)] | unique;
-    def opening($words): .repository.name as $repo | [.body | split("\n")[]
-      | capture("^\\s*(" + $words + "):?\\s+(\\[[^\\]]*\\]\\(|\\[)?" + ref; "i") | named($repo)] | unique;
+    def opening($words): .repository.name as $repo
+      | ("(\\[[^\\]]*\\]\\(|\\[)?" + (ref | gsub("\\?<\\w+>"; "?:")) + "[\\])]?") as $one
+      | [.body | split("\n")[] | capture("^\\s*(" + $words + "):?\\s+(?<list>" + $one + "(\\s*(,|&|and)?\\s*" + $one + ")*)"; "i").list
+        | gsub("\\[[^\\]]*\\]\\("; "") | match(ref; "g") | [.captures[] | {(.name): .string}] | add | named($repo)] | unique;
     def started: opening("part of|fix(es|ed)?|close[sd]?|resolve[sd]?");
     # A claim is a lease of two hours: an older one no longer holds the issue.
     def live: ($now | fromdateiso8601) - (.at | fromdateiso8601) < 7200;
