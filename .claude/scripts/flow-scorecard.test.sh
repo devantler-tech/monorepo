@@ -669,23 +669,32 @@ done
 jq -n '
   def event($kind; $time): {__typename: $kind, createdAt: ("2026-07-14T" + $time + ":00Z")};
   def pr($id; $merged; $events; $truncated):
-    {id: $id, mergedAt: ("2026-07-14T" + $merged + ":00Z"), title: "private fixture title",
+    {id: $id, createdAt: "2026-07-13T23:00:00Z", mergedAt: ("2026-07-14T" + $merged + ":00Z"),
+     title: "private fixture title",
      repository: {nameWithOwner: "devantler-tech/alpha", isArchived: false},
      commits: {nodes: [{commit: {committedDate: "2026-07-14T00:00:00Z"}}]},
      timelineItems: {nodes: $events, pageInfo: {hasPreviousPage: $truncated}}};
   [{data: {search: {issueCount: 4, pageInfo: {hasNextPage: false}, nodes: [
     pr("pr1"; "04:00"; [
+      {__typename: "LabeledEvent", createdAt: "2026-07-13T23:30:00Z", label: {name: "blocked"}},
+      (event("UnlabeledEvent"; "00:00") + {label: {name: "blocked"}}),
+      event("ReadyForReviewEvent"; "00:30"),
       (event("LabeledEvent"; "01:00") + {label: {name: "blocked"}}),
       event("AddedToMergeQueueEvent"; "02:00"),
       (event("UnlabeledEvent"; "03:00") + {label: {name: "blocked"}})
     ]; false),
-    pr("pr2"; "02:00"; [event("AddedToMergeQueueEvent"; "01:00")]; false),
+    pr("pr2"; "02:00"; [
+      event("ConvertToDraftEvent"; "00:30"), event("ReadyForReviewEvent"; "00:45"),
+      event("AddedToMergeQueueEvent"; "01:00")
+    ]; false),
     pr("pr3"; "02:00"; []; false),
-    pr("pr4"; "02:00"; [event("AddedToMergeQueueEvent"; "01:00")]; true)
+    pr("pr4"; "02:00"; [event("ReadyForReviewEvent"; "00:30"), event("AddedToMergeQueueEvent"; "01:00")]; true)
   ]}}}]' >"$tmp/delivery.json"
 if FLOW_NOW_UTC=2026-07-15T00:00:00Z FLOW_DELIVERY_JSON="$tmp/delivery.json" \
   bash "$tool" --section delivery >"$tmp/delivery-out" && jq -e '
     .merged == 4 and (.repositories[0] |
+      .working_and_correcting == {known: 2, unknown: 2,
+        active_seconds: {p50: 900, p90: 1800}, blocked_seconds: {p50: 900, p90: 1800}} and
       .checks_and_review.known == 2 and .checks_and_review.unknown == 2 and
       .checks_and_review.active_seconds == {p50: 3600, p90: 3600} and
       .checks_and_review.blocked_seconds == {p50: 1800, p90: 3600} and .merge_queue == .checks_and_review)' \
@@ -695,6 +704,17 @@ else
   fail "delivery timings or coverage are wrong"
 fi
 not_contains "delivery omits PR titles" "$tmp/delivery-out" "private fixture title"
+jq '.[0].data.search.nodes[2].timelineItems.nodes = [
+  {__typename: "ReadyForReviewEvent", createdAt: "2026-07-14T00:30:00Z"}
+]' "$tmp/delivery.json" >"$tmp/delivery-no-queue.json"
+if FLOW_NOW_UTC=2026-07-15T00:00:00Z FLOW_DELIVERY_JSON="$tmp/delivery-no-queue.json" \
+  bash "$tool" --section delivery >"$tmp/delivery-no-queue-out" && jq -e '
+    .repositories[0] | .working_and_correcting.known == 3 and .working_and_correcting.active_seconds.p90 == 3600 and
+      .checks_and_review.known == 2 and .merge_queue.known == 2' "$tmp/delivery-no-queue-out" >/dev/null; then
+  pass "delivery measures draft work independently of queue entry"
+else
+  fail "delivery discarded draft work without a queue entry"
+fi
 jq -c '.[0] | .data.search.issueCount = 2
   | [(.data.search.nodes |= .[0:2])], [(.data.search.nodes |= .[2:4])]' \
   "$tmp/delivery.json" >"$tmp/delivery-split.json"

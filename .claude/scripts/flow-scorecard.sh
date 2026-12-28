@@ -127,12 +127,16 @@ fetch_delivery_pages() {
     pages=$(gh api graphql --paginate --slurp -f q="$query archived:false" -f query='
       query($q:String!,$endCursor:String){search(query:$q,type:ISSUE,first:100,after:$endCursor){
         issueCount pageInfo{hasNextPage endCursor}
-        nodes{... on PullRequest{id mergedAt repository{nameWithOwner isArchived}
+        nodes{... on PullRequest{id createdAt mergedAt repository{nameWithOwner isArchived}
           commits(last:1){nodes{commit{committedDate}}}
-          timelineItems(last:50,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,LABELED_EVENT,UNLABELED_EVENT]){
+          timelineItems(last:50,itemTypes:[
+            ADDED_TO_MERGE_QUEUE_EVENT,LABELED_EVENT,UNLABELED_EVENT,CONVERT_TO_DRAFT_EVENT,READY_FOR_REVIEW_EVENT
+          ]){
             pageInfo{hasPreviousPage}
             nodes{__typename
               ... on AddedToMergeQueueEvent{createdAt}
+              ... on ConvertToDraftEvent{createdAt}
+              ... on ReadyForReviewEvent{createdAt}
               ... on LabeledEvent{createdAt label{name}}
               ... on UnlabeledEvent{createdAt label{name}}
             }

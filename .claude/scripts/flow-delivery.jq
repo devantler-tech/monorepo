@@ -30,6 +30,7 @@ def events:
   else [.nodes[] | {kind: .__typename, time: (.createdAt | timestamp), label: .label.name}]
     | if all(.[];
         .time != null and (.kind == "AddedToMergeQueueEvent"
+          or .kind == "ConvertToDraftEvent" or .kind == "ReadyForReviewEvent"
           or ((.kind == "LabeledEvent" or .kind == "UnlabeledEvent") and (.label | type) == "string")))
       then sort_by(.time) else null end
   end;
@@ -53,17 +54,32 @@ def stage($events; $from; $to):
   blocked_seconds($events; $from; $to) as $blocked
   | if $blocked == null then null else {active: ($to - $from - $blocked), blocked: $blocked} end;
 
+# A first transition out of draft, with no preceding conversion into draft,
+# proves the pull request was opened as a draft. With no transition we can't tell.
+def draft_opened($events; $created; $merged):
+  (first($events[]? | select(.kind == "ReadyForReviewEvent" or .kind == "ConvertToDraftEvent")) // null) as $first
+  | if $created == null or $first == null or $first.time < $created or $first.time > $merged then null
+    elif $first.kind == "ReadyForReviewEvent" then $created
+    else $first.time
+    end;
+
 def stages:
   .repository.nameWithOwner as $repo
+  | (.createdAt | timestamp) as $created
   | (.mergedAt | timestamp) as $merged
   | (.commits.nodes[0].commit.committedDate | timestamp) as $head
   | (.timelineItems | events) as $events
+  | draft_opened($events; $created; $merged) as $draft
   | ([$events[]?
       | select(.kind == "AddedToMergeQueueEvent" and .time >= $head and .time <= $merged)
       | .time] | min) as $ready
   | if $head == null or $ready == null or $events == null then
       {repo: $repo, review: null, queue: null}
     else {repo: $repo, review: stage($events; $head; $ready), queue: stage($events; $ready; $merged)}
+    end
+  # When the final commit predates opening the draft, there were no post-draft commits.
+  | .working = if $draft == null or $head == null or $head > $merged then null
+    else stage($events; $draft; ([$draft, $head] | max))
     end;
 
 def percentiles:
@@ -91,6 +107,7 @@ def summarize:
     merged: ($rows | length),
     repositories: ($rows | group_by(.repo) | map({
       repository: .[0].repo,
+      working_and_correcting: (map(.working) | summarize),
       checks_and_review: (map(.review) | summarize),
       merge_queue: (map(.queue) | summarize)
     }))
