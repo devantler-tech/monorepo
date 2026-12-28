@@ -29,7 +29,7 @@ on_exit() {
 }
 trap on_exit EXIT
 
-# The stand-in: stores/<store>/<date>/<HHMMSS>.md, an empty one being a run without a report. A store with a
+# The stand-in: stores/<store>/<date>/<HHMMSS>.md, one that says "missing" being a run without a report. A store with a
 # file named broken fails, and one with a file named unreadable fails for its reports only.
 cat >"$FIX/reader" <<'READER'
 #!/usr/bin/env bash
@@ -49,7 +49,7 @@ list)
   ;;
 report)
   [ ! -e "$root/$store/unreadable" ] || { echo 'the report could not be read (refused)' >&2 && exit 2; }
-  [ -s "$root/$store/$run.md" ] || { echo 'the report could not be read (not-found)' >&2 && exit 2; }
+  [ "$(cat "$root/$store/$run.md" 2>/dev/null || echo missing)" != missing ] || { echo 'the report could not be read (not-found)' >&2 && exit 2; }
   cat "$root/$store/$run.md"
   ;;
 *) exit 2 ;;
@@ -135,10 +135,19 @@ expect 'a run paid by token, or a limit in its final message, is no reading' 2 '
 fresh
 openai 2026-12-28/100000 2026-12-28T10:30:00Z 11.0
 openai 2026-12-28/190000 2026-12-28T19:12:00Z 24.0
-: >"$FIX/stores/agentic-engineer-openai/2026-12-28/193000.md"
+echo missing >"$FIX/stores/agentic-engineer-openai/2026-12-28/193000.md"
 expect 'a run that left no report is skipped' 0 'PACE openai ON_PACE used=24' --plan openai --now "$now"
 expect 'readings that stopped are never on pace' 2 'PACE openai UNKNOWN used=24' --plan openai --now 2026-12-29T03:13:00Z
 expect 'the time since the last reading counts' 0 'rate=1.25 needed=1.07' --plan openai --now 2026-12-29T01:00:00Z
+openai 2026-12-28/193000 2026-12-28T19:40:00Z 24.0 'in a while'
+expect 'a limit in another form is never on pace' 2 'UNKNOWN: the' --plan openai --now "$now"
+run agentic-engineer-openai 2026-12-28/193000 agentic-engineer-openai-subscription 2026-12-28T19:40:00Z ''
+expect 'a run that could not read its limit is skipped' 0 'PACE openai ON_PACE used=24' --plan openai --now "$now"
+: >"$FIX/stores/agentic-engineer-openai/2026-12-28/193000.md"
+expect 'an empty report is never on pace' 2 'UNKNOWN: the runs of the openai plan could not be read' --plan openai --now "$now"
+echo '- Agent: agentic-engineer/agentic-engineer-openai-subscription' >"$FIX/stores/agentic-engineer-openai/2026-12-28/193000.md"
+expect 'a report that was cut short is never on pace' 2 'UNKNOWN: the runs of the openai plan could not be read' \
+  --plan openai --now "$now"
 : >"$FIX/stores/agentic-engineer-openai/unreadable"
 expect 'a report that cannot be read is never on pace' 2 'UNKNOWN: the runs of the openai plan could not be read' \
   --plan openai --now "$now"

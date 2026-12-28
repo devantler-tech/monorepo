@@ -96,15 +96,20 @@ readings() {
           [[ "$report" == *'(not-found)' ]] || return 1
           continue
         fi
+        # Every report names its agent and its end. One that does not, or whose limit has another form, is
+        # broken and may hide a reading. One without a limit is a run that could not read it.
         printf '%s\n' "$report" | awk -v agent="$agent" -v limit="$limit" '
           /^## / { exit }
-          /^- Agent: / { mine = index($0, agent) > 0 }
-          /^- Ended: / { ended = $3 }
+          /^- Agent: ./ { named = 1; mine = index($0, agent) > 0 }
+          /^- Ended: [0-9-]+T[0-9:]+Z$/ { ended = $3 }
           index($0, "- Usage limit " limit ": ") == 1 {
             line = substr($0, length("- Usage limit " limit ": ") + 1)
-            if (split(line, part, "% used, resets ") == 2) { used = part[1]; resets = part[2] }
+            if (split(line, part, "% used, resets ") == 2) { used = part[1]; resets = part[2] } else broken = 1
           }
-          END { if (mine && ended != "" && used != "") print ended, used, resets }'
+          END {
+            if (!named || ended == "" || broken) exit 1
+            if (mine && used != "") print ended, used, resets
+          }' || return 1
       done
     done
   done
