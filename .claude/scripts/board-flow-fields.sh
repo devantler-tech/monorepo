@@ -56,7 +56,7 @@
 #   board-flow-fields.sh [--summary]
 #     --summary  print only the counts line, not each finding
 #   board-flow-fields.sh --ready [--limit N]
-#     --limit    how many issues to list: 10 by default, 0 for all
+#     --limit    how many Ready issues to list: 10 by default, 0 for all. Half-done ones always show
 #
 # TEST SEAM
 #   BOARD_FLOW_FIXTURE  file: {"total": N, "options": ["<Status>", ...], "items": [<item node>, ...]}
@@ -240,8 +240,11 @@ ready_list() {
     def ref: "(?:https://github\\.com/devantler-tech/(?<ur>[\\w.-]+)/issues/(?<un>[0-9]+)|(?:(?:devantler-tech/)?(?<r>[\\w.-]+))?#(?<n>[0-9]+))(?![\\w])";
     def named($repo): "\(.ur // .r // $repo)#\(.un // .n)";
     def mentions: .repository.name as $repo | [.body | match("(?<![\\w./-])" + ref; "g") | [.captures[] | {(.name): .string}] | add | named($repo)] | unique;
-    def related($verbs): .repository.name as $repo | [.body | split("\n")[]
-      | capture("^\\s*(" + $verbs + "):?\\s+(\\[[^\\]]*\\]\\(|\\[)?" + ref; "i") | named($repo)] | unique;
+    # Such a line may list several issues.
+    def related($verbs): .repository.name as $repo
+      | ("(\\[[^\\]]*\\]\\(|\\[)?" + (ref | gsub("\\?<\\w+>"; "?:")) + "[\\])]?") as $one
+      | [.body | split("\n")[] | capture("^\\s*(" + $verbs + "):?\\s+(?<list>" + $one + "(\\s*(,|&|and)?\\s*" + $one + ")*)"; "i").list
+        | gsub("\\[[^\\]]*\\]\\("; "") | match(ref; "g") | [.captures[] | {(.name): .string}] | add | named($repo)] | unique;
     def started: related("part of|fix(es|ed)?|close[sd]?|resolve[sd]?");
     # A claim is a lease of two hours: an older one no longer holds the issue.
     def live: ($now | fromdateiso8601) - (.at | fromdateiso8601) < 7200;
@@ -261,7 +264,7 @@ ready_list() {
       and (.subIssuesSummary.total | type) == "number" and (.subIssuesSummary.completed | type) == "number"
       and (.labels.nodes | type) == "array" and .labels.totalCount == (.labels.nodes | length)
       and (.issueFieldValues.nodes | type) == "array" and .issueFieldValues.totalCount == (.issueFieldValues.nodes | length);
-    def complete_history: (.timelineItems.nodes | type) == "array" and .timelineItems.totalCount == (.timelineItems.nodes | length)
+    def readable_history: (.timelineItems.nodes | type) == "array" and (.timelineItems.totalCount | type) == "number"
       and all(.timelineItems.nodes[].source;
         (.__typename | type) == "string" and (.__typename != "PullRequest" or
           ((.repository.owner.login | type) == "string" and (.repository.name | type) == "string"
@@ -286,12 +289,14 @@ ready_list() {
         | select((blocked | not) and .closedByPullRequestsReferences.totalCount == 0
                  and .subIssuesSummary.total == .subIssuesSummary.completed
                  and ($claims | index($i) | not) and ($started | index($i) | not))
-        | if complete_history then . else error("unreadable In Progress history") end
-        | select(any(portfolio_prs; .state == "MERGED" and (related("part of") | index($i)))
+        | if readable_history then . else error("unreadable In Progress history") end
+        # One merged part settles it. GitHub hands out the last 100 mentions, so without one an older part can be missing.
+        | any(portfolio_prs; .state == "MERGED" and (related("part of") | index($i))) as $built
+        | select(($built or .timelineItems.totalCount > (.timelineItems.nodes | length))
                  and (any(portfolio_prs; .state == "OPEN" and (started | index($i))) | not))
-        | {i: $i, p: field("Priority"), first, createdAt}]
+        | {i: $i, p: field("Priority"), first, createdAt, built: $built}]
       | sort_by([(.p | priority_rank), .first, .createdAt, .i])
-      | map("continue \(.p) \(.i)")) as $continuing
+      | {sure: map(select(.built) | "continue \(.p) \(.i)"), unsure: (map(select(.built | not)) | length)}) as $continuing
     | (reduce (.pulls[] | {by: "\(.repository.name)#\(.number)", ids: mentions}) as $p ({}; reduce $p.ids[] as $i (.; .[$i] += [$p.by]))) as $mentions
     | [.items[] | select(.isArchived != true) | (.content // {}) + {waits: (.rs.date? // "-")} | select(.repository.isArchived? != true and (bot | not))] as $cards
     | [$cards[] | select(readable)] as $ok
@@ -302,7 +307,7 @@ ready_list() {
           elif $dates[id] == "measuring" then "measuring"
           elif field("Priority") == "-" then "refine"
           else "" end)}] as $all
-    | {loose: ($loose | sort), cut: $cut, unreadable: (($cards | length) - ($ok | length)), ready: ($cards | length), continuing: $continuing,
+    | {loose: ($loose | sort), cut: $cut, unreadable: (($cards | length) - ($ok | length) + $continuing.unsure), ready: ($cards | length), continuing: $continuing.sure,
        blocked: ([$all[] | select(.why == "blocked")] | length),
        pr: ([$all[] | select(.why == "pr")] | length),
        claimed: ([$all[] | select(.why == "claimed")] | length),
@@ -317,13 +322,13 @@ ready_list() {
 
   printf '%s' "$result" | jq -r --argjson n "${LIMIT:-10}" '
     "board-flow-fields: ready=\(.ready) startable=\([.lines[] | select(startswith("refine ") | not)] | length) growth=\([.lines[] | select(startswith("growth "))] | length) business=\([.lines[] | select(startswith("business "))] | length) blocked=\(.blocked) has-pull-request=\(.pr) claimed=\(.claimed) measuring=\(.measuring) without-priority=\(.refine) unreadable=\(.unreadable) continuing=\(.continuing | length)",
-    ((.continuing + .lines) | if $n == 0 then .[] else .[:$n][] end),
+    .continuing[], (.lines | if $n == 0 then .[] else .[:$n][] end),
     (if .loose == [] and .cut == "" then empty else "without a column\(.cut)" + (if .loose == [] then "" else ": " + (.loose | join(" ")) end) end)'
 
   # The cards with dates to repair are named: putting the two lines first in the issue is the fix.
   repair=$(printf '%s' "$dates" | jq -r '[to_entries[] | select(.value == "unreadable") | .key] | join(", ")') || unknown "the measurement dates did not parse"
   [ "$(printf '%s' "$result" | jq '.unreadable')" = 0 ] ||
-    unknown "some Ready cards could not be read${repair:+; see kata-measure-date.sh for where their date lines belong: $repair}"
+    unknown "some cards could not be read${repair:+; see kata-measure-date.sh for where their date lines belong: $repair}"
 }
 if [ "$READY" -eq 1 ]; then
   ready_list
