@@ -288,7 +288,7 @@ below() { printf '.content.parent = {number: 7, repository: {name: "platform"}, 
 pull() { jq -n --arg r "$1" --argjson n "$2" --arg b "$3" '{number: $n, body: $b, repository: {name: $r}}'; }
 # ready_board <claims JSON> [pull requests JSON] — reads cards on stdin, writes the fixture
 ready_board() {
-  jq -s --argjson c "$1" --argjson p "${2:-[]}" '{options: ["📋 Backlog", "🫴 Ready", "🚀 Ready to Merge"], total: length, board: 500, items: ., claims: $c, pulls: $p, loose: {totalCount: 0, nodes: []}}' >"$tmp/board.json"
+  jq -s --argjson c "$1" --argjson p "${2:-[]}" '{options: ["📋 Backlog", "🫴 Ready", "🏃🏻‍♂️ In Progress", "🚀 Ready to Merge"], total: length, board: 500, items: ., claims: $c, pulls: $p, loose: {totalCount: 0, nodes: []}, progress: {total: 0, items: []}}' >"$tmp/board.json"
 }
 out=""
 rc=0
@@ -314,7 +314,7 @@ $out"; fi
   card business-site 7 '.content.issueFieldValues.nodes = [{}]'
 } | ready_board '[]'
 ready_run
-ready_expect "order" 0 "board-flow-fields: ready=7 startable=6 growth=1 business=3 blocked=0 has-pull-request=0 claimed=0 measuring=0 without-priority=1 unreadable=0
+ready_expect "order" 0 "board-flow-fields: ready=7 startable=6 growth=1 business=3 blocked=0 has-pull-request=0 claimed=0 measuring=0 without-priority=1 unreadable=0 half-done=0
 business High business-site#4 effort=- ready-since=2026-12-10
 growth High platform#3 effort=- ready-since=2026-12-20
 business High business-site#5 effort=Low ready-since=-
@@ -340,7 +340,7 @@ if [ "$rc" = 0 ] && [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 2 ]; then 
   card ksail 10 '.content.author = {__typename: "Bot", login: "dependabot"}'
 } | ready_board '[{"id": "ksail#5", "at": "2026-12-27T10:00:01Z"}, {"id": "platform#6", "at": "2026-12-27T11:00:00Z"}]'
 ready_run
-ready_expect "left out" 0 "board-flow-fields: ready=6 startable=0 growth=0 business=0 blocked=3 has-pull-request=1 claimed=1 measuring=1 without-priority=0 unreadable=0"
+ready_expect "left out" 0 "board-flow-fields: ready=6 startable=0 growth=0 business=0 blocked=3 has-pull-request=1 claimed=1 measuring=1 without-priority=0 unreadable=0 half-done=0"
 
 # Ready 2b. An open issue without a column is in no list, so it is named, whatever --limit says. Archived
 # ones and those of the dependency bots are not, and neither is one that can't be read.
@@ -351,7 +351,7 @@ jq --argjson l "[$(loose false 9 platform false User devantler), $(loose false 3
   $(loose false 6 ksail false Bot renovate), {\"isArchived\": false, \"content\": null}]" '.loose = {totalCount: ($l | length), nodes: $l}' "$tmp/board.json" >"$tmp/loose.json"
 mv "$tmp/loose.json" "$tmp/board.json"
 ready_run --limit 1
-ready_expect "without a column" 0 "board-flow-fields: ready=1 startable=1 growth=0 business=0 blocked=0 has-pull-request=0 claimed=0 measuring=0 without-priority=0 unreadable=0
+ready_expect "without a column" 0 "board-flow-fields: ready=1 startable=1 growth=0 business=0 blocked=0 has-pull-request=0 claimed=0 measuring=0 without-priority=0 unreadable=0 half-done=0
 other Medium ksail#1 effort=- ready-since=-
 without a column, 5 of 6 read: kturbine#3 platform#9"
 # GitHub hands out 100 at a time. When there are more, the line says so instead of looking complete.
@@ -366,6 +366,61 @@ mv "$tmp/loose.json" "$tmp/board.json"
 ready_run
 case "$rc:$out" in 0:*"
 without a column, 0 of 1 read") ok ;; *) bad "unreadable card without a column: exit $rc $out" ;; esac
+
+# Ready 2c. Half-done issues come first, by Priority, whatever --limit says: a merged pull request says
+# "Part of" the issue, and nothing holds it.
+# part <repo> <number> <state> <body> — a jq filter that lets a pull request name the card
+part() {
+  jq -nr --arg r "$1" --argjson n "$2" --arg s "$3" --arg b "$4" \
+    '{source: {state: $s, body: $b, repository: {name: $r}}} | ".content.timelineItems.nodes += [\(tojson)]"'
+}
+# ready_progress — reads In Progress cards on stdin into the fixture
+ready_progress() {
+  jq '.content.timelineItems.filteredCount //= (.content.timelineItems.nodes | length)' |
+    jq -s --slurpfile b "$tmp/board.json" '$b[0] + {progress: {total: length, items: .}}' >"$tmp/progress.json"
+  mv "$tmp/progress.json" "$tmp/board.json"
+}
+merged() { part ksail 90 MERGED "Part of #$1"; }
+card ksail 50 . | ready_board '[{"id": "ksail#12", "at": "2026-12-27T11:00:00Z"}]' "$(pull platform 91 'Part of devantler-tech/ksail#4' | jq -s .)"
+{
+  card ksail 1 "$(merged 1)"
+  card platform 2 "$(part ksail 90 MERGED $'Why\n\nPart of [#2](https://github.com/devantler-tech/platform/issues/2)') | $(priority High)"
+  card ksail 3 "$(merged 3) | .content.issueFieldValues.nodes = [{}]"
+  card ksail 4 "$(merged 4)"
+  card ksail 5 "$(merged 5) | .content.closedByPullRequestsReferences.totalCount = 1"
+  card ksail 6 "$(merged 6) | .content.issueDependenciesSummary.blockedBy = 1"
+  card ksail 7 "$(merged 7) | .content.labels.nodes = [{name: \"blocked\"}]"
+  card ksail 8 "$(merged 8) | .content.labels.nodes = [{name: \"maintainer-ask\"}]"
+  card ksail 9 "$(merged 9) | .content.subIssuesSummary = {total: 2, completed: 1}"
+  card ksail 10 "$(part ksail 90 CLOSED 'Part of #10')"
+  card ksail 11 "$(part ksail 90 MERGED 'See #11. It is no part of #11.') | $(part platform 90 MERGED 'Part of #11') | .content.timelineItems.nodes += [{}]"
+  card ksail 12 "$(merged 12)"
+  card ksail 13 "$(merged 13) | .isArchived = true"
+  card ksail 14 "$(merged 14) | .content.subIssuesSummary = {total: 2, completed: 2} | .content.timelineItems.filteredCount = 140"
+} | ready_progress
+ready_run --limit 1
+ready_expect "half done" 0 "board-flow-fields: ready=1 startable=1 growth=0 business=0 blocked=0 has-pull-request=0 claimed=0 measuring=0 without-priority=0 unreadable=0 half-done=4
+continue High platform#2
+continue Medium ksail#1
+continue Medium ksail#14
+continue - ksail#3
+other Medium ksail#50 effort=- ready-since=-"
+
+# A started issue that was not read, or not far enough back to tell, is UNKNOWN. What was read still shows.
+while IFS='|' read -r name change; do
+  card ksail 50 . | ready_board '[]'
+  {
+    card ksail 1 "$(merged 1)"
+    card ksail 2 ".content.timelineItems.nodes = [] | $change"
+  } | ready_progress
+  ready_run
+  case "$rc:$out" in 2:*"unreadable=1 half-done=1"*"continue Medium ksail#1"*UNKNOWN*"In Progress"*) ok ;; *) bad "$name: exit $rc $out" ;; esac
+done <<'CASES'
+older pull requests held back|.content.timelineItems.filteredCount = 101
+no list of pull requests|.content.timelineItems.nodes = null
+cut labels|.content.labels.totalCount = 101
+no issue|.content = {timelineItems: {nodes: []}}
+CASES
 
 # Ready 3. A due measurement can start, and so can an experiment nobody has delivered yet.
 {
@@ -446,7 +501,7 @@ ready_run --limit 0
 expect_lines="other Medium ksail#5 effort=- ready-since=- mentioned-by=ksail#91,platform#95
 other Medium ksail#6 effort=- ready-since=-
 other Medium ksail#7 effort=- ready-since=-"
-case "$rc:$out" in 0:*"startable=3 "*"has-pull-request=4 "*"unreadable=0
+case "$rc:$out" in 0:*"startable=3 "*"has-pull-request=4 "*"unreadable=0 half-done=0
 $expect_lines") ok ;; *) bad "pull requests: exit $rc $out" ;; esac
 
 # A label or field list that was not read to its end can hide a `blocked` label or the priority.
@@ -473,7 +528,7 @@ case "$rc:$out" in 2:*"unreadable=1"*) ok ;; *) bad "ninth parent: exit $rc $out
 # Ready 5. An empty column is a real answer. A read of the wrong shape is not.
 printf '' | ready_board '[]'
 ready_run
-ready_expect "empty column" 0 "board-flow-fields: ready=0 startable=0 growth=0 business=0 blocked=0 has-pull-request=0 claimed=0 measuring=0 without-priority=0 unreadable=0"
+ready_expect "empty column" 0 "board-flow-fields: ready=0 startable=0 growth=0 business=0 blocked=0 has-pull-request=0 claimed=0 measuring=0 without-priority=0 unreadable=0 half-done=0"
 good=$(cat "$tmp/board.json")
 while IFS='|' read -r name change; do
   printf '%s' "$good" | jq "$change" >"$tmp/board.json"
@@ -490,6 +545,9 @@ no read of the issues without a column|del(.loose)
 no count of the issues without a column|del(.loose.totalCount)
 fewer without a column counted than read|.loose = {totalCount: 0, nodes: [{}]}
 a claim without a time|.claims = [{id: "ksail#1"}]
+no In Progress issues read|del(.progress)
+an In Progress page is missing|.progress.total = 3
+no In Progress status|.options = ["🫴 Ready"]
 no Ready status|.options = ["📋 Backlog", "🚀 Ready to Merge"]
 two Ready statuses|.options += ["✅ Ready"]
 CASES
@@ -500,17 +558,18 @@ for args in "--limit" "--limit x" "--limit 99999" "--all" "--summary"; do
   if [ "$rc" = 2 ]; then ok; else bad "arguments '$args' were accepted"; fi
 done
 
-# Ready 6. The live path: a failed read at any of the three requests is UNKNOWN.
+# Ready 6. The live path: a failed read at any of the five requests is UNKNOWN.
 mkdir "$tmp/ready-bin"
 cat >"$tmp/ready-bin/gh" <<'GH'
 #!/usr/bin/env bash
-case "$*" in *'field(name:"Status")'*) step=1 ;; *'items(first:100'*) step=2 ;; *'search(query'*) step=3 ;; *) step=4 ;; esac
+case "$*" in *'field(name:"Status")'*) step=1 ;; *'items(first:100'*) step=2 ;; *'search(query'*) step=3 ;; *'items(first:50'*) step=5 ;; *) step=4 ;; esac
 [ "$step" = "${GH_FAIL_AT:-0}" ] && exit 1
 none='{"totalCount":0,"nodes":[]}'
 case "$step" in
-1) echo "{\"board\":${GH_BOARD:-500},\"options\":[\"🫴 Ready\"],\"loose\":${GH_LOOSE:-$none}}" ;;
+1) echo "{\"board\":${GH_BOARD:-500},\"options\":[\"🫴 Ready\",\"🏃🏻‍♂️ In Progress\"],\"loose\":${GH_LOOSE:-$none}}" ;;
 2) cat "$GH_ITEMS" ;;
 3) cat "$GH_PULLS" ;;
+5) cat "$GH_PROGRESS" ;;
 4) echo "[{\"id\":\"ksail#1\",\"at\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}]" ;;
 esac
 GH
@@ -520,13 +579,14 @@ jq -n --argjson p "$(pull ksail 9 "Text")" '{issueCount: 1, nodes: [$p]}' >"$tmp
   card ksail 1 .
   card ksail 2 .
 } | jq -s '{totalCount: 2, nodes: .}' >"$tmp/items.json"
+card ksail 3 "$(merged 3) | .content.timelineItems.filteredCount = 1" | jq -s '{totalCount: 1, nodes: .}' >"$tmp/going.json"
 ready_live() {
   rc=0
-  out=$(GH_ITEMS="$tmp/items.json" GH_PULLS="$tmp/${GH_PULLS_FILE:-pulls}.json" GH_FAIL_AT="$1" PATH="$tmp/ready-bin:$PATH" bash "$script" --ready 2>&1) || rc=$?
+  out=$(GH_ITEMS="$tmp/items.json" GH_PROGRESS="$tmp/going.json" GH_PULLS="$tmp/${GH_PULLS_FILE:-pulls}.json" GH_FAIL_AT="$1" PATH="$tmp/ready-bin:$PATH" bash "$script" --ready 2>&1) || rc=$?
 }
 ready_live 0
-case "$rc:$out" in 0:*"startable=1 "*"claimed=1 "*"ksail#2 "*) ok ;; *) bad "live read: exit $rc $out" ;; esac
-for step in 1 2 3 4; do
+case "$rc:$out" in 0:*"startable=1 "*"claimed=1 "*"half-done=1"*"continue Medium ksail#3"*"ksail#2 "*) ok ;; *) bad "live read: exit $rc $out" ;; esac
+for step in 1 2 3 4 5; do
   ready_live "$step"
   case "$rc:$out" in 2:*UNKNOWN*) ok ;; *) bad "failed request $step: exit $rc $out" ;; esac
 done

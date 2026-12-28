@@ -22,8 +22,12 @@
 #   an open native blocker or the `blocked` label, an open maintainer ask, an open pull request that
 #   closes it or says "Part of" it, a claim younger than two hours, or a delivered experiment whose
 #   measurement date has not come (kata-measure-date.sh decides). Issues of the dependency bots are
-#   not listed at all. The first line counts what is left out, and the startable growth and business
-#   issues. Then one line per issue:
+#   not listed at all. The first line counts what is left out, the startable growth and business
+#   issues, and the half-done ones. Half-done issues come next, all of them whatever --limit says:
+#     continue <priority> <repo>#<number>
+#   They are the In Progress issues, without epics, whose merged pull request says "Part of" them while no
+#   open one names them that way or closes them. Every sub-issue is closed, and nothing blocks or claims
+#   them. A run finishes these before it starts a new one (monorepo#5794). Then one line per startable issue:
 #     <kind> <priority> <repo>#<number> effort=<native Effort> ready-since=<date>
 #   with `-` for a value nobody set, and ` mentioned-by=<repo>#<number>` when an open pull request names
 #   the issue in another way: read that pull request before the claim. The kind is
@@ -64,7 +68,8 @@
 #   BOARD_READY_FIXTURE the same for --ready: {"board": N, "options": [...], "total": N, "items": [...],
 #                       "claims": [{"id": "<repo>#<number>", "at": "<UTC time>"}, ...],
 #                       "pulls": [{"number", "body", "repository": {"name"}}, ...], "loose": {"totalCount": N, "nodes": [...]}}.
-#                       "board" counts the unfiltered board, "loose" are the cards without a Status.
+#                       "board" counts the unfiltered board, "loose" are the cards without a Status, and
+#                       "progress" {"total": N, "items": [...]} are the In Progress cards.
 #   BOARD_READY_NOW     the UTC time --ready compares claims and measurement dates with
 set -euo pipefail
 
@@ -96,7 +101,7 @@ while [ $# -gt 0 ]; do
     shift 2
     ;;
   -h | --help)
-    sed -n '2,68p' "$0"
+    sed -n '2,73p' "$0"
     exit 0
     ;;
   *)
@@ -116,10 +121,12 @@ ready_list() {
   # not have returns zero items without an error. "Ready to Merge" is another column.
   # shellcheck disable=SC2016 # a jq program, meant literally
   ready_name='[.options[]? | select(test("(^| )Ready$"))] | if length == 1 then .[0] else error("no single Ready status") end'
+  progress_name=${ready_name//Ready/In Progress}
 
   if [ -n "${BOARD_READY_FIXTURE:-}" ]; then
     data=$(cat "$BOARD_READY_FIXTURE" 2>/dev/null) || unknown "fixture unreadable"
     printf '%s' "$data" | jq -e "$ready_name" >/dev/null 2>&1 || unknown "the board has no single Ready status"
+    printf '%s' "$data" | jq -e "$progress_name" >/dev/null 2>&1 || unknown "the board has no single In Progress status"
   else
     command -v gh >/dev/null 2>&1 || unknown "gh is not installed"
     meta=$(gh api graphql -f query='query{organization(login:"devantler-tech"){projectV2(number:5){
@@ -128,6 +135,7 @@ ready_list() {
           repository{name isArchived} author{__typename login}}}}}}}}' \
       --jq '.data.organization.projectV2 | {board: .items.totalCount, options: [.status.options[]?.name], loose: .loose}') || unknown "board control read failed"
     status=$(printf '%s' "$meta" | jq -r "$ready_name" 2>/dev/null) || unknown "the board has no single Ready status"
+    in_progress=$(printf '%s' "$meta" | jq -r "$progress_name" 2>/dev/null) || unknown "the board has no single In Progress status"
     # The board nests eight levels. A ninth parent shows that the chain was not read to its end.
     parents="parent{number repository{name}}"
     for _ in 1 2 3 4 5 6 7 8; do parents="parent{number repository{name} $parents}"; done
@@ -151,6 +159,25 @@ ready_list() {
       | $m + {total: .[0].totalCount, items: [.[].nodes[]], claims: [], pulls: []}') ||
       unknown "Ready pages are missing or did not parse"
 
+    # The started issues, with the pull requests that name them. The open ones are read in full below.
+    # shellcheck disable=SC2016
+    progress=$(gh api graphql --paginate -f q="status:\"${in_progress}\" is:open is:issue -type:Epic" -f query='
+      query($q:String!, $endCursor:String){organization(login:"devantler-tech"){projectV2(number:5){
+        items(first:50, after:$endCursor, query:$q){
+          totalCount pageInfo{hasNextPage endCursor}
+          nodes{isArchived content{... on Issue{number createdAt author{__typename login} repository{name isArchived}
+            subIssuesSummary{total completed} issueDependenciesSummary{blockedBy} labels(first:100){totalCount nodes{name}}
+            closedByPullRequestsReferences(first:1, includeClosedPrs:false){totalCount}
+            issueFieldValues(first:100){totalCount nodes{... on IssueFieldSingleSelectValue{name
+              field{... on IssueFieldSingleSelect{name}}}}}
+            timelineItems(last:100, itemTypes:[CROSS_REFERENCED_EVENT]){filteredCount nodes{... on CrossReferencedEvent{
+              source{... on PullRequest{state body repository{name}}}}}}}}}}}}}' \
+      --jq '.data.organization.projectV2.items | (.nodes[].content.timelineItems.nodes[]? | select(.source.state? != "MERGED")) = {}') || unknown "In Progress item read failed"
+    data=$(printf '%s\n%s\n' "$data" "$progress" | jq -s '
+      .[0] as $d | .[1:] | if length == 0 or any(.[]; (.nodes | type) != "array") then error("a page is missing") else . end
+      | $d + {progress: {total: .[0].totalCount, items: [.[].nodes[]]}}') ||
+      unknown "In Progress pages are missing or did not parse"
+
     # Every open pull request, without those of the dependency bots: their release notes are full of
     # numbers from other projects. None at all is a failed read, not an answer.
     # shellcheck disable=SC2016
@@ -169,7 +196,7 @@ ready_list() {
     # Claims, in one read: a ref per candidate. A repository that can't be read counts as unreadable
     # further down, because its cards can't be read either.
     query=$(printf '%s' "$data" | jq -r '
-      [.items[].content | select((.number | type) == "number" and (.repository.name | type) == "string")
+      [(.items[], .progress.items[]).content // {} | select((.number | type) == "number" and (.repository.name | type) == "string")
        | select(.repository.name | test("^[A-Za-z0-9._-]+$"))
        | "\(.repository.name)#\(.number)"] | unique
       | to_entries | map(.value as $v | ($v | split("#")) as $p
@@ -203,18 +230,19 @@ ready_list() {
   result=$(printf '%s' "$data" | jq --arg now "$now" --argjson dates "$dates" '
     def id: "\(.repository.name)#\(.number)";
     def above: [.parent | recurse(.parent; . != null) | select(. != null) | id];
-    def readable: (.number | type) == "number" and (.repository.name | type) == "string"
+    def complete: (.number | type) == "number" and (.repository.name | type) == "string"
       and (.repository.isArchived | type) == "boolean" and (.issueDependenciesSummary.blockedBy | type) == "number" and (.labels.nodes | type) == "array"
       and .labels.totalCount == (.labels.nodes | length) and .issueFieldValues.totalCount == (.issueFieldValues.nodes | length)
-      and (.closedByPullRequestsReferences.totalCount | type) == "number" and (.body | type) == "string"
-      and has("author") and (above | length) <= 8 and $dates[id] != "unreadable";
+      and (.closedByPullRequestsReferences.totalCount | type) == "number" and has("author");
+    def readable: complete and (.body | type) == "string" and (above | length) <= 8 and $dates[id] != "unreadable";
     # The issues a pull request names, as <repo>#<number>. "started" are those on a line of their own
     # that begins with a closing keyword or "Part of", as every pull request here names its issue.
     def ref: "(?:https://github\\.com/devantler-tech/(?<ur>[\\w.-]+)/issues/(?<un>[0-9]+)|(?:(?:devantler-tech/)?(?<r>[\\w.-]+))?#(?<n>[0-9]+))(?![\\w])";
     def named($repo): "\(.ur // .r // $repo)#\(.un // .n)";
     def mentions: .repository.name as $repo | [.body | match("(?<![\\w./-])" + ref; "g") | [.captures[] | {(.name): .string}] | add | named($repo)] | unique;
-    def started: .repository.name as $repo | [.body | split("\n")[]
-      | capture("^\\s*(part of|fix(es|ed)?|close[sd]?|resolve[sd]?):?\\s+(\\[[^\\]]*\\]\\(|\\[)?" + ref; "i") | named($repo)] | unique;
+    def opening($words): .repository.name as $repo | [.body | split("\n")[]
+      | capture("^\\s*(" + $words + "):?\\s+(\\[[^\\]]*\\]\\(|\\[)?" + ref; "i") | named($repo)] | unique;
+    def started: opening("part of|fix(es|ed)?|close[sd]?|resolve[sd]?");
     # A claim is a lease of two hours: an older one no longer holds the issue.
     def live: ($now | fromdateiso8601) - (.at | fromdateiso8601) < 7200;
     # Issues of the dependency bots belong to the bots.
@@ -225,11 +253,20 @@ ready_list() {
           or (.repository.name == "business-site" and ((.issueType.name // "Feature") | IN("Feature", "Bug")))
         then "business" else "other" end;
     def field($f): [.issueFieldValues.nodes[]? | select(.field.name? == $f) | .name][0] // "-";
+    def rank: {"Urgent": 0, "High": 1, "Medium": 2, "Low": 3}[.p] // 4;
+    # Whether a merged pull request built a part of a started issue. null: none of those read did, and
+    # GitHub holds older ones back.
+    def built: id as $i | .timelineItems
+      | if any(.nodes[] | .source // {} | select(.state == "MERGED"); opening("part of") | index($i)) then true
+        elif .filteredCount > (.nodes | length) then null else false end;
+    def started_readable: complete and (.subIssuesSummary.total | type) == "number" and (.subIssuesSummary.completed | type) == "number"
+      and (.timelineItems.nodes | type) == "array" and (.timelineItems.filteredCount | type) == "number";
     # An empty column only counts when the unfiltered board is not empty.
     if (.board | type) != "number" or .board == 0 or .board < .total then error("the unfiltered board was not read") else . end
     | if (.total | type) != "number" or (.items | type) != "array" or (.claims | type) != "array" or (.pulls | type) != "array"
       or (.loose.nodes | type) != "array" or (.loose.totalCount | type) != "number"
-      or .loose.totalCount < (.loose.nodes | length) or (.items | length) != .total then error("not the expected shape") else . end
+      or .loose.totalCount < (.loose.nodes | length) or (.items | length) != .total
+      or (.progress.total | type) != "number" or (.progress.items | length) != .progress.total or .board < .progress.total then error("not the expected shape") else . end
     | ([.loose.nodes[] | select(.isArchived == true or (.content.number | type) == "number")] | length) as $read
     | (if .loose.totalCount > $read then ", \($read) of \(.loose.totalCount) read" else "" end) as $cut
     | [.loose.nodes[] | select(.isArchived != true) | .content // {} | select((.number | type) == "number" and .repository.isArchived != true and (bot | not)) | id] as $loose
@@ -246,7 +283,16 @@ ready_list() {
           elif $dates[id] == "measuring" then "measuring"
           elif field("Priority") == "-" then "refine"
           else "" end)}] as $all
-    | {loose: ($loose | sort), cut: $cut, unreadable: (($cards | length) - ($ok | length)), ready: ($cards | length),
+    | [.progress.items[] | select(.isArchived != true) | .content // {} | select(.repository.isArchived? != true and (bot | not))] as $going
+    | [$going[] | select(started_readable)
+        | select(.issueDependenciesSummary.blockedBy == 0 and .subIssuesSummary.total == .subIssuesSummary.completed
+          and .closedByPullRequestsReferences.totalCount == 0
+          and (any(.labels.nodes[]; .name == "blocked" or .name == "maintainer-ask") | not)
+          and (id as $i | ($started | index($i)) == null and ($claims | index($i)) == null))
+        | {built: built, p: field("Priority"), c: (.createdAt // ""), i: id}] as $open
+    | {continue: ([$open[] | select(.built)] | sort_by([rank, .c, .i]) | map("continue \(.p) \(.i)")),
+       started_unreadable: ([$going[] | select(started_readable | not)] + [$open[] | select(.built == null)] | length),
+       loose: ($loose | sort), cut: $cut, unreadable: (($cards | length) - ($ok | length)), ready: ($cards | length),
        blocked: ([$all[] | select(.why == "blocked")] | length),
        pr: ([$all[] | select(.why == "pr")] | length),
        claimed: ([$all[] | select(.why == "claimed")] | length),
@@ -256,11 +302,12 @@ ready_list() {
            | {k: (if .why == "refine" then "refine" else kind end), p: field("Priority"), i: id, e: field("Effort"), w: .waits,
               c: (.createdAt // ""), m: ($mentions[id] // [])}]
          | sort_by([({"growth": 0, "business": 0, "other": 1}[.k] // 2),
-                    ({"Urgent": 0, "High": 1, "Medium": 2, "Low": 3}[.p] // 4), (if .w == "-" then "9" else .w end), .c, .i])
+                    rank, (if .w == "-" then "9" else .w end), .c, .i])
          | map("\(.k) \(.p) \(.i) effort=\(.e) ready-since=\(.w)" + (if .m == [] then "" else " mentioned-by=" + (.m | join(",")) end)))}' 2>/dev/null) || unknown "the board read is not the expected shape"
 
   printf '%s' "$result" | jq -r --argjson n "${LIMIT:-10}" '
-    "board-flow-fields: ready=\(.ready) startable=\([.lines[] | select(startswith("refine ") | not)] | length) growth=\([.lines[] | select(startswith("growth "))] | length) business=\([.lines[] | select(startswith("business "))] | length) blocked=\(.blocked) has-pull-request=\(.pr) claimed=\(.claimed) measuring=\(.measuring) without-priority=\(.refine) unreadable=\(.unreadable)",
+    "board-flow-fields: ready=\(.ready) startable=\([.lines[] | select(startswith("refine ") | not)] | length) growth=\([.lines[] | select(startswith("growth "))] | length) business=\([.lines[] | select(startswith("business "))] | length) blocked=\(.blocked) has-pull-request=\(.pr) claimed=\(.claimed) measuring=\(.measuring) without-priority=\(.refine) unreadable=\(.unreadable + .started_unreadable) half-done=\(.continue | length)",
+    .continue[],
     (if $n == 0 then .lines[] else .lines[:$n][] end),
     (if .loose == [] and .cut == "" then empty else "without a column\(.cut)" + (if .loose == [] then "" else ": " + (.loose | join(" ")) end) end)'
 
@@ -268,6 +315,7 @@ ready_list() {
   repair=$(printf '%s' "$dates" | jq -r '[to_entries[] | select(.value == "unreadable") | .key] | join(", ")') || unknown "the measurement dates did not parse"
   [ "$(printf '%s' "$result" | jq '.unreadable')" = 0 ] ||
     unknown "some Ready cards could not be read${repair:+; see kata-measure-date.sh for where their date lines belong: $repair}"
+  [ "$(printf '%s' "$result" | jq '.started_unreadable')" = 0 ] || unknown "some In Progress cards could not be read"
 }
 if [ "$READY" -eq 1 ]; then
   ready_list

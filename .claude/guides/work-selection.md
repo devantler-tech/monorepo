@@ -104,8 +104,9 @@ outside our own projects.
 
 Merging changes that were already finished doesn't complete a run. Before the closing report:
 
-1. **Look for the next item.** `.claude/scripts/board-flow-fields.sh --ready` lists the Ready work
-   that can start now, business work first. Choose one item as [*Pick a single item*](#pick-a-single-item)
+1. **Look for the next item.** `.claude/scripts/board-flow-fields.sh --ready` names the
+   [half-done issues](#half-done-issues), then the Ready work that can start now, business work first. Take a
+   half-done one whose next part can be built before anything new. Otherwise choose one item as [*Pick a single item*](#pick-a-single-item)
    says, claim it and bring it as far as it goes. Then look at started work and at this list again.
 2. **Keep business work ready.** The first line of its answer counts it. When `growth` and `business`
    together are below three, or `growth` is 0, refine or write the missing issues now. An issue that only
@@ -625,23 +626,9 @@ naming it here does not put its issues on the public board. Read visibility live
 ### Half-done issues
 
 An issue is half done when a part of it is merged, no pull request is open and nothing blocks it. **A merged
-first part doesn't finish an item.** No other list shows these issues: the pull request check finds only open
-ones, and `--ready` reads another column. This query names them (monorepo#5793):
-
-```bash
-gh api graphql --paginate -f query='query($endCursor:String){organization(login:"devantler-tech"){projectV2(number:5){
-  items(first:50,after:$endCursor,query:"status:\"*In Progress\" is:open is:issue -type:Epic -label:blocked"){
-    totalCount pageInfo{hasNextPage endCursor} nodes{content{... on Issue{number repository{name}
-      subIssuesSummary{total completed} issueDependenciesSummary{blockedBy}
-      timelineItems(last:100,itemTypes:[CROSS_REFERENCED_EVENT]){nodes{... on CrossReferencedEvent{
-        source{... on PullRequest{state body}}}}}}}}}}}}' --jq '.data.organization.projectV2.items
-  | "read \(.nodes | length) of \(.totalCount)", (.nodes[].content | .number as $n
-  | select(.issueDependenciesSummary.blockedBy == 0 and .subIssuesSummary.total == .subIssuesSummary.completed)
-  | [.timelineItems.nodes[].source | select(.body // "" | test("(?i)part of [^ ]*#\($n)\\b")) | .state] as $prs
-  | select(($prs | index("MERGED")) and ($prs | index("OPEN") | not)) | "\(.repository.name)#\($n)")'
-```
-
-An answer without its `read` lines, or with `read 0 of 0`, is UNKNOWN and never "nothing half done". When the
+first part doesn't finish an item.** The pull request check finds only open ones, so
+`.claude/scripts/board-flow-fields.sh --ready` names them first, as `continue <priority> <repo>#<number>`, and counts
+them as `half-done` in its first line. Exit 2 is UNKNOWN and never "nothing half done". When the
 rest of an issue can only wait, record the wait and move the card to Ready, as the
 [board guide](issues-and-board.md#every-issue-belongs-on-the-board) says.
 
