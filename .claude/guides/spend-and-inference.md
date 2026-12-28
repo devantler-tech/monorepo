@@ -140,6 +140,10 @@ and balance for our use cases!"
 - **Prove it first:** write down what counts as better, then try the candidate on a small real part
   beside the current provider. Switch one thing at a time, keep the way back until the new one has held
   up, and don't pay for both longer than the switch needs.
+- **For AI models:** what counts as value is defined once, in
+  [KTurbine's design](https://github.com/devantler-tech/kturbine/blob/main/docs/design.md#what-value-means).
+  Quality is a minimum and is never traded. Without enough results, today's choice stays, and it changes only
+  by a reviewed pull request.
 - **Stay able to leave:** prefer open standards, keep provider-specific parts in one place, and make
   sure our data can be taken out. Don't build support for a second provider that nobody plans to use.
 - **Personal data:** a new provider that handles it needs an agreement, updated privacy texts and the
