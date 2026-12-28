@@ -158,7 +158,7 @@ pull request.
 **Pre-flight checks in the kagent sandbox.** Each run starts with a fresh workspace and restores
 shared role memory separately. Apply the following limits (monorepo#4867):
 
-- `disk-preflight.sh` can report `UNKNOWN` with exit `2` when the memory-backed workspace reports an
+- `disk-preflight.sh` can report `UNKNOWN` with exit `2` when the sandbox's workspace reports an
   implausible free-space value. Follow the [GitHub-only fallback](git-and-worktrees.md#git-safety)
   and use CI to run changed code, except for the small checks below.
 - **Small checks allowed after that `UNKNOWN`** (monorepo#5394): shell tests that start neither Docker
@@ -181,6 +181,11 @@ shared role memory separately. Apply the following limits (monorepo#4867):
   repository's helpers. In KSail, leaf packages such as the one above fit, while
   `pkg/svc/provisioner/cluster/k3d` and `pkg/cli/cmd/cluster` don't. Packages with dependencies also
   need the module servers to be reachable (devantler-tech/platform#8752).
+- **Work under `/data/work`, never under `/tmp`** (devantler-tech/platform#8900). `/data` is on the server's
+  disk. `/tmp` is the run's own memory: what lies there counts towards its 4 GiB, and going over that ends the
+  run at once, without its report. Put clones, worktrees, caches, renders and logs in `/data/work`, also where
+  another rule names the host's temp root. `mktemp` and Go builds use `/tmp` unless told otherwise, so start
+  with `mkdir -p /data/work/tmp`, and set `TMPDIR=/data/work/tmp` in every command that uses either.
 - **Keep `/data` below 8 GB, and clear it before the run ends** (devantler-tech/platform#8966). Everything a
   run writes there lands on its server's disk, and the agent service copies it once more at the end. A server
   that runs low evicts other services. After each finished piece of work, read `Used` from `df -h /data`. At
