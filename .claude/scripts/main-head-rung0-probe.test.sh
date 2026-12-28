@@ -98,6 +98,8 @@ fixture unfinished "${head_ok}" "$(checks 1 "${check_ok}")" "$(runs 2 "${run_ok}
 fixture head-malformed '{"sha":"not-a-sha"}' "$(checks 1 "${check_ok}")" "$(runs 1 "${run_ok}")"
 fixture checks-unreadable "${head_ok}" - "$(runs 1 "${run_ok}")"
 fixture runs-unreadable "${head_ok}" "$(checks 1 "${check_ok}")" -
+fixture checks-invalid-json "${head_ok}" '{ broken' "$(runs 1 "${run_ok}")"
+fixture runs-invalid-json "${head_ok}" "$(checks 1 "${check_ok}")" '{ broken'
 fixture runs-wrong-shape "${head_ok}" "$(checks 1 "${check_ok}")" '{"total_count":1,"jobs":[]}'
 fixture runs-ungroupable "${head_ok}" "$(checks 1 "${check_ok}")" \
   '{"total_count":1,"workflow_runs":[{"name":"CI","status":"completed","conclusion":"failure"}]}'
@@ -219,6 +221,8 @@ expect unfinished 0 'OK'
 expect head-malformed 2 'UNKNOWN malformed head'
 expect checks-unreadable 2 'UNKNOWN read-failed check-runs'
 expect runs-unreadable 2 'UNKNOWN read-failed workflow-runs'
+expect checks-invalid-json 2 'UNKNOWN malformed check_runs'
+expect runs-invalid-json 2 'UNKNOWN malformed workflow_runs'
 expect runs-wrong-shape 2 'UNKNOWN malformed workflow_runs'
 expect runs-ungroupable 2 'UNKNOWN malformed conclusions'
 expect two-pages 0 'checks=2 runs=1 OK'
@@ -340,6 +344,28 @@ for args in "" "--repo" "--repo someone-else/monorepo" "--repo devantler-tech/..
   if [ "${rc}" = 2 ] && [ ! -s "${log}" ]; then
     pass "usage error: '${args}'"
   else flunk "usage error '${args}': rc=${rc}, forge reads: $(wc -l <"${log}")"; fi
+done
+
+# Count jq invocations for complete inputs, independent of host timing.
+export REAL_JQ JQ_COUNT_LOG
+REAL_JQ="$(command -v jq)"
+JQ_COUNT_LOG="${tmp}/jq.log"
+cat >"${tmp}/bin/jq" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' jq >>"${JQ_COUNT_LOG}"
+exec "${REAL_JQ}" "$@"
+STUB
+chmod +x "${tmp}/bin/jq"
+repo_args=()
+for repo in a b c d e f g h; do repo_args+=(--repo "devantler-tech/${repo}"); done
+for repo_count in 1 8; do
+  cases=$((cases + 1))
+  : >"${JQ_COUNT_LOG}"
+  probe_in green "${repo_args[@]:0:$((repo_count * 2))}"
+  jq_calls="$(wc -l <"${JQ_COUNT_LOG}")"
+  if [ "${rc}" = 0 ] && [ "$(grep -c ' OK$' <<<"${got}")" = "${repo_count}" ] && [ "${jq_calls}" -eq "$((repo_count * 2))" ]; then
+    pass "${repo_count} green repositories use ${jq_calls} jq processes"
+  else flunk "${repo_count} green repositories: rc=${rc}, ${jq_calls} jq processes, output: ${got}"; fi
 done
 
 rm -rf "${tmp}"
