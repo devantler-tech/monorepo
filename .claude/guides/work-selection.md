@@ -81,12 +81,14 @@ recommend. Growth counts as much as selling and delivering, because nobody buys 
 have never heard of. Its roadmap is monorepo#4720; selling and delivery are monorepo#3934.
 
 The order of the ladder stays: breakage, started work and critical obligations come first. Inside it,
-the goal decides four things:
+the goal decides five things:
 
 - **What you finish first.** Between comparable items at rung 1, take the one that serves the goal.
 - **What you start.** Client work and business work go before other Ready work (*Client products* below).
   A better check, a cleaner script or a faster build of our own is other work, unless client or business
   work waits for it. Then name that work.
+- **What has a deadline.** An open *Website check* issue in the private handbook is a promise to an owner:
+  they get our answer within five working days. Take it before you start other Ready work.
 - **What is ready.** Keep at least three startable business issues in Ready, one of them growth. Startable
   means open, unclaimed, without an open blocker, and not a delivered experiment that waits for its
   measurement. When there are fewer, refine the best ones from the Backlog, or write them, before you

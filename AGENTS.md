@@ -52,6 +52,7 @@ Populate a submodule with `.claude/scripts/submodule-init.sh <path>` — never a
 | Update agent skills   | `devantler-tech/update-agent-skills-action`         | —                                                     | `AGENTS.md`  |
 | Guard installed edits | `devantler-tech/guard-installed-skill-edits-action` | —                                                     | `AGENTS.md`  |
 | KTurbine              | `devantler-tech/kturbine`                           | —                                                     | `AGENTS.md`  |
+| Handbook (private)    | `devantler-tech/handbook`                           | —                                                     | `AGENTS.md`  |
 | 🌊 Project Board      | — (not a repo; board)                               | —                                                     | Card below   |
 
 Also read:
@@ -69,7 +70,6 @@ table: archived repositories are outside every census. Details:
 
 The `needs-stack-mapping` and `allowed-stack-guardrail` skills use this map for conversational
 sessions. Unmatched needs go to the default intake repo.
-KHoist accepts new or existing sources. Application tenancy is optional.
 
 | Building block        | Good for                              | Owning repo                            |
 |-----------------------|---------------------------------------|----------------------------------------|
@@ -292,8 +292,6 @@ ordered — **you do not descend while a higher rung still has actionable work**
 - **2** **Critical obligations**. Evidence-backed security deadlines and critical defects; ordinary Security/Bug types do not establish urgency.
 - **3** **Value-prioritized Ready pull**. Refined, unblocked Ready work with downstream capacity: approved client work, business work, the rest; each by priority, profit, cost, age.
 - **4** **Refinement and replenishment**. Refine important near-term Backlog work within Ready capacity. Icebox is deferred, not an implementation queue.
-
-Details: [work selection guide](.claude/guides/work-selection.md).
 
 ### Non-negotiables
 
