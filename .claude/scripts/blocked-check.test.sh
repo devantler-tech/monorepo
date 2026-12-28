@@ -225,6 +225,37 @@ page 1 "[$(pr r 10 1 "[$(comment devantler "${D}"$'\n\nBlocked by o/r#50')]")]" 
 [ "$(run)" = 0 ] || fail "a clean sweep must exit 0"
 has 'CHECKED issues=1 prs=1 parked=2 actionable=0'
 
+# Parsing more parked PRs must not start more jq processes. The individual live
+# issue reads are separate, so every fixture here still needs a blocker lookup.
+mkdir "${tmp}/count-bin"
+real_jq="$(command -v jq)"
+cat >"${tmp}/count-bin/jq" <<'EOF'
+#!/usr/bin/env bash
+printf 'jq\n' >>"${FAKE}/jq-calls"
+exec "${REAL_JQ}" "$@"
+EOF
+chmod +x "${tmp}/count-bin/jq"
+
+count_jq() {
+  : >"${tmp}/jq-calls"
+  [ "$(REAL_JQ="${real_jq}" PATH="${tmp}/count-bin:${PATH}" run)" = 0 ] ||
+    fail "expected clean output while counting jq processes"
+  wc -l <"${tmp}/jq-calls"
+}
+
+small="$(count_jq)"
+jq -c '.data.search.nodes[0] as $pr
+  | .data.search.issueCount = 40
+  | .data.search.nodes = [range(100; 140) as $n | $pr | .number = $n]' \
+  "${tmp}/prs.json" >"${tmp}/many-prs.json"
+mv "${tmp}/many-prs.json" "${tmp}/prs.json"
+large="$(count_jq)"
+[ "${small}" -gt 0 ] && [ "${small}" -eq "${large}" ] ||
+  fail "jq starts increased with parked PR count: ${small} for one, ${large} for forty"
+has 'PARKED      o/r#139  o/r#50'
+has 'CHECKED issues=1 prs=40 parked=41 actionable=0'
+printf 'jq processes: %s for one parked PR, %s for forty\n' "${small//[[:space:]]/}" "${large//[[:space:]]/}"
+
 # Fail closed: a failed search, a short read, a missing summary, an unreadable state, a long thread.
 touch "${tmp}/issues.fail"
 [ "$(run)" = 2 ] || fail "a failed search must be UNKNOWN"
@@ -250,6 +281,13 @@ BLOCKED_CHECK_GH="${tmp}/gh2" "${subject}" --org o >/dev/null 2>&1 || status=$?
 [ "${status}" = 2 ] || fail "an unreadable blocker state must be UNKNOWN, got ${status}"
 page 1 "[$(pr r 10 101 '[]')]" >"${tmp}/prs.json"
 [ "$(run)" = 2 ] || fail "a thread longer than one page must be UNKNOWN"
+page 1 "[$(pr r 10 2 "[$(comment devantler "${D}"$'\n\nBlocked by o/r#50')]")]" >"${tmp}/prs.json"
+[ "$(run)" = 2 ] || fail "an incomplete comment page must be UNKNOWN"
+grep -Fq 'comments do not fit in one complete page' "${tmp}/err" ||
+  fail "a short comment page must be the reason for UNKNOWN"
+if grep -Fq 'issue(number:' "${tmp}/calls"; then
+  fail "an incomplete comment page must stop before any blocker lookup"
+fi
 
 # Usage.
 status=0
