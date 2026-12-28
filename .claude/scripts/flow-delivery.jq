@@ -63,11 +63,31 @@ def draft_opened($events; $created; $merged):
     else $first.time
     end;
 
+# The first release whose tag stands at the merge commit or after it on the default branch has the change.
+# A queue makes the merge commit before it merges, so the commits are compared and never the merge time.
+# Default branches are linear and we release only from them, so the later commit has the earlier one.
+# Null also stands for a change that no release has yet, and for a list that was cut short.
+def going_live($repo; $landed; $merged):
+  (($found[0] // {})[$repo] // null) as $list
+  | [$list.nodes[]?
+      | select(.isDraft == false and .isPrerelease == false)
+      | {tagged: (.tagCommit.committedDate | timestamp), published: (.publishedAt | timestamp)}] as $all
+  | if $landed == null or $list.complete != true or any($all[]; .tagged == null or .published == null) then null
+    else ([$all[] | select(.tagged >= $landed) | .published] | min) as $live
+      | if $live == null then null else {active: ([0, $live - $merged] | max), blocked: 0} end
+    end;
+
+# Only these types start a release. Documentation, tests and chores ride along with the next one, however late.
+def releasable: (.title | type) == "string"
+  and (.title | test("^((feat|fix|perf|revert)(\\([^)]*\\))?!?|[a-z]+(\\([^)]*\\))?!):"));
+
 def stages:
   .repository.nameWithOwner as $repo
+  | releasable as $releasable
   | (.createdAt | timestamp) as $created
   | (.mergedAt | timestamp) as $merged
   | (.commits.nodes[0].commit.committedDate | timestamp) as $head
+  | (.mergeCommit.committedDate | timestamp) as $landed
   | (.timelineItems | events) as $events
   | draft_opened($events; $created; $merged) as $draft
   | ([$events[]?
@@ -78,6 +98,8 @@ def stages:
     else {repo: $repo, review: stage($events; $head; $ready), queue: stage($events; $ready; $merged)}
     end
   # When the final commit predates opening the draft, there were no post-draft commits.
+  | .releasable = $releasable
+  | .live = going_live($repo; $landed; $merged)
   | .working = if $draft == null or $head == null or $head > $merged then null
     else stage($events; $draft; ([$draft, $head] | max))
     end;
@@ -109,6 +131,7 @@ def summarize:
       repository: .[0].repo,
       working_and_correcting: (map(.working) | summarize),
       checks_and_review: (map(.review) | summarize),
-      merge_queue: (map(.queue) | summarize)
+      merge_queue: (map(.queue) | summarize),
+      waiting_for_release: (map(select(.releasable) | .live) | summarize)
     }))
   }

@@ -724,6 +724,45 @@ if FLOW_NOW_UTC=2026-07-15T00:00:00Z FLOW_DELIVERY_JSON="$tmp/delivery-split.jso
 else
   fail "delivery changed timings across search intervals"
 fi
+# The wait for a release starts at the merge and ends at the first release that has the change. pr1 merged
+# at 04:00 and pr2 at 02:00, each ten minutes after its commit was made; pr3 has no release and pr4 no commit.
+jq '.[0].data.search.nodes[].title = "fix(scope): private fixture title" | .[0].data.search.nodes |= [
+  .[0] + {mergeCommit: {committedDate: "2026-07-14T03:50:00Z"}},
+  .[1] + {mergeCommit: {committedDate: "2026-07-14T01:50:00Z"}},
+  .[2] + {mergeCommit: {committedDate: "2026-07-14T09:00:00Z"}},
+  .[3]
+]' "$tmp/delivery.json" >"$tmp/delivery-merged.json"
+jq -n '
+  def release($tagged; $published): {isDraft: false, isPrerelease: false,
+    publishedAt: ("2026-07-14T" + $published + ":00Z"), tagCommit: {committedDate: ("2026-07-14T" + $tagged + ":00Z")}};
+  {"devantler-tech/alpha": {complete: true, nodes: [
+    release("03:50"; "05:00"),
+    (release("03:00"; "03:10") + {isDraft: true}),
+    (release("03:00"; "03:20") + {isPrerelease: true}),
+    release("02:30"; "03:00"),
+    release("01:00"; "03:30")
+  ]}}' >"$tmp/releases.json"
+release_wait() { # $1=releases file
+  FLOW_NOW_UTC=2026-07-15T00:00:00Z FLOW_DELIVERY_JSON="$tmp/delivery-merged.json" FLOW_RELEASES_JSON="$1" \
+    bash "$tool" --section delivery | jq -c '.repositories[0].waiting_for_release | [.known, .unknown, .active_seconds.p50]'
+}
+expect_wait() { # $1=what $2=want $3=releases file
+  local got
+  got=$(release_wait "$3")
+  if [ "$got" = "$2" ]; then pass "$1"; else fail "$1: $got"; fi
+}
+expect_wait "delivery measures from the merge to the first release with the change" "[2,2,3600]" "$tmp/releases.json"
+jq '.[].complete = false' "$tmp/releases.json" >"$tmp/releases-cut.json"
+expect_wait "a release list that was cut short is unknown" '[0,4,"UNKNOWN"]' "$tmp/releases-cut.json"
+jq '.[].nodes[3].tagCommit = null' "$tmp/releases.json" >"$tmp/releases-no-commit.json"
+expect_wait "a release without a commit makes the wait unknown" '[0,4,"UNKNOWN"]' "$tmp/releases-no-commit.json"
+cp "$tmp/delivery-merged.json" "$tmp/delivery-fixes.json"
+jq '.[0].data.search.nodes[1:3][].title = "docs(scope): private fixture title"' "$tmp/delivery-fixes.json" >"$tmp/delivery-merged.json"
+expect_wait "a change that starts no release does not count for the wait" "[1,1,3600]" "$tmp/releases.json"
+jq '.[0].data.search.nodes[1].title = "refactor(scope)!: private fixture title"' "$tmp/delivery-fixes.json" >"$tmp/delivery-merged.json"
+expect_wait "a breaking change of any type starts a release" "[2,2,3600]" "$tmp/releases.json"
+echo null >"$tmp/releases-none.json"
+expect_wait "a failed read of the releases is unknown and keeps the other stages" '[0,4,"UNKNOWN"]' "$tmp/releases-none.json"
 jq '.[0].data.search.pageInfo.hasNextPage = true' "$tmp/delivery.json" >"$tmp/delivery-cut.json"
 rc=0
 FLOW_NOW_UTC=2026-07-15T00:00:00Z FLOW_DELIVERY_JSON="$tmp/delivery-cut.json" \

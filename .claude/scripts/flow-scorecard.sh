@@ -26,8 +26,11 @@
 #
 # Usage: flow-scorecard.sh [--window-days N] [--section wip|throughput|starts|age|mix|all] [--instances FILE]
 #        flow-scorecard.sh --section delivery [--window-days N]
-# The opt-in delivery section measures draft work, checks and review, and queue
-# time from merged pull requests (monorepo#5803).
+# The opt-in delivery section measures draft work, checks and review, queue time
+# and the wait for a release from merged pull requests (monorepo#5803). Platform
+# deploys inside its merge queue, so there the change is live before its release.
+# Only changes whose type starts a release count for that wait. Titles are read for
+# the type and never printed.
 #
 # Test seams (all optional; when set, gh is never invoked for that surface):
 #   FLOW_ITEMS_JSON        file: JSON array shaped like the REST
@@ -40,6 +43,7 @@
 #   FLOW_NOW_UTC           fixed ISO-8601 clock for deterministic date math
 #   FLOW_WIP_GUIDE         file read for the confirmed ceilings instead of the board guide
 #   FLOW_DELIVERY_JSON     file: GraphQL page arrays for the delivery section
+#   FLOW_RELEASES_JSON     file: {repository: {complete, nodes}} for the same section
 set -uo pipefail
 
 WINDOW_DAYS=7
@@ -127,7 +131,8 @@ fetch_delivery_pages() {
     pages=$(gh api graphql --paginate --slurp -f q="$query archived:false" -f query='
       query($q:String!,$endCursor:String){search(query:$q,type:ISSUE,first:100,after:$endCursor){
         issueCount pageInfo{hasNextPage endCursor}
-        nodes{... on PullRequest{id createdAt mergedAt repository{nameWithOwner isArchived}
+        nodes{... on PullRequest{id title createdAt mergedAt repository{nameWithOwner isArchived}
+          mergeCommit{committedDate}
           commits(last:1){nodes{commit{committedDate}}}
           timelineItems(last:50,itemTypes:[
             ADDED_TO_MERGE_QUEUE_EVENT,LABELED_EVENT,UNLABELED_EVENT,CONVERT_TO_DRAFT_EVENT,READY_FOR_REVIEW_EVENT
@@ -154,15 +159,58 @@ fetch_delivery_pages() {
   done <<<"$windows"
 }
 
+# The releases of every repository in the merged pages, newest first, back to the start of the window.
+# complete says that no release with a change from the window can be missing.
+fetch_releases() { # $1=pages file
+  local repo cursor page all='[]' complete start repos
+  start=$(jq -rn --arg now "$NOW_UTC" --argjson days "$WINDOW_DAYS" \
+    '($now | fromdateiso8601) - $days * 86400') || return 1
+  repos=$(jq -r '.[].data.search.nodes[].repository.nameWithOwner' "$1" | sort -u) || return 1
+  while IFS= read -r repo; do
+    [ -n "$repo" ] || continue
+    cursor="" complete=false all='[]'
+    # Ten pages are 1,000 releases. A longer list stays incomplete, and says so.
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      # shellcheck disable=SC2016 # GraphQL variables are literal query text.
+      page=$(gh api graphql -f owner="${repo%%/*}" -f name="${repo#*/}" ${cursor:+-f cursor="$cursor"} -f query='
+        query($owner:String!,$name:String!,$cursor:String){repository(owner:$owner,name:$name){
+          releases(first:100,after:$cursor,orderBy:{field:CREATED_AT,direction:DESC}){
+            pageInfo{hasNextPage endCursor}
+            nodes{createdAt publishedAt isDraft isPrerelease tagCommit{committedDate}}
+          }}}' --jq .data.repository.releases 2>/dev/null) || return 1
+      all=$(jq -cn --argjson all "$all" --argjson page "$page" '$all + $page.nodes') || return 1
+      # A commit is never newer than its release. So once the newest first list reaches a release that was
+      # made before the window, no later page has one with a change from the window.
+      if jq -e --argjson start "$start" '.pageInfo.hasNextPage == false
+        or (.nodes[-1].createdAt | fromdateiso8601) < $start' <<<"$page" >/dev/null; then
+        complete=true
+        break
+      fi
+      cursor=$(jq -r .pageInfo.endCursor <<<"$page")
+    done
+    jq -cn --arg repo "$repo" --argjson complete "$complete" --argjson nodes "$all" \
+      '{($repo): {$complete, $nodes}}' || return 1
+  done <<<"$repos"
+}
+
 if [ "$SECTION" = delivery ]; then
   script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+  delivery_tmp=$(mktemp -d) || exit 2
+  trap 'rm -f "$delivery_tmp"/*.json; rmdir "$delivery_tmp"' EXIT
   # Buffer the result so a malformed later record cannot leave a partial report on stdout.
   report=$(
     if [ -n "${FLOW_DELIVERY_JSON:-}" ]; then
       cat -- "$FLOW_DELIVERY_JSON" 2>/dev/null
-    else fetch_delivery_pages; fi |
-      jq -ces --arg now "$NOW_UTC" --argjson days "$WINDOW_DAYS" \
-        -f "$script_dir/flow-delivery.jq" 2>/dev/null
+    else fetch_delivery_pages; fi >"$delivery_tmp/pages.json" || exit 1
+    # Without the releases the other stages still count, and this one is UNKNOWN.
+    if [ -n "${FLOW_RELEASES_JSON:-}" ]; then
+      cat -- "$FLOW_RELEASES_JSON" 2>/dev/null
+    elif [ -z "${FLOW_DELIVERY_JSON:-}" ]; then
+      fetch_releases "$delivery_tmp/pages.json"
+    fi | jq -cs add >"$delivery_tmp/releases.json" 2>/dev/null || echo null >"$delivery_tmp/releases.json"
+    jq -ces --arg now "$NOW_UTC" --argjson days "$WINDOW_DAYS" \
+      --slurpfile found "$delivery_tmp/releases.json" \
+      -f "$script_dir/flow-delivery.jq" "$delivery_tmp/pages.json" 2>/dev/null
   ) || report=""
   if [ -z "$report" ]; then
     echo "delivery: UNKNOWN — merged pull request discovery was incomplete or malformed" >&2
