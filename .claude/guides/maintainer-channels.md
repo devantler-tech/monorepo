@@ -53,17 +53,18 @@ take it, then report what you did. This holds in interactive sessions too.
 - **The runtime's own safety rules still apply.** This rule cannot lift them. Where they demand a
   confirmation, ask once, then work on something else. 24 hours without an answer is not a yes to them.
 - **Where to announce:** in the reply of an interactive session. For an unattended run it depends on
-  whether he has to answer (maintainer, 2026-12-28). Sensitive details go in neither place.
-  - **He can still approve, stop or change it:** file a `maintainer-ask` issue titled
-    `📣 Announcement: <what>`. Its `### If unanswered` says what happens, and when. Keep it open until he
-    answers or the time is over. Read the replies again right before you act, then record the result
-    and close it.
-  - **There is nothing to answer:** file no issue. Say it on the work itself, in a line of the pull request
-    or issue that starts with `**Announced:**`. The next changelog takes it up under What shipped.
-- **An issue for him always needs an answer or an action from him,** and an emoji first in its title shows
-  the kind: `🙋 Ask:` for a question, `🙋 Share:` for a share ask, `📣 Announcement:` as above. The digest
-  that delivers them starts with 🙋 too. No other issue starts with an emoji, so he can spot his own among
-  his GitHub notifications.
+  whether it needs his attention (maintainer, 2026-12-28). Sensitive details go in neither place.
+  - **It needs his attention:** he can still approve, stop or change it, or he should know now, for
+    example because something broke. File a `maintainer-ask` issue titled `📣 Announcement: <what>`. Its
+    `### If unanswered` says what happens, and when. If it waits for his answer, keep it open until he
+    answers or the time is over, and read the replies again right before you act. If not, close it once
+    a digest has delivered it. Record the result either way.
+  - **It doesn't:** file no issue. Say it on the work itself, in a line of the pull request or issue that
+    starts with `**Announced:**`. The next changelog takes it up under What shipped.
+- **Every issue for him needs his attention,** and an emoji first in its title shows the kind:
+  `🙋 Ask:` for a question, `🙋 Share:` for a share ask, `📣 Announcement:` as above. The digest that
+  delivers them starts with 🙋 too. No other issue starts with an emoji, so he can spot his own among his
+  GitHub notifications.
 - **This limits approval questions only.** A request for something only he can do stays required: a
   post's share ask, an `ESCALATE` from the lane watch, or a sign-in only he can restore.
 - **Never make his yes a condition for ordinary work.** A parked item names a technical condition and the
