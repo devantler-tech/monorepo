@@ -26,8 +26,8 @@
 #
 # Usage: flow-scorecard.sh [--window-days N] [--section wip|throughput|starts|age|mix|all] [--instances FILE]
 #        flow-scorecard.sh --section delivery [--window-days N]
-# The delivery section is opt-in. It measures the two stages around queue entry
-# from merged pull requests (monorepo#5803).
+# The opt-in delivery section measures draft work, checks and review, and queue
+# time from merged pull requests (monorepo#5803).
 #
 # Test seams (all optional; when set, gh is never invoked for that surface):
 #   FLOW_ITEMS_JSON        file: JSON array shaped like the REST
@@ -127,12 +127,16 @@ fetch_delivery_pages() {
     pages=$(gh api graphql --paginate --slurp -f q="$query archived:false" -f query='
       query($q:String!,$endCursor:String){search(query:$q,type:ISSUE,first:100,after:$endCursor){
         issueCount pageInfo{hasNextPage endCursor}
-        nodes{... on PullRequest{id mergedAt repository{nameWithOwner isArchived}
+        nodes{... on PullRequest{id createdAt mergedAt repository{nameWithOwner isArchived}
           commits(last:1){nodes{commit{committedDate}}}
-          timelineItems(last:50,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,LABELED_EVENT,UNLABELED_EVENT]){
+          timelineItems(last:50,itemTypes:[
+            ADDED_TO_MERGE_QUEUE_EVENT,LABELED_EVENT,UNLABELED_EVENT,CONVERT_TO_DRAFT_EVENT,READY_FOR_REVIEW_EVENT
+          ]){
             pageInfo{hasPreviousPage}
             nodes{__typename
               ... on AddedToMergeQueueEvent{createdAt}
+              ... on ConvertToDraftEvent{createdAt}
+              ... on ReadyForReviewEvent{createdAt}
               ... on LabeledEvent{createdAt label{name}}
               ... on UnlabeledEvent{createdAt label{name}}
             }
