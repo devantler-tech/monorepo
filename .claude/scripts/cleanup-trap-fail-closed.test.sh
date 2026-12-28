@@ -326,6 +326,8 @@ plan-pace.test.sh|
 kagent-lane-runs.sh|
 kagent-lane-runs.test.sh|
 portfolio-surveyor.test.sh|
+agent-results.sh|
+agent-results.test.sh|
 review-request-comment.test.sh|
 squash-closing-keywords.test.sh|
 surveyor-hook-dispatch.test.sh|
