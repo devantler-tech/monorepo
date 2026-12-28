@@ -62,6 +62,23 @@ after 48 hours (monorepo#4718).
   announcement first says so on monorepo#5687 and prepares the change of `LANE_PACE_SLACK` and
   `LANE_PACE_FAST`, with the change back.
 
+**Every Agent Improver run checks whether the pace is enough** (maintainer direction 2026-12-28). A run can
+skip or speed up by itself, but it can't see that all runs together are too few. So run
+`.claude/scripts/plan-pace.sh` and act on what it says about each plan:
+
+- `ON_PACE` and `USED_UP` need nothing. A plan that is used up more than a day before its week was
+  planned to end, two weeks in a row, goes one step back.
+- `TOO_SLOW` in two runs in a row, or a `WEEK` that ended with less than 95 % used, needs one step more. First find
+  out why starts did no work: a store that was held, a run that ended early although work was ready, a run
+  that was cut off. If that isn't it, take the smallest step that is enough: fewer hours without starts, the
+  fast tier sooner, then one more Engineer, if the servers have room. A week that an early reset cut short
+  is judged by its rate instead.
+- `TOO_EARLY` and `UNKNOWN` are never on pace. Look again in the next run. If it is `UNKNOWN` twice, find out why
+  the runs leave no reading.
+
+Each step is a reviewed change of the platform's manifests, with its way back in the description, and the next
+Improver runs check whether it helped. The figures stay in the run's own report.
+
 Two Claude Engineers and two OpenAI Engineers can work at the same time: each has a store of its own, and one
 run at a time cannot use a plan's week. A start that finds its store held ends after ten
 minutes without running, so a plan can still end its week with something left. Claude's gaps in the
