@@ -1,4 +1,4 @@
-# monorepo#5803 — measure the stages the merge-queue timeline can establish.
+# monorepo#5803 — measure the stages the pull request timeline can establish.
 def timestamp: if type == "string" then try fromdateiso8601 catch null else null end;
 
 def merged_partition:

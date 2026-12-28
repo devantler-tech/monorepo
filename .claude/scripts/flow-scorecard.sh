@@ -26,8 +26,8 @@
 #
 # Usage: flow-scorecard.sh [--window-days N] [--section wip|throughput|starts|age|mix|all] [--instances FILE]
 #        flow-scorecard.sh --section delivery [--window-days N]
-# The delivery section is opt-in. It measures the two stages around queue entry
-# from merged pull requests (monorepo#5803).
+# The opt-in delivery section measures draft work, checks and review, and queue
+# time from merged pull requests (monorepo#5803).
 #
 # Test seams (all optional; when set, gh is never invoked for that surface):
 #   FLOW_ITEMS_JSON        file: JSON array shaped like the REST
