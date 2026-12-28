@@ -533,10 +533,12 @@ full implementation, review, merge or verification stage puts helping it before 
 exception is [one more when nothing can move](#one-more-when-nothing-can-move).
 Do not move active work upstream to manufacture capacity. Limits are ceilings, not fill targets.
 
-**Check a few started cards every run.** Each kagent Engineer run takes the three open non-Epic cards
-in In Progress and In Review whose newest status note is oldest, and compares each with its pull
-request, its blocker and production. Then it does what fits:
+**Check a few started cards every run.** Each kagent Engineer run takes three open non-Epic cards in
+In Progress and In Review: [half-done issues](#half-done-issues) first, by Priority, then the cards whose newest
+status note is oldest. It compares each with its pull request, its blocker and production. Then it does
+what fits:
 
+- The issue is half done and its next part can be built: claim it and build that part, before any new item.
 - Every criterion is met: record the evidence and close the issue.
 - The pull request is open, green and its review requested: move the card to In Review. A failed
   trial or a finding that needs new code moves it back to In Progress.
@@ -619,6 +621,29 @@ scope, as does anything connected to the maintainer's employment. Client work th
 of those is prepared for the maintainer and never done there. A client product whose own
 repository is private follows the board rule for private issues unchanged (issues and board guide):
 naming it here does not put its issues on the public board. Read visibility live, as that guide says.
+
+### Half-done issues
+
+An issue is half done when a part of it is merged, no pull request is open and nothing blocks it. **A merged
+first part doesn't finish an item.** No other list shows these issues: the pull request check finds only open
+ones, and `--ready` reads another column. This query names them (monorepo#5793):
+
+```bash
+gh api graphql --paginate -f query='query($endCursor:String){organization(login:"devantler-tech"){projectV2(number:5){
+  items(first:50,after:$endCursor,query:"status:\"*In Progress\" is:open is:issue -type:Epic -label:blocked"){
+    totalCount pageInfo{hasNextPage endCursor} nodes{content{... on Issue{number repository{name}
+      subIssuesSummary{total completed} issueDependenciesSummary{blockedBy}
+      timelineItems(last:100,itemTypes:[CROSS_REFERENCED_EVENT]){nodes{... on CrossReferencedEvent{
+        source{... on PullRequest{state body}}}}}}}}}}}}' --jq '.data.organization.projectV2.items
+  | "read \(.nodes | length) of \(.totalCount)", (.nodes[].content | .number as $n
+  | select(.issueDependenciesSummary.blockedBy == 0 and .subIssuesSummary.total == .subIssuesSummary.completed)
+  | [.timelineItems.nodes[].source | select(.body // "" | test("(?i)part of [^ ]*#\($n)\\b")) | .state] as $prs
+  | select(($prs | index("MERGED")) and ($prs | index("OPEN") | not)) | "\(.repository.name)#\($n)")'
+```
+
+An answer without its `read` lines, or with `read 0 of 0`, is UNKNOWN and never "nothing half done". When the
+rest of an issue can only wait, record the wait and move the card to Ready, as the
+[board guide](issues-and-board.md#every-issue-belongs-on-the-board) says.
 
 ### Client requests
 
@@ -710,7 +735,7 @@ ends a run that could still deliver.
 
 1. **Your lane's open pull requests:** one that can go further now.
 2. **Reviews:** a finished change that waits for a review this run may give.
-3. **A few started cards:** [the check that every run does](#value-prioritized-kanban-pull).
+3. **A few started cards:** [the check that every run does](#value-prioritized-kanban-pull), half-done issues first.
 
 **When none of them offers a step, start one Ready item.** You don't have to prove that nothing else on
 the board can move. A sweep, a weekly review or a count of the board that isn't complete is no reason to
@@ -730,8 +755,9 @@ writing a note isn't a start:
 - **Nothing of it can be built now:** say on the issue what it waits for, and take the next item from the list.
 
 Take the item as far as it goes, then take the three looks
-again before the next one. Its status note says `Started over the limit`, so the effect can be measured.
-The ceilings, the bound of 5 unmerged new drafts per run, claims, the readiness gate and every review rule stay as
+again before the next one. While the checks of its first part run, you may take another item. Once that part is
+merged, its next part comes before a new item. Its status note says `Started over the limit`, so the effect
+can be measured. The ceilings, the bound of 5 unmerged new drafts per run, claims, the readiness gate and every review rule stay as
 they are.
 
 **Judge it by finished work.** After 40 completed Engineer runs the Agent Improver compares them with
