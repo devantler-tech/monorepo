@@ -84,14 +84,18 @@ git clone --quiet "$bare" "$clone_c"
 # Disposable SSH signing identity: no host keys, keyring or real remote are used.
 ssh-keygen -q -t ed25519 -N '' -C agent-claim-test@example.com -f "$tmp/claim-key"
 printf 'agent-claim-test@example.com %s\n' "$(cat "$tmp/claim-key.pub")" >"$tmp/allowed-signers"
+# sign_as_agent <clone>: signs with the test key, never with the identity of the machine.
+sign_as_agent() {
+  git -C "$1" config user.email "agent-claim-test@example.com"
+  git -C "$1" config user.name "agent-claim-test"
+  git -C "$1" config commit.gpgsign false
+  git -C "$1" config gpg.format ssh
+  git -C "$1" config gpg.ssh.program ssh-keygen
+  git -C "$1" config user.signingKey "$tmp/claim-key"
+  git -C "$1" config gpg.ssh.allowedSignersFile "$tmp/allowed-signers"
+}
 for c in "$clone_a" "$clone_b" "$clone_c"; do
-  git -C "$c" config user.email "agent-claim-test@example.com"
-  git -C "$c" config user.name "agent-claim-test"
-  git -C "$c" config commit.gpgsign false
-  git -C "$c" config gpg.format ssh
-  git -C "$c" config gpg.ssh.program ssh-keygen
-  git -C "$c" config user.signingKey "$tmp/claim-key"
-  git -C "$c" config gpg.ssh.allowedSignersFile "$tmp/allowed-signers"
+  sign_as_agent "$c"
 done
 
 ISSUE=2302
@@ -1342,6 +1346,14 @@ answer "$state"
 FAKE
 chmod +x "$api_shim/git" "$api_shim/sleep" "$api_shim/gh"
 
+# A copy of the helper beside a stand-in completion check, so these calls stay in the model above.
+api_tool="$tmp/api-tool/agent-claim.sh"
+mkdir -p "$tmp/api-tool"
+cp "$tool" "$api_tool"
+cat >"$tmp/api-tool/delivered-open-candidates.sh" <<'STUB'
+printf '%s\n' "$*" >"${0%/*}/checked"
+printf '%s\n' "${FAKE_DELIVERED:-NOT-CANDIDATE}"
+STUB
 # api <args...> — the helper on the API transport. Sets rc, out and err; the
 # fault switches are whatever the caller put in the environment. Each call
 # starts from empty logs, so the assertions below are about that call alone.
@@ -1351,7 +1363,7 @@ api() {
     "$api_dir/moved-from" "$api_dir/stale-reads" "$api_dir/sleeps"
   rc=0
   FAKE_GIT="$real_git_api" FAKE_BARE="$bare" FAKE_DIR="$api_dir" PATH="$api_shim:$PATH" \
-    "$tool" "$@" --transport api --repo "$API_REPO" >"$tmp/api-out" 2>"$tmp/api-err" || rc=$?
+    "$api_tool" "$@" --transport api --repo "$API_REPO" >"$tmp/api-out" 2>"$tmp/api-err" || rc=$?
   out="$(cat "$tmp/api-out")" err="$(cat "$tmp/api-err")"
 }
 tip_of() { git --git-dir="$bare" for-each-ref --format='%(objectname)' "refs/heads/agent-claim/$1"; }
@@ -1495,7 +1507,7 @@ for round in 1 2 3; do
     (
       api_rc=0
       FAKE_GIT="$real_git_api" FAKE_BARE="$bare" FAKE_DIR="$api_dir" PATH="$api_shim:$PATH" \
-        "$tool" acquire 7102 --transport api --repo "$API_REPO" >"$tmp/race-$who" 2>"$tmp/race-err-$who" || api_rc=$?
+        "$api_tool" acquire 7102 --transport api --repo "$API_REPO" >"$tmp/race-$who" 2>"$tmp/race-err-$who" || api_rc=$?
       echo "$api_rc" >"$tmp/race-rc-$who"
     ) &
   done
@@ -2132,8 +2144,77 @@ api verify 7115 "$held"
 check "api and git: the API verifies a git claim" "0 $held" "$rc $out"
 api retire 7115 "$held"
 check "api and git: the API retires a git claim" "0 " "$rc $(tip_of 7115)"
+FAKE_DELIVERED="CANDIDATE-SINGLE" api acquire 7116
+check "api: a claim with merged work is still won" "0 $(tip_of 7116)" "$rc $out"
+says "api: a won claim names merged work" "CHECK FIRST"
+check "api: the check reads the claimed issue" "--issue ${API_REPO}#7116" "$(cat "$tmp/api-tool/checked")"
+held="$out"
+rm -f "$tmp/api-tool/checked"
+FAKE_DELIVERED="CANDIDATE-SINGLE" api verify 7116 "$held"
+silent_on "api: only a new claim is checked" "CHECK FIRST"
+api acquire 7117
+silent_on "api: an issue without merged work gives no warning" "CHECK FIRST"
 check_empty_capture "api: no call left the modelled endpoints or the github.com host" "$api_dir/unexpected"
 check_empty_capture "api: the API transport ran no git" "$api_dir/git-calls"
+
+# ---------------------------------------------------------------------------
+# A won claim warns when merged work already references the issue (monorepo#2994).
+# The copy finds a stand-in checker beside it. `insteadOf` keeps the push local while
+# the configured address names a GitHub repository.
+# ---------------------------------------------------------------------------
+advice_dir="$tmp/advice"
+mkdir -p "$advice_dir"
+cp "$tool" "$advice_dir/agent-claim.sh"
+cat >"$advice_dir/delivered-open-candidates.sh" <<'STUB'
+printf '%s\n' "$*" >>"${0%/*}/calls"
+cat "${0%/*}/verdict"
+exit "$(cat "${0%/*}/status")"
+STUB
+git clone --quiet "$bare" "$tmp/advice-clone"
+sign_as_agent "$tmp/advice-clone"
+git -C "$tmp/advice-clone" config "url.${bare}.insteadOf" "https://github.com/example-org/example.git"
+
+# advice <issue> <address> <verdict> <status> — acquires and leaves rc, out and err.
+advice() {
+  git -C "$tmp/advice-clone" config remote.origin.url "$2"
+  printf '%s' "$3" >"$advice_dir/verdict"
+  printf '%s' "$4" >"$advice_dir/status"
+  : >"$advice_dir/calls"
+  rc=0
+  out="$(bash "$advice_dir/agent-claim.sh" acquire "$1" --repo-dir "$tmp/advice-clone" 2>"$advice_dir/err")" || rc=$?
+}
+# claimed <issue> — the claim itself is won whatever the check says: stdout is only the tip.
+claimed() { [[ "$rc" -eq 0 && -n "$out" && "$out" == "$(git -C "$bare" rev-parse "refs/heads/agent-claim/$1")" ]]; }
+
+github="https://github.com/example-org/example.git"
+advice 7201 "$github" "CANDIDATE-MULTI example-org/example#7201 state=OPEN merged=2 open=0" 1
+if claimed 7201 && grep -q 'CHECK FIRST' "$advice_dir/err" && [[ "$(cat "$advice_dir/calls")" == "--issue example-org/example#7201" ]]; then
+  echo "ok: a won claim names merged work"
+else
+  echo "FAIL: a won claim does not name merged work" >&2
+  failures=$((failures + 1))
+fi
+advice 7202 "$github" "NOT-CANDIDATE example-org/example#7202 state=OPEN merged=0 open=0" 0
+if claimed 7202 && [[ -s "$advice_dir/calls" ]] && ! grep -qE 'CHECK FIRST|could not check' "$advice_dir/err"; then
+  echo "ok: an issue without merged work gives no warning"
+else
+  echo "FAIL: an issue without merged work gives a warning, or was not checked" >&2
+  failures=$((failures + 1))
+fi
+advice 7203 "$github" "" 2
+if claimed 7203 && grep -q 'could not check' "$advice_dir/err"; then
+  echo "ok: a failed check is reported and keeps the claim"
+else
+  echo "FAIL: a failed check is silent or loses the claim" >&2
+  failures=$((failures + 1))
+fi
+advice 7204 "$bare" "CANDIDATE-MULTI" 1
+if claimed 7204 && [[ ! -s "$advice_dir/calls" ]]; then
+  echo "ok: a remote outside GitHub is not checked"
+else
+  echo "FAIL: a remote outside GitHub is checked or loses the claim" >&2
+  failures=$((failures + 1))
+fi
 
 # ---------------------------------------------------------------------------
 test_run_finished=1
