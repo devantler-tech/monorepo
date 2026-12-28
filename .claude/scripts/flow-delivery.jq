@@ -63,11 +63,26 @@ def draft_opened($events; $created; $merged):
     else $first.time
     end;
 
+# The first release whose tag stands at the merge commit or after it on the default branch has the change.
+# A queue makes the merge commit before it merges, so the commits are compared and never the merge time.
+# Null also stands for a change that no release has yet, and for a list that ends before the change.
+def going_live($repo; $landed; $merged):
+  (($found[0] // {})[$repo] // null) as $list
+  | [$list.nodes[]?
+      | select(.isDraft == false and .isPrerelease == false)
+      | {tagged: (.tagCommit.committedDate | timestamp), published: (.publishedAt | timestamp)}] as $all
+  | if $landed == null or $list == null or any($all[]; .tagged == null or .published == null) then null
+    elif $list.complete != true and all($all[]; .tagged >= $landed) then null
+    else ([$all[] | select(.tagged >= $landed) | .published] | min) as $live
+      | if $live == null then null else {active: ([0, $live - $merged] | max), blocked: 0} end
+    end;
+
 def stages:
   .repository.nameWithOwner as $repo
   | (.createdAt | timestamp) as $created
   | (.mergedAt | timestamp) as $merged
   | (.commits.nodes[0].commit.committedDate | timestamp) as $head
+  | (.mergeCommit.committedDate | timestamp) as $landed
   | (.timelineItems | events) as $events
   | draft_opened($events; $created; $merged) as $draft
   | ([$events[]?
@@ -78,6 +93,7 @@ def stages:
     else {repo: $repo, review: stage($events; $head; $ready), queue: stage($events; $ready; $merged)}
     end
   # When the final commit predates opening the draft, there were no post-draft commits.
+  | .live = going_live($repo; $landed; $merged)
   | .working = if $draft == null or $head == null or $head > $merged then null
     else stage($events; $draft; ([$draft, $head] | max))
     end;
@@ -109,6 +125,7 @@ def summarize:
       repository: .[0].repo,
       working_and_correcting: (map(.working) | summarize),
       checks_and_review: (map(.review) | summarize),
-      merge_queue: (map(.queue) | summarize)
+      merge_queue: (map(.queue) | summarize),
+      waiting_for_release: (map(.live) | summarize)
     }))
   }
