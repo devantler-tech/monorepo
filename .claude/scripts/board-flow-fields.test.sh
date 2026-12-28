@@ -353,13 +353,19 @@ mv "$tmp/loose.json" "$tmp/board.json"
 ready_run --limit 1
 ready_expect "without a column" 0 "board-flow-fields: ready=1 startable=1 growth=0 business=0 blocked=0 has-pull-request=0 claimed=0 measuring=0 without-priority=0 unreadable=0
 other Medium ksail#1 effort=- ready-since=-
-without a column: kturbine#3 platform#9"
+without a column, 5 of 6 read: kturbine#3 platform#9"
 # GitHub hands out 100 at a time. When there are more, the line says so instead of looking complete.
 jq '.loose.totalCount = 134' "$tmp/board.json" >"$tmp/loose.json"
 mv "$tmp/loose.json" "$tmp/board.json"
 ready_run
 case "$rc:$out" in 0:*"
-without a column, 6 of 134 read: kturbine#3 platform#9") ok ;; *) bad "cut list without a column: exit $rc $out" ;; esac
+without a column, 5 of 134 read: kturbine#3 platform#9") ok ;; *) bad "cut list without a column: exit $rc $out" ;; esac
+# A card that cannot be read is no proof that nothing is there, so it gets the line too.
+jq '.loose = {totalCount: 1, nodes: [{isArchived: false, content: null}]}' "$tmp/board.json" >"$tmp/loose.json"
+mv "$tmp/loose.json" "$tmp/board.json"
+ready_run
+case "$rc:$out" in 0:*"
+without a column, 0 of 1 read") ok ;; *) bad "unreadable card without a column: exit $rc $out" ;; esac
 
 # Ready 3. A due measurement can start, and so can an experiment nobody has delivered yet.
 {

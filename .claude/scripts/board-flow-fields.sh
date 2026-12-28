@@ -39,7 +39,7 @@
 #   shows them.
 #   A last line `without a column: <repo>#<number> ...` names open issues that are on the board with no
 #   Status, so that no list shows them. GitHub adds sub-issues that way. It is missing when there are none.
-#   GitHub hands out 100 at a time: with more, it says `without a column, 100 of <total> read: ...`.
+#   When GitHub holds some back (it hands out 100 at a time), it says `without a column, 100 of <total> read: ...`.
 #
 # EXIT CODES
 #   0  every In Progress card has the fields it needs; with --ready, the whole column was read, and the
@@ -234,7 +234,8 @@ ready_list() {
     | if (.total | type) != "number" or (.items | type) != "array" or (.claims | type) != "array" or (.pulls | type) != "array"
       or (.loose.nodes | type) != "array" or (.loose.totalCount | type) != "number"
       or .loose.totalCount < (.loose.nodes | length) or (.items | length) != .total then error("not the expected shape") else . end
-    | (.loose | if .totalCount > (.nodes | length) then ", \(.nodes | length) of \(.totalCount) read" else "" end) as $cut
+    | ([.loose.nodes[] | select(.isArchived == true or (.content.number | type) == "number")] | length) as $read
+    | (if .loose.totalCount > $read then ", \($read) of \(.loose.totalCount) read" else "" end) as $cut
     | [.loose.nodes[] | select(.isArchived != true) | .content // {} | select((.number | type) == "number" and .repository.isArchived != true and (bot | not)) | id] as $loose
     | [.claims[] | select(live) | .id] as $claims
     | [.pulls[] | started[]] as $started
@@ -265,7 +266,7 @@ ready_list() {
   printf '%s' "$result" | jq -r --argjson n "${LIMIT:-10}" '
     "board-flow-fields: ready=\(.ready) startable=\([.lines[] | select(startswith("refine ") | not)] | length) growth=\([.lines[] | select(startswith("growth "))] | length) business=\([.lines[] | select(startswith("business "))] | length) blocked=\(.blocked) has-pull-request=\(.pr) claimed=\(.claimed) measuring=\(.measuring) without-priority=\(.refine) unreadable=\(.unreadable)",
     (if $n == 0 then .lines[] else .lines[:$n][] end),
-    (if .loose == [] and .cut == "" then empty else "without a column\(.cut): " + (.loose | join(" ")) end)'
+    (if .loose == [] and .cut == "" then empty else "without a column\(.cut)" + (if .loose == [] then "" else ": " + (.loose | join(" ")) end) end)'
 
   # The cards with dates to repair are named: putting the two lines first in the issue is the fix.
   repair=$(printf '%s' "$dates" | jq -r '[to_entries[] | select(.value == "unreadable") | .key] | join(", ")') || unknown "the measurement dates did not parse"
