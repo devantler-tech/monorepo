@@ -275,9 +275,9 @@ assert_prose "${constitution}" 'command replies for message limits' \
   "constitution omits CodeRabbit message-limit evidence"
 assert_prose "${constitution}" 'corroborator, never a satisfier' \
   "the CodeRabbit commit status can satisfy the green-review gate on its own"
-refute_prose "${constitution}" 'required corroborator' \
+assert_absent "${constitution}" 'required corroborator' \
   "the CodeRabbit commit status is called required, although most heads never carry an informative one"
-refute_prose "${surveyor}" 'required corroborator' \
+assert_absent "${surveyor}" 'required corroborator' \
   "the surveyor calls the CodeRabbit commit status required"
 assert_prose "${surveyor}" 'Review skipped: automatic reviews are disabled' \
   "surveyor lost the not-run CodeRabbit status marker"
