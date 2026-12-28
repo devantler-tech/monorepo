@@ -150,7 +150,7 @@ fi
 
 # probe <owner/repo> <branch> — prints one RUNG0 line and returns 0 (OK), 1 (BREAKAGE) or 2 (UNKNOWN).
 probe() {
-  local repo="$1" branch="$2" commit sha check_pages run_pages pages checks_seen runs_seen counts bad gap=""
+  local repo="$1" branch="$2" commit sha check_pages run_pages verdict rc line
   if ! commit="$(read_json "repos/${repo}/commits/${branch}")"; then
     # An empty repository has no head to be red; any other failed read stays UNKNOWN.
     if [ "$(read_json "repos/${repo}/branches?per_page=1" | jq -c . 2>/dev/null)" = "[]" ]; then
@@ -177,38 +177,27 @@ probe() {
       return 2
     }
 
-  # Every list must be complete before an absence of failures means anything.
-  for key in check_runs workflow_runs; do
-    if [ "${key}" = check_runs ]; then pages="${check_pages}"; else pages="${run_pages}"; fi
-    counts="$(jq -s -r --arg k "${key}" \
-      'if all(.[]; (.[$k] | type) == "array") and ((.[0].total_count | type) == "number")
-       then "\([.[][$k][]] | length) \(.[0].total_count)" else error("shape") end' \
-      <<<"${pages}" 2>/dev/null)" || {
-      echo "RUNG0 ${repo} UNKNOWN malformed ${key}"
-      return 2
-    }
-    if [ "${counts% *}" != "${counts#* }" ]; then
-      gap="${gap:-truncated ${key} fetched=${counts% *} total=${counts#* }}"
-    fi
-    if [ "${key}" = check_runs ]; then checks_seen="${counts% *}"; else runs_seen="${counts% *}"; fi
-  done
-
-  # Superseding needs to know which runs are the same workflow and event: a run without those
-  # fields cannot be grouped, and grouping it with others could hide a failure, so it is malformed.
-  bad="$(jq -n -r --argjson f "${failed}" \
+  # Read each page once for shape, completeness and verdict. A known failure beats a gap.
+  verdict="$(jq -n -r --arg repo "${repo}" --arg sha "${sha}" --argjson f "${failed}" \
     --slurpfile c <(printf '%s\n' "${check_pages}") --slurpfile r <(printf '%s\n' "${run_pages}") '
+    def inventory($pages; $key):
+      try (if all($pages[]; (.[$key] | type) == "array") and (($pages[0].total_count | type) == "number")
+           then {nodes: [$pages[][$key][]], total: $pages[0].total_count} else null end) catch null;
+    def result($code; $line): [$code, $line] | @tsv;
+    def truncated($key; $seen; $total): "truncated \($key) fetched=\($seen) total=\($total)";
     # A cancelled merge-queue run at the head has no verdict and nothing can replace it (#4814): the
     # queue only lands a commit whose required checks passed, and a merge group never runs again at
     # that SHA. The failed jobs in its suite still count on their own; its cancelled jobs do not.
     def merge_group_cancel: .event == "merge_group" and .conclusion == "cancelled";
-    [$r[].workflow_runs[]] as $runs
-    | if all($runs[]; (.workflow_id | type) == "number" and (.event | type) == "string"
+    def failures($checks; $runs):
+      # Without these grouping fields, a deciding failure might be hidden by another run.
+      if all($runs[]; (.workflow_id | type) == "number" and (.event | type) == "string"
         and (.run_number | type) == "number") then . else error("shape") end
     # A failed check run in the suite of a listed workflow run is judged through that run below only
     # once the run has a deciding verdict, or a later green run of the same workflow and event has
     # superseded it. Until then (the run is still in progress) the failed job counts on its own, as does
     # a failed check run of any other suite (another app, an unlisted run).
-    | [ ($c[].check_runs[] | select(.conclusion as $x | $f | index($x)) | . as $chk
+    | [ ($checks[] | select(.conclusion as $x | $f | index($x)) | . as $chk
         | (if ($chk.check_suite.id | type) == "number"
            then [$runs[] | select(.check_suite_id == $chk.check_suite.id)][0] else null end) as $own
         | select(if $own != null and ($own | merge_group_cancel) then $chk.conclusion != "cancelled"
@@ -226,30 +215,42 @@ probe() {
           | select(length > 0) | max_by(.run_number)
           | select(.conclusion as $x | $f | index($x))
           | "workflow:\(.path // .name)=\(.conclusion)") ]
-    | map(gsub("[^A-Za-z0-9_./:=@+-]"; "_")) | join(",")')" ||
+      | map(gsub("[^A-Za-z0-9_./:=@+-]"; "_")) | join(",");
+
+    "RUNG0 \($repo)" as $label
+    | inventory($c; "check_runs") as $checks
+    | inventory($r; "workflow_runs") as $workflows
+    | if $checks == null then result(2; "\($label) UNKNOWN malformed check_runs")
+      elif $workflows == null then result(2; "\($label) UNKNOWN malformed workflow_runs")
+      else
+        ($checks.nodes | length) as $checks_seen
+        | ($workflows.nodes | length) as $runs_seen
+        | "\($label) sha=\($sha) checks=\($checks_seen) runs=\($runs_seen)" as $head
+        | failures($checks.nodes; $workflows.nodes) as $bad
+        | if $bad != "" then result(1; "\($head) BREAKAGE \($bad)")
+          elif $checks_seen != $checks.total then
+            result(2; "\($label) UNKNOWN \(truncated("check_runs"; $checks_seen; $checks.total))")
+          elif $runs_seen != $workflows.total then
+            result(2; "\($label) UNKNOWN \(truncated("workflow_runs"; $runs_seen; $workflows.total))")
+          elif $checks_seen == 0 then result(2; "\($label) UNKNOWN no-check-runs")
+          elif $runs_seen == 0 then result(2; "\($label) UNKNOWN no-workflow-runs")
+          else result(0; "\($head) OK") end
+      end' 2>/dev/null)" ||
     {
-      echo "RUNG0 ${repo} UNKNOWN malformed conclusions"
+      # jq can fail before the filter runs if either slurped stream is invalid JSON.
+      if ! jq -s -e 'length > 0' <<<"${check_pages}" >/dev/null 2>&1; then
+        echo "RUNG0 ${repo} UNKNOWN malformed check_runs"
+      elif ! jq -s -e 'length > 0' <<<"${run_pages}" >/dev/null 2>&1; then
+        echo "RUNG0 ${repo} UNKNOWN malformed workflow_runs"
+      else
+        echo "RUNG0 ${repo} UNKNOWN malformed conclusions"
+      fi
       return 2
     }
 
-  local head="RUNG0 ${repo} sha=${sha} checks=${checks_seen} runs=${runs_seen}"
-  if [ -n "${bad}" ]; then
-    echo "${head} BREAKAGE ${bad}"
-    return 1
-  fi
-  if [ -n "${gap}" ]; then
-    echo "RUNG0 ${repo} UNKNOWN ${gap}"
-    return 2
-  fi
-  [ "${checks_seen}" -gt 0 ] || {
-    echo "RUNG0 ${repo} UNKNOWN no-check-runs"
-    return 2
-  }
-  [ "${runs_seen}" -gt 0 ] || {
-    echo "RUNG0 ${repo} UNKNOWN no-workflow-runs"
-    return 2
-  }
-  echo "${head} OK"
+  IFS=$'\t' read -r rc line <<<"${verdict}"
+  printf '%s\n' "${line}"
+  return "${rc}"
 }
 
 for entry in "${repos[@]}"; do
