@@ -288,7 +288,7 @@ below() { printf '.content.parent = {number: 7, repository: {name: "platform"}, 
 pull() { jq -n --arg r "$1" --argjson n "$2" --arg b "$3" '{number: $n, body: $b, repository: {name: $r}}'; }
 # ready_board <claims JSON> [pull requests JSON] — reads cards on stdin, writes the fixture
 ready_board() {
-  jq -s --argjson c "$1" --argjson p "${2:-[]}" '{options: ["📋 Backlog", "🫴 Ready", "🚀 Ready to Merge"], total: length, board: 500, items: ., claims: $c, pulls: $p}' >"$tmp/board.json"
+  jq -s --argjson c "$1" --argjson p "${2:-[]}" '{options: ["📋 Backlog", "🫴 Ready", "🚀 Ready to Merge"], total: length, board: 500, items: ., claims: $c, pulls: $p, loose: []}' >"$tmp/board.json"
 }
 out=""
 rc=0
@@ -341,6 +341,19 @@ if [ "$rc" = 0 ] && [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 2 ]; then 
 } | ready_board '[{"id": "ksail#5", "at": "2026-12-27T10:00:01Z"}, {"id": "platform#6", "at": "2026-12-27T11:00:00Z"}]'
 ready_run
 ready_expect "left out" 0 "board-flow-fields: ready=6 startable=0 growth=0 business=0 blocked=3 has-pull-request=1 claimed=1 measuring=1 without-priority=0 unreadable=0"
+
+# Ready 2b. An open issue without a column is in no list, so it is named, whatever --limit says. Archived
+# ones and those of the dependency bots are not, and neither is one that can't be read.
+loose() { printf '{"isArchived": %s, "content": {"number": %s, "repository": {"name": "%s", "isArchived": %s}, "author": {"__typename": "%s", "login": "%s"}}}' "$@"; }
+card ksail 1 . | ready_board '[]'
+jq --argjson l "[$(loose false 9 platform false User devantler), $(loose false 3 kturbine false Bot botantler-1),
+  $(loose true 4 ksail false User devantler), $(loose false 5 ksail true User devantler),
+  $(loose false 6 ksail false Bot renovate), {\"isArchived\": false, \"content\": null}]" '.loose = $l' "$tmp/board.json" >"$tmp/loose.json"
+mv "$tmp/loose.json" "$tmp/board.json"
+ready_run --limit 1
+ready_expect "without a column" 0 "board-flow-fields: ready=1 startable=1 growth=0 business=0 blocked=0 has-pull-request=0 claimed=0 measuring=0 without-priority=0 unreadable=0
+other Medium ksail#1 effort=- ready-since=-
+without a column: kturbine#3 platform#9"
 
 # Ready 3. A due measurement can start, and so can an experiment nobody has delivered yet.
 {
@@ -440,6 +453,7 @@ the unfiltered board was not read|del(.board)
 no items|del(.items)
 no claims|.claims = null
 no pull requests read|del(.pulls)
+no read of the issues without a column|del(.loose)
 a claim without a time|.claims = [{id: "ksail#1"}]
 no Ready status|.options = ["📋 Backlog", "🚀 Ready to Merge"]
 two Ready statuses|.options += ["✅ Ready"]
@@ -458,7 +472,7 @@ cat >"$tmp/ready-bin/gh" <<'GH'
 case "$*" in *'field(name:"Status")'*) step=1 ;; *'items(first:100'*) step=2 ;; *'search(query'*) step=3 ;; *) step=4 ;; esac
 [ "$step" = "${GH_FAIL_AT:-0}" ] && exit 1
 case "$step" in
-1) echo "{\"board\":${GH_BOARD:-500},\"options\":[\"🫴 Ready\"]}" ;;
+1) echo "{\"board\":${GH_BOARD:-500},\"options\":[\"🫴 Ready\"],\"loose\":${GH_LOOSE:-[]}}" ;;
 2) cat "$GH_ITEMS" ;;
 3) cat "$GH_PULLS" ;;
 4) echo "[{\"id\":\"ksail#1\",\"at\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}]" ;;
@@ -480,6 +494,11 @@ for step in 1 2 3 4; do
   ready_live "$step"
   case "$rc:$out" in 2:*UNKNOWN*) ok ;; *) bad "failed request $step: exit $rc $out" ;; esac
 done
+GH_LOOSE='[{"isArchived":false,"content":{"number":7,"repository":{"name":"ksail","isArchived":false},"author":{"__typename":"User","login":"devantler"}}}]' ready_live 0
+case "$rc:$out" in 0:*"startable=1 "*"
+without a column: ksail#7") ok ;; *) bad "live issue without a column: exit $rc $out" ;; esac
+GH_LOOSE=null ready_live 0
+case "$rc:$out" in 2:*UNKNOWN*) ok ;; *) bad "issues without a column not read: exit $rc $out" ;; esac
 
 # An empty Ready read counts only beside a board that has items.
 echo '{"totalCount": 0, "nodes": []}' >"$tmp/items.json"

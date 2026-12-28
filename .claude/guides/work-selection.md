@@ -695,6 +695,8 @@ decision. A client request that may start comes before everything on it.
    issue in one line why it comes first.
 
 A `refine` line has no native Priority. Set it as part of refining the issue, before anyone starts it.
+A last line `without a column:` names open issues that no list shows. Give each one its Priority and its
+column before the run ends: Ready if it can start, In Progress if a pull request is open, otherwise Backlog.
 While a column is over its ceiling, [*One more when nothing can move*](#one-more-when-nothing-can-move)
 says how to start.
 
