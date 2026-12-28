@@ -145,17 +145,20 @@ in_list() { # <line> <newline-separated list>
   grep -Fxq -- "$1" <<<"$2"
 }
 
-# Print every page of one GET as ONE JSON array, or fail. Each page must be an array and there must
-# be at least one: an empty answer is not an empty list.
-read_pages() { # <api path>
-  local raw
-  raw="$(gh api --paginate "$1" 2>/dev/null)" || return 1
-  printf '%s\n' "$raw" |
-    jq -cse 'if length > 0 and all(.[]; type == "array") then add else error("not a page set") end' 2>/dev/null
+# Print every page of one GET as one JSON array, optionally applying a projection. Each page must
+# be an array and there must be at least one: an empty answer is not an empty list.
+read_pages() { # <api path> [<projection> <jq arguments>...]
+  local endpoint="$1" raw
+  local filter='if length > 0 and all(.[]; type == "array") then add else "" | halt_error(30) end'
+  shift
+  if [ "$#" -gt 0 ]; then
+    # Distinguish a projection error from malformed JSON without depending on jq's parse exit code.
+    filter+=" | try ($1) catch (\"\" | halt_error(31))"
+    shift
+  fi
+  raw="$(gh api --paginate "$endpoint" 2>/dev/null)" || return 30
+  jq -crs "$@" "$filter" <<<"$raw" 2>/dev/null
 }
-
-# Only what the verdict needs goes to disk: never an advisory's text or its reporter.
-judged_fields='map(if type == "object" then {ghsa_id, state, severity, created_at} else null end)'
 
 # Read both states of every public repository, eight reads at a time. bash 3.2 has no `wait -n`,
 # so each group of eight ends before the next one starts.
@@ -169,9 +172,13 @@ read_ahead() { # <newline-separated repositories>
     for state in triage draft; do
       (
         umask 077
-        read_pages "repos/${repo}/security-advisories?state=${state}&per_page=100" |
-          jq -c "$judged_fields" 2>/dev/null >"${answers}/${repo}/${state}.json" &&
+        # Only validated verdict rows go to disk. A partial response cannot set the finish marker.
+        if read_pages "repos/${repo}/security-advisories?state=${state}&per_page=100" \
+          "$advisory_row" --arg state "$state" --arg re "$ghsa_re" >"${answers}/${repo}/${state}.rows"; then
           : >"${answers}/${repo}/${state}.finished"
+        elif [ "$?" -eq 31 ]; then
+          : >"${answers}/${repo}/${state}.unparsed"
+        fi
       ) </dev/null &
       running=$((running + 1))
       if [ "$running" -ge "$reads_at_once" ]; then
@@ -190,7 +197,7 @@ ghsa_re='GHSA(-[23456789cfghjmpqrvwx]{4}){3}'
 # shellcheck disable=SC2016 # jq program text; $state and $re are jq variables.
 advisory_row='
   .[] |
-  if (.ghsa_id | type) == "string" and (.ghsa_id | test("^" + $re + "$"))
+  if type == "object" and (.ghsa_id | type) == "string" and (.ghsa_id | test("^" + $re + "$"))
      and .state == $state
      and (.created_at | type) == "string"
      and (.created_at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"))
@@ -231,14 +238,14 @@ business_deadline() { # <epoch> <n>
 }
 
 sweep_state() { # <owner/repo> <triage|draft>
-  local repo="$1" state="$2" page rows id severity created age_s window deadline verdict
-  if [ ! -e "${answers}/${repo}/${state}.finished" ] || ! page="$(cat "${answers}/${repo}/${state}.json")"; then
-    report_unknown "$repo" "the ${state} advisory read failed or returned a partial set of pages"
+  local repo="$1" state="$2" rows id severity created age_s window deadline verdict
+  if [ -e "${answers}/${repo}/${state}.unparsed" ]; then
+    report_unknown "$repo" "the ${state} advisory read did not parse"
     failed_repos+="${repo}"$'\n'
     return 0
   fi
-  if ! rows="$(printf '%s\n' "$page" | jq -r --arg state "$state" --arg re "$ghsa_re" "$advisory_row" 2>/dev/null)"; then
-    report_unknown "$repo" "the ${state} advisory read did not parse"
+  if [ ! -e "${answers}/${repo}/${state}.finished" ] || ! rows="$(<"${answers}/${repo}/${state}.rows")"; then
+    report_unknown "$repo" "the ${state} advisory read failed or returned a partial set of pages"
     failed_repos+="${repo}"$'\n'
     return 0
   fi
