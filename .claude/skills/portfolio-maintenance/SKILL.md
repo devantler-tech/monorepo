@@ -174,7 +174,7 @@ card.
    regenerable caches, with broader host retention kept separate. If it is still `1`, or it is `2`, do no builds,
    tests or cluster work this run (a kagent run may do the small checks the
    [cadence guide](../../guides/cadence.md#the-kagent-lane-in-cluster) lists when its
-   memory-backed workspace reads as `UNKNOWN`), record it in `needs_attention`, and
+   workspace reads as `UNKNOWN`), record it in `needs_attention`, and
    escalate per *Maintainer channels*. (c) Run `shared-checkout-freshness.sh`; on `BEHIND` run the `--ff-only`
    command it prints; a `FROZEN` verdict is a finding to report, never an edit to discard.
 

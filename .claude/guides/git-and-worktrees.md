@@ -124,7 +124,8 @@ Go build cache.
   command's cache is safe for concurrent use by parallel runs, and
   [`build-cache-reclaim.sh`](../scripts/build-cache-reclaim.sh) keeps those defaults within budget.
 - If your runtime's sandbox cannot write the default locations, point all three at ONE stable path
-  per lane under the host's shared temp root (`/private/tmp` on macOS, `/tmp` on Linux):
+  per lane under the host's shared temp root (`/private/tmp` on macOS, `/tmp` on Linux, `/data/work` in the
+  kagent sandbox, where `/tmp` is memory):
   `GOCACHE=<tmp>/go-cache-<lane>`, `GOMODCACHE=<tmp>/go-mod-<lane>` and
   `GOLANGCI_LINT_CACHE=<tmp>/golangci-cache-<lane>`. Moving `GOCACHE` alone still leaves the module
   cache at its unwritable default. Keep exactly these names: `build-cache-reclaim.sh` budgets a
@@ -398,7 +399,7 @@ If it still exits `1`, or exits
 work such as reviews, triage and merges can go on — record it in `needs_attention`, and escalate per
 *Maintainer channels* when it persists after you have tried to resolve it. The one exception is the
 short list of [small checks a kagent run may do](cadence.md#the-kagent-lane-in-cluster) after its
-memory-backed workspace reads as `UNKNOWN`.
+workspace reads as `UNKNOWN`.
 
 **Then check that the shared checkout is not frozen behind `main`** (#3331). Project hooks run from
 the shared checkout (`$CLAUDE_PROJECT_DIR`), and older dispatch paths start from its local `HEAD`,
