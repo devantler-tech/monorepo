@@ -18,6 +18,9 @@
 #   the board guide reserves for upstream, outcome and authority blockers a dependency cannot express.
 #
 # WHAT --ready LISTS (no titles are printed, because they are untrusted input)
+#   First, open In Progress issues with a merged part, closed sub-issues, no blocker, no live claim
+#   and no open delivery pull request (monorepo#5794). These start with `continue` and do not count
+#   as new starts. An unreadable or truncated history cannot prove that a card can continue.
 #   Open Ready issues, without epics and archived repositories. It leaves out what can't be started:
 #   an open native blocker or the `blocked` label, an open maintainer ask, an open pull request that
 #   closes it or says "Part of" it, a claim younger than two hours, or a delivered experiment whose
@@ -64,7 +67,8 @@
 #   BOARD_READY_FIXTURE the same for --ready: {"board": N, "options": [...], "total": N, "items": [...],
 #                       "claims": [{"id": "<repo>#<number>", "at": "<UTC time>"}, ...],
 #                       "pulls": [{"number", "body", "repository": {"name"}}, ...], "loose": {"totalCount": N, "nodes": [...]}}.
-#                       "board" counts the unfiltered board, "loose" are the cards without a Status.
+#                       "board" counts the unfiltered board, "loose" are the cards without a Status,
+#                       and "progress" holds the In Progress page as {totalCount, nodes}.
 #   BOARD_READY_NOW     the UTC time --ready compares claims and measurement dates with
 set -euo pipefail
 
@@ -116,10 +120,12 @@ ready_list() {
   # not have returns zero items without an error. "Ready to Merge" is another column.
   # shellcheck disable=SC2016 # a jq program, meant literally
   ready_name='[.options[]? | select(test("(^| )Ready$"))] | if length == 1 then .[0] else error("no single Ready status") end'
+  progress_name='[.options[]? | select(test("(^| )In Progress$"))] | if length == 1 then .[0] else error("no single In Progress status") end'
 
   if [ -n "${BOARD_READY_FIXTURE:-}" ]; then
     data=$(cat "$BOARD_READY_FIXTURE" 2>/dev/null) || unknown "fixture unreadable"
     printf '%s' "$data" | jq -e "$ready_name" >/dev/null 2>&1 || unknown "the board has no single Ready status"
+    printf '%s' "$data" | jq -e "$progress_name" >/dev/null 2>&1 || unknown "the board has no single In Progress status"
   else
     command -v gh >/dev/null 2>&1 || unknown "gh is not installed"
     meta=$(gh api graphql -f query='query{organization(login:"devantler-tech"){projectV2(number:5){
@@ -128,6 +134,7 @@ ready_list() {
           repository{name isArchived} author{__typename login}}}}}}}}' \
       --jq '.data.organization.projectV2 | {board: .items.totalCount, options: [.status.options[]?.name], loose: .loose}') || unknown "board control read failed"
     status=$(printf '%s' "$meta" | jq -r "$ready_name" 2>/dev/null) || unknown "the board has no single Ready status"
+    progress_status=$(printf '%s' "$meta" | jq -r "$progress_name" 2>/dev/null) || unknown "the board has no single In Progress status"
     # The board nests eight levels. A ninth parent shows that the chain was not read to its end.
     parents="parent{number repository{name}}"
     for _ in 1 2 3 4 5 6 7 8; do parents="parent{number repository{name} $parents}"; done
@@ -151,6 +158,26 @@ ready_list() {
       | $m + {total: .[0].totalCount, items: [.[].nodes[]], claims: [], pulls: []}') ||
       unknown "Ready pages are missing or did not parse"
 
+    # shellcheck disable=SC2016 # gh binds the pagination cursor in this GraphQL program.
+    progress_pages=$(gh api graphql --paginate -f q="status:\"${progress_status}\" is:open is:issue -type:Epic -label:blocked" -f query='
+      query($q:String!, $endCursor:String){organization(login:"devantler-tech"){projectV2(number:5){
+        items(first:50, after:$endCursor, query:$q){
+          totalCount pageInfo{hasNextPage endCursor}
+          nodes{isArchived fs:fieldValueByName(name:"First started"){... on ProjectV2ItemFieldDateValue{date}}
+            content{... on Issue{number createdAt repository{name isArchived} author{__typename login}
+            subIssuesSummary{total completed} issueDependenciesSummary{blockedBy} labels(first:100){totalCount nodes{name}}
+            closedByPullRequestsReferences(first:1, includeClosedPrs:false){totalCount}
+            issueFieldValues(first:100){totalCount nodes{... on IssueFieldSingleSelectValue{name field{... on IssueFieldSingleSelect{name}}}}}
+            timelineItems(last:100, itemTypes:[CROSS_REFERENCED_EVENT]){totalCount nodes{... on CrossReferencedEvent{
+              source{__typename ... on PullRequest{state body repository{name owner{login}}}}}}}
+          }}}}}}}' --jq '.data.organization.projectV2.items') || unknown "In Progress item read failed"
+    progress=$(printf '%s\n' "$progress_pages" | jq -cs '
+      if length == 0 or any(.[]; (.nodes | type) != "array" or (.totalCount | type) != "number")
+        or ([.[].totalCount] | unique | length) != 1 then error("a page is missing or changed") else . end
+      | {totalCount: .[0].totalCount, nodes: [.[].nodes[]]}') || unknown "In Progress pages are missing or did not parse"
+    # Timeline bodies can exceed the host's per-argument size limit.
+    data=$(printf '%s\n%s\n' "$data" "$progress" | jq -cs '.[0] + {progress: .[1]}') || unknown "In Progress pages did not parse"
+
     # Every open pull request, without those of the dependency bots: their release notes are full of
     # numbers from other projects. None at all is a failed read, not an answer.
     # shellcheck disable=SC2016
@@ -169,7 +196,7 @@ ready_list() {
     # Claims, in one read: a ref per candidate. A repository that can't be read counts as unreadable
     # further down, because its cards can't be read either.
     query=$(printf '%s' "$data" | jq -r '
-      [.items[].content | select((.number | type) == "number" and (.repository.name | type) == "string")
+      [(.items + .progress.nodes)[].content | select((.number | type) == "number" and (.repository.name | type) == "string")
        | select(.repository.name | test("^[A-Za-z0-9._-]+$"))
        | "\(.repository.name)#\(.number)"] | unique
       | to_entries | map(.value as $v | ($v | split("#")) as $p
@@ -213,8 +240,9 @@ ready_list() {
     def ref: "(?:https://github\\.com/devantler-tech/(?<ur>[\\w.-]+)/issues/(?<un>[0-9]+)|(?:(?:devantler-tech/)?(?<r>[\\w.-]+))?#(?<n>[0-9]+))(?![\\w])";
     def named($repo): "\(.ur // .r // $repo)#\(.un // .n)";
     def mentions: .repository.name as $repo | [.body | match("(?<![\\w./-])" + ref; "g") | [.captures[] | {(.name): .string}] | add | named($repo)] | unique;
-    def started: .repository.name as $repo | [.body | split("\n")[]
-      | capture("^\\s*(part of|fix(es|ed)?|close[sd]?|resolve[sd]?):?\\s+(\\[[^\\]]*\\]\\(|\\[)?" + ref; "i") | named($repo)] | unique;
+    def related($verbs): .repository.name as $repo | [.body | split("\n")[]
+      | capture("^\\s*(" + $verbs + "):?\\s+(\\[[^\\]]*\\]\\(|\\[)?" + ref; "i") | named($repo)] | unique;
+    def started: related("part of|fix(es|ed)?|close[sd]?|resolve[sd]?");
     # A claim is a lease of two hours: an older one no longer holds the issue.
     def live: ($now | fromdateiso8601) - (.at | fromdateiso8601) < 7200;
     # Issues of the dependency bots belong to the bots.
@@ -225,28 +253,56 @@ ready_list() {
           or (.repository.name == "business-site" and ((.issueType.name // "Feature") | IN("Feature", "Bug")))
         then "business" else "other" end;
     def field($f): [.issueFieldValues.nodes[]? | select(.field.name? == $f) | .name][0] // "-";
+    def priority_rank: {"Urgent": 0, "High": 1, "Medium": 2, "Low": 3}[.] // 4;
+    def blocked: .issueDependenciesSummary.blockedBy > 0 or any(.labels.nodes[]; .name == "blocked" or .name == "maintainer-ask");
+    def readable_progress: (.number | type) == "number" and (.repository.name | type) == "string"
+      and (.repository.isArchived | type) == "boolean" and has("author")
+      and (.issueDependenciesSummary.blockedBy | type) == "number" and (.closedByPullRequestsReferences.totalCount | type) == "number"
+      and (.subIssuesSummary.total | type) == "number" and (.subIssuesSummary.completed | type) == "number"
+      and (.labels.nodes | type) == "array" and .labels.totalCount == (.labels.nodes | length)
+      and (.issueFieldValues.nodes | type) == "array" and .issueFieldValues.totalCount == (.issueFieldValues.nodes | length);
+    def complete_history: (.timelineItems.nodes | type) == "array" and .timelineItems.totalCount == (.timelineItems.nodes | length)
+      and all(.timelineItems.nodes[].source;
+        (.__typename | type) == "string" and (.__typename != "PullRequest" or
+          ((.repository.owner.login | type) == "string" and (.repository.name | type) == "string"
+           and (.body | type) == "string" and (.state | IN("OPEN", "CLOSED", "MERGED")))));
+    def portfolio_prs: .timelineItems.nodes[].source | select(.__typename == "PullRequest" and .repository.owner.login == "devantler-tech");
     # An empty column only counts when the unfiltered board is not empty.
     if (.board | type) != "number" or .board == 0 or .board < .total then error("the unfiltered board was not read") else . end
     | if (.total | type) != "number" or (.items | type) != "array" or (.claims | type) != "array" or (.pulls | type) != "array"
       or (.loose.nodes | type) != "array" or (.loose.totalCount | type) != "number"
       or .loose.totalCount < (.loose.nodes | length) or (.items | length) != .total then error("not the expected shape") else . end
+    | if (.progress.nodes | type) != "array" or .progress.totalCount != (.progress.nodes | length)
+      or .progress.totalCount > .board then error("In Progress column is incomplete") else . end
     | ([.loose.nodes[] | select(.isArchived == true or (.content.number | type) == "number")] | length) as $read
     | (if .loose.totalCount > $read then ", \($read) of \(.loose.totalCount) read" else "" end) as $cut
     | [.loose.nodes[] | select(.isArchived != true) | .content // {} | select((.number | type) == "number" and .repository.isArchived != true and (bot | not)) | id] as $loose
     | [.claims[] | select(live) | .id] as $claims
     | [.pulls[] | started[]] as $started
+    | ([.progress.nodes[] | select(.isArchived != true) | (.content // {}) + {first: (.fs.date? // "9999")}
+        | select(.repository.isArchived? != true and (bot | not))
+        | if readable_progress then . else error("unreadable In Progress issue") end
+        | id as $i
+        | select((blocked | not) and .closedByPullRequestsReferences.totalCount == 0
+                 and .subIssuesSummary.total == .subIssuesSummary.completed
+                 and ($claims | index($i) | not) and ($started | index($i) | not))
+        | if complete_history then . else error("unreadable In Progress history") end
+        | select(any(portfolio_prs; .state == "MERGED" and (related("part of") | index($i)))
+                 and (any(portfolio_prs; .state == "OPEN" and (started | index($i))) | not))
+        | {i: $i, p: field("Priority"), first, createdAt}]
+      | sort_by([(.p | priority_rank), .first, .createdAt, .i])
+      | map("continue \(.p) \(.i)")) as $continuing
     | (reduce (.pulls[] | {by: "\(.repository.name)#\(.number)", ids: mentions}) as $p ({}; reduce $p.ids[] as $i (.; .[$i] += [$p.by]))) as $mentions
     | [.items[] | select(.isArchived != true) | (.content // {}) + {waits: (.rs.date? // "-")} | select(.repository.isArchived? != true and (bot | not))] as $cards
     | [$cards[] | select(readable)] as $ok
     | [$ok[] | . + {why: (
-          if .issueDependenciesSummary.blockedBy > 0 or any(.labels.nodes[]; .name == "blocked" or .name == "maintainer-ask")
-          then "blocked"
+          if blocked then "blocked"
           elif .closedByPullRequestsReferences.totalCount > 0 or (id as $i | $started | index($i)) then "pr"
           elif (id as $i | $claims | index($i)) then "claimed"
           elif $dates[id] == "measuring" then "measuring"
           elif field("Priority") == "-" then "refine"
           else "" end)}] as $all
-    | {loose: ($loose | sort), cut: $cut, unreadable: (($cards | length) - ($ok | length)), ready: ($cards | length),
+    | {loose: ($loose | sort), cut: $cut, unreadable: (($cards | length) - ($ok | length)), ready: ($cards | length), continuing: $continuing,
        blocked: ([$all[] | select(.why == "blocked")] | length),
        pr: ([$all[] | select(.why == "pr")] | length),
        claimed: ([$all[] | select(.why == "claimed")] | length),
@@ -256,12 +312,12 @@ ready_list() {
            | {k: (if .why == "refine" then "refine" else kind end), p: field("Priority"), i: id, e: field("Effort"), w: .waits,
               c: (.createdAt // ""), m: ($mentions[id] // [])}]
          | sort_by([({"growth": 0, "business": 0, "other": 1}[.k] // 2),
-                    ({"Urgent": 0, "High": 1, "Medium": 2, "Low": 3}[.p] // 4), (if .w == "-" then "9" else .w end), .c, .i])
+                    (.p | priority_rank), (if .w == "-" then "9" else .w end), .c, .i])
          | map("\(.k) \(.p) \(.i) effort=\(.e) ready-since=\(.w)" + (if .m == [] then "" else " mentioned-by=" + (.m | join(",")) end)))}' 2>/dev/null) || unknown "the board read is not the expected shape"
 
   printf '%s' "$result" | jq -r --argjson n "${LIMIT:-10}" '
-    "board-flow-fields: ready=\(.ready) startable=\([.lines[] | select(startswith("refine ") | not)] | length) growth=\([.lines[] | select(startswith("growth "))] | length) business=\([.lines[] | select(startswith("business "))] | length) blocked=\(.blocked) has-pull-request=\(.pr) claimed=\(.claimed) measuring=\(.measuring) without-priority=\(.refine) unreadable=\(.unreadable)",
-    (if $n == 0 then .lines[] else .lines[:$n][] end),
+    "board-flow-fields: ready=\(.ready) startable=\([.lines[] | select(startswith("refine ") | not)] | length) growth=\([.lines[] | select(startswith("growth "))] | length) business=\([.lines[] | select(startswith("business "))] | length) blocked=\(.blocked) has-pull-request=\(.pr) claimed=\(.claimed) measuring=\(.measuring) without-priority=\(.refine) unreadable=\(.unreadable) continuing=\(.continuing | length)",
+    ((.continuing + .lines) | if $n == 0 then .[] else .[:$n][] end),
     (if .loose == [] and .cut == "" then empty else "without a column\(.cut)" + (if .loose == [] then "" else ": " + (.loose | join(" ")) end) end)'
 
   # The cards with dates to repair are named: putting the two lines first in the issue is the fix.
