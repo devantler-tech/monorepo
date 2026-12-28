@@ -151,8 +151,8 @@ plugin's `agents/` and `skills/` directories by **git blob identity, never a ver
 version can be bumped without the definitions moving, and the definitions can be superseded while the
 installed version still looks plausible. It exits `0` current, `1` drift, and `2` **UNKNOWN**.
 
-**Use the adopted pin for the verdict.** The check reads the gitlink at the remote default branch's
-tip. A working tree can contain a proposed bump or an older pin
+**The verdict is measured against the pin this deployment has ADOPTED.** The check reads the
+gitlink at the remote default branch's tip. A working tree can contain a proposed bump or an older pin
 ([#3230](https://github.com/devantler-tech/monorepo/issues/3230)). The check prints the pin and its
 source (`pin source`). If the working tree differs, it also prints one of these notices:
 
