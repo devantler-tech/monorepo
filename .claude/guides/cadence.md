@@ -39,6 +39,21 @@ finish its turn earlier, but kagent cancels it at the configured execution deadl
 hours), and a cancelled run saves no memory. So a run starts nothing new after three hours
 ([Before a run ends](work-selection.md#before-a-run-ends)). A paused schedule is not scheduled at all, so unpausing one also raises the AGENTS.md row.
 
+**Maintainer issues on Project 5 ([#5481](https://github.com/devantler-tech/monorepo/issues/5481)).**
+While the host engineers are unscheduled, `agentic-engineer-openai-subscription` runs one extra board
+sweep on each run that reaches fresh work selection. This schedule starts often enough to aim for the
+one-hour coverage target. It uses its own GitHub App identity for writes and `devantler` as the search
+identity shared by both host engineers and the maintainer.
+
+```bash
+.claude/scripts/agent-issue-board-sweep.sh --author devantler --deadline-seconds 360
+```
+
+The helper keeps its normal batch and pacing, preserves existing statuses, and covers public repositories
+only. Record `failed` and `deferred` in the run report and recheck unfinished items on the next run. The
+assignment ends once a restored host schedule demonstrates coverage for `devantler`. If the owning
+schedule changes first, update this assignment at the same time so one schedule owns the sweep.
+
 **The subscriptions' Engineers are offered a start every 30 minutes** (maintainer direction 2026-12-26 and
 2026-12-27: use each plan's whole week before it resets; monorepo#5687). They pace themselves.
 Before a run takes the role's memory, the harness reads the plan's weekly limit from the provider. The
