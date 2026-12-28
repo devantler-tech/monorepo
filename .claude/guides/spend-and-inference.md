@@ -140,6 +140,10 @@ and balance for our use cases!"
 - **Prove it first:** write down what counts as better, then try the candidate on a small real part
   beside the current provider. Switch one thing at a time, keep the way back until the new one has held
   up, and don't pay for both longer than the switch needs.
+- **For AI models:** what counts as value is defined once, in
+  [KTurbine's design](https://github.com/devantler-tech/kturbine/blob/main/docs/design.md#what-value-means).
+  Quality is a minimum and is never traded. Without enough results, today's choice stays, and it changes only
+  by a reviewed pull request.
 - **Stay able to leave:** prefer open standards, keep provider-specific parts in one place, and make
   sure our data can be taken out. Don't build support for a second provider that nobody plans to use.
 - **Personal data:** a new provider that handles it needs an agreement, updated privacy texts and the
@@ -152,6 +156,23 @@ change the *Activation gate*: a recommendation that rests on our own figures sti
 channel.
 
 ## Inference routing
+
+**What value means, and which model and reasoning level a task gets,** is defined in one place, KTurbine's
+[design](https://github.com/devantler-tech/kturbine/blob/main/docs/design.md#what-value-means) (maintainer direction
+2026-12-28). In short: quality and consistency are a minimum, measured on our own merged work. Among the options proven
+good enough, an urgent task gets the quickest, a plan that would leave some of its week unused gives the one with
+the most accepted results, and everything else gets the cheapest. Without evidence nothing changes. The steps are in
+devantler-tech/kturbine#36. Until KTurbine chooses for them, the daily agents keep the fixed settings below.
+
+**Whether a daily agent is proven** comes from `.claude/scripts/agent-results.sh` (monorepo#4838). The first Agent
+Improver run of each week runs it, with `--since` the day the agent last changed its model or level:
+
+- `PROVEN` needs nothing. It is also what a new model or level has to reach before it stays.
+- `BELOW` needs a look at the changes `--list` names, because a later fix can name a change that did nothing wrong. If
+  they did fail, the setting from before comes back, or the cause is fixed if it is another one.
+- `TOO_FEW` proves nothing yet. The setting stays as it is.
+
+A setting changes only by a reviewed pull request that says what was found, without figures from the runs.
 
 The reviewed [inference routing policy](../plugin-consumption/inference-routing.policy.json)
 is this deployment's source for task-class aliases, effort, escalation thresholds, quota reserves,
@@ -308,26 +329,6 @@ scheduled execution chain per account across engineer and improver. Admission is
 schedule offsets and in-session preflight do not enforce it. Reserve 20% of short-window and 15% of
 weekly allowance, accounting for all attempts and unsettled consumption. These are pilot parameters,
 not measured optima. A missing estimate or bucket never becomes zero.
-
-**Helpers that write code, in one lane.** A scheduled run of `agentic-engineer-claude-subscription` may give
-separate tasks to `lane-helper` subagents of its own run ([definition](../agents/lane-helper.md)). They belong to
-the run, like the surveyor. This is not automatic routing, which stays disabled, and no other lane has it.
-The maintainer allowed this on 26 December 2026. Asked "May Claude's main agent in kagent use helpers that write code,
-starting with one and later up to three at the same time?", they answered "Yes that is totally fine". It covers this one
-lane, inside the subscription that already exists, and never a Fable model. Anything beyond that is a new question.
-- **What the harness enforces**, outside the run's reach (`scripts/kagent-harness/lane-helper-guard` in the platform):
-  which Agent may have them (`LANE_HELPERS_AGENT`, one Agent only); how many work at once (`LANE_HELPERS`, one to
-  begin with, never more than three); their model, which is the
-  lane's own and never a Fable model; no shell, network or GitHub tool, so a helper cannot push, merge or claim;
-  one work folder for each helper; no change after the time the Engineer set for the task; and no new helper, nor
-  more work for one, three hours after the run began.
-- **What the Engineer does:** it picks tasks that do not touch each other, claims each one itself, and makes the work
-  folder as a worktree at `$LANE_HELPER_ROOT/<name>`. It writes the end of its claim, in seconds since 1970, to
-  `$LANE_HELPER_ROOT/<name>.until`, and moves that time on only after it has renewed the claim. When the helper is
-  done, it checks that the claim still holds, reads the whole change, runs the checks and pushes at once: a run that is
-  cut off loses what was not pushed. Only the Engineer saves the role's memory.
-- **More than one helper** only after full runs with the present number showed the worker's memory staying under
-  two thirds of its limit. Each step is a reviewed change of `LANE_HELPERS`.
 
 **The kagent subscription lanes keep no 15% weekly reserve.** The maintainer's direction of 26 December 2026 is to "ALWAYS
 pace themselves to use their full week/month limits before resets, so they never let tokens go to waste". The
