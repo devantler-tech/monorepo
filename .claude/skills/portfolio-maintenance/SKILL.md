@@ -31,10 +31,10 @@ card.
    context should you read it once. The detailed rules live in the agent guides under
    `.claude/guides/`: read a guide once, when a step below (or the AGENTS.md index) names it, and
    before the work it covers — never skip one because its topic feels familiar.
-2. **Working checkout — use YOUR deployment's, not a hard-coded one.** The machine-local instances
-   run from the fixed checkout `cd /Users/homelab-mac-mini/git-personal/monorepo` (adjust if
-   relocated). A **cloud instance has no such path** and must use its sandbox's checkout root
-   instead — hard-coding the Mac path would make a conforming cloud run `cd` into nothing and stop
+2. **Working checkout — use YOUR deployment's, not a hard-coded one.** Interactive sessions on the
+   maintainer's machine run from the fixed checkout `cd /Users/homelab-mac-mini/git-personal/monorepo` (adjust if
+   relocated). A **kagent run has no such path** and must use its sandbox's checkout root
+   instead — hard-coding the Mac path would make a conforming run `cd` into nothing and stop
    before doing any work. Whichever applies, verify you are in the right tree the same way: confirm
    (`test -d docs && test -f .gitmodules`); `gh auth status --active --hostname github.com` shows the
    registered identity for the active native adapter. **Sync the definition:**
@@ -163,7 +163,8 @@ card.
    retired; if it still exists, treat it as a read-only archive and migrate anything durable into memory.)*
 5. **Sweep your own lane, then check disk space** — the
    [git-and-worktrees guide](../../guides/git-and-worktrees.md)'s *Pre-flight, every run* has the
-   commands. (a) Run `worktree-lane-sweep.sh start --lane <your lane>`: it starts the sweep
+   commands. (a) On the maintainer's machine only (a kagent run skips this), run
+   `worktree-lane-sweep.sh start --lane <your lane>`: it starts the sweep
    **detached in the background** and reports how the lane's previous sweep ended. Never wait on
    the sweep or poll it, and never pass another lane. Exit `1` means the previous sweep failed,
    never finished, is still running or no sweep is on record; exit `2` means its state cannot be
@@ -639,8 +640,8 @@ discovery that has not ended within 50 pages may hold more: both are TRUNCATED a
 write.
 
 The loop paces itself and stops at a small bounded batch. Three limits bind and the batch is sized
-by the tightest: ~80 content-generating requests a minute, ~500 an hour **shared across both
-machine-local lanes** (each runs this sweep twice an hour), and the runtime's own ~120-second Bash
+by the tightest: ~80 content-generating requests a minute, ~500 an hour **shared across the
+lanes** (two subscription Engineers can each run this sweep twice an hour), and the runtime's own ~120-second Bash
 call budget. Each add is **two** requests, so the defaults spend under a minute sleeping and two lanes
 together stay within two fifths of the hourly budget. A batch large enough to outlast the call timeout
 would be killed mid-run, losing its summary and exit status while leaving the writes it had already
@@ -676,8 +677,8 @@ are the work queue**, worked in the order contract *The work-selection ladder* s
 work and due verification, critical obligations, then value-prioritized Ready pull within capacity** — and new non-trivial finds are
 **filed as issues before** they're built (trivial obvious fixes excepted). **Every run must clear the
 floor — at least one concrete artifact** (ideally a merged/drafted PR or a draft resolving an important
-actionable issue; else a newly-filed well-formed issue, a triage/strategy pass, an unblocking
-review-thread resolution, or a trusted-PR merge) — but the floor is a **minimum, not a ceiling: keep
+actionable issue; else another PR you unblocked or merged; a new issue, a label or a triage pass doesn't
+count while an item can start) — but the floor is a **minimum, not a ceiling: keep
 working while actionable work remains, prefer long continuous sessions, and don't stop after a few
 items** (end only when work is exhausted or blocked). A survey-and-exit run that authors nothing is a
 **failure, not a valid outcome** (contract *Mandate*). In-flight drafts still maturing toward
@@ -1050,8 +1051,8 @@ A second run the same day → more selective, dedupe vs the earlier run.
 
 For each selected product:
 1. **Isolate:** `cd` to **your deployment's checkout** — the fixed
-   `/Users/homelab-mac-mini/git-personal/monorepo` for the machine-local instances, the sandbox root
-   for a cloud one (same rule as the preflight in step 2; do not hard-code the Mac path here either).
+   `/Users/homelab-mac-mini/git-personal/monorepo` for an interactive session, the sandbox root
+   for a kagent run (same rule as the preflight in step 2; do not hard-code the Mac path here either).
    Populate an empty submodule with
    the fail-closed wrapper — **never a bare `git submodule update --init`**, which is precisely what
    re-introduces the shared `core.worktree` (reproduced 2026-07-14: absent before the command, present
@@ -1246,16 +1247,16 @@ never a run-stopper, and its exit `0` takes effect from the next dispatch (monor
 Routine merged corrections may be pruned; retain experimental evidence, observation owner and next check after merge.
 Close the hypothesis only after the observation and recovery checks; record HOLD or REJECT as outcomes too.
 
-**Also sanity-check the machine-local
-routine/scheduler prompt that dispatched this run** (contract → *Self-improvement → Routine-prompt
+**Also sanity-check the
+schedule prompt that dispatched this run** (contract → *Self-improvement → Routine-prompt
 stewardship*, maintainer direction 2026-07-11): it must still be a thin, accurate pointer into this
 version-controlled definition (boot checks, bootstrap guard, memory `view`, hand-off; correct paths,
-cadence, sibling description, no retired-system references). Fix or enhance it directly in the
-machine-local entry when needed — record the exact before/after in native memory and the run report,
-propagate anything substantive into the version-controlled definition instead of growing the loader,
-only ever tighten (never weaken) its backstop non-negotiables, and leave the *other* instance's
-routine prompt alone (surface cross-instance drift in the report). The same stewardship covers the
-**runtime's permission/guard layer** (Claude Code permission rules/classifiers; the sibling runtime's
+cadence, no retired-system references). It is a kagent schedule manifest, so fix or
+enhance it through a reviewed draft PR in `devantler-tech/platform`, propagate anything substantive into
+the version-controlled definition instead of growing the loader, only ever tighten (never weaken) its
+backstop non-negotiables, and leave the *other* instance's schedule prompt alone (surface
+cross-instance drift in the report). The same stewardship covers the
+**runtime's permission/guard layer** (Claude Code permission rules/classifiers; the kagent harnesses'
 approval guards — contract → *Self-improvement → Runtime guard/permission stewardship*): keep it
 least-privilege-but-sufficient on run evidence — tighten over-broad grants directly (before/after
 recorded; sensitive specifics stay in the PRIVATE host-audit notes), surface a needed widening to the

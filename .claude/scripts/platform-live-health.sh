@@ -23,8 +23,9 @@
 #   incident. So this reads container state, and the test pins the phase-only filter as blind.
 #
 # ONLY `False` IS UNHEALTHY. `Unknown` is what a resource reports while it reconciles, which every
-# deploy does, so it is reported as PROGRESSING and never fails the check. Condition MESSAGES are
-# never printed: they can carry internal hostnames, and the reason is enough to act on.
+# deploy does, so it is reported as PROGRESSING and never fails the check. The same goes for a layer
+# that has only waited for another one for less than half an hour. Condition MESSAGES are never
+# printed: they can carry internal hostnames, and the reason is enough to act on.
 #
 # A SUSPENSION NEVER FAILS THE CHECK, and `deploy-fence=` says who holds one. A production deploy
 # suspends Flux layers while it swaps registry credentials and records itself in an owner
@@ -66,7 +67,7 @@ while [ $# -gt 0 ]; do
     shift 2
     ;;
   -h | --help)
-    sed -n '2,48p' "$0"
+    sed -n '2,49p' "$0"
     exit 0
     ;;
   *) usage_die "unknown argument: $1" ;;
@@ -134,16 +135,31 @@ extract() {
   fi
 }
 
+now="${PLATFORM_HEALTH_NOW:-$(date -u +%s)}"
+case "$now" in
+'' | *[!0-9]*) usage_die "PLATFORM_HEALTH_NOW must be a Unix timestamp, got '$now'" ;;
+esac
+
 # Every Flux object: Ready=False is a finding, Ready=Unknown is progress, anything else is fine.
 # A missing Ready condition is progress too — a freshly created object has none yet. An OCI-type
 # HelmRepository is the exception: Flux never reconciles one, so it never gains a condition, and
 # reporting it would print the same PROGRESSING lines on every healthy tick.
+#
+# A layer that only waits for another one says Ready=False too, with the reason DependencyNotReady,
+# and every deploy puts all later layers in that state. It names no fault of its own: if the layer it
+# waits for fails, that one is a finding by itself. So waiting is progress for DEPENDENCY_WAIT_SECONDS,
+# which no ordinary deploy outlasts. After that it fails, because a wait for something missing or
+# suspended never ends and nothing else reports it.
+readonly DEPENDENCY_WAIT_SECONDS=1800
 # shellcheck disable=SC2016  # $ready and $id are jq variables; the shell must not expand them.
 flux_rows='
   select((.kind == "HelmRepository" and .spec.type == "oci") | not)
   | ((.status.conditions // []) | map(select(.type == "Ready")) | .[0]) as $ready
   | "\(.kind) \(.metadata.namespace // "-")/\(.metadata.name)" as $id
-  | (if ($ready.status // "") == "False" then
+  | (if ($ready.status // "") == "False" and $ready.reason == "DependencyNotReady" and $ready.lastTransitionTime != null
+        and (__NOW__ - ($ready.lastTransitionTime | fromdateiso8601)) <= __WAIT__ then
+       "PROGRESSING \($id) reason=DependencyNotReady"
+     elif ($ready.status // "") == "False" then
        "FAILING \($id) reason=\($ready.reason // "none")"
      elif ($ready.status // "") != "True" then
        "PROGRESSING \($id)"
@@ -156,6 +172,8 @@ flux_rows='
          | if length > 0 then " deploy-fence=\(.[0] | split("/")[1]) (held by a deploy: never resume by hand)" else "" end)"
      else empty end)
 '
+flux_rows="${flux_rows//__NOW__/$now}"
+flux_rows="${flux_rows//__WAIT__/$DEPENDENCY_WAIT_SECONDS}"
 
 if read_json kustomizations kustomizations.kustomize.toolkit.fluxcd.io -A; then
   extract kustomizations "$flux_rows"
@@ -186,11 +204,6 @@ if read_json controllers deployments -n flux-system; then
     esac
   done
 fi
-
-now="${PLATFORM_HEALTH_NOW:-$(date -u +%s)}"
-case "$now" in
-'' | *[!0-9]*) usage_die "PLATFORM_HEALTH_NOW must be a Unix timestamp, got '$now'" ;;
-esac
 
 # 🔴 A waiting reason alone misses a crash loop for part of every cycle: the container is RUNNING
 # until it crashes again and TERMINATED just before the back-off starts, and a read landing there

@@ -441,7 +441,7 @@ result at the current head — self-promotion is forbidden before that. Request 
   only when both of these hold:
   - **The repository is public.** Read `.private` live from the GitHub API. On a private repository
     CodeRabbit Free posts a PR summary only, never a review, and that summary is never a green.
-  - **A user account opened the PR**, such as `devantler`, which the host lanes also use. Read the
+  - **A user account opened the PR**, such as `devantler`, which interactive sessions use. Read the
     author with `gh pr view --json author`: CodeRabbit skips every PR whose author has
     `is_bot: true` — `botantler-1[bot]`, `botantler-2[bot]`, `dependabot[bot]`, `renovate[bot]` and
     any other bot or GitHub App — as *"authored by a bot without an assigned CodeRabbit review

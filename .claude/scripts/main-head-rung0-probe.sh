@@ -3,9 +3,9 @@
 # (monorepo#3623, monorepo#4518)
 #
 # WHY THIS EXISTS
-#   A weekly-paced `agentic-engineer-2` run ends after rung 0, so its rung-0 read must never call a
-#   broken head clean. Reading check runs alone misses a workflow that fails before it creates a
-#   job: such a run publishes no check run at all (the shape required-gate-completeness.sh already
+#   A run that ends after rung 0 to save its weekly limit must never call a broken head clean. Reading
+#   check runs alone misses a workflow that fails before it creates a job: such a run publishes no
+#   check run at all (the shape required-gate-completeness.sh already
 #   documents, ksail#6645). It can leave zero check runs at the head, or only green check runs from
 #   another workflow. So this probe reads the head's workflow runs as well as its check runs, and
 #   treats missing evidence of either kind as UNKNOWN rather than clean. The rung-0 census is the
