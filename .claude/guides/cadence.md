@@ -465,6 +465,9 @@ work, and applicable pacing take precedence. Check whether the review is due aft
 delivery, or when nothing is left to start: a run that only protects old issues delivers nothing.
 Check it before the run ends too, so a busy backlog cannot defer it indefinitely.
 
+During this pass, also check the [starter issues for contributors](issues-and-board.md#starter-issues-for-contributors)
+in KSail and KHoist and replenish either repository that is below its minimum.
+
 Read `last_stale_issue_review` from your [native Engineer memory](durable-memory.md#durable-memory--your-native-memory--the-run-report).
 The review is due seven days after the newest verified completion, or when no completion is verified.
 Only a valid UTC timestamp at or before the current time establishes a completion. Count a peer's

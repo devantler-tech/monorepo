@@ -50,6 +50,41 @@ read it back. Limit review writes to that label. The stale workflow owns reminde
 Report the number reviewed and newly protected, links and reasons for the protections, and any
 incomplete coverage in the normal run report.
 
+## Starter issues for contributors
+
+Keep at least two small, unassigned starter issues available in each of KSail and KHoist. A starter
+issue points to one or two files, tells the contributor where to start, and names a test that fails
+before the fix and the command to run it. Pick tasks that need no cluster, account or credential.
+Use the existing `good first issue` and `help wanted` labels. Take labelled work in the usual order,
+and give a contributor time to start when they volunteer on the issue (monorepo#5690).
+
+During the weekly issue review, read the labelled inventory in both public repositories. Exclude
+assigned issues, blocked issues and pull requests before checking which candidates are available.
+
+```bash
+set -o pipefail
+for repo in devantler-tech/ksail devantler-tech/khoist; do
+  metadata=$(gh api "repos/$repo") || exit 2
+  jq -e '.private == false and .archived == false' <<< "$metadata" >/dev/null || exit 2
+  gh api --paginate --slurp "repos/$repo/issues?labels=good%20first%20issue&state=open&per_page=100" |
+    jq -er --arg repo "$repo" '
+      if length == 0 or any(.[]; type != "array") then error("incomplete issue list") else . end
+      | [.[][]] as $issues
+      | if any($issues[]; (.number | type) != "number" or (.assignees | type) != "array"
+          or (.labels | type) != "array") then error("unreadable issue entry") else $issues end
+      | [.[] | select(.pull_request == null and (.assignees | length) == 0)
+          | select(any(.labels[]; .name == "help wanted"))
+          | select(all(.labels[]; .name != "blocked")) | .number]
+      | "\($repo) candidates=\(length) issues=\(map(tostring) | join(","))"
+    ' || exit 2
+done
+```
+
+Check the candidates for open pull requests, live claims and dependencies before counting them.
+If either repository has fewer than two, refine and label enough eligible issues to restore the
+minimum. A failed read leaves the inventory unknown. Keep the dated counts and any replenishment in
+the run record. Record the 31 January experiment outcome on [monorepo#5636](https://github.com/devantler-tech/monorepo/issues/5636).
+
 ## Issue hierarchy — sub-issues are the structure; prose is NOT
 **Writing `Part of #99` in an issue body creates NO relationship.** It renders a cross-reference and
 nothing else: no parent, no rollup, no project field, no filterable edge. Decomposition is expressed
