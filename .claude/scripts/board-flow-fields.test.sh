@@ -412,6 +412,27 @@ CASES
 ready_run
 case "$rc:$out" in 0:*"startable=1 "*"measuring=1 "*"ksail#1 "*) ok ;; *) bad "quoted date: exit $rc $out" ;; esac
 
+# The number of programs a call starts doesn't grow with the number of dated cards: the agents' sandbox is
+# slow at starting them, and the harness waits 90 seconds for this list (monorepo#5788).
+mkdir "$tmp/counted"
+for tool in jq awk tr sort paste grep sed cat date bash; do
+  real=$(command -v "$tool")
+  printf '#!%s\nprintf . >>"%s"\nexec "%s" "$@"\n' "$(command -v sh)" "$tmp/started" "$real" >"$tmp/counted/$tool"
+  chmod +x "$tmp/counted/$tool"
+done
+started=""
+for cards in 2 30; do
+  for n in $(seq "$cards"); do
+    card ksail "$n" '.content.body = "**Delivered on:** 2026-12-20\n**Measure on:** 2027-01-20"'
+  done | ready_board '[]'
+  : >"$tmp/started"
+  PATH="$tmp/counted:$PATH" ready_run
+  started="$started $(wc -c <"$tmp/started" | tr -d ' ')"
+  case "$rc:$out" in 0:*"startable=0 "*"measuring=$cards "*) ok ;; *) bad "$cards dated cards: exit $rc $out" ;; esac
+done
+read -r few many <<<"$started"
+if [ "$few" -gt 0 ] && [ "$few" = "$many" ]; then ok; else bad "2 dated cards start $few programs, 30 start $many"; fi
+
 # An open pull request that says "Part of" an issue is started work, whatever repository it is in. One
 # that only mentions the issue is named beside it. Numbers of other projects are neither.
 { for n in 1 2 3 4 5 6 7; do card ksail "$n" .; done; } | ready_board '[]' "$({

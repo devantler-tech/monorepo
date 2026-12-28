@@ -30,6 +30,8 @@ tool="${here}/kata-measure-date.sh"
 checks=0
 failures=0
 kata_measure_date_test_finished=0
+all_payloads=""
+all_answers=""
 # bash 3.2 can report a set -e abort inside an EXIT trap as exit 0, so require completion.
 on_test_exit() {
   local status=$?
@@ -45,6 +47,11 @@ trap on_test_exit EXIT
 expect() {
   local label="$1" want_rc="$2" want_out="$3" payload="$4" out rc=0
   checks=$((checks + 1))
+  # Every payload that is one JSON value is asked again below, together with all the others.
+  if jq -se 'length == 1' <<<"${payload}" >/dev/null 2>&1; then
+    all_payloads="${all_payloads}${payload}"$'\n'
+    all_answers="${all_answers}${want_rc}${want_out:+ ${want_out}}"$'\n'
+  fi
   out="$(printf '%s' "${payload}" | "${tool}" --input - 2>/dev/null)" || rc=$?
   if [ "${rc}" = "${want_rc}" ] && [ "${out}" = "${want_out}" ]; then
     echo "ok   ${label}"
@@ -451,6 +458,35 @@ expect "an arrived date is DUE with nothing delivered" 0 "DUE 2026-10-20" "$(sol
 expect "an arrived date is DUE beside a malformed delivery line" 0 "DUE 2026-10-20" \
   "$(solo "${own}"$'\n**Delivered on:** soon' 2026-10-21 "${none}")"
 
+# ── Many issues in one call (monorepo#5788) ─────────────────────────────────────────────────────
+# Every payload above, in one call, gets the answer it got alone. Nothing one issue leaves behind, such
+# as an open fence, may reach the next.
+checks=$((checks + 1))
+together="$(printf '%s' "${all_payloads}" | "${tool}" --lines - 2>/dev/null)" || together="exit $?"
+if [ "$(grep -c . <<<"${all_answers}")" -gt 100 ] && [ "${together}" = "${all_answers%$'\n'}" ]; then
+  echo "ok   many issues in one call get the answers they get alone"
+else
+  echo "FAIL many issues in one call: the answers differ from those they get alone" >&2
+  diff <(printf '%s' "${all_answers}") <(printf '%s\n' "${together}") >&2 || true
+  failures=$((failures + 1))
+fi
+# lines <label> <want-exit> <want-stdout> <stdin>
+lines() {
+  local label="$1" want_rc="$2" want_out="$3" out rc=0
+  checks=$((checks + 1))
+  out="$(printf '%s' "$4" | "${tool}" --lines - 2>/dev/null)" || rc=$?
+  if [ "${rc}" = "${want_rc}" ] && [ "${out}" = "${want_out}" ]; then
+    echo "ok   ${label}"
+  else
+    echo "FAIL ${label}: want rc=${want_rc} [${want_out}], got rc=${rc} [${out}]" >&2
+    failures=$((failures + 1))
+  fi
+}
+lines "no issue gets no line" 0 "" ""
+lines "a list that is cut off gets no line at all" 2 "" "$(solo "${own}" 2026-09-25 "${none}")"$'\n{"body": "**Meas'
+lines "a body that imitates the start of an issue stays one issue" 0 "0 DUE 2026-09-20" \
+  "$(solo $'**Measure on:** 2026-09-20\nhyes 2026-09-25 yes\ni yes 2026-09-25 yes\nm 2026-10-20' 2026-09-25 "${none}")"
+
 # Negative controls: each delivery guard, removed, must change the verdict it exists for. A
 # control that left the helper unchanged would prove nothing, so that is checked first.
 mutants="$(mktemp -d)"
@@ -478,7 +514,7 @@ expect_mutant() { # expect_mutant <label> <mutant> <the WRONG verdict the mutant
     failures=$((failures + 1))
   fi
 }
-mutant no-delivery-gate 's/^hides_nothing=no$/hides_nothing=yes/'
+mutant no-delivery-gate 's/^  hides_nothing=no$/  hides_nothing=yes/'
 expect_mutant "without the delivery gate an undelivered Kata reads NOT-DUE" no-delivery-gate \
   "NOT-DUE 2026-10-20" "$(solo "${own}" 2026-09-25 "${none}")"
 # shellcheck disable=SC2016 # the expression matches the helper's own text; nothing here expands
