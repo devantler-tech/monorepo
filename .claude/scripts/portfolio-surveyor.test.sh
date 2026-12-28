@@ -715,6 +715,8 @@ grep -Fq 'Withhold only the AFFECTED repository' "${surveyor}" ||
   fail "surveyor compatibility overlay can suppress every repository over one capped residual"
 grep -Fq 'UNTYPED-RESIDUAL-UNAVAILABLE — <repo>' "${surveyor}" ||
   fail "surveyor digest cannot name the repository-scoped unavailable residual"
+grep -Fq 'residual withheld (others unaffected); never changes nothing_on_fire' "${surveyor}" ||
+  fail "a cut-off issue search may still report a fire that does not exist (#5780)"
 grep -Fq 'Repository-scoped untyped residual parity' "${surveyor_diff}" ||
   fail "surveyor parity checklist omits scoped residual and truncation parity"
 # Pin every spelling of the identity on BOTH surfaces, and pin the author-only prohibition itself:
@@ -3655,7 +3657,7 @@ case "${surveyor_flat}" in
 *) fail "the digest cannot express an unassessed portfolio" ;;
 esac
 case "${surveyor_flat}" in
-*'false for a known CI/PR fire or any mandatory-query failure except the step-4 classifier'*'unknown for classifier-only failure with no known fire'*"\`NOT-DEEPENED (budget)\`, \`NOT-DEEPENED (next-shard)\`, or \`DISCOVERY-TRUNCATED (prs, 300 cap)\` means unassessed fire evidence"*) ;;
+*'false for a known CI/PR fire or any mandatory-query failure except the step-4 classifier and a cut-off issue search'*'unknown for classifier-only failure with no known fire'*"\`NOT-DEEPENED (budget)\`, \`NOT-DEEPENED (next-shard)\`, or \`DISCOVERY-TRUNCATED (prs, 300 cap)\` means unassessed fire evidence"*) ;;
 *) fail "the digest does not preserve classifier-only unknown while keeping known fire, other mandatory failures, and unassessed PR coverage correctly ordered" ;;
 esac
 # A survey that tries to deepen the whole portfolio before returning can spend the complete dispatch
