@@ -448,6 +448,14 @@ queue run tests the change on the newest `main`, and on Platform it also deploys
 agents did this to 20 Platform PRs (#5531). Take a PR out only to stop it from merging, for example
 to park it or to push a fix. It then goes back through the queue.
 
+🔴 **Always check the production switch before you queue a Platform change or release the website:**
+`gh api repos/devantler-tech/platform/issues/9008 --jq .state`. `open` means that production is reserved: for
+work in several steps that every other deployment would stop, or for the launch. Then queue and release
+nothing except the repair of something that is broken right now. Finish your PR until it is green and
+reviewed, leave it there, and take other work. `closed` means go on. A failed read is not `closed`: read again.
+The newest comment there says who needs production, why, and what ends it. To reserve it, wait until the
+queue is empty, reopen the issue and write such a comment. Close it as soon as that has ended.
+
 🔴 **A merge queue does NOT widen who may use `--auto`.** The author matrix above is a closed list of
 three — `github-actions`, `botantler-1` and `botantler-2` — and prescribing `--auto` here unconditionally
 would put `devantler`, an external contributor and the classifier-conditioned updater through exactly
