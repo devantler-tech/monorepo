@@ -27,21 +27,24 @@ Agent. A Job in the platform repository keeps the schedules equal to their manif
 the kagent UI. Its row in the AGENTS.md cadence table sums, for each role, the schedules that are not paused,
 as runs a day, then ` + ` and the runs a week of the schedules that run on one weekday:
 
-| Provider              | Agentic Engineer                                                                                | Agent Improver                                              | What stops it                                                                     |
-|-----------------------|-------------------------------------------------------------------------------------------------|-------------------------------------------------------------|-----------------------------------------------------------------------------------|
-| `claude-api`          | once a day at 00:05 (`agentic-engineer-claude-api`)                                             | Mondays at 12:00 (`agent-improver-claude-api`)              | the workspace's credit; while it is used up, each run is refused and ends at once |
-| `claude-subscription` | offered at `:20` and `:50`, except from 19:00 to 21:59 (`agentic-engineer-claude-subscription`) | 06:00 and 18:00 (`agent-improver-claude-subscription`)      | the plan's limits                                                                 |
-| `openai-api`          | every hour at `:20` (`agentic-engineer-openai-api`)                                             | 01:00, 07:00, 13:00 and 19:00 (`agent-improver-openai-api`) | the API grant or enforced spend limit, whichever stops requests first             |
-| `openai-subscription` | offered at `:10` and `:40`, except from 20:00 to 21:59 (`agentic-engineer-openai-subscription`) | 03:05 and 15:05 (`agent-improver-openai-subscription`)      | the plan's limits; while they are spent, each run is refused and ends at once     |
+| Provider              | Agentic Engineer                                                                                                                                                                     | Agent Improver                                              | What stops it                                                                     |
+|-----------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------|-----------------------------------------------------------------------------------|
+| `claude-api`          | once a day at 00:05 (`agentic-engineer-claude-api`)                                                                                                                                  | Mondays at 12:00 (`agent-improver-claude-api`)              | the workspace's credit; while it is used up, each run is refused and ends at once |
+| `claude-subscription` | offered at `:20` and `:50` (`agentic-engineer-claude-subscription`) and at `:00` and `:30` (`agentic-engineer-claude-subscription-2`), except from 08:00 to 11:59 and 19:00 to 21:59 | 06:00 and 18:00 (`agent-improver-claude-subscription`)      | the plan's limits                                                                 |
+| `openai-api`          | every hour at `:20` (`agentic-engineer-openai-api`)                                                                                                                                  | 01:00, 07:00, 13:00 and 19:00 (`agent-improver-openai-api`) | the API grant or enforced spend limit, whichever stops requests first             |
+| `openai-subscription` | offered at `:10` and `:40`, except from 08:00 to 11:59 and 20:00 to 21:59 (`agentic-engineer-openai-subscription`)                                                                   | 03:05 and 15:05 (`agent-improver-openai-subscription`)      | the plan's limits; while they are spent, each run is refused and ends at once     |
 
 Times are Europe/Copenhagen. The next scheduled start does not end a running turn. The agent can
 finish its turn earlier, but kagent cancels it at the configured execution deadline (currently four
 hours). A paused schedule is not scheduled at all, so unpausing one also raises the AGENTS.md row.
 
-**The two subscriptions' Engineers are offered a start every 30 minutes** (maintainer direction 2026-12-26 and
+**The subscriptions' Engineers are offered a start every 30 minutes** (maintainer direction 2026-12-26 and
 2026-12-27: use each plan's whole week before it resets; it replaces the low pace of 2026-12-06). A start that
-finds its store held ends after ten minutes, so each plan has one run at a time, and the next one starts soon
-after it. The evening gap keeps the agents quiet for planned storage work and comes out after it. A run cannot
+finds its store held ends after ten minutes, and the next one starts soon after it.
+OpenAI's plan has one run at a time. Claude's has two Engineers with a store each, because one run at a time
+cannot use its week. The gaps in the morning and the evening keep the agents quiet for planned work on the
+services that runs use. Both come out once devantler-tech/platform#8738 and devantler-tech/platform#8860 are
+live and checked. A run cannot
 read its weekly limit yet: `get_usage` is a tool of the desktop app, and the subscription's sign-in may not read
 Anthropic's usage page. Until it can (monorepo#5687), a plan may run out before its reset. Its runs are then
 refused and cost nothing. When it can, a run that ends early to save the week first proves that nothing is
@@ -51,8 +54,8 @@ out after 4.5 to 5.3 days (monorepo#4116, monorepo#5225), and its Codex week onc
 
 **The OpenAI API runs faster to use the remaining December grant.**
 Runs that share a memory store take turns: a run waits ten minutes while another holds the store, then
-gives up. The Engineer has one store for its Claude providers and one for its OpenAI providers, so one of
-each can work at the same time (monorepo#5687). The Improver has one for all its providers. Within a
+gives up. The Engineer has one store for its Claude providers, one for the second Engineer on the Claude
+subscription and one for its OpenAI providers, so three can work at the same time (monorepo#5687). The Improver has one for all its providers. Within a
 store, the schedules stagger the start times:
 
 - Recheck `openai-api` usage after two full days and adjust to the remaining grant and its expiry.
@@ -89,11 +92,11 @@ lease and uploads no memory itself. A run whose turn does not succeed saves no m
 lost with its sandbox, and the next run starts from the last saved memory. A run whose turn succeeded can
 still end in an error after the save, such as a failed lease release; its memory stays saved.
 
-**A Claude and an OpenAI Engineer often work at the same time.** They write to the same `kagent/*`
-namespace and share one draft limit, so an own draft can be the other's current work. Hold the claim
+**Two Claude Engineers and an OpenAI Engineer often work at the same time.** They write to the same `kagent/*`
+namespace and share one draft limit, so an own draft can be another Engineer's current work. Hold the claim
 before you change anything: `agent-claim/<issue>` for an issue, `agent-claim/<pr-number>` for fixes on an
 open pull request, your lane's own included ([claim protocol](claim-protocol.md)). When the claim is held,
-take the next item. Neither sees the other's memory, so what the other must know goes on the issue or
+take the next item. None sees another's memory, so what the others must know goes on the issue or
 pull request.
 
 **Pre-flight checks in the kagent sandbox.** Each run starts with a fresh workspace and restores
@@ -158,7 +161,8 @@ reader, the Service `<store>-lane-store-reader`, read at
 `/api/v1/namespaces/agentic-engineer/services/<store>-lane-store-reader/proxy/runs/`.
 [`kagent-lane-runs.sh`](../scripts/kagent-lane-runs.sh) reads them through the Kubernetes API, using
 the context `prod-kube-context.sh` resolves. `--store` picks the store: `agentic-engineer` (the
-default, the Claude providers' Engineer runs), `agentic-engineer-openai` (the OpenAI providers') or
+default, the Claude providers' Engineer runs), `agentic-engineer-claude-2` (the second Engineer on the
+Claude subscription), `agentic-engineer-openai` (the OpenAI providers') or
 `agent-improver`. The lane's first store is retired, and its runs before 2026-12-06 are
 not kept. `list` prints a store's run dates, and `list <date>` lists the runs on that UTC date.
 Pass a selector from that list to `report`, `transcript`, or `subagents`: `<date>/<HHMMSS>`, or
@@ -182,8 +186,9 @@ parse exits `2`, never an empty list. The other checks treat the lane like this:
   counts the runs of both Claude providers, so one that stops, such as `claude-api` once a month's
   credit is used up, does not make it `NOT-PRODUCING`. The same line ends with the `agent-improver`
   store judged the same way, as `improver=<verdict>` and fields that start with `improver_`, or
-  `improver=NOT-SCHEDULED` while the row's improver cell is `—`. Last comes the
-  `agentic-engineer-openai` store in the same form, as `openai=<verdict>` and `openai_` fields. Neither
+  `improver=NOT-SCHEDULED` while the row's improver cell is `—`. Then come the
+  `agentic-engineer-openai` store, as `openai=<verdict>` and `openai_` fields, and the
+  `agentic-engineer-claude-2` store, as `claude_2=<verdict>` and `claude_2_` fields. No
   part changes the verdict or the exit, so read the whole line: [Lane outage](maintainer-channels.md#lane-outage)
   says what to do when any part is `NOT-PRODUCING`. While this table row says `suspended`, the verdict is `NOT-SCHEDULED` with exit `2`, and
   no store is read: the lane is neither producing nor down.

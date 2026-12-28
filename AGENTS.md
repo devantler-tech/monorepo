@@ -179,7 +179,7 @@ this table**.
 
 | Lane                    | Agentic Engineer | Agent Improver          |
 |-------------------------|------------------|-------------------------|
-| **kagent** — `kagent/*` | 111 runs/day     | 8 runs/day + 1 run/week |
+| **kagent** — `kagent/*` | 129 runs/day     | 8 runs/day + 1 run/week |
 
 Work [*The work-selection ladder*](#the-work-selection-ladder--one-ordering-checked-top-down-every-run)
 top-down every run and **keep going while actionable work remains**. **Finish before you start**: drive
