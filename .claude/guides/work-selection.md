@@ -113,6 +113,11 @@ Merging changes that were already finished doesn't complete a run. Before the cl
 3. **Report the goal first.** The report opens with `Goal:` and what the run did for a profitable
    business, or what stopped it.
 
+**A kagent run ends in time.** kagent cancels a run after four hours. A cancelled run saves no report and
+no memory, so the next run doesn't know what it did. Note the time when the run starts (`date -u`) and look
+again before each new item. After three hours start nothing new: finish or hand over the item in hand, save
+the memory and report (monorepo#5768).
+
 A run may end sooner when its plan's limit or pace says so, or when everything on the list waits for
 something you can name. The report then says which. A check or review that is still running is no reason
 to end: take another item in the meantime. A full column is no reason either:
