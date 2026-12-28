@@ -420,6 +420,15 @@ assert_absent "unknown severity: the advisory is not printed" GHSA-mmmm-3333-xxx
 assert_private "unknown severity"
 
 base_org
+fixture "$(read_path devantler-tech/site draft)" \
+  '[{"ghsa_id":"GHSA-mmmm-4444-xxxx","state":"draft","severity":"low","created_at":"2026-99-17T12:00:00Z"}]'
+run_sweep --now "$NOW"
+assert_rc "invalid date" 2
+assert_contains "invalid date: projection failed" "QUERY-UNKNOWN devantler-tech/site — the draft advisory read did not parse"
+assert_absent "invalid date: the advisory is not printed" GHSA-mmmm-4444-xxxx
+assert_private "invalid date"
+
+base_org
 fixture "$REPOS" '[{"full_name":"someone-else/ksail","archived":false,"private":false}]'
 run_sweep --now "$NOW"
 assert_rc "foreign repository in discovery" 2
@@ -436,6 +445,41 @@ assert_rc "non-numeric --now" 2
 run_sweep --org 'devantler-tech/../x'
 assert_rc "an --org that is not a login" 2
 assert_read "usage errors read nothing" no "$REPOS"
+
+echo "parser launches for a small and a larger portfolio"
+export SWEEP_REAL_JQ SWEEP_JQ_LOG
+SWEEP_REAL_JQ="$(command -v jq)"
+SWEEP_JQ_LOG="$scratch/jq.log"
+cat >"$scratch/bin/jq" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' jq >>"$SWEEP_JQ_LOG"
+exec "$SWEEP_REAL_JQ" "$@"
+STUB
+chmod +x "$scratch/bin/jq"
+for extra in 0 6; do
+  base_org
+  repos_file="$scratch/stub/$(key_of "$REPOS").json"
+  repos="$(jq -c --argjson extra "$extra" \
+    '. + [range($extra) | {full_name: "devantler-tech/extra-\(.)", archived: false, private: false}]' "$repos_file")"
+  fixture "$REPOS" "$repos"
+  for ((i = 0; i < extra; i++)); do
+    fixture "$(read_path "devantler-tech/extra-$i" triage)" '[]'
+    fixture "$(read_path "devantler-tech/extra-$i" draft)" '[]'
+  done
+  : >"$SWEEP_JQ_LOG"
+  run_sweep --now "$NOW"
+  assert_rc "complete sweep with $extra extra repositories" 0
+  assert_private "complete sweep with $extra extra repositories"
+  launches="$(wc -l <"$SWEEP_JQ_LOG")"
+  expected=$((4 + 2 * (2 + extra)))
+  assertions=$((assertions + 1))
+  if [ "$launches" -le "$expected" ]; then
+    printf '  ok   %s extra repositories took %s jq launches\n' "$extra" "$launches"
+  else
+    printf '  FAIL %s extra repositories took %s jq launches, expected at most %s\n' "$extra" "$launches" "$expected"
+    failures=$((failures + 1))
+  fi
+done
 
 echo
 echo "${assertions} assertions, ${failures} failure(s)"
