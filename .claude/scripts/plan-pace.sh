@@ -22,14 +22,15 @@
 #   WEEK <plan> ended used=<percent> last_reading=<time>
 #   PACE <plan> <verdict> used=<percent> resets=<time> plan_ends=<time> rate=<r> needed=<n>
 #   rate and needed are percent of the week per hour. rate covers the readings of the current week in
-#   the time read, from the week's start when that is in it. needed is what uses up the rest by
+#   the time read, from the week's start when that is in it. needed is what uses up the rest from now to
 #   plan_ends, the time the plan's week is to be used up (the guide's lead before the reset).
 #
 #   USED_UP    nothing is left
 #   ON_PACE    the rate uses up the week in time
 #   TOO_SLOW   it does not: more has to run, or run faster
 #   TOO_EARLY  the readings span less than six hours, so a rate would be a guess
-#   UNKNOWN    no run of this week left a reading
+#   UNKNOWN    no run of this week left a reading, or the last one is more than eight hours old: longer
+#              than the longest gap between starts and a whole run
 #
 # EXIT CODES
 #   0  each plan is USED_UP or ON_PACE
@@ -90,7 +91,11 @@ readings() {
       grep -qxF -- "$date" <<<"$known" || continue
       for run in $("$reader" list "$date" --store "$store" || echo failed); do
         [ "$run" != failed ] || return 1
-        report=$("$reader" report "$run" --store "$store") || continue
+        if ! report=$("$reader" report "$run" --store "$store" 2>&1); then
+          # A run that was cut off may have left no report. Any other failure would hide a reading.
+          [[ "$report" == *'(not-found)' ]] || return 1
+          continue
+        fi
         printf '%s\n' "$report" | awk -v agent="$agent" -v limit="$limit" '
           /^## / { exit }
           /^- Agent: / { mine = index($0, agent) > 0 }
@@ -135,10 +140,10 @@ for plan in $plans; do
         | (($last.at - $first.at) / 3600) as $span
         | (100 - $last.used) as $left
         # Past the plan the rest is due before the reset.
-        | ((if $end > $last.at then $end else $last.resets end) - $last.at) as $time
-        | (if $time > 0 then $left / ($time / 3600) else 0 end) as $needed
+        | ((if $end > $n then $end else $last.resets end) - $n) as $time
+        | ($left / ($time / 3600)) as $needed
         | (if $span > 0 then ($last.used - $first.used) / $span else 0 end) as $rate
-        | (if $left <= 0 then "USED_UP" elif $span < 6 then "TOO_EARLY"
+        | (if $left <= 0 then "USED_UP" elif $n - $last.at > 8 * 3600 then "UNKNOWN" elif $span < 6 then "TOO_EARLY"
            elif $rate >= $needed then "ON_PACE" else "TOO_SLOW" end) as $verdict
         | "PACE \($plan) \($verdict) used=\($last.used) resets=\($last.resets | todate)"
           + " plan_ends=\($end | todate) rate=\($rate | round2) needed=\($needed | round2)"

@@ -29,7 +29,8 @@ on_exit() {
 }
 trap on_exit EXIT
 
-# The stand-in: stores/<store>/<date>/<HHMMSS>.md, and a store with a file named broken fails.
+# The stand-in: stores/<store>/<date>/<HHMMSS>.md, an empty one being a run without a report. A store with a
+# file named broken fails, and one with a file named unreadable fails for its reports only.
 cat >"$FIX/reader" <<'READER'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -46,7 +47,11 @@ list)
     (cd "$root/$store" && for f in "$run"/*.md; do echo "${f%.md}"; done)
   fi
   ;;
-report) cat "$root/$store/$run.md" 2>/dev/null || exit 2 ;;
+report)
+  [ ! -e "$root/$store/unreadable" ] || { echo 'the report could not be read (refused)' >&2 && exit 2; }
+  [ -s "$root/$store/$run.md" ] || { echo 'the report could not be read (not-found)' >&2 && exit 2; }
+  cat "$root/$store/$run.md"
+  ;;
 *) exit 2 ;;
 esac
 READER
@@ -85,7 +90,7 @@ fresh
 openai 2026-12-28/100000 2026-12-28T10:30:00Z 11.0
 openai 2026-12-28/190000 2026-12-28T19:12:00Z 24.0 2027-01-04T00:00:02Z agentic-engineer-openai-2
 expect 'both Engineers of a plan count, from the week'"'"'s start' 0 \
-  'PACE openai ON_PACE used=24 resets=2027-01-04T00:00:02Z plan_ends=2027-01-01T00:00:02Z rate=1.25 needed=0.99' \
+  'PACE openai ON_PACE used=24 resets=2027-01-04T00:00:02Z plan_ends=2027-01-01T00:00:02Z rate=1.25 needed=1' \
   --plan openai --now "$now"
 
 fresh
@@ -95,7 +100,7 @@ expect 'a plan that is too slow is a finding' 1 'PACE openai TOO_SLOW used=8' --
 
 fresh
 openai 2026-12-28/030000 2026-12-28T04:00:00Z 9.0
-expect 'six hours are needed for a rate' 2 'PACE openai TOO_EARLY' --plan openai --now "$now"
+expect 'six hours are needed for a rate' 2 'PACE openai TOO_EARLY' --plan openai --now 2026-12-28T05:00:00Z
 
 fresh
 openai 2026-12-28/100000 2026-12-28T10:30:00Z 100.0
@@ -118,13 +123,24 @@ run agentic-engineer 2027-01-01/100000 agentic-engineer-claude-subscription 2027
 run agent-improver 2027-01-01/180000 agent-improver-claude-subscription 2027-01-01T18:00:00Z \
   '- Usage limit seven_day: 90.0% used, resets 2027-01-02T11:00:00Z'
 expect 'the Improver'"'"'s runs show the plan too, and a week that began before is judged from its first reading' 0 \
-  'PACE claude ON_PACE used=90 resets=2027-01-02T11:00:00Z plan_ends=2027-01-02T05:00:00Z rate=2.5 needed=0.91' \
+  'PACE claude ON_PACE used=90 resets=2027-01-02T11:00:00Z plan_ends=2027-01-02T05:00:00Z rate=2.5 needed=1.11' \
   --plan claude --now 2027-01-01T20:00:00Z
 
 fresh
 run agentic-engineer-openai 2026-12-28/190000 agentic-engineer-openai-api 2026-12-28T19:00:00Z \
   '- Codex error: usage_limit_exceeded'
 expect 'a run paid by token, or a limit in its final message, is no reading' 2 'PACE openai UNKNOWN' \
+  --plan openai --now "$now"
+
+fresh
+openai 2026-12-28/100000 2026-12-28T10:30:00Z 11.0
+openai 2026-12-28/190000 2026-12-28T19:12:00Z 24.0
+: >"$FIX/stores/agentic-engineer-openai/2026-12-28/193000.md"
+expect 'a run that left no report is skipped' 0 'PACE openai ON_PACE used=24' --plan openai --now "$now"
+expect 'readings that stopped are never on pace' 2 'PACE openai UNKNOWN used=24' --plan openai --now 2026-12-29T03:13:00Z
+expect 'the time since the last reading counts' 0 'rate=1.25 needed=1.07' --plan openai --now 2026-12-29T01:00:00Z
+: >"$FIX/stores/agentic-engineer-openai/unreadable"
+expect 'a report that cannot be read is never on pace' 2 'UNKNOWN: the runs of the openai plan could not be read' \
   --plan openai --now "$now"
 
 fresh
