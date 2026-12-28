@@ -12,7 +12,6 @@
 #
 # THE STORES (--store)
 #   agentic-engineer         the Agentic Engineer runs of the Claude providers. The default.
-#   agentic-engineer-claude-2  the runs of the second Agentic Engineer on the Claude subscription.
 #   agentic-engineer-openai  the Agentic Engineer runs of the OpenAI providers, which work beside those.
 #   agent-improver           every Agent Improver run, whatever its provider.
 #   A run's files are `report-<HHMMSS>.md` (plain Markdown), `transcript-<HHMMSS>.jsonl.gz` and the
@@ -21,7 +20,8 @@
 #   is written last, so a run listed without one is still uploading or failed to. A plain `.jsonl`
 #   transcript and a date's first run named with no time (`report.md`, `transcript.jsonl`,
 #   `transcript/`), as the lane's retired first store wrote them, are still read. A store drops a
-#   date folder after 14 days.
+#   date folder after 60 days, or sooner when its records pass their size limit. Beside the date
+#   folders, `runs/rows/` holds one short row for each run and is never dropped (platform#8764).
 #
 # HOW IT READS
 #   Only through the Kubernetes API server's service proxy, with the scoped context
@@ -88,9 +88,7 @@
 #               `improver=NOT-SCHEDULED` while the row's improver cell is `—`. The improver's state
 #               is reported, and never changes the verdict or its exit.
 #               After it comes the agentic-engineer-openai store's state in the same form, as
-#               `openai=<verdict>` and `openai_` fields. Last comes the
-#               agentic-engineer-claude-2 store, as `claude_2=<verdict>` and `claude_2_` fields. Neither
-#               changes the verdict.
+#               `openai=<verdict>` and `openai_` fields. It never changes the verdict either.
 #   cadence     The lane's cadence row in a compact form (`engineer=<N>/day state=<scheduled|suspended>
 #               improver=<none|M/day|M/day+W/week>`), read the same way the liveness verdict reads
 #               it. agent-telemetry.sh's drift section prints it. Each cell sums the lane's kagent schedules for that role across
@@ -145,7 +143,6 @@ PROXY=""
 use_store() {
   case "$1" in
   agentic-engineer) PROXY="/api/v1/namespaces/agentic-engineer/services/agentic-engineer-lane-store-reader/proxy" ;;
-  agentic-engineer-claude-2) PROXY="/api/v1/namespaces/agentic-engineer/services/agentic-engineer-claude-2-lane-store-reader/proxy" ;;
   agentic-engineer-openai) PROXY="/api/v1/namespaces/agentic-engineer/services/agentic-engineer-openai-lane-store-reader/proxy" ;;
   agent-improver) PROXY="/api/v1/namespaces/agentic-engineer/services/agent-improver-lane-store-reader/proxy" ;;
   *) return 1 ;;
@@ -210,7 +207,7 @@ while [ $# -gt 0 ]; do
     # Liveness reads every role store itself; a store named for it would read as a narrower check.
     case "$MODE" in liveness | cadence) usage_die "--store is for list, report, transcript and subagents; liveness reads every role store" ;; esac
     if [ -n "$store" ] || [ $# -lt 2 ] || ! use_store "$2"; then
-      usage_die "--store needs one of agentic-engineer, agentic-engineer-claude-2, agentic-engineer-openai or agent-improver"
+      usage_die "--store needs one of agentic-engineer, agentic-engineer-openai or agent-improver"
     fi
     store="$2"
     shift 2
@@ -243,7 +240,7 @@ while [ $# -gt 0 ]; do
 done
 
 [ -n "$store" ] || store=agentic-engineer
-use_store "$store" || usage_die "--store needs one of agentic-engineer, agentic-engineer-claude-2, agentic-engineer-openai or agent-improver"
+use_store "$store" || usage_die "--store needs one of agentic-engineer, agentic-engineer-openai or agent-improver"
 
 case "$max_age_days" in '' | *[!0-9]*) usage_die "--max-age-days must be a positive integer" ;; esac
 # A zero window would call every run overdue, including one that finished minutes ago.
@@ -534,13 +531,15 @@ list_runs() {
   fi
   while IFS= read -r entry; do
     [ -n "$entry" ] || continue
+    # The short rows of all runs, not a run of its own.
+    [ "$entry" != rows/ ] || continue
     if [ "${entry%/}/" = "$entry" ] && valid_date "${entry%/}"; then
       dates="$dates${entry%/}"$'\n'
     else
       stray=$((stray + 1))
     fi
   done <<<"$run_entries"
-  # Every entry of runs/ is a run folder the lane wrote. Anything else means the store no longer
+  # Every other entry of runs/ is a run folder the lane wrote. Anything else means the store no longer
   # holds what this reader expects, so the listing is not trusted in part.
   if [ "$stray" -gt 0 ]; then
     store_reason="runs-index-holds-$stray-entries-that-are-not-run-folders"
@@ -862,8 +861,7 @@ valid_date "$today" || verdict 2 "UNKNOWN reason=no-usable-clock"
 today_epoch=$(date_epoch "$today") || verdict 2 "UNKNOWN reason=no-usable-clock"
 case "$today_epoch" in '' | *[!0-9]*) verdict 2 "UNKNOWN reason=no-usable-clock" ;; esac
 
-# The Claude providers' store decides. The improver's, the OpenAI engineers' and the second Claude
-# engineer's are only reported.
+# The Claude engineers' store decides. The improver's and the OpenAI engineers' are only reported.
 judge agentic-engineer
 lane_rc=$j_rc
 lane_text=$j_text
@@ -875,6 +873,4 @@ case "$row" in
   ;;
 esac
 judge agentic-engineer-openai
-openai=$(part_fields openai)
-judge agentic-engineer-claude-2
-verdict "$lane_rc" "$lane_text $improver $openai $(part_fields claude_2)"
+verdict "$lane_rc" "$lane_text $improver $(part_fields openai)"

@@ -133,7 +133,9 @@ role behaviour changes in its owning upstream first** (resolve a bundled skill's
 - Run `.claude/scripts/disk-preflight.sh`; on the maintainer's machine, sweep your worktrees first.
 - In every ordinary Engineer run, check the weekly [business review](.claude/guides/cadence.md#weekly-business-review) before
   fresh work, and the [stale issue review](.claude/guides/cadence.md#weekly-stale-issue-review) after the first delivery.
-- Claude waits with `Monitor` (via ToolSearch), never a foreground loop; Codex: long `yield_time_ms`.
+- Claude waits with `Monitor` (via ToolSearch), never a foreground loop. Before its last message it stops
+  (`TaskStop`) each background command, also one the harness moved there.
+- Codex sets `yield_time_ms` to 30000 for a command and 300000 for an empty `write_stdin` or a `wait`.
 
 ### Agentic engineering plugin contract
 
@@ -179,20 +181,25 @@ this table**.
 
 | Lane                    | Agentic Engineer | Agent Improver          |
 |-------------------------|------------------|-------------------------|
-| **kagent** — `kagent/*` | 129 runs/day     | 8 runs/day + 1 run/week |
+| **kagent** — `kagent/*` | 95 runs/day      | 8 runs/day + 1 run/week |
 
 Work [*The work-selection ladder*](#the-work-selection-ladder--one-ordering-checked-top-down-every-run)
-top-down every run and **keep going while actionable work remains**. **Finish before you start**: drive
+top-down every run and **keep going while actionable work remains**. kagent cancels a run at 4 hours
+and its memory is lost: start nothing after 3. **Finish before you start**: drive
 in-flight PRs to a terminal state before new ones. [Before you end](.claude/guides/work-selection.md#before-a-run-ends),
 start what `.claude/scripts/board-flow-fields.sh --ready` lists; report `Goal:` first. Real-cluster
-trials: at most once/day. Draft intake is capped:
+trials: at most once/day. Draft caps:
 
-- **Per run** — At most **5** new own drafts not merged yet; a merged one frees its place.
+- **Per run** — At most **5** new own drafts not merged yet.
 - **Per lane** — While your own lane holds **more than 20** open drafts, finish; when nothing can move, one more at a time.
 
 Check the per-lane bound with `.claude/scripts/lane-draft-count.sh --lane <namespace>` (exit `2` is
 UNKNOWN: not permitted). Hotfixes and filing issues are exempt; an unblocker of parked work
 only from the per-lane bound. Full rules and kagent exceptions: [cadence guide](.claude/guides/cadence.md).
+
+**Launch, 31 December 2026 and 1 January 2027:** before you merge or release anything in `business-site` or
+`platform`, read what to [leave alone](https://github.com/devantler-tech/business-site/issues/1495#issuecomment-7989914445).
+Live breakage still goes first. Remove these lines when that issue closes.
 
 ### Durable memory — your native memory + the run report
 

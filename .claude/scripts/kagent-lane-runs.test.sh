@@ -66,8 +66,6 @@ services=/api/v1/namespaces/agentic-engineer/services
 case "$6" in
   "$services/agentic-engineer-lane-store-reader/proxy/"*)
     path=${6#"$services/agentic-engineer-lane-store-reader/proxy/"}; base=$FAKE; tag="" ;;
-  "$services/agentic-engineer-claude-2-lane-store-reader/proxy/"*)
-    path=${6#"$services/agentic-engineer-claude-2-lane-store-reader/proxy/"}; base=$FAKE/claude-2; tag="claude-2:" ;;
   "$services/agentic-engineer-openai-lane-store-reader/proxy/"*)
     path=${6#"$services/agentic-engineer-openai-lane-store-reader/proxy/"}; base=$FAKE/openai; tag="openai:" ;;
   "$services/agent-improver-lane-store-reader/proxy/"*)
@@ -376,6 +374,17 @@ index 2026-11-09/ notes.txt latest/ >"$FAKE/runs_"
 run list
 expect "runs/ holding entries that are not run folders is UNKNOWN" 2 - "(runs-index-holds-2-entries-that-are-not-run-folders)"
 no_stdout "a runs/ index with stray entries prints no partial list"
+
+scenario list-rows
+index 2026-11-09/ 2026-11-08/ rows/ >"$FAKE/runs_"
+run list
+expect "the folder of the runs' short rows is not a run" 0 "2026-11-09"
+absent "the rows' folder is not listed" "rows"
+
+scenario list-rows-as-file
+index 2026-11-09/ rows >"$FAKE/runs_"
+run list
+expect "a file in the place of the rows' folder is UNKNOWN" 2 - "(runs-index-holds-1-entries-that-are-not-run-folders)"
 
 scenario list-bad-date
 index 2026-11-09/ 2026-02-30/ >"$FAKE/runs_"
@@ -791,19 +800,6 @@ expect "an overdue OpenAI store is named and leaves the verdict" 0 "openai=NOT-P
 printf '%s\n' "$REFUSED" >"$FAKE/openai/ALL.err"
 live
 expect "a refused OpenAI store is UNKNOWN and leaves the verdict" 0 "openai=UNKNOWN openai_reason=store-refused"
-
-# The second Claude engineer works beside the first and keeps its runs in a store of its own.
-scenario live-claude-2
-role_store "$FAKE/claude-2"
-live
-expect "the second Claude engineer's state comes last" 0 "claude_2=PRODUCING claude_2_newest=2026-11-09/161500"
-store_requests "liveness reads the second Claude engineer's store" "claude-2:runs/"
-index 2026-11-05/ >"$FAKE/claude-2/runs_"
-live
-expect "an overdue second Claude store is named and leaves the verdict" 0 "claude_2=NOT-PRODUCING claude_2_reason=overdue"
-printf '%s\n' "$REFUSED" >"$FAKE/claude-2/ALL.err"
-live
-expect "a refused second Claude store is UNKNOWN and leaves the verdict" 0 "claude_2=UNKNOWN claude_2_reason=store-refused"
 
 scenario live-no-improver
 live

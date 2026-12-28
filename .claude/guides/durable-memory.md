@@ -50,8 +50,7 @@ step:
    **Every kagent run starts in a fresh sandbox, so its memory is the folder `LANE_MEMORY_DIR` names**
    (monorepo#4869, maintainer choice 2026-11-10; [cadence](cadence.md#the-kagent-lane-in-cluster)).
    Its harness, not the run, does the store's work, with one store for the Claude providers'
-   Engineer, one for the second Engineer on the Claude subscription, one for the OpenAI providers'
-   Engineer and one for the Improver of every provider: it takes
+   Engineer, one for the OpenAI providers' Engineer and one for the Improver of every provider: it takes
    that store's single-writer lease, waiting up to ten minutes while another run holds it, restores the
    memory into the folder, and starts no run when either fails. When the run's turn succeeds, it saves
    the folder back if the run changed it; a run whose turn does not succeed saves none of it, so a half-written memory never replaces the
