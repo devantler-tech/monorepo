@@ -36,7 +36,8 @@ as runs a day, then ` + ` and the runs a week of the schedules that run on one w
 
 Times are Europe/Copenhagen. The next scheduled start does not end a running turn. The agent can
 finish its turn earlier, but kagent cancels it at the configured execution deadline (currently four
-hours). A paused schedule is not scheduled at all, so unpausing one also raises the AGENTS.md row.
+hours), and a cancelled run saves no memory. So a run starts nothing new after three hours
+([Before a run ends](work-selection.md#before-a-run-ends)). A paused schedule is not scheduled at all, so unpausing one also raises the AGENTS.md row.
 
 **The two subscriptions' Engineers are offered a start every 30 minutes** (maintainer direction 2026-12-26 and
 2026-12-27: use each plan's whole week before it resets; it replaces the low pace of 2026-12-06). A start that
@@ -231,7 +232,7 @@ next run will collect this" decision is wrong whenever that tick does no work. T
 direction of waiting **longer** than planned, so prefer finishing inside the current run over handing
 work to a tick that may not come. The Agent Improver's starts are additional work, not
 replacement slots. The scheduled interval is the gap **between runs, not a per-run time budget**; it
-bounds a carry-forward without telling an active run to stop early. Each run works
+bounds a carry-forward without telling an active run to stop early. Only the four-hour deadline does. Each run works
 *The work-selection ladder* top-down — **breakage → finish started work and due verification →
 critical obligations → value-prioritized Ready pull → refinement/replenishment** — capturing new
 non-trivial finds as issues (see *Issue-driven*).

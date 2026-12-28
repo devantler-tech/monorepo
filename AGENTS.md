@@ -182,12 +182,13 @@ this table**.
 | **kagent** — `kagent/*` | 111 runs/day     | 8 runs/day + 1 run/week |
 
 Work [*The work-selection ladder*](#the-work-selection-ladder--one-ordering-checked-top-down-every-run)
-top-down every run and **keep going while actionable work remains**. **Finish before you start**: drive
+top-down every run and **keep going while actionable work remains**. kagent cancels a run at 4 hours
+and its memory is lost: start nothing after 3. **Finish before you start**: drive
 in-flight PRs to a terminal state before new ones. [Before you end](.claude/guides/work-selection.md#before-a-run-ends),
 start what `.claude/scripts/board-flow-fields.sh --ready` lists; report `Goal:` first. Real-cluster
-trials: at most once/day. Draft intake is capped:
+trials: at most once/day. Draft caps:
 
-- **Per run** — At most **5** new own drafts not merged yet; a merged one frees its place.
+- **Per run** — At most **5** new own drafts not merged yet.
 - **Per lane** — While your own lane holds **more than 20** open drafts, finish; when nothing can move, one more at a time.
 
 Check the per-lane bound with `.claude/scripts/lane-draft-count.sh --lane <namespace>` (exit `2` is
