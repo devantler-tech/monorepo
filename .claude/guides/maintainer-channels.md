@@ -53,7 +53,8 @@ take it, then report what you did. This holds in interactive sessions too.
 - **The runtime's own safety rules still apply.** This rule cannot lift them. Where they demand a
   confirmation, ask once, then work on something else. 24 hours without an answer is not a yes to them.
 - **Where to announce:** in the reply of an interactive session. An unattended run files a
-  `maintainer-ask` issue titled `Announcement: <what>`. Its `### If unanswered` says what happens, and
+  `maintainer-ask` issue titled `📣 Announcement: <what>`. The emoji comes first, so that he can spot it
+  among his GitHub notifications (maintainer, 2026-12-28). Its `### If unanswered` says what happens, and
   when. Sensitive details never go in it. Close a plain announcement once a digest has delivered it.
   Keep one that waits for his answer open until he answers or the 24 hours are over. Read the replies
   again right before you act, then record the result and close it.
