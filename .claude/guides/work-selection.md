@@ -506,7 +506,7 @@ and a parked dependency PR the parked digest reports `STRANDED` is still this ru
 *A park is never a resting place* under [*You own EVERY pull request*](merge-policy.md#you-own-every-pull-request-in-the-portfolio--whoever-authored-it)).
 Closing old work creates no intake credit: the lane's total open own-PR count must not rise while the
 oldest cohort drains, and no replacement draft may be opened merely because an old one was disposed
-of. There are two exceptions; the per-run bound of 5 still applies to both. An unblocker of parked work
+of. There are two exceptions; the per-run bound still applies to both. An unblocker of parked work
 frees the cohort it is opened for, so it may raise the count (cadence guide, *An unblocker is finishing
 work*). So may [one more when nothing can move](#one-more-when-nothing-can-move).
 
@@ -724,7 +724,7 @@ writing a note isn't a start:
 
 Take the item as far as it goes, then take the three looks
 again before the next one. Its status note says `Started over the limit`, so the effect can be measured.
-The ceilings, the bound of 5 new drafts per run, claims, the readiness gate and every review rule stay as
+The ceilings, the bound of 5 unmerged new drafts per run, claims, the readiness gate and every review rule stay as
 they are.
 
 **Judge it by finished work.** After 40 completed Engineer runs the Agent Improver compares them with

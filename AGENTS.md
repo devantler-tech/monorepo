@@ -187,7 +187,7 @@ in-flight PRs to a terminal state before new ones. [Before you end](.claude/guid
 start what `.claude/scripts/board-flow-fields.sh --ready` lists; report `Goal:` first. Real-cluster
 trials: at most once/day. Draft intake is capped:
 
-- **Per run** — Open at most **5** new own drafts.
+- **Per run** — At most **5** new own drafts not merged yet; a merged one frees its place.
 - **Per lane** — While your own lane holds **more than 20** open drafts, finish; when nothing can move, one more at a time.
 
 Check the per-lane bound with `.claude/scripts/lane-draft-count.sh --lane <namespace>` (exit `2` is
