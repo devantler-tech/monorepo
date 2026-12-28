@@ -736,10 +736,9 @@ grep -Fq 'open verification-hypothesis store' "${constitution}" ||
 # directory named after one, spells out the operator's account and host layout.
 # shellcheck disable=SC2016 # The backticks are literal contract text, not a substitution.
 for store in \
-  '`~/.claude/projects/<checkout>/memory/agent-improver-scorecards.md`' \
-  '`~/.codex/automations/agent-improver/memory.md`' \
-  '`~/.claude/projects/<checkout>/memory/agent-improver-routine.md`' \
-  'store: `~/.codex/automations/daily-ai-engineer/memory.md` for Codex'; do
+  '`$LANE_MEMORY_DIR/agent-improver-scorecards.md`' \
+  '`$LANE_MEMORY_DIR/agent-improver-routine.md`' \
+  'store, in `LANE_MEMORY_DIR`.'; do
   grep -Fq -- "${store}" "${constitution}" ||
     fail "Memory does not declare a store by its logical path: ${store}"
 done
@@ -755,40 +754,40 @@ printf '%s\n' "store: /Users/""someone/.claude/settings.json" "memory: ~/.claude
 [ "$(host_paths "${contract_tmp}/host-path-fixture" | grep -c .)" -eq 2 ] ||
   fail "the home-path guard did not fire on both planted paths"
 
-# Naming the two stores is NOT the same as requiring a run to read across them. Each assertion below
+# Naming the store is NOT the same as requiring a run to read all of it first. Each assertion below
 # pins a distinct clause, so deleting one fails on its own line rather than being masked by another.
 # These use assert_prose (whitespace-flattened) and carry the ORDERING and the SEMANTICS, not just a
 # recognisable prefix or heading: a prefix-only pin stays green while the clause that gives it meaning
 # is deleted, which is a fixture that proves nothing.
-assert_prose "reads the SIBLING instance's scorecard and hypothesis store too, before it scores or opens any hypothesis" \
-  "Memory does not require the sibling-store cross-read BEFORE scoring or opening a hypothesis (the ordering is the rule)"
-assert_prose "sibling's pending hypothesis binds your signature-overlap decisions" \
-  "Memory does not bind signature-overlap decisions on a sibling's PENDING hypothesis"
-assert_prose 'a signature the sibling has already **settled** is **not re-measured**' \
-  "Memory does not forbid re-measuring a signature the sibling has already settled"
+assert_prose 'reads the whole shared scorecard and hypothesis store before it scores or opens any hypothesis' \
+  "Memory does not require the whole ledger to be read BEFORE scoring or opening a hypothesis (the ordering is the rule)"
+assert_prose 'pending hypothesis from an earlier run **binds your signature-overlap decisions**' \
+  "Memory does not bind signature-overlap decisions on an earlier run's PENDING hypothesis"
+assert_prose 'a signature that is already **settled** is **not re-measured**' \
+  "Memory does not forbid re-measuring a signature that is already settled"
 assert_prose 'whatever direction that verdict took and whichever window produced it' \
   "Memory does not extend the no-re-measure rule to negative verdicts and earlier windows, so both could be re-measured"
-assert_prose "A sibling \`NO-VERDICT\`, \`NOT-YET-DUE\`, or an explicitly unmet measurement floor is **unsettled**, and those stay measurable" \
+assert_prose "A \`NO-VERDICT\`, \`NOT-YET-DUE\`, or an explicitly unmet measurement floor is **unsettled**, and those stay measurable" \
   "Memory does not classify NO-VERDICT/NOT-YET-DUE/unmet-floor as unsettled, so pending hypotheses could be frozen"
 # Without the escape below a settled verdict becomes PERMANENT: the signature could change, or new
 # evidence arrive, and the hypothesis could still never be measured again.
 assert_prose 'until new evidence or a changed signature invalidates it' \
-  "Memory does not let new evidence or a changed signature invalidate a settled sibling verdict, so verdicts would be permanent"
+  "Memory does not let new evidence or a changed signature invalidate a settled verdict, so verdicts would be permanent"
 # The confidentiality half is privacy-critical and is NOT covered by the read/verdict assertions above:
-# every one of them still passes with the cross-publishing and read-only prohibitions deleted.
-assert_prose 'cross-*reading* them is mandatory, cross-*publishing* them is not permitted, and nothing read this way enters a repository artifact or public comment' \
-  "Memory does not prohibit cross-publishing the sibling store or leaking it into a repository artifact or public comment"
-assert_prose "The sibling's file remains **its** single source of truth — read it, never write it" \
-  "Memory does not keep the sibling store read-only, so a run could write to another instance's ledger"
+# every one of them still passes with the publishing and read-only prohibitions deleted.
+assert_prose 'publishing it is not permitted, and nothing read there enters a repository artifact or public comment' \
+  "Memory does not prohibit publishing the Improver's store or leaking it into a repository artifact or public comment"
+assert_prose "The Engineers' stores are not the Improver's: never write to them" \
+  "Memory does not keep the Engineers' stores read-only for the Improver"
 # The agent-improvement skill's no-change research fallback needs a consumer-declared cursor store and
 # writer; without them every Improver run that reaches it records QUERY-UNKNOWN (measured on every such
 # run of both instances from 2026-08-15 to 2026-09-05). Each clause below is pinned on its own line.
 assert_prose 'Agent Improver research register and cursor' \
   "Memory does not name the Agent Improver research register and cursor, so the research fallback stays QUERY-UNKNOWN on every no-change run"
-assert_prose 'The single cursor writer is the Claude machine-local Agent Improver' \
+assert_prose "The single cursor writer is the Improver run that holds the store's lease" \
   "Memory does not declare the single research-cursor writer, so no instance may claim the cursor and the fallback never completes a pass"
 assert_prose 'never researches or advances the cursor' \
-  "Memory does not keep the non-writer instance off the research cursor, so two instances could advance it"
+  "Memory does not keep an interactive session off the research cursor, so two writers could advance it"
 
 # Same WHITELIST discipline for the research-register block (review round 1 on #3215 named the unpinned
 # clauses one by one — budget, routing, fallback — which is the blacklist that never converges). The
@@ -815,21 +814,16 @@ fi
 sibling_fixture="${repo_root}/.claude/scripts/fixtures/agent-improver-sibling-ledger.txt"
 [ -r "${sibling_fixture}" ] ||
   fail "sibling-ledger fixture is missing: ${sibling_fixture}"
-# Read the REAL terminating line; never fabricate it. An earlier version printed a literal
-# "   write it." after seeing "read it, never" and exited, so qualifying the rule on its continuation
-# line (e.g. "write it unless its verdict is stale.") produced the ORIGINAL text and the diff passed —
-# a fail-open in the very check meant to close the class. The named assertion misses it too, because
-# the flattened prefix "read it, never write it" is still a substring of the weakened sentence.
+# The block is printed up to its REAL last line, so a weakened ending changes the text and the diff fails.
 sibling_block="$(awk '
-  /^   🔴 \*\*Each Agent Improver run reads the SIBLING/ { f = 1 }
+  /^   🔴 \*\*Each Agent Improver run reads the whole shared/ { f = 1 }
   f { print }
-  f && stop { exit }
-  f && /read it, never$/ { stop = 1 }
+  f && /never write to them\./ { exit }
 ' "${constitution}")"
 [ -n "${sibling_block}" ] ||
   fail "Could not locate the sibling-ledger block in AGENTS.md — its opening anchor was removed or reworded"
 if ! printf '%s\n' "${sibling_block}" | diff -q - "${sibling_fixture}" >/dev/null 2>&1; then
-  fail "The sibling-ledger block no longer matches its fixture. Intentional edits must update .claude/scripts/fixtures/agent-improver-sibling-ledger.txt in the same commit; run: diff <(awk '/Each Agent Improver run reads the SIBLING/,/write it\./' AGENTS.md) ${sibling_fixture}"
+  fail "The sibling-ledger block no longer matches its fixture. Intentional edits must update .claude/scripts/fixtures/agent-improver-sibling-ledger.txt in the same commit"
 fi
 
 for authority_row in \
@@ -2314,7 +2308,7 @@ contract_channels_words="$(printf '%s' "${contract_channels_flat}" | wc -w | tr 
 [ "${contract_channels_words}" -lt 1500 ] ||
   fail "Maintainer channels section extracted as ${contract_channels_words} words — its end anchor (the next heading) is missing, so the marker check is no longer scoped to the section"
 for channels_rule in \
-  "**AI-disclosure line:** every \`devantler-tech\` artifact this deployment authors begins with" \
+  "**AI-disclosure line:** every \`devantler-tech\` artifact an agent posts as \`devantler\` begins with" \
   "**Interactive-session marker:** the literal \`Generated with [Claude Code]\`"; do
   case "${contract_channels_flat}" in
   *"${channels_rule}"*) ;;

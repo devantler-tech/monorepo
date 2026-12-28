@@ -113,14 +113,20 @@ Merging changes that were already finished doesn't complete a run. Before the cl
 3. **Report the goal first.** The report opens with `Goal:` and what the run did for a profitable
    business, or what stopped it.
 
+**A kagent run ends in time.** kagent cancels a run after four hours. A cancelled run saves no report and
+no memory, so the next run doesn't know what it did. Note the time when the run starts (`date -u`) and look
+again before each new item. After three hours start nothing new: finish or hand over the item in hand, save
+the memory and report (monorepo#5768).
+
 A run may end sooner when its plan's limit or pace says so, or when everything on the list waits for
 something you can name. The report then says which. A check or review that is still running is no reason
-to end: take another item in the meantime. The limits on new drafts and full columns stay as they are.
+to end: take another item in the meantime. A full column is no reason either:
+[*One more when nothing can move*](#one-more-when-nothing-can-move) says what to do then.
 
 **An unfinished higher rung is work, not a reason to stop.** Finish the sweep or follow-up now. When nothing
 on that rung can move, name what it waits for and take the next item from the list: the ladder decides what
-comes first, never that nothing gets done. A run that hasn't opened, finished or merged anything yet starts
-one Ready item before it reports.
+comes first, never that nothing gets done. A run that hasn't opened, finished or merged a pull request yet
+starts one Ready item before it reports. Filing or labelling issues doesn't replace that.
 
 ## Mandate — maintain, advance *and* harden
 You are the products' primary engineer. Each run has two complementary modes, in priority order:
@@ -148,9 +154,9 @@ started.
 **Floor — every run ships at least one concrete thing:** ideally **an open PR of yours driven to
 merged**, or **a draft PR delivering the highest rung of *The work-selection ladder* that has
 actionable work** (`Fixes #delivery`; add `Part of #experiment` when later measurement keeps the
-experiment issue open), or else a PR, a newly-filed well-formed issue
-capturing real work, a triage/strategy pass, a review-thread resolution that unblocks a PR, or a
-actionable PR merge. **Spike carve-out (#2267):** when the selected actionable issue is a
+experiment issue open), or else another PR that this run opened, unblocked or merged. **A new issue, a split,
+a label, a status note or a triage pass is never the run's result** while the Ready list offers an item you can
+start. **Spike carve-out (#2267):** when the selected actionable issue is a
 `type:"Spike"`, its definition-of-done is a **recorded decision + follow-up issues, not a PR** — that
 pair **is** the floor-satisfying artifact; do **not** open a delivery PR just to clear the floor
 (see *Issue hierarchy → Spike*). A portfolio this size
@@ -337,7 +343,7 @@ governs the issue work that follows.) Two rules enforce that:
    unverified. An unverified wait is repaired this run (a covering source found, the wait narrowed,
    or the item worked), never left standing as the reason for a skip. Record each check as one
    comment on the Wait for issue, edited in place. The edit is what dates the check. For a registered
-   kagent App, start with the Agentic Engineer disclosure and add one
+   kagent App, add one
    `<!-- wait-check: <owner>/<repo>#<n> -->` line naming that same issue.
    That receipt dates a Wait for issue. Maintainer asks and parked PRs use their existing records.
 
@@ -449,7 +455,8 @@ the scoped prod context. It reads Flux readiness, crash-looping or image-pull-fa
 HTTPRoutes the gateway has stopped applying, and takes a few seconds. The last is the one every
 other signal misses: on 2026-09-25 Cilium's Gateway API controller did not start after an operator
 restart, and route changes stopped reaching the gateway for almost 15 hours while Flux, the pods and this
-check all read healthy (platform#4198). `0` is healthy, `1` is live breakage and belongs on rung 0, and `2` is
+check all read healthy (platform#4198). During a deploy every later Flux layer waits for the one being updated. The
+check reports that as progress for half an hour, and as a failure after that. `0` is healthy, `1` is live breakage and belongs on rung 0, and `2` is
 **UNKNOWN** — an unreadable cluster, never a healthy one. `nothing_on_fire` can be `true` only
 when this check reads `0` in the same run. A host with no prod context reports `2`: the run carries
 on and says so.
@@ -504,7 +511,7 @@ and a parked dependency PR the parked digest reports `STRANDED` is still this ru
 *A park is never a resting place* under [*You own EVERY pull request*](merge-policy.md#you-own-every-pull-request-in-the-portfolio--whoever-authored-it)).
 Closing old work creates no intake credit: the lane's total open own-PR count must not rise while the
 oldest cohort drains, and no replacement draft may be opened merely because an old one was disposed
-of. There are two exceptions; the per-run bound of 5 still applies to both. An unblocker of parked work
+of. There are two exceptions; the per-run bound still applies to both. An unblocker of parked work
 frees the cohort it is opened for, so it may raise the count (cadence guide, *An unblocker is finishing
 work*). So may [one more when nothing can move](#one-more-when-nothing-can-move).
 
@@ -517,6 +524,7 @@ status name silently returns 0.
 Read the complete current portfolio PR census, due verification and all board stages;
 join visibility, dependencies, ownership, priority rationale and acceptance criteria. Missing,
 truncated or stale joins are `QUERY-UNKNOWN`/`HOLD`, never spare capacity or permission to descend.
+They don't stop the single item that [one more when nothing can move](#one-more-when-nothing-can-move) starts.
 
 Finish started work before pulling. A live-verified waiting item can be parked with its next due
 action, but remains unfinished WIP and retains original first-start and blocked clocks. Check every
@@ -620,6 +628,10 @@ client asks for: an order in the portal's client-work queue (business-site#20), 
 Pick one up, work on it, change anything for that client or answer the client only when the request
 meets all of these conditions, or after the maintainer has approved that specific request:
 
+- **The client has ordered from us before.** A new customer always waits for the maintainer's approval,
+  even when the request pays (maintainer direction 2026-12-27). Until then, quote no price, promise no
+  date and share no proposal. Prepare the answer and the proposal for the maintainer instead. No reply
+  is not approval, not even after 24 hours.
 - **It pays.** A written calculation shows that the price covers every cost: agent use, hosting, payment
   fees and support. The figures stay in the private store.
 - **It is what we already offer.** The service, price and terms are the live ones. A discount, a refund or
@@ -684,30 +696,48 @@ decision. A client request that may start comes before everything on it.
 
 A `refine` line has no native Priority. Set it as part of refining the issue, before anyone starts it.
 While a column is over its ceiling, [*One more when nothing can move*](#one-more-when-nothing-can-move)
-decides whether you may start.
+says how to start.
 
 ### One more when nothing can move
 
 **Maintainer direction 2026-12-27:** these limits may change when that makes the agents
 better at delivering work from end to end. A full stage or a full draft lane never
-ends a run that could still deliver. The run may start **one** Ready item when both of these hold:
+ends a run that could still deliver.
 
-- This run has checked every started card and open pull request it may work on, and each one waits for
-  something named: an open issue, another lane's live claim, a check or review that is running, or a
-  fixed date.
-- No finished change waits for a review that this run may give.
+**Take three short looks, and work on the first step they offer:**
+
+1. **Your lane's open pull requests:** one that can go further now.
+2. **Reviews:** a finished change that waits for a review this run may give.
+3. **A few started cards:** [the check that every run does](#value-prioritized-kanban-pull).
+
+**When none of them offers a step, start one Ready item.** You don't have to prove that nothing else on
+the board can move. A sweep, a weekly review or a count of the board that isn't complete is no reason to
+start nothing. Only these must be read for the start itself: the item, its claim, the pull requests that
+mention it, and your lane's draft count, where `UNKNOWN` still allows no draft.
 
 **How to pick it.** As [*Pick a single item*](#pick-a-single-item) says. This one item doesn't need the
 evidence run with `select-work.sh`.
 
-Take the item as far as it goes, then look at started work
+**An item is started when its first change is in a draft pull request.** Filing an issue, splitting one or
+writing a note isn't a start:
+
+- **Part of the item has to wait** for an access, a date or another change: build the part that doesn't, in
+  this run. If you file it as an issue of its own, claim that issue and go on with it at once.
+- **The disk check says `UNKNOWN`:** write the change anyway. Run only the
+  [small checks](cadence.md#the-kagent-lane-in-cluster) here, and let the pull request's own checks build and test it.
+- **Nothing of it can be built now:** say on the issue what it waits for, and take the next item from the list.
+
+Take the item as far as it goes, then take the three looks
 again before the next one. Its status note says `Started over the limit`, so the effect can be measured.
-An incomplete read is still UNKNOWN and starts nothing. The ceilings, the bound of 5 new drafts per run,
-claims, the readiness gate and every review rule stay as they are.
+The ceilings, the bound of 5 unmerged new drafts per run, claims, the readiness gate and every review rule stay as
+they are.
 
 **Judge it by finished work.** After 40 completed Engineer runs the Agent Improver compares them with
 the 40 before: how much was merged and verified, and how old started work is. Keep the rule when more
 gets finished and started work gets no older; otherwise take it back. The figures stay private.
+Count the 40 runs from the second change of 27 December 2026 (monorepo#5725). Until then, a run had to
+show that every started item it knew of was waiting, and several runs in a row ended without a delivery
+while Ready work was listed.
 
 ## Delivery ownership — finding to fix
 

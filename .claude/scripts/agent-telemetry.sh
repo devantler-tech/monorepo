@@ -1483,9 +1483,9 @@ entry_id_list() {
   '
 }
 
-# The engineer entries the scheduled Claude lane on this host started from (monorepo#4116).
-# CLAUDE_ENGINEER_ENTRIES replaces the list.
-DEFAULT_CLAUDE_ENGINEER_ENTRIES="daily-ai-assistant,agentic-engineer-2"
+# No scheduled Claude lane runs on this host any more (monorepo#5724), so DISPATCH HEALTH has no
+# entry to score by default. DH_ROLE or CLAUDE_ENGINEER_ENTRIES names one for an older window: the
+# lane's entries were daily-ai-assistant and agentic-engineer-2.
 
 # Only forge outcome attribution requires the deployment registry. Native
 # transcript adapters retain their own format and coverage boundaries.
@@ -5001,6 +5001,11 @@ main() {
     # capability is active at all, and the two are deliberately not the same knob.
     if [ "${DISPATCH_HEALTH:-on}" != "on" ]; then
       echo "  (disabled — DISPATCH_HEALTH is not 'on'; unset it or set it to 'on' to activate)"
+    elif [ -z "${DH_ROLE:-${CLAUDE_ENGINEER_ENTRIES:-}}" ]; then
+      # A known reading, so exit 0: scoring a lane that no longer exists would report
+      # every interactive session as a possible change of the dispatch record.
+      echo "  (no scheduled Claude lane runs on this host since 27 December 2026, monorepo#5724;"
+      echo "   set DH_ROLE=<entry id> to score an older window)"
     elif [ -z "$WINDOW_SINCE" ]; then
       # FAIL CLOSED, exactly as RELIABILITY does with the same cutoff. Scoring on
       # an empty cutoff would compare every timestamp against "" — always true —
@@ -5014,7 +5019,7 @@ main() {
       # placed in time, and a zero that cannot be attributed. A known reading — a
       # count, a named silent entry, a real absence, only older runs — stays 0.
       main_rc=2
-    elif ! DH_ROLE_IDS=$(entry_id_list "${DH_ROLE:-${CLAUDE_ENGINEER_ENTRIES:-$DEFAULT_CLAUDE_ENGINEER_ENTRIES}}"); then
+    elif ! DH_ROLE_IDS=$(entry_id_list "${DH_ROLE:-$CLAUDE_ENGINEER_ENTRIES}"); then
       # The lane's engineer entries are counted as a set (monorepo#4117). A list
       # that cannot be read is UNKNOWN: scoring the ids that happen to parse would
       # file the others under "other scheduled roles" and print a clean count.
@@ -5107,7 +5112,7 @@ main() {
       # is a set: DH_ROLE if given, else the lane's entry list, else the two
       # entries the lane is deployed with. Each classified dispatch is also
       # remembered by entry, so the count can be shown per entry below.
-      DH_ROLE="${DH_ROLE:-${CLAUDE_ENGINEER_ENTRIES:-$DEFAULT_CLAUDE_ENGINEER_ENTRIES}}"
+      DH_ROLE="${DH_ROLE:-$CLAUDE_ENGINEER_ENTRIES}"
       DH_ROLE_COUNT=$(printf '%s\n' "$DH_ROLE_IDS" | grep -c .)
       DH_BYROLE=""
       DH_UNDATED_BYROLE=""

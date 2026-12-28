@@ -20,7 +20,8 @@
 #   is written last, so a run listed without one is still uploading or failed to. A plain `.jsonl`
 #   transcript and a date's first run named with no time (`report.md`, `transcript.jsonl`,
 #   `transcript/`), as the lane's retired first store wrote them, are still read. A store drops a
-#   date folder after 14 days.
+#   date folder after 60 days, or sooner when its records pass their size limit. Beside the date
+#   folders, `runs/rows/` holds one short row for each run and is never dropped (platform#8764).
 #
 # HOW IT READS
 #   Only through the Kubernetes API server's service proxy, with the scoped context
@@ -530,13 +531,15 @@ list_runs() {
   fi
   while IFS= read -r entry; do
     [ -n "$entry" ] || continue
+    # The short rows of all runs, not a run of its own.
+    [ "$entry" != rows/ ] || continue
     if [ "${entry%/}/" = "$entry" ] && valid_date "${entry%/}"; then
       dates="$dates${entry%/}"$'\n'
     else
       stray=$((stray + 1))
     fi
   done <<<"$run_entries"
-  # Every entry of runs/ is a run folder the lane wrote. Anything else means the store no longer
+  # Every other entry of runs/ is a run folder the lane wrote. Anything else means the store no longer
   # holds what this reader expects, so the listing is not trusted in part.
   if [ "$stray" -gt 0 ]; then
     store_reason="runs-index-holds-$stray-entries-that-are-not-run-folders"

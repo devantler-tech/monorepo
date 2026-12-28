@@ -53,7 +53,7 @@ against each other. What differs:
   refused.
 - **GitHub signs the claim commit** for the App's token. The helper reads it back, and refuses to
   publish one that is not verified or not the commit it asked for. A personal token's commit is never
-  signed, so no host lane can acquire, renew or take over a claim this way. The commands that create
+  signed, so no session on a host can acquire, renew or take over a claim this way. The commands that create
   no commit work with any token.
 - **The swap is GraphQL `updateRefs`**, whose `beforeOid` is the compare-and-swap. GitHub answers a
   lost swap and its own failure with the same error (measured 2026-11-29), so only the tip read back

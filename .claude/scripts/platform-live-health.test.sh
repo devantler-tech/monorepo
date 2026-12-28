@@ -233,6 +233,31 @@ list "$(ready Kustomization flux-system infrastructure Unknown Progressing)" >"$
 run
 expect "reconciling is not failing" 0 "PROGRESSING Kustomization flux-system/infrastructure"
 
+# A deploy updates one layer, and every later one waits for it with Ready=False. That is no fault.
+waiting() { # <name> <time since when it waits>
+  printf '{"kind":"Kustomization","metadata":{"namespace":"flux-system","name":"%s"},"status":{"conditions":[{"type":"Ready","status":"False","reason":"DependencyNotReady","lastTransitionTime":"%s"}]}}' "$1" "$2"
+}
+scenario deploying
+list "$(ready Kustomization flux-system infrastructure Unknown Progressing)" "$(waiting apps 2026-09-25T17:30:00Z)" >"$FAKE/kustomizations.json"
+run
+expect "waiting for another layer is not failing" 0 "PROGRESSING Kustomization flux-system/apps reason=DependencyNotReady"
+
+# The layer it waits for is still a finding, and the only one.
+list "$(ready Kustomization flux-system infrastructure False BuildFailed)" "$(waiting apps 2026-09-25T17:55:00Z)" >"$FAKE/kustomizations.json"
+run
+expect "the cause of a wait is found" 1 "FAILING Kustomization flux-system/infrastructure reason=BuildFailed"
+expect "a waiting layer is not counted as a second fault" 1 "PLATFORM-HEALTH=UNHEALTHY failing=1"
+
+# A wait that never ends has a cause nothing else reports, such as a layer that is missing.
+list "$(waiting apps 2026-09-25T17:29:59Z)" >"$FAKE/kustomizations.json"
+run
+expect "an endless wait fails" 1 "FAILING Kustomization flux-system/apps reason=DependencyNotReady"
+
+# Without a time nobody can say how long it has waited.
+list "$(ready Kustomization flux-system apps False DependencyNotReady)" >"$FAKE/kustomizations.json"
+run
+expect "a wait without a time fails" 1 "FAILING Kustomization flux-system/apps reason=DependencyNotReady"
+
 scenario suspended
 printf '{"items":[{"kind":"Kustomization","metadata":{"namespace":"flux-system","name":"apps"},"spec":{"suspend":true},"status":{"conditions":[{"type":"Ready","status":"True"}]}}]}' >"$FAKE/kustomizations.json"
 run

@@ -11910,23 +11910,21 @@ EOF
   nocheck "dispatch set: a zero is never called an absence" "$OUT" 'has no dispatch inside this window'
   check "dispatch set: the zero carries its own caveat" "$OUT" 'A 0 is a count of runs recognised here; it does not show that the entry did not run.'
   nocheck "dispatch set: the running entry is not named" "$OUT" 'entry "daily-ai-assistant" has no dispatch'
-  # THE DEPLOYED DEFAULT (monorepo#4116): with no list at all the role is the two
-  # entries the lane is deployed with. Asked for with the suite's pin removed.
+  # THE DEFAULT (monorepo#5724): no scheduled lane runs on this host, so with no list at all
+  # the section scores nothing and says why. It is a known reading, never a warning.
   OUT=$(
     unset CLAUDE_ENGINEER_ENTRIES
     dhset_run "$FIX/dh-set"
   )
-  check "dispatch set: the default is the lane's two entries" "$OUT" 'dispatches of role "daily-ai-assistant,agentic-engineer-2" IN WINDOW BY RECORD: 2 '
-  check "dispatch set: the default counts each entry" "$OUT" 'runs recognised by entry: daily-ai-assistant=1 agentic-engineer-2=1'
-  # Before the second entry is created it has no run to recognise. That reads as a
-  # zero with its caveat, never as an absence and never as a second healthy entry.
-  OUT=$(
-    unset CLAUDE_ENGINEER_ENTRIES
-    dhset_run "$FIX/dh-set-one"
-  )
-  check "dispatch set: an entry not created yet reads zero by default" "$OUT" 'runs recognised by entry: daily-ai-assistant=1 agentic-engineer-2=0'
-  check "dispatch set: that zero carries its caveat" "$OUT" 'A 0 is a count of runs recognised here; it does not show that the entry did not run.'
-  nocheck "dispatch set: that zero is never called an absence" "$OUT" 'has no dispatch inside this window'
+  DEFAULT_RC=$?
+  check "dispatch set: the default says that no lane runs here" "$OUT" 'no scheduled Claude lane runs on this host'
+  nocheck "dispatch set: the default classifies nothing" "$OUT" 'dispatches classified'
+  nocheck "dispatch set: the default is no warning" "$OUT" 'WARNING'
+  if [ "$DEFAULT_RC" -eq 0 ]; then
+    ok 'dispatch set: the default is a known reading'
+  else
+    bad 'dispatch set: the default is a known reading' "exit=$DEFAULT_RC"
+  fi
   # DH_ROLE still selects one role outright, whatever the lane's list says.
   OUT=$(dhset_run "$FIX/dh-set" CLAUDE_ENGINEER_ENTRIES=daily-ai-assistant,agentic-engineer-2 DH_ROLE=agentic-engineer-2)
   check "dispatch set: DH_ROLE overrides the entry list" "$OUT" 'dispatches of role "agentic-engineer-2" IN WINDOW BY RECORD: 1 '
