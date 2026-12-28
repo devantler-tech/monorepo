@@ -185,12 +185,18 @@ for endpoint in "$@"; do
     orgs/devantler-tech)
       private=${STUB_PRIVATE:-1}
       [ "${STUB_NEW_REPO_AT:-99}" -gt "$calls" ] || private=2
-      printf '[{"public_repos":2,"total_private_repos":%s}]\n' "$private" ;;
+      printf '[{"public_repos":%s,"total_private_repos":%s}]\n' "$((2 + ${STUB_EXTRA_REPOS:-0}))" "$private" ;;
     orgs/devantler-tech/repos\?type=all\&per_page=100)
       if [ "${STUB_ALL_ARCHIVED:-0}" = 1 ]; then
         echo '[[{"name":"one","archived":true},{"name":"two","archived":true},{"name":"old","archived":true}]]'
       elif [ "${STUB_NEW_REPO_AT:-99}" -le "$calls" ] || { [ "${STUB_REPO_FLAPS:-0}" = 1 ] && [ $((calls % 4)) = 1 ]; }; then
         echo '[[{"name":"one","archived":false},{"name":"two","archived":false}],[{"name":"old","archived":true},{"name":"new","archived":false}]]'
+      elif [ "${STUB_EXTRA_REPOS:-0}" -gt 0 ]; then
+        printf '[[{"name":"one","archived":false},{"name":"two","archived":false},{"name":"old","archived":true}'
+        for ((i = 1; i <= STUB_EXTRA_REPOS; i++)); do
+          printf ',{"name":"extra-%s","archived":false}' "$i"
+        done
+        printf ']]\n'
       else
         echo '[[{"name":"one","archived":false},{"name":"two","archived":false}],[{"name":"old","archived":true}]]'
       fi ;;
@@ -200,7 +206,7 @@ for endpoint in "$@"; do
         printf '[[{"node_id":"X%s","draft":true,"head":{"ref":"claude/x","repo":{"full_name":"devantler-tech/one"}},"base":{"repo":{"full_name":"devantler-tech/one"}},"user":{"login":"devantler"}}]]\n' "$calls"
       else echo "${STUB_ONE:-$STUB_ONE_DEFAULT}"; fi ;;
     repos/devantler-tech/two/pulls\?state=open\&per_page=100) [ "${STUB_SHORT:-0}" = 1 ] || echo '[[]]' ;;
-    repos/devantler-tech/new/pulls\?state=open\&per_page=100) echo '[[]]' ;;
+    repos/devantler-tech/new/pulls\?state=open\&per_page=100 | repos/devantler-tech/extra-*/pulls\?state=open\&per_page=100) echo '[[]]' ;;
     *) exit 2 ;;
   esac
 done
@@ -273,6 +279,29 @@ STUB_SETTLED_AT=4 STUB_FAIL_AT=6 live "a failed further read is UNKNOWN" 2 "verd
 STUB_SETTLED_AT=4 STUB_LATE_FAIL_AT=7 live "a further inventory failing after a whole answer is UNKNOWN" 2 "verdict=UNKNOWN"
 STUB_ONE="[[$(pull A true claude/a-1 devantler-tech/one devantler),$(pull A true claude/a-1 devantler-tech/one devantler)]]" \
   live "a draft read twice in one pass is UNKNOWN" 2 "verdict=UNKNOWN"
+
+# Count parser launches for two complete inventories of different sizes.
+mkdir "$FIX/parser"
+cat >"$FIX/parser/jq" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' jq >>"$LANE_PARSER_LOG"
+exec "$LANE_REAL_JQ" "$@"
+STUB
+chmod +x "$FIX/parser/jq"
+real_jq=$(command -v jq)
+for extra in 0 30; do
+  : >"$FIX/parser.log"
+  STUB_EXTRA_REPOS=$extra LANE_REAL_JQ=$real_jq LANE_PARSER_LOG="$FIX/parser.log" PATH="$FIX/parser:$PATH" \
+    live "complete portfolio with $extra extra repositories" 0 "open_drafts: claude=1 codex=1 other=2 total=4"
+  launches=$(wc -l <"$FIX/parser.log")
+  if [ "$launches" -le 19 ]; then
+    pass=$((pass + 1))
+    printf 'OK: %s extra repositories took %s jq launches\n' "$extra" "$launches"
+  else
+    fail=$((fail + 1))
+    printf 'FAIL: %s extra repositories took %s jq launches, expected at most 19\n' "$extra" "$launches"
+  fi
+done
 
 # The run loop must consult this helper before opening a draft, and fail closed on it. The count is
 # the orchestrator's to read: the survey subagent's read-only guard declares no route to this

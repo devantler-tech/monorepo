@@ -121,7 +121,7 @@ forge_read() { "$FORGE_READ" read "$@" 2>/dev/null; }
 
 # read_drafts <repo-names> — every open draft across those repositories, sorted by id.
 read_drafts() {
-  local repo pages endpoints=()
+  local repo pages result rc=0 endpoints=()
   for repo in $1; do endpoints+=("repos/$ORG/$repo/pulls?state=open&per_page=100"); done
   if [ "${#endpoints[@]}" -eq 0 ]; then
     printf '[]'
@@ -130,39 +130,46 @@ read_drafts() {
   pages=$(forge_read "${endpoints[@]}") || unknown "open pull requests are unreadable"
   # One line per repository, or the read is short: a missing line would drop that repository's
   # drafts from the count without a trace.
-  [ "$(printf '%s\n' "$pages" | jq -cs 'length' 2>/dev/null)" = "${#endpoints[@]}" ] ||
-    unknown "open pull requests were read for fewer repositories than were asked"
-  printf '%s\n' "$pages" | jq -cse '
-    select(all(.[]; type == "array" and length > 0 and all(.[]; type == "array")))
+  result=$(jq -cse --argjson requested "${#endpoints[@]}" '
+    if length != $requested then "" | halt_error(30)
+    else select(all(.[]; type == "array" and length > 0 and all(.[]; type == "array"))) end
     | [.[][][] | select(.draft == true) | {
         id: .node_id,
         headRefName: .head.ref,
         isCrossRepository: ((.head.repo.full_name // "") != .base.repo.full_name),
         author: {login: .user.login}}]
-    | sort_by(.id)' || unknown "open pull request pages are malformed"
+    | sort_by(.id)' <<<"$pages" 2>/dev/null) || rc=$?
+  case "$rc" in
+  0) printf '%s\n' "$result" ;;
+  30) unknown "open pull requests were read for fewer repositories than were asked" ;;
+  *) unknown "open pull request pages are malformed" ;;
+  esac
 }
 
 # read_inventory — {expected, visible, repos:[{name, archived}]} for the organisation right now.
 read_inventory() {
-  local pages totals pub priv repos
+  local pages result status payload
   pages=$(forge_read "orgs/$ORG" "orgs/$ORG/repos?type=all&per_page=100") ||
     unknown "organisation repository totals or listing are unreadable"
-  [ "$(printf '%s\n' "$pages" | jq -cs 'length' 2>/dev/null)" = 2 ] ||
-    unknown "organisation read is short"
-  # total_private_repos is null for a credential without org-owner visibility; is_count rejects it.
-  totals=$(printf '%s\n' "$pages" | jq -rse '.[0] | select(type == "array" and length == 1) | .[0]
-    | (.public_repos // "x" | tostring) + " " + (.total_private_repos // "x" | tostring)') ||
-    unknown "organisation repository totals are malformed"
-  pub=${totals%% *}
-  priv=${totals##* }
-  if ! is_count "$pub" || ! is_count "$priv"; then
-    unknown "the credential cannot see the organisation's private repository total"
-  fi
-  repos=$(printf '%s\n' "$pages" | jq -cse '.[1]
-    | select(type == "array" and length > 0 and all(.[]; type == "array"))
-    | [.[][] | {name, archived: (.archived == true)}] | sort_by(.name)') ||
-    unknown "organisation repository listing is malformed"
-  jq -nc --argjson e "$((pub + priv))" --argjson r "$repos" '{expected: $e, visible: ($r | length), repos: $r}'
+  result=$(jq -rse '
+    def incomplete($reason): "UNKNOWN\t" + $reason;
+    def count: tostring | test("^[0-9]+$");
+    if length != 2 then incomplete("organisation read is short")
+    elif (.[0] | type != "array" or length != 1 or (.[0] | type != "object")) then
+      incomplete("organisation repository totals are malformed")
+    # A credential without org-owner visibility gets a null total_private_repos.
+    elif (.[0][0] | (.public_repos | count) and (.total_private_repos | count) | not) then
+      incomplete("the credential cannot see the private repository total")
+    elif (.[1] | type != "array" or length == 0 or any(.[]; type != "array")) then
+      incomplete("organisation repository listing is malformed")
+    else
+      (.[0][0] | (.public_repos | tonumber) + (.total_private_repos | tonumber)) as $expected
+      | (.[1] | [.[][] | {name, archived: (.archived == true)}] | sort_by(.name)) as $repos
+      | "OK\t\({expected: $expected, visible: ($repos | length), repos: $repos} | tojson)"
+    end' <<<"$pages" 2>/dev/null) || unknown "organisation repository listing is malformed"
+  IFS=$'\t' read -r status payload <<<"$result"
+  if [ "$status" != OK ]; then unknown "$payload"; fi
+  printf '%s\n' "$payload"
 }
 
 # Each pass reads its own repository inventory and then the drafts of that inventory's active
