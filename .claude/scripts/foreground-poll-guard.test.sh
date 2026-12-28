@@ -98,6 +98,15 @@ expect_deny_task() {
   fi
 }
 
+expect_deny_wait() {
+  run "$1" "$2"
+  if [ "${rc}" -ne 2 ]; then
+    fail_case "$1: expected a wait denial (exit 2), got exit ${rc}"
+  elif ! grep -q 'deny: foreground wait\.' <<<"${err}"; then
+    fail_case "$1: exit 2 without the wait reason: ${err}"
+  fi
+}
+
 expect_allow() {
   run "$1" "$2" "${3:-false}" "${4:-}"
   [ "${rc}" -eq 0 ] || fail_case "$1: expected admission (exit 0), got exit ${rc}: ${err}"
@@ -170,6 +179,53 @@ until gh pr checks 1; do sleep 30; done'
   expect_deny_task task-bin-sleep 'O=/private/tmp/claude-501/p/s/tasks/bom0eju6p.output; until grep -q "^exit" $O 2>/dev/null; do /bin/sleep 15; done; cat $O'
 }
 
+# --- Denied: the same wait without a loop (monorepo#5494) --------------------------------------
+# The shapes measured in the kagent Claude Engineer's runs, 12 to 26 December 2026.
+# shellcheck disable=SC2016
+{
+  expect_deny_wait wait-then-read 'sleep 280; cd /x; gh pr view 7663 --json state'
+  expect_deny_wait wait-date-read 'sleep 280; date -u +%T; gh pr checks 7663'
+  expect_deny_wait wait-and-read 'sleep 280 && gh pr checks 7663'
+  expect_deny_wait wait-newline 'sleep 240
+gh pr checks 7663 | tail -3'
+  expect_deny_wait wait-assigned-read 'sleep 60; s=$(gh pr view 1 --json state -q .state); echo "$s"'
+  expect_deny_wait wait-clock 'cd /x; sleep 240; date -u'
+  expect_deny_wait wait-clock-after-work 'git push -q; sleep 240; echo now; date -u'
+  expect_deny_wait wait-bare 'sleep 118'
+  expect_deny_wait wait-bare-echo 'sleep 118; echo waited'
+  expect_deny_wait wait-pieces 'sleep 20; sleep 20; gh pr checks 1'
+  expect_deny_wait wait-minutes 'sleep 4m; kubectl get pods'
+  expect_deny_wait wait-bin 'timeout 300 /bin/sleep 280; git -C /x fetch -q origin main'
+  expect_deny_wait wait-tail-pid 'timeout 570 tail --pid=4242 -f /dev/null; tail -5 /tmp/log; gh pr checks 1'
+  expect_deny_wait wait-task-output 'sleep 580; cat /tmp/claude-1/p/tasks/{b9wwudpp7,b95i6y88n}.output; date -u'
+  expect_deny_wait wait-shell-c 'bash -c "sleep 280; gh pr checks 1"'
+  expect_deny_wait wait-in-if 'if sleep 280; then gh pr checks 1; fi'
+  expect_deny_wait run-watch 'gh run watch 123 --repo devantler-tech/platform --exit-status'
+  expect_deny_wait run-watch-timeout 'timeout -k 5 500 gh run watch 123 | tail -3'
+  expect_deny_wait checks-watch 'gh pr checks 1 --repo devantler-tech/ksail --watch'
+}
+
+# shellcheck disable=SC2016
+{
+  expect_allow wait-settle 'gh pr ready 1; sleep 25; gh pr view 1'
+  expect_allow wait-local 'sleep 60; tail -5 /tmp/build.log'
+  expect_allow wait-local-clock 'sleep 60; tail -5 /tmp/build.log; date'
+  expect_allow wait-read-first 'gh pr view 1; sleep 40; ls /tmp'
+  expect_allow wait-server 'npm run dev & sleep 40; curl -sf http://localhost:5173/'
+  expect_allow wait-watchdog '(sleep 300; kill 42) & go test ./...; gh pr view 1'
+  expect_allow wait-in-background-job 'sleep 300 & echo started; gh pr view 1'
+  expect_allow wait-local-loop 'until [ -f /tmp/done ]; do sleep 30; done; gh pr view 1'
+  expect_allow wait-tail-pid-local 'tail --pid=4242 -f /dev/null; tail -5 /tmp/log'
+  expect_allow wait-backgrounded 'sleep 280; gh pr checks 1' true
+  expect_allow wait-monitor 'sleep 280; gh pr checks 1' false monitor
+  expect_allow wait-quoted 'git commit -qm "stop sleep 280; gh pr checks"; gh pr view 1'
+  expect_allow wait-heredoc 'cat > /tmp/w.sh <<'"'"'EOF'"'"'
+sleep 280; gh pr checks 1
+EOF
+chmod +x /tmp/w.sh'
+  expect_allow wait-watch-word 'gh pr checks 1; echo --watch'
+}
+
 # --- Admitted: what the guard must leave alone -----------------------------------------------
 # shellcheck disable=SC2016
 {
@@ -234,5 +290,5 @@ EXPECTED_GUARD="${expected}" jq -e '
 if [ "${fail}" -ne 0 ]; then
   exit 1
 fi
-echo "foreground-poll-guard: foreground remote poll, clock-wait and task-output loops denied, everything else admitted, wired in settings.json."
+echo "foreground-poll-guard: foreground remote poll, clock-wait and task-output loops, and waits without a loop, denied, everything else admitted, wired in settings.json."
 test_run_completed=1

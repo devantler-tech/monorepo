@@ -11,21 +11,25 @@
 #   says whether the lane is producing.
 #
 # THE STORES (--store)
-#   agentic-engineer  every Agentic Engineer run, whatever its provider. The default.
-#   agent-improver    every Agent Improver run.
+#   agentic-engineer         the Agentic Engineer runs of the Claude providers. The default.
+#   agentic-engineer-claude-2  the runs of the second Agentic Engineer on the Claude subscription.
+#   agentic-engineer-openai  the Agentic Engineer runs of the OpenAI providers, which work beside those.
+#   agentic-engineer-openai-2  the runs of the second Agentic Engineer on the OpenAI subscription.
+#   agent-improver           every Agent Improver run, whatever its provider.
 #   A run's files are `report-<HHMMSS>.md` (plain Markdown), `transcript-<HHMMSS>.jsonl.gz` and the
 #   subagent folder `transcript-<HHMMSS>/` of `agent-<hex>.jsonl.gz` files, in the folder of the UTC
 #   date it started on, HHMMSS being its UTC start time (when it took its role's memory). The report
 #   is written last, so a run listed without one is still uploading or failed to. A plain `.jsonl`
 #   transcript and a date's first run named with no time (`report.md`, `transcript.jsonl`,
 #   `transcript/`), as the lane's retired first store wrote them, are still read. A store drops a
-#   date folder after 14 days.
+#   date folder after 60 days, or sooner when its records pass their size limit. Beside the date
+#   folders, `runs/rows/` holds one short row for each run and is never dropped (platform#8764).
 #
 # HOW IT READS
 #   Only through the Kubernetes API server's service proxy, with the scoped context
 #   prod-kube-context.sh resolves (never the break-glass admin context):
 #     kubectl get --raw /api/v1/namespaces/agentic-engineer/services/<reader>/proxy/<path>
-#   where <reader> is `agentic-engineer-lane-store-reader` or `agent-improver-lane-store-reader`.
+#   where <reader> is the store's name and `-lane-store-reader`.
 #   Each is `rclone serve http --read-only`, so nothing read
 #   through it can change a store, and the only grant needed is `get` on that Service's proxy. A
 #   folder answers with rclone's HTML index; this script reads only the entry links of that index.
@@ -69,7 +73,7 @@
 #               only once all of it decompressed; a run's plain `.jsonl` is read only when it has no
 #               `.jsonl.gz`.
 #   subagents   Transcript filenames in the selected run's subagent folder, if present.
-#   liveness    One `KAGENT-LANE=<verdict>` line, read from both role stores (--store is refused).
+#   liveness    One `KAGENT-LANE=<verdict>` line, read from every role store (--store is refused).
 #               The lane's schedule is its row in the AGENTS.md cadence table (cadence guide, *The
 #               kagent lane*). While that row marks the lane suspended the verdict is NOT-SCHEDULED
 #               and no store is read: the lane is neither producing nor down. Otherwise the newest
@@ -85,11 +89,15 @@
 #               fields prefixed `improver_` (`improver_reason=`, `improver_newest=` ...), or
 #               `improver=NOT-SCHEDULED` while the row's improver cell is `—`. The improver's state
 #               is reported, and never changes the verdict or its exit.
+#               After it comes the agentic-engineer-openai store's state in the same form, as
+#               `openai=<verdict>` and `openai_` fields. Last come the stores of the
+#               second engineers: agentic-engineer-claude-2 as `claude_2=<verdict>` and `claude_2_`
+#               fields, and agentic-engineer-openai-2 as `openai_2=<verdict>` and `openai_2_` fields.
+#               None of them changes the verdict.
 #   cadence     The lane's cadence row in a compact form (`engineer=<N>/day state=<scheduled|suspended>
-#               improver=<none|M/day|M/day+W/week>`), read the same way the liveness verdict reads it. agent-telemetry.sh's
-#               drift section prints it. Each cell sums the lane's kagent schedules for that role across
-#               its providers (cadence guide, *The kagent lane*), unlike the host lanes' two engineer
-#               entries an hour; any other cell is unreadable.
+#               improver=<none|M/day|M/day+W/week>`), read the same way the liveness verdict reads
+#               it. agent-telemetry.sh's drift section prints it. Each cell sums the lane's kagent schedules for that role across
+#               its providers (cadence guide, *The kagent lane*); any other cell is unreadable.
 #
 #   --store defaults to agentic-engineer. --agents-md defaults to the AGENTS.md at the root of this
 #   checkout. --today defaults to the current UTC date. KUBECTL overrides the kubectl binary; the
@@ -140,6 +148,9 @@ PROXY=""
 use_store() {
   case "$1" in
   agentic-engineer) PROXY="/api/v1/namespaces/agentic-engineer/services/agentic-engineer-lane-store-reader/proxy" ;;
+  agentic-engineer-claude-2) PROXY="/api/v1/namespaces/agentic-engineer/services/agentic-engineer-claude-2-lane-store-reader/proxy" ;;
+  agentic-engineer-openai) PROXY="/api/v1/namespaces/agentic-engineer/services/agentic-engineer-openai-lane-store-reader/proxy" ;;
+  agentic-engineer-openai-2) PROXY="/api/v1/namespaces/agentic-engineer/services/agentic-engineer-openai-2-lane-store-reader/proxy" ;;
   agent-improver) PROXY="/api/v1/namespaces/agentic-engineer/services/agent-improver-lane-store-reader/proxy" ;;
   *) return 1 ;;
   esac
@@ -200,10 +211,10 @@ while [ $# -gt 0 ]; do
     shift 2
     ;;
   --store)
-    # Liveness reads both role stores itself; a store named for it would read as a narrower check.
-    case "$MODE" in liveness | cadence) usage_die "--store is for list, report, transcript and subagents; liveness reads both role stores" ;; esac
+    # Liveness reads every role store itself; a store named for it would read as a narrower check.
+    case "$MODE" in liveness | cadence) usage_die "--store is for list, report, transcript and subagents; liveness reads every role store" ;; esac
     if [ -n "$store" ] || [ $# -lt 2 ] || ! use_store "$2"; then
-      usage_die "--store needs one of agentic-engineer or agent-improver"
+      usage_die "--store needs one of agentic-engineer, agentic-engineer-claude-2, agentic-engineer-openai, agentic-engineer-openai-2 or agent-improver"
     fi
     store="$2"
     shift 2
@@ -236,7 +247,7 @@ while [ $# -gt 0 ]; do
 done
 
 [ -n "$store" ] || store=agentic-engineer
-use_store "$store" || usage_die "--store needs one of agentic-engineer or agent-improver"
+use_store "$store" || usage_die "--store needs one of agentic-engineer, agentic-engineer-claude-2, agentic-engineer-openai, agentic-engineer-openai-2 or agent-improver"
 
 case "$max_age_days" in '' | *[!0-9]*) usage_die "--max-age-days must be a positive integer" ;; esac
 # A zero window would call every run overdue, including one that finished minutes ago.
@@ -276,7 +287,7 @@ fi
 
 # cadence_row <AGENTS.md> — the lane's cadence row, compact. Exactly one row in the *Cadence & focus*
 # section must name the lane (`**kagent**` and `kagent/*`), and its cells are accepted only as a
-# whole: the engineer cell `1 run/day` or `<2-48> runs/day`, optionally `; suspended`, and the improver
+# whole: the engineer cell `1 run/day` or `<2-999> runs/day`, optionally `; suspended`, and the improver
 # cell `—` or a pace a day in the same form, optionally followed by ` + 1 run/week` or
 # ` + <2-6> runs/week` for the schedules that run on one weekday. Each cell is the sum of the lane's
 # schedules for that role across its providers. A weekly part never stands alone: liveness judges each
@@ -300,7 +311,7 @@ cadence_row() {
       gsub(/^[[:space:]]+|[[:space:]]+$/, "", improver)
       state = "scheduled"
       if (sub(/; suspended$/, "", engineer)) state = "suspended"
-      if (engineer !~ /^(1 run|([2-9]|[1-3][0-9]|4[0-8]) runs)\/day$/) exit 1
+      if (engineer !~ /^(1 run|([2-9]|[1-9][0-9][0-9]?) runs)\/day$/) exit 1
       improved = "none"
       if (improver != "\342\200\224") {
         gsub(/`/, "", improver)
@@ -310,7 +321,7 @@ cadence_row() {
           weekly = "+" wpace[1] "/week"
           improver = substr(improver, 1, RSTART - 1)
         }
-        if (improver !~ /^(1 run|([2-9]|[1-3][0-9]|4[0-8]) runs)\/day$/) exit 1
+        if (improver !~ /^(1 run|([2-9]|[1-9][0-9][0-9]?) runs)\/day$/) exit 1
         split(improver, ipace, " ")
         improved = ipace[1] "/day" weekly
       }
@@ -322,7 +333,7 @@ cadence_row() {
 
 if [ "$MODE" = cadence ]; then
   row=$(cadence_row "$agents_md") || {
-    echo "kagent-lane-runs: UNKNOWN: the kagent row of the AGENTS.md cadence table is missing or unreadable (expected \"1 run/day\" or \"<2-48> runs/day\", optionally \"; suspended\", and \"—\" or a pace a day for the improver, optionally \" + <1-6> run(s)/week\")" >&2
+    echo "kagent-lane-runs: UNKNOWN: the kagent row of the AGENTS.md cadence table is missing or unreadable (expected \"1 run/day\" or \"<2-999> runs/day\", optionally \"; suspended\", and \"—\" or a pace a day for the improver, optionally \" + <1-6> run(s)/week\")" >&2
     finish 2
   }
   printf '%s\n' "$row"
@@ -527,13 +538,15 @@ list_runs() {
   fi
   while IFS= read -r entry; do
     [ -n "$entry" ] || continue
+    # The short rows of all runs, not a run of its own.
+    [ "$entry" != rows/ ] || continue
     if [ "${entry%/}/" = "$entry" ] && valid_date "${entry%/}"; then
       dates="$dates${entry%/}"$'\n'
     else
       stray=$((stray + 1))
     fi
   done <<<"$run_entries"
-  # Every entry of runs/ is a run folder the lane wrote. Anything else means the store no longer
+  # Every other entry of runs/ is a run folder the lane wrote. Anything else means the store no longer
   # holds what this reader expects, so the listing is not trusted in part.
   if [ "$stray" -gt 0 ]; then
     store_reason="runs-index-holds-$stray-entries-that-are-not-run-folders"
@@ -826,14 +839,14 @@ judge() {
   j_text="PRODUCING newest=$newest age_days=$age_days transcript=$transcript$long_run"
 }
 
-# improver_fields — j_text as the improver's part of the verdict line: `improver=<verdict>`, then
-# each of its fields prefixed `improver_`, so no field can be read as the engineer's.
-improver_fields() {
-  local field out
+# part_fields <name> — j_text as that part of the verdict line: `<name>=<verdict>`, then each of its
+# fields prefixed `<name>_`, so no field can be read as the lane's own.
+part_fields() {
+  local name="$1" field out
   local -a fields
   read -r -a fields <<<"$j_text"
-  out="improver=${fields[0]}"
-  for field in "${fields[@]:1}"; do out="$out improver_$field"; done
+  out="$name=${fields[0]}"
+  for field in "${fields[@]:1}"; do out="$out ${name}_$field"; done
   printf '%s' "$out"
 }
 
@@ -855,8 +868,8 @@ valid_date "$today" || verdict 2 "UNKNOWN reason=no-usable-clock"
 today_epoch=$(date_epoch "$today") || verdict 2 "UNKNOWN reason=no-usable-clock"
 case "$today_epoch" in '' | *[!0-9]*) verdict 2 "UNKNOWN reason=no-usable-clock" ;; esac
 
-# The engineer's store decides. Since monorepo#5335 every provider's runs land in their role's
-# store.
+# The Claude providers' store decides. The improver's, the OpenAI engineers' and the second
+# engineers' are only reported.
 judge agentic-engineer
 lane_rc=$j_rc
 lane_text=$j_text
@@ -864,7 +877,12 @@ case "$row" in
 *" improver=none") improver="improver=NOT-SCHEDULED" ;;
 *)
   judge agent-improver
-  improver=$(improver_fields)
+  improver=$(part_fields improver)
   ;;
 esac
-verdict "$lane_rc" "$lane_text $improver"
+judge agentic-engineer-openai
+openai=$(part_fields openai)
+judge agentic-engineer-claude-2
+claude_2=$(part_fields claude_2)
+judge agentic-engineer-openai-2
+verdict "$lane_rc" "$lane_text $improver $openai $claude_2 $(part_fields openai_2)"

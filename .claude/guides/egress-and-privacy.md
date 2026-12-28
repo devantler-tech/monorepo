@@ -151,7 +151,7 @@ to review the fix** — the vulnerability/control class, affected public compone
 exception rationale, and aggregate before/after posture — but never the detailed inventory or private
 reachability evidence behind it. Track that full evidence in **private operator notes**, meaning a
 runtime-managed memory store that lives **outside the repository working tree and is never
-version-controlled** (for example `$CODEX_HOME/automations/<id>/memory.md`, or Claude Code's native
+version-controlled** (for example the folder `LANE_MEMORY_DIR` names, or Claude Code's native
 per-project memory directory under the user profile, `~/.claude/projects/<project-slug>/memory/` —
 "project memory" in the *Durable memory* sense qualifies **only** because it lives there, not in the
 repo). Never use any `memory/` directory or `MEMORY.md` inside a checkout, worktree, or anything else
@@ -166,9 +166,8 @@ direction 2026-07-11: "We generally do not want to share sensitive information p
 contradicted itself.** A lane, review provider, or other vendor dependency that stops serving must be
 reported through a blocker Wait for issue (*Issue-driven → Pull valuable Ready work*, skip clause
 (b)), which on a public repository is a **public** artifact — while
-[`codex-lane-liveness.sh`](../scripts/codex-lane-liveness.sh) treats "billing, credentials,
-account posture" as private runtime state it must never carry into an artifact. Each is right about
-half of it, so the split is by **granularity**, exactly as it already is for a security finding:
+"billing, credentials, account posture" is private runtime state that no check may carry into an
+artifact. Each is right about half of it, so the split is by **granularity**, exactly as it already is for a security finding:
 
 | Publishable — this is what triage acts on                                             | Private operator notes only                   |
 |---------------------------------------------------------------------------------------|-----------------------------------------------|
@@ -191,8 +190,45 @@ tightening.** An issue whose blocker cannot be named at all is under-specified f
 Silence there is the failure mode that clause exists to prevent, so the class is published and only
 the detail is held back.
 
+### What our agents learn stays private
+
+What our agents learn from doing real work is what sets this business apart, so the measured results
+stay with us *(maintainer direction 2026-12-27)*. This covers their runs and transcripts, success and
+failure rates, time and usage per task, comparisons of models, prompts and ways of working, and the
+results of improvement experiments.
+
+| Public: issue, PR, comment, guide, commit                                 | Private store only                             |
+|---------------------------------------------------------------------------|------------------------------------------------|
+| the problem, the change and the decision                                  | the figures, samples and baselines behind them |
+| that it was measured, and whether it got better, worse or stayed the same | the comparison itself, and what it teaches us  |
+| what a reviewer needs to check the change, such as a failing test         | run records, transcripts and extracts of them  |
+
+The private store is the out-of-repository memory described above. Save the figures there first, then
+write in public that they are recorded, without a path. If no private store can be written, keep the
+figures out of the public text and say that they could not be saved.
+
+Measurements of a **product** stay public: benchmarks, test results, build times and defects help
+people use it. A tool of ours that measures agents may be public; its real results are not. When it
+is unclear which side something is on, keep it private. This applies to new text. Figures already
+published stay where they are unless the maintainer decides otherwise.
+
+### Which agent resources we share
+
+A skill, role, guide or plugin gets the first answer that fits *(maintainer direction 2026-12-27)*:
+
+1. It helps someone use one of our products, such as KSail, KHoist, a template, a provider or a
+   policy: share it.
+2. It is general knowledge, or someone else's work under its own licence: it can stay public.
+3. It describes how we choose, pace, measure, improve or sell our work: keep it private from now on.
+
+The [list in #5713](https://github.com/devantler-tech/monorepo/issues/5713) answers this for
+everything we had that day. Until there is a private place that every lane loads from, a **new**
+resource of the third kind waits for it, and that issue names only its purpose. Fixes to rules that
+are already public still go where those rules are. Making a public repository private, or removing
+something already published, is the maintainer's decision.
+
 ## Local agent host — least-privilege runtime (part of the portfolio)
-The machine that runs the scheduled AI engineers (this Claude Code agent and the Codex sibling) is
+The maintainer's machine, where the interactive agent sessions run, is
 **itself part of the portfolio** and is operated under least privilege: the credentials and runtime
 configuration reachable from an agent process define the blast radius of any prompt-injected or simply
 mistaken run, so keeping that radius small is security work of the first rank — the untrusted-input

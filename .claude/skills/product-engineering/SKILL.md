@@ -317,9 +317,9 @@ Treat docs as part of the product — keep them **in sync** with what ships and 
   discipline that also covers per-product docs. `docs:`-titled PRs are first-class advance work.
 
 ### Blog stewardship — communication is a product
-The devantler.tech blog is a low-priority but recurring product surface, not a release-note archive.
-Use the monorepo card's cadence and cursors to review it monthly and, when there is a worthwhile
-evidence-backed story, publish or materially refresh roughly every 4–8 weeks. Never manufacture a post
+The devantler.tech blog is a recurring product surface that brings customers, not a release-note archive.
+Use the business-site card's cadence and cursors to review it every two weeks and, when there is a worthwhile
+evidence-backed story, publish or materially refresh at least every four weeks. Never manufacture a post
 only to satisfy the clock.
 - **Choose the right story.** Start from a real outside audience/problem and evidence: repeated
   questions, misunderstood positioning, a meaningful shipped capability/outcome, adoption friction,
@@ -470,7 +470,7 @@ doing, held to the contract's **two-sided test** (*Security hardening without a 
 - **actions / reusable-workflows**: load-bearing for every repo — advance = new composite actions or
   workflow capabilities, **additive & backward-compatible**, with their own tests; never break consumers.
 - **business-site**: advance = docs/site features, accessibility, performance (bundle/Lighthouse),
-  content quality, evidence-led discovery/adoption, and low-priority blog stewardship (see the
+  content quality, evidence-led discovery/adoption, and blog stewardship (see the
   business-site card's Site QA / Content Review / Blog Stewardship).
 - **homebrew-tap**: Casks are bumped by the tap's own hourly `bump-casks` workflow (`brew livecheck`
   and `brew bump-cask-pr`) — advance is limited to CI/tap hygiene; never chase version/sha bumps.

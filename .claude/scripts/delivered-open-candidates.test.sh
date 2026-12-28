@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-inputs: .claude/scripts/test-fixture-lib.shlib
 # test-inputs: .claude/scripts/go-helper-build.sh .claude/scripts/issue-body-references-go/**
 # test-inputs: .github/workflows/ci.yaml
 # delivered-open-candidates.test.sh — RED/GREEN coverage for delivered-open-candidates.sh
@@ -12,29 +13,14 @@ set -euo pipefail
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 SCRIPT="$SCRIPT_DIR/delivered-open-candidates.sh"
-[ -f "$SCRIPT" ] || {
-  echo "FAIL: script not found at $SCRIPT" >&2
-  exit 1
-}
-command -v jq >/dev/null 2>&1 || {
-  echo "FAIL: jq is required" >&2
-  exit 1
-}
 
-FIX=$(mktemp -d)
+# shellcheck source-path=SCRIPTDIR source=test-fixture-lib.shlib
+. "$SCRIPT_DIR/test-fixture-lib.shlib" || exit 1
+test_require_script_for_jq "$SCRIPT"
+
+FIX=$(test_fixture_directory) || exit 1
 test_run_completed=0
-# bash 3.2 can report a set -u abort as exit 0 once an EXIT trap runs, so require completion.
-# shellcheck disable=SC2329 # Invoked indirectly by the EXIT trap.
-on_exit() {
-  local status=$?
-  rm -rf "$FIX"
-  if [ "${test_run_completed}" != 1 ]; then
-    echo "delivered-open-candidates.test.sh: aborted before finishing; reporting failure rather than a clean pass" >&2
-    [ "${status}" != 0 ] || status=1
-    exit "${status}"
-  fi
-}
-trap on_exit EXIT
+trap 'test_fixture_exit "$?" "$FIX" "$test_run_completed" "${0##*/}"' EXIT
 pass=0
 fail=0
 
@@ -72,9 +58,11 @@ jq -n '{resources:{search:{limit:30,remaining:30,reset:2000000000}}}' >"$FIX/rat
 pr() {
   case "$1" in
   xref) jq -nc --argjson n "$2" --arg s "$3" --argjson c "${4:-false}" \
-    '{__typename: "CrossReferencedEvent", willCloseTarget: $c, source: {__typename: "PullRequest", number: $n, state: $s, repository: {nameWithOwner: "o/r"}}}' ;;
+    '{__typename: "CrossReferencedEvent", willCloseTarget: $c,
+      source: {__typename: "PullRequest", number: $n, state: $s, repository: {nameWithOwner: "o/r"}}}' ;;
   link) jq -nc --argjson n "$2" --arg s "$3" \
-    '{__typename: "ConnectedEvent", subject: {__typename: "PullRequest", number: $n, state: $s, repository: {nameWithOwner: "o/r"}}}' ;;
+    '{__typename: "ConnectedEvent",
+      subject: {__typename: "PullRequest", number: $n, state: $s, repository: {nameWithOwner: "o/r"}}}' ;;
   issue) jq -nc '{__typename: "CrossReferencedEvent", willCloseTarget: false, source: {__typename: "Issue"}}' ;;
   commit) jq -nc '{__typename: "ReferencedEvent", commit: {associatedPullRequests: {totalCount: 0, nodes: []}}}' ;;
   esac
@@ -86,7 +74,9 @@ gql() {
   shift 4
   printf '%s\n' "$@" | jq -s --argjson total "$total" --arg next "$next" '{data: {repository: {issue: {
       state: "OPEN", subIssuesSummary: {total: 2, completed: 1},
-      timelineItems: {totalCount: $total, pageInfo: {hasNextPage: ($next != ""), endCursor: (if $next == "" then null else $next end)}, nodes: .}}}}}' \
+      timelineItems: {totalCount: $total,
+        pageInfo: {hasNextPage: ($next != ""), endCursor: (if $next == "" then null else $next end)},
+        nodes: .}}}}}' \
     >"$FIX/gql-$n$suffix.json"
 }
 
@@ -98,7 +88,8 @@ mention() {
       repository_url: "https://api.github.com/repos/o/r", number: ($p[0] | tonumber),
       state: (if $p[1] == "open" then "open" else "closed" end),
       pull_request: {merged_at: (if $p[1] == "merged" then "2026-01-01T00:00:00Z" else null end)},
-      body: ($p[2:] | join(":"))}' | jq -s '{total_count: length, incomplete_results: false, items: .}' >"$FIX/mention-$n.json"
+      body: ($p[2:] | join(":"))}' |
+    jq -s '{total_count: length, incomplete_results: false, items: .}' >"$FIX/mention-$n.json"
 }
 
 # Invoke the actual checker with the fixture forge and retain its diagnostics for assertions.
@@ -115,18 +106,14 @@ check() {
     fail=$((fail + 1))
     return
   fi
-  if [ -n "$want" ] && ! grep -qF -- "$want" <<<"$out"; then
-    echo "FAIL: $name — missing '$want': $out"
-    fail=$((fail + 1))
-    return
-  fi
-  if [ -n "$reject" ] && grep -qF -- "$reject" <<<"$out"; then
-    echo "FAIL: $name — must not print '$reject': $out"
-    fail=$((fail + 1))
-    return
-  fi
-  echo "ok: $name"
-  pass=$((pass + 1))
+  check_fixture_output "$name" "$out" "$want" "$reject"
+}
+
+# Count complete log reads only. An unreadable file cannot prove that no search ran.
+call_count_is() {
+  local count
+  count=$(awk -v needle="$1" 'index($0, needle) { n++ } END { print n+0 }' "$FIX/calls") || return 1
+  [[ $count == "$2" ]]
 }
 
 # 1 — one merged PR, the platform#2972 shape
@@ -138,7 +125,8 @@ check "a single merged PR is a single candidate" 1 \
 # 2 — an umbrella: several merged PRs, each counted once
 gql 2 4 "" "" "$(pr xref 20 MERGED)" "$(pr xref 21 MERGED)" "$(pr xref 22 MERGED)" "$(pr xref 22 MERGED)"
 mention 2
-check "several merged PRs are a multi candidate, deduplicated" 1 "CANDIDATE-MULTI o/r#2 state=OPEN merged=3 " "" --issue o/r#2
+check "several merged PRs are a multi candidate, deduplicated" 1 \
+  "CANDIDATE-MULTI o/r#2 state=OPEN merged=3 " "" --issue o/r#2
 
 # 3 — an open PR means work is in flight
 gql 3 2 "" "" "$(pr xref 30 MERGED)" "$(pr xref 31 OPEN)"
@@ -148,16 +136,19 @@ check "an open PR is never a candidate" 0 "NOT-CANDIDATE o/r#3 state=OPEN merged
 # 4 — no reference at all
 gql 4 1 "" "" "$(pr commit)"
 mention 4
-check "a commit-only reference with no PR is not a candidate" 0 "NOT-CANDIDATE o/r#4 state=OPEN merged=0 open=0" "" --issue o/r#4
+check "a commit-only reference with no PR is not a candidate" 0 \
+  "NOT-CANDIDATE o/r#4 state=OPEN merged=0 open=0" "" --issue o/r#4
 
 # 5 — a closing reference and a manual link on the same PR count as one closing PR
 gql 5 2 "" "" "$(pr xref 50 MERGED true)" "$(pr link 50 MERGED)"
 mention 5
-check "a PR referenced twice counts once, closing when any reference closes" 1 "merged=1 open=0 closing=1" "" --issue o/r#5
+check "a PR referenced twice counts once, closing when any reference closes" 1 \
+  "merged=1 open=0 closing=1" "" --issue o/r#5
 
 # 6 — a body mention with no timeline event (platform#2973 -> #2972); foreign and longer numbers ignored
 gql 6 0 "" ""
-mention 6 "60:merged:Delivers #6 end to end." "61:merged:See other/repo#6 for context." "62:merged:Tracks #66 and #600." "63:closed:Abandoned attempt at #6."
+mention 6 "60:merged:Delivers #6 end to end." "61:merged:See other/repo#6 for context." \
+  "62:merged:Tracks #66 and #600." "63:closed:Abandoned attempt at #6."
 check "a body-only mention counts; owner/repo#n and longer numbers do not" 1 \
   "CANDIDATE-SINGLE o/r#6 state=OPEN merged=1 open=0" "" --issue o/r#6
 
@@ -194,7 +185,8 @@ check "foreign links cannot hide a separate genuine bare reference" 1 "merged=1 
 
 gql 208 0 "" ""
 mention 208 '2080:merged:See https://github.com/o/r/issues/2080 and other/repo#208.'
-check "a longer local URL and foreign qualified reference stay excluded" 0 "merged=0 open=0" "CANDIDATE-SINGLE" --issue o/r#208
+check "a longer local URL and foreign qualified reference stay excluded" 0 \
+  "merged=0 open=0" "CANDIDATE-SINGLE" --issue o/r#208
 
 gql 209 0 "" ""
 mention 209 '2090:merged:placeholder'
@@ -217,7 +209,8 @@ check "a local comment fragment retains its issue reference" 1 "merged=1 open=0"
 
 gql 213 0 "" ""
 mention 213 '2130:merged:https://other.example/path/https://github.com/o/r/issues/213'
-check "a local-looking substring inside a foreign URL stays foreign" 0 "merged=0 open=0" "CANDIDATE-SINGLE" --issue o/r#213
+check "a local-looking substring inside a foreign URL stays foreign" 0 \
+  "merged=0 open=0" "CANDIDATE-SINGLE" --issue o/r#213
 
 gql 214 0 "" ""
 mention 214 '2140:merged:https://other.example/?next=https://github.com/o/r/issues/214'
@@ -237,7 +230,7 @@ check "sentence punctuation does not hide a canonical issue URL" 1 "merged=1 ope
 
 gql 218 0 "" ""
 mention 218 '2180:merged:www.example.com/?next=#218'
-check "a schemeless foreign URL is not a local reference" 0 "merged=0 open=0" "CANDIDATE-SINGLE" --issue o/r#218
+check "a foreign URL without a scheme is not a local reference" 0 "merged=0 open=0" "CANDIDATE-SINGLE" --issue o/r#218
 
 gql 219 0 "" ""
 mention 219 '2190:merged:a+#219@example.com'
@@ -252,7 +245,8 @@ check "references on a second page are read" 1 "CANDIDATE-MULTI o/r#7 state=OPEN
 # 8 — a short read prints no verdict
 gql 8 3 "" "" "$(pr xref 80 MERGED)"
 mention 8
-check "a read shorter than totalCount is UNKNOWN and prints no verdict" 2 "read 1 of 3 references" "o/r#8 state=" --issue o/r#8
+check "a read shorter than totalCount is UNKNOWN and prints no verdict" 2 \
+  "read 1 of 3 references" "o/r#8 state=" --issue o/r#8
 
 # 9 — a failed read prints no verdict, and stops before later issues
 check "a failed reference read is UNKNOWN" 2 "o/r#9: reference read failed" "CANDIDATE" --issue o/r#9 --issue o/r#1
@@ -260,7 +254,8 @@ check "a failed reference read is UNKNOWN" 2 "o/r#9: reference read failed" "CAN
 # 10 — an incomplete mention search is UNKNOWN
 gql 10 1 "" "" "$(pr xref 100 MERGED)"
 jq -n '{total_count: 1, incomplete_results: true, items: []}' >"$FIX/mention-10.json"
-check "an incomplete mention search is UNKNOWN" 2 "mention search reported incomplete results" "o/r#10 state=" --issue o/r#10
+check "an incomplete mention search is UNKNOWN" 2 \
+  "mention search reported incomplete results" "o/r#10 state=" --issue o/r#10
 
 # 11 — a GraphQL payload carrying errors is UNKNOWN
 jq '. + {errors: [{message: "boom"}]}' "$FIX/gql-1.json" >"$FIX/gql-11.json"
@@ -268,7 +263,14 @@ mention 11
 check "a GraphQL error is UNKNOWN" 2 "the read returned errors" "o/r#11 state=" --issue o/r#11
 
 # 14 — a commit whose PR list is longer than the page read is UNKNOWN
-gql 14 1 "" "" "$(jq -nc '{__typename: "ReferencedEvent", commit: {associatedPullRequests: {totalCount: 6, nodes: [range(5) | {number: (140 + .), state: "MERGED", repository: {nameWithOwner: "o/r"}}]}}}')"
+commit_node=$(jq -nc '{
+  __typename: "ReferencedEvent",
+  commit: {associatedPullRequests: {
+    totalCount: 6,
+    nodes: [range(5) | {number: (140 + .), state: "MERGED", repository: {nameWithOwner: "o/r"}}]
+  }}
+}')
+gql 14 1 "" "" "$commit_node"
 mention 14
 check "a truncated commit-to-PR list is UNKNOWN" 2 "belongs to more PRs than were read" "o/r#14 state=" --issue o/r#14
 
@@ -282,7 +284,8 @@ jq -n '{total_count: 2, incomplete_results: false, items: [
   {repository_url: "https://api.github.com/repos/o/r", number: 1},
   {repository_url: "https://api.github.com/repos/o/r", number: 3}]}' >"$FIX/org.json"
 check "--oldest reads each listed issue" 1 "NOT-CANDIDATE o/r#3" "" --oldest 2 --type Security
-jq -n '{total_count: 5, incomplete_results: false, items: [{repository_url: "https://api.github.com/repos/o/r", number: 1}]}' >"$FIX/org.json"
+jq -n '{total_count: 5, incomplete_results: false, items: [
+  {repository_url: "https://api.github.com/repos/o/r", number: 1}]}' >"$FIX/org.json"
 check "--oldest with fewer issues than promised is UNKNOWN" 2 "returned 1 of 2 issues" "CANDIDATE" --oldest 2
 
 # 13 — usage errors
@@ -301,8 +304,7 @@ jq -n '{total_count:100,incomplete_results:false,items:[range(1001;1101)|
 : >"$FIX/calls"
 check "100 issues yield a bounded resumable batch" 2 \
   "completed=6 remaining=94" "o/r#1007 state=" --oldest 100
-if [ "$(grep -c 'search/issues' "$FIX/calls")" = 7 ] &&
-  [ "$(grep -c 'api rate_limit' "$FIX/calls")" = 1 ]; then
+if call_count_is 'search/issues' 7 && call_count_is 'api rate_limit' 1; then
   echo "ok: a batch spends at most one quarter of the search limit"
   pass=$((pass + 1))
 else
@@ -316,9 +318,8 @@ first=$(run --oldest 100) || [ "$?" = 2 ]
 resume=$(sed -n 's/^resume: //p' <<<"$first")
 continued_rc=0
 continued=$(DELIVERED_OPEN_GH="$FIX/gh" "${TEST_BASH:-bash}" -c "$resume" 2>&1) || continued_rc=$?
-if [ "$continued_rc" = 2 ] && grep -qF 'o/r#1007 state=' <<<"$continued" &&
-  grep -qF 'completed=7 remaining=87' <<<"$continued" &&
-  ! grep -qF 'o/r#1006 state=' <<<"$continued"; then
+if [[ $continued_rc == 2 && $continued == *'o/r#1007 state='* &&
+  $continued == *'completed=7 remaining=87'* && $continued != *'o/r#1006 state='* ]]; then
   echo "ok: the printed continuation advances without repeating completed issues"
   pass=$((pass + 1))
 else
@@ -330,7 +331,7 @@ jq -n '{resources:{search:{limit:30,remaining:4,reset:2000000000}}}' >"$FIX/rate
 : >"$FIX/calls"
 check "low allowance preserves checked progress" 2 "completed=1 remaining=1" "o/r#1002 state=" \
   --issue o/r#1001 --issue o/r#1002
-if [ "$(grep -c 'search/issues' "$FIX/calls")" = 1 ]; then
+if call_count_is 'search/issues' 1; then
   echo "ok: low allowance leaves three quarters available"
   pass=$((pass + 1))
 else
@@ -340,11 +341,11 @@ fi
 jq -n '{resources:{search:{limit:30,remaining:0,reset:2000000000}}}' >"$FIX/rate.json"
 : >"$FIX/calls"
 check "empty allowance defers the original selection" 2 "--oldest 100" "state=" --oldest 100
-if ! grep -q 'search/issues' "$FIX/calls"; then
+if call_count_is 'search/issues' 0 && call_count_is 'api rate_limit' 1; then
   echo "ok: empty allowance makes no search request"
   pass=$((pass + 1))
 else
-  echo "FAIL: empty allowance still searched"
+  echo "FAIL: expected a single rate check and no searches"
   fail=$((fail + 1))
 fi
 
@@ -376,8 +377,9 @@ jq -n '{resources:{search:{limit:30,remaining:30,reset:2000000000}}}' >"$FIX/rat
 jq -n '{total_count:0,incomplete_results:false,items:[]}' >"$FIX/org.json"
 jq -n '{total_count:1,incomplete_results:false,items:[{number:9}]}' >"$FIX/org-control.json"
 : >"$FIX/calls"
-check 'a contradicted filtered zero is UNKNOWN' 2 'empty archived-filter discovery not confirmed' 'CANDIDATE' --oldest 1 --type Security
-if [ "$(grep -c 'type:Security' "$FIX/calls")" -eq 2 ]; then
+check 'a contradicted filtered zero is UNKNOWN' 2 \
+  'empty archived-filter discovery not confirmed' 'CANDIDATE' --oldest 1 --type Security
+if call_count_is 'type:Security' 2; then
   echo 'ok: the zero control preserves the selected issue type'
   pass=$((pass + 1))
 else

@@ -304,7 +304,8 @@ from or misplaced on the board before permitting a start; board occupancy alone 
 Do not fill columns to their limits or hide WIP by moving started work upstream; the one
 exception is a post-merge check that can only wait, which returns from Verifying to Ready as described
 above and still counts as started work. A saturated active
-stage stops new implementation and redirects effort toward finishing/unblocking it.
+stage redirects effort toward finishing/unblocking it. It stops new implementation, except for
+[one more when nothing can move](work-selection.md#one-more-when-nothing-can-move).
 Selection freshness is **15 minutes** (`maxAgeSeconds=900`), measured from the oldest required observation,
 not the last page; re-read capacity before claim and before the Ready-to-In-Progress write.
 
@@ -337,9 +338,31 @@ Never recreate project-local Priority, Delivery size, Start date or Due date cou
 The maintainer approved public visibility for these four fields on 2026-10-09; private repositories
 remain private. Reuse their existing definitions, not new organization fields.
 
-Names alone do not establish identity: read a complete Project field census and run
-`bash .claude/scripts/project-planning-fields.sh --input <response.json>` before writing planning
-values. The helper verifies `isIssueField` and the linked `issueField.id` for both
+**Setting a value on one issue needs no field census.** A scheduled run's App may write the values, but it
+can't read the field definitions (`Resource not accessible by integration`). So write by the ids below. The
+answer names the field and the value, and that proves the binding. If it names anything else, or nothing,
+the value isn't set: stop, and leave the issue where it is.
+
+```bash
+gh api graphql -f issue="$(gh api repos/<owner>/<repo>/issues/<number> --jq .node_id)" \
+  -f field=<field id> -f option=<option id> -f query='
+  mutation($issue:ID!,$field:ID!,$option:ID!){setIssueFieldValue(input:{issueId:$issue,
+    issueFields:[{fieldId:$field,singleSelectOptionId:$option}]}){issue{number issueFieldValues(first:20){
+    nodes{... on IssueFieldSingleSelectValue{name field{... on IssueFieldSingleSelect{id name}}}}}}}}'
+```
+
+| Field    | Field id          | Options                                                                                               |
+|----------|-------------------|-------------------------------------------------------------------------------------------------------|
+| Priority | `IFSS_kgDOAck10g` | Urgent `IFSSO_kgDOAyAGuw`, High `IFSSO_kgDOAyAGvA`, Medium `IFSSO_kgDOAyAGvQ`, Low `IFSSO_kgDOAyAGvg` |
+| Effort   | `IFSS_kgDOAck11Q` | Low `IFSSO_kgDOAyAGwQ`, Medium `IFSSO_kgDOAyAGwA`, High `IFSSO_kgDOAyAGvw`                            |
+
+Read the issue's values first. Change one that is already there only on purpose, and say why on the issue.
+Set the Priority before the issue moves to Ready.
+
+**Changing the fields themselves,** or moving values between projects, does need the census. Names alone do
+not establish identity: read a complete Project field census and run
+`bash .claude/scripts/project-planning-fields.sh --input <response.json>` first. It needs an account that may
+read the organization's issue fields. The helper verifies `isIssueField` and the linked `issueField.id` for both
 `ProjectV2SingleSelectField` and `ProjectV2Field`. Exit 1/FINDING identifies a confirmed missing or
 invalid binding; exit 2/UNKNOWN means the response cannot prove the bindings. Neither permits a
 planning write or fallback copy.

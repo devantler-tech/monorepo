@@ -11,6 +11,17 @@ test_require_script_for_jq() {
   }
 }
 
+# Only install a cleanup trap after creating a private directory. On Bash 3.2,
+# changing into an empty path can leave the test in the caller's directory.
+test_fixture_directory() {
+  local parent scratch
+  parent=$(CDPATH='' cd -P -- "${TMPDIR:-/tmp}" && pwd -P) || return 1
+  [[ $parent == /* ]] || return 1
+  scratch=$(mktemp -d "${parent%/}/fixture.XXXXXXXX") || return 1
+  [[ $scratch == "${parent%/}/fixture."???????? && -d $scratch && ! -L $scratch && ! $scratch -ef . ]] || return 1
+  printf '%s\n' "$scratch"
+}
+
 # The calling tests initialize pass and failures before recording assertions.
 record_fixture_pass() {
   pass=$((pass + 1))

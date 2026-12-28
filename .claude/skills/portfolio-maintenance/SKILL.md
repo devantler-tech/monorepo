@@ -31,10 +31,10 @@ card.
    context should you read it once. The detailed rules live in the agent guides under
    `.claude/guides/`: read a guide once, when a step below (or the AGENTS.md index) names it, and
    before the work it covers — never skip one because its topic feels familiar.
-2. **Working checkout — use YOUR deployment's, not a hard-coded one.** The machine-local instances
-   run from the fixed checkout `cd /Users/homelab-mac-mini/git-personal/monorepo` (adjust if
-   relocated). A **cloud instance has no such path** and must use its sandbox's checkout root
-   instead — hard-coding the Mac path would make a conforming cloud run `cd` into nothing and stop
+2. **Working checkout — use YOUR deployment's, not a hard-coded one.** Interactive sessions on the
+   maintainer's machine run from the fixed checkout `cd /Users/homelab-mac-mini/git-personal/monorepo` (adjust if
+   relocated). A **kagent run has no such path** and must use its sandbox's checkout root
+   instead — hard-coding the Mac path would make a conforming run `cd` into nothing and stop
    before doing any work. Whichever applies, verify you are in the right tree the same way: confirm
    (`test -d docs && test -f .gitmodules`); `gh auth status --active --hostname github.com` shows the
    registered identity for the active native adapter. **Sync the definition:**
@@ -163,7 +163,8 @@ card.
    retired; if it still exists, treat it as a read-only archive and migrate anything durable into memory.)*
 5. **Sweep your own lane, then check disk space** — the
    [git-and-worktrees guide](../../guides/git-and-worktrees.md)'s *Pre-flight, every run* has the
-   commands. (a) Run `worktree-lane-sweep.sh start --lane <your lane>`: it starts the sweep
+   commands. (a) On the maintainer's machine only (a kagent run skips this), run
+   `worktree-lane-sweep.sh start --lane <your lane>`: it starts the sweep
    **detached in the background** and reports how the lane's previous sweep ended. Never wait on
    the sweep or poll it, and never pass another lane. Exit `1` means the previous sweep failed,
    never finished, is still running or no sweep is on record; exit `2` means its state cannot be
@@ -554,7 +555,7 @@ at most eight candidates per digest, with the ordered remainder reported as `NOT
 and a resumable cursor.)*
 
 Products → cards: [ksail](../products/ksail/SKILL.md) · [khoist](../products/khoist/SKILL.md) · [platform](../products/platform/SKILL.md) · [aws](../products/aws/SKILL.md) · [fleetdm](../products/fleetdm/SKILL.md) ·
-[cloudflare](../products/cloudflare/SKILL.md) · [bookkeeper](../products/bookkeeper/SKILL.md) · [monorepo](../products/monorepo/SKILL.md) · [business-site](../products/business-site/SKILL.md) · [templates](../products/templates/SKILL.md) ·
+[cloudflare](../products/cloudflare/SKILL.md) · [bookkeeper](../products/bookkeeper/SKILL.md) · [kturbine](../products/kturbine/SKILL.md) · [monorepo](../products/monorepo/SKILL.md) · [business-site](../products/business-site/SKILL.md) · [templates](../products/templates/SKILL.md) ·
 [github-actions](../products/github-actions/SKILL.md) · [agent plugins and skills](../products/agent-plugins/SKILL.md) ·
 [homebrew-tap](../products/homebrew-tap/SKILL.md) · [applications](../products/applications/SKILL.md) ·
 [provider-upjet-unifi](../products/provider-upjet-unifi/SKILL.md) · [provider-umami](../products/provider-umami/SKILL.md) ·
@@ -639,8 +640,8 @@ discovery that has not ended within 50 pages may hold more: both are TRUNCATED a
 write.
 
 The loop paces itself and stops at a small bounded batch. Three limits bind and the batch is sized
-by the tightest: ~80 content-generating requests a minute, ~500 an hour **shared across both
-machine-local lanes** (each runs this sweep twice an hour), and the runtime's own ~120-second Bash
+by the tightest: ~80 content-generating requests a minute, ~500 an hour **shared across the
+lanes** (two subscription Engineers can each run this sweep twice an hour), and the runtime's own ~120-second Bash
 call budget. Each add is **two** requests, so the defaults spend under a minute sleeping and two lanes
 together stay within two fifths of the hourly budget. A batch large enough to outlast the call timeout
 would be killed mid-run, losing its summary and exit status while leaving the writes it had already
@@ -676,17 +677,18 @@ are the work queue**, worked in the order contract *The work-selection ladder* s
 work and due verification, critical obligations, then value-prioritized Ready pull within capacity** — and new non-trivial finds are
 **filed as issues before** they're built (trivial obvious fixes excepted). **Every run must clear the
 floor — at least one concrete artifact** (ideally a merged/drafted PR or a draft resolving an important
-actionable issue; else a newly-filed well-formed issue, a triage/strategy pass, an unblocking
-review-thread resolution, or a trusted-PR merge) — but the floor is a **minimum, not a ceiling: keep
+actionable issue; else another PR you unblocked or merged; a new issue, a label or a triage pass doesn't
+count while an item can start) — but the floor is a **minimum, not a ceiling: keep
 working while actionable work remains, prefer long continuous sessions, and don't stop after a few
 items** (end only when work is exhausted or blocked). A survey-and-exit run that authors nothing is a
 **failure, not a valid outcome** (contract *Mandate*). In-flight drafts still maturing toward
-readiness are **not** a reason to stop — help finish/unblock them; new work still requires downstream capacity. **Stop starting, start finishing**
+readiness are **not** a reason to stop — help finish/unblock them; new work still requires downstream capacity, or *One more when nothing can move* (work-selection guide). **Stop starting, start finishing**
 (contract *Cadence & focus*): before opening any **new** draft, first run
 `.claude/scripts/lane-draft-count.sh --lane <your namespace>`, and while the
 own lane is `UNKNOWN` or `OVER` (exit 2 or 1) open **no** draft but a hotfix. Only on `OVER` may
-you also open an unblocker of parked work (cadence guide, *An unblocker is finishing work*);
-`UNKNOWN` is an unread count, so it admits no unblocker. Then drive **every own in-flight PR** to
+you also open an unblocker of parked work (cadence guide, *An unblocker is finishing work*) or one
+more draft under *One more when nothing can move* (work-selection guide);
+`UNKNOWN` is an unread count, so it admits neither. Then drive **every own in-flight PR** to
 merged — pentad clear (green CI + threads resolved + not DIRTY + ≥1 green review at the current head)
 + user-evaluated → **self-promote → merge** (contract *Autonomy*; definition PRs included since their
 separate gate was retired 2026-07-18) — or to an explicitly-named blocker; a *half-finished* one (red CI,
@@ -914,7 +916,11 @@ backlog. Use the [`product-engineering`](../product-engineering/SKILL.md) skill;
    `project-planning-fields.sh` as the board guide prescribes before planning writes; never recreate
    the removed project-local counterparts.
    Use the board guide's ceilings and the reviewed product-engineering value-pull assessment.
-   Full active stages or unknown joins mean HOLD and finishing/unblocking, never new intake.
+   Before you pull other work, hold the Ready column to the contract's main goal: client and business
+   work goes first, and when fewer than three business issues are startable, prepare those first
+   (work-selection guide, *The main goal*). Run the weekly business review when it is due (cadence guide).
+   Unknown joins mean HOLD. Full active stages mean finishing/unblocking; the only new intake then is
+   *One more when nothing can move* (work-selection guide).
    Backlog supplies refinement; Icebox remains deferred. Ordinary Security/Bug types are not severity.
    Skip one only if it already has an open PR, is too under-specified to begin, is blocked on a
    named external dependency that satisfies the consumer contract, or is a delivered experiment
@@ -1011,12 +1017,12 @@ backlog. Use the [`product-engineering`](../product-engineering/SKILL.md) skill;
 **Self-improvement** (≈weekly, orthogonal) — distil logged `learnings` into a guard-railed draft PR
 that improves your own definition (the [`self-improvement`](../self-improvement/SKILL.md) skill).
 
-**Blog Stewardship (low-priority, bounded, orthogonal cadence)** — for business-site only, a due
-blog action must not wait for the issue queue to become empty. After operate work and one
-important-substantive slice in the run, perform at most one due blog evidence review, worthwhile
-publication, or material refresh before selecting the next issue, then resume the normal ladder. Use
-the business-site card's editorial, single-flight, experiment-lifecycle, and cursor rules: maintain an open
-blog experiment/PR through review, deployment, and measurement before starting another. A review that
+**Blog Stewardship (growth work, bounded, orthogonal cadence)** — for business-site only, a due
+blog action must not wait for the issue queue to become empty. After operate work, perform at most one
+due blog evidence review, worthwhile publication, or material refresh before the next Ready issue that
+is neither client nor business work, then resume the normal ladder. Use the business-site card's editorial,
+single-flight, experiment-lifecycle, and cursor rules: take an open blog PR through review and deployment
+before starting another. An experiment that is only being measured doesn't hold back the next post. A review that
 finds no worthwhile story is useful but does not move the publication clock; marketing, positioning,
 discovery, and adoption are product work, while filler and traffic-only vanity are not.
 
@@ -1045,8 +1051,8 @@ A second run the same day → more selective, dedupe vs the earlier run.
 
 For each selected product:
 1. **Isolate:** `cd` to **your deployment's checkout** — the fixed
-   `/Users/homelab-mac-mini/git-personal/monorepo` for the machine-local instances, the sandbox root
-   for a cloud one (same rule as the preflight in step 2; do not hard-code the Mac path here either).
+   `/Users/homelab-mac-mini/git-personal/monorepo` for an interactive session, the sandbox root
+   for a kagent run (same rule as the preflight in step 2; do not hard-code the Mac path here either).
    Populate an empty submodule with
    the fail-closed wrapper — **never a bare `git submodule update --init`**, which is precisely what
    re-introduces the shared `core.worktree` (reproduced 2026-07-14: absent before the command, present
@@ -1158,7 +1164,7 @@ For each selected product:
     timestamps, roadmap cursor (last strategy review + current theme), `last_research` (the
     upstream-research/product-debugging cursor — `product-engineering` §9), `last_docs_pass` (the docs-pass
     cadence cursor that drives the "oldest first" docs rotation — see *Cadence gates*),
-    `last_value_review`, and open `needs_attention`; for the site also keep `last_blog_stewardship`,
+    `last_value_review`, `last_business_review`, and open `needs_attention`; for the site also keep `last_blog_stewardship`,
     `last_blog_review`, `last_blog_publish`, `last_blog_refresh`, and `last_metrics_review`.
   - `caches.md` — CI-investigation cache (signature/PR/run-ids/dates), `unfixable_links` / `watch_links`
     / `resolved_links`, site QA / content-review cursors (never raw analytics or user-level data).
@@ -1215,7 +1221,8 @@ For each selected product:
   comment as its request marker. Correct it by posting a disclosed superseding comment; never edit the
   maintainer's own comments. Fixing the accumulation matters more than any single row (monorepo#2757).
 
-- **Report:** end with a concise maintainer report — products surveyed, what you did (with PR links,
+- **Report:** end with a concise maintainer report — one line on what the run did for the main goal, a
+  profitable business, or what stopped it; then products surveyed, what you did (with PR links,
   **every self-promoted merge listed prominently**), and **what now needs the maintainer** (blockers,
   external PRs, open decisions, and any enforcement-layer change you prepared for him to apply —
   definition drafts no longer wait on his promotion). This report — not a version-controlled file — is how durable state is surfaced each run.
@@ -1240,16 +1247,16 @@ never a run-stopper, and its exit `0` takes effect from the next dispatch (monor
 Routine merged corrections may be pruned; retain experimental evidence, observation owner and next check after merge.
 Close the hypothesis only after the observation and recovery checks; record HOLD or REJECT as outcomes too.
 
-**Also sanity-check the machine-local
-routine/scheduler prompt that dispatched this run** (contract → *Self-improvement → Routine-prompt
+**Also sanity-check the
+schedule prompt that dispatched this run** (contract → *Self-improvement → Routine-prompt
 stewardship*, maintainer direction 2026-07-11): it must still be a thin, accurate pointer into this
 version-controlled definition (boot checks, bootstrap guard, memory `view`, hand-off; correct paths,
-cadence, sibling description, no retired-system references). Fix or enhance it directly in the
-machine-local entry when needed — record the exact before/after in native memory and the run report,
-propagate anything substantive into the version-controlled definition instead of growing the loader,
-only ever tighten (never weaken) its backstop non-negotiables, and leave the *other* instance's
-routine prompt alone (surface cross-instance drift in the report). The same stewardship covers the
-**runtime's permission/guard layer** (Claude Code permission rules/classifiers; the sibling runtime's
+cadence, no retired-system references). It is a kagent schedule manifest, so fix or
+enhance it through a reviewed draft PR in `devantler-tech/platform`, propagate anything substantive into
+the version-controlled definition instead of growing the loader, only ever tighten (never weaken) its
+backstop non-negotiables, and leave the *other* instance's schedule prompt alone (surface
+cross-instance drift in the report). The same stewardship covers the
+**runtime's permission/guard layer** (Claude Code permission rules/classifiers; the kagent harnesses'
 approval guards — contract → *Self-improvement → Runtime guard/permission stewardship*): keep it
 least-privilege-but-sufficient on run evidence — tighten over-broad grants directly (before/after
 recorded; sensitive specifics stay in the PRIVATE host-audit notes), surface a needed widening to the

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-inputs: .claude/scripts/review-test-lib.shlib .claude/scripts/test-fixture-lib.shlib
 # test-inputs: .claude/agents/daily-maintainer.md .claude/agents/portfolio-surveyor.md
 # test-inputs: .claude/guides/** .claude/plugin-consumption/agentic-engineering-surveyor-diff.md
 # test-inputs: .claude/scripts/coderabbit-comment-verdict.sh
@@ -35,35 +36,18 @@ status_fixture="${fixtures}/coderabbit-summary-status-block-green-platform-5830.
 status_head="d5c7692eb5d2f816d14ee8b41d8a5afedf212365"
 other_head="0123456789abcdef0123456789abcdef01234567"
 
-tmp="$(mktemp -d)"
+# shellcheck source=.claude/scripts/review-test-lib.shlib
+source "$here/review-test-lib.shlib" || exit 2
+# shellcheck source=.claude/scripts/test-fixture-lib.shlib
+source "$here/test-fixture-lib.shlib" || exit 2
+tmp=$(test_fixture_directory) || exit 1
 completed=0
-# bash 3.2 can report a set -e abort inside an EXIT trap as exit 0, so require completion.
-on_exit() {
-  local status=$?
-  rm -rf "${tmp}"
-  if [ "${completed}" != 1 ]; then
-    echo "coderabbit-summary-verdict.test.sh: aborted before finishing; reporting failure rather than a clean pass" >&2
-    [ "${status}" != 0 ] || status=1
-    exit "${status}"
-  fi
-}
-trap on_exit EXIT
+trap 'test_fixture_exit "$?" "$tmp" "$completed" coderabbit-summary-verdict.test.sh' EXIT
 failures=0
 checks=0
 
 expect() { # expect <name> <want-rc> <want-line> <head> <input-file>
-  local name="$1" want_rc="$2" want="$3" head="$4" input="$5" got rc
-  checks=$((checks + 1))
-  set +e
-  got="$(bash "${tool}" --head "${head}" --input "${input}" 2>"${tmp}/stderr")"
-  rc=$?
-  set -e
-  if [ "${rc}" != "${want_rc}" ] || [ "${got}" != "${want}" ]; then
-    echo "FAIL ${name}: want rc=${want_rc} '${want}', got rc=${rc} '${got}' ($(cat "${tmp}/stderr"))" >&2
-    failures=$((failures + 1))
-  else
-    echo "ok   ${name}"
-  fi
+  expect_review_output "$1" "$2" "$3" "$tmp/stderr" bash "$tool" --head "$4" --input "$5"
 }
 
 for f in "${green_fixture}" "${limited_fixture}" "${walkthrough_fixture}" "${status_fixture}"; do
@@ -97,9 +81,12 @@ expect "real rate-limit shell naming the head" 1 "NONE did-not-run" "${limited_h
 expect "green + did-not-run marker" 1 "NONE did-not-run" "${green_head}" "${tmp}/green-plus-limit.txt"
 
 # A walkthrough that merely DISCUSSES review limits (a PR about them) is not a refusal.
-awk '{ print } /<!-- walkthrough_start -->/ { print "This PR handles the Review limit reached shell and Review skipped states." }' \
+awk '{ print } /<!-- walkthrough_start -->/ {
+    print "This PR handles the Review limit reached shell and Review skipped states."
+  }' \
   "${green_fixture}" >"${tmp}/green-walkthrough-mentions-limit.txt"
-expect "green whose walkthrough mentions review limits" 0 "GREEN" "${green_head}" "${tmp}/green-walkthrough-mentions-limit.txt"
+expect "green whose walkthrough mentions review limits" 0 "GREEN" \
+  "${green_head}" "${tmp}/green-walkthrough-mentions-limit.txt"
 
 # A walkthrough-only summary is not a verdict, even when the head sha appears in it.
 expect "real walkthrough-only summary" 1 "NONE no-recent-review" "${green_head}" "${walkthrough_fixture}"
@@ -121,7 +108,9 @@ expect "green minus range header" 1 "NONE no-range" "${green_head}" "${tmp}/no-r
 awk -v h="${green_head}" '
   /Reviewing files that changed/ { next }
   { print }
-  /<!-- walkthrough_start -->/ { print "Reviewing files that changed from the base of the PR and between " h " and " h "." }
+  /<!-- walkthrough_start -->/ {
+    print "Reviewing files that changed from the base of the PR and between " h " and " h "."
+  }
 ' "${green_fixture}" >"${tmp}/range-outside.txt"
 expect "range header only in walkthrough" 1 "NONE no-range" "${green_head}" "${tmp}/range-outside.txt"
 
@@ -143,12 +132,14 @@ expect "findings + prose did-not-run marker" 1 "FINDINGS 2" "${green_head}" "${t
   printf '<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\n'
   cat "${tmp}/findings.txt"
 } >"${tmp}/findings-plus-structural-limit.txt"
-expect "findings + structural rate-limit marker" 1 "FINDINGS 2" "${green_head}" "${tmp}/findings-plus-structural-limit.txt"
+expect "findings + structural rate-limit marker" 1 "FINDINGS 2" \
+  "${green_head}" "${tmp}/findings-plus-structural-limit.txt"
 {
   printf '<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\n'
   cat "${green_fixture}"
 } >"${tmp}/green-plus-structural-limit.txt"
-expect "finding-free + structural rate-limit marker" 1 "NONE did-not-run" "${green_head}" "${tmp}/green-plus-structural-limit.txt"
+expect "finding-free + structural rate-limit marker" 1 "NONE did-not-run" \
+  "${green_head}" "${tmp}/green-plus-structural-limit.txt"
 # A zero-count recent review under a marker is still not green: zero findings from an incomplete run
 # is not evidence of a clean one.
 sed 's/No actionable comments were generated in the recent review. 🎉/**Actionable comments posted: 0**/' \
@@ -163,22 +154,27 @@ expect "zero findings + did-not-run marker" 1 "NONE did-not-run" "${green_head}"
 # stays in `recent_review`. RED before the fix: the real finding-free summary read `NONE no-verdict`.
 verdict_line='No actionable comments were generated in the recent review.'
 expect "status-block layout: real green summary at its head" 0 "GREEN" "${status_head}" "${status_fixture}"
-expect "status-block layout: real green summary at another head" 1 "NONE range-other-head" "${other_head}" "${status_fixture}"
+expect "status-block layout: real green summary at another head" 1 "NONE range-other-head" \
+  "${other_head}" "${status_fixture}"
 # The did-not-run markers still win over a status-block verdict, structural and prose alike.
 {
   printf '<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\n'
   cat "${status_fixture}"
 } >"${tmp}/status-plus-structural-limit.txt"
-expect "status-block layout + structural rate-limit marker" 1 "NONE did-not-run" "${status_head}" "${tmp}/status-plus-structural-limit.txt"
+expect "status-block layout + structural rate-limit marker" 1 "NONE did-not-run" \
+  "${status_head}" "${tmp}/status-plus-structural-limit.txt"
 {
   cat "${status_fixture}"
   printf '\n> ## Review limit reached\n'
 } >"${tmp}/status-plus-limit.txt"
-expect "status-block layout + prose did-not-run marker" 1 "NONE did-not-run" "${status_head}" "${tmp}/status-plus-limit.txt"
+expect "status-block layout + prose did-not-run marker" 1 "NONE did-not-run" \
+  "${status_head}" "${tmp}/status-plus-limit.txt"
 # Findings in the status block are reported, never read as green, and survive a did-not-run marker.
 sed "s/^${verdict_line}\$/**Actionable comments posted: 3**/" "${status_fixture}" >"${tmp}/status-findings.txt"
 checks=$((checks + 1))
-if grep -Fq '**Actionable comments posted: 3**' "${tmp}/status-findings.txt"; then echo "ok   status-block findings fixture built"; else
+if grep -Fq '**Actionable comments posted: 3**' "${tmp}/status-findings.txt"; then
+  echo "ok   status-block findings fixture built"
+else
   echo "FAIL status-block findings fixture: the verdict line was not replaced" >&2
   failures=$((failures + 1))
 fi
@@ -187,29 +183,38 @@ expect "status-block layout with findings" 1 "FINDINGS 3" "${status_head}" "${tm
   cat "${tmp}/status-findings.txt"
   printf '\n> ## Review limit reached\n'
 } >"${tmp}/status-findings-plus-limit.txt"
-expect "status-block findings + did-not-run marker" 1 "FINDINGS 3" "${status_head}" "${tmp}/status-findings-plus-limit.txt"
+expect "status-block findings + did-not-run marker" 1 "FINDINGS 3" \
+  "${status_head}" "${tmp}/status-findings-plus-limit.txt"
 sed "s/^${verdict_line}\$/**Actionable comments posted: 0**/" "${status_fixture}" >"${tmp}/status-zero.txt"
 {
   cat "${tmp}/status-zero.txt"
   printf '\n> ## Review limit reached\n'
 } >"${tmp}/status-zero-plus-limit.txt"
-expect "status-block zero findings + did-not-run marker" 1 "NONE did-not-run" "${status_head}" "${tmp}/status-zero-plus-limit.txt"
+expect "status-block zero findings + did-not-run marker" 1 "NONE did-not-run" \
+  "${status_head}" "${tmp}/status-zero-plus-limit.txt"
 # A zero in one supported block must never hide positive evidence in the other (#4820).
 expect "status-block zero-only summary" 0 "GREEN" "${status_head}" "${tmp}/status-zero.txt"
 awk '{ print } /<!-- recent_review_start -->/ { print "**Actionable comments posted: 3**" }' \
   "${tmp}/status-zero.txt" >"${tmp}/status-zero-recent-findings.txt"
-expect "status zero cannot hide recent-review findings" 1 "FINDINGS 3" "${status_head}" "${tmp}/status-zero-recent-findings.txt"
+expect "status zero cannot hide recent-review findings" 1 "FINDINGS 3" \
+  "${status_head}" "${tmp}/status-zero-recent-findings.txt"
 awk '{ print } /<!-- recent_review_start -->/ { print "**Actionable comments posted: 0**" }' \
   "${tmp}/status-findings.txt" >"${tmp}/status-findings-recent-zero.txt"
-expect "recent-review zero cannot hide status findings" 1 "FINDINGS 3" "${status_head}" "${tmp}/status-findings-recent-zero.txt"
+expect "recent-review zero cannot hide status findings" 1 "FINDINGS 3" \
+  "${status_head}" "${tmp}/status-findings-recent-zero.txt"
 {
   cat "${tmp}/status-zero-recent-findings.txt"
   printf '\n> ## Review limit reached\n'
 } >"${tmp}/conflicting-counts-plus-limit.txt"
-expect "cross-block findings survive a did-not-run marker" 1 "FINDINGS 3" "${status_head}" "${tmp}/conflicting-counts-plus-limit.txt"
-awk '{ print } /<!-- recent_review_start -->/ { print "**Actionable comments posted: 0**"; print "**Actionable comments posted: 3**" }' \
+expect "cross-block findings survive a did-not-run marker" 1 "FINDINGS 3" \
+  "${status_head}" "${tmp}/conflicting-counts-plus-limit.txt"
+awk '{ print } /<!-- recent_review_start -->/ {
+    print "**Actionable comments posted: 0**"
+    print "**Actionable comments posted: 3**"
+  }' \
   "${status_fixture}" >"${tmp}/recent-zero-then-findings.txt"
-expect "first zero cannot hide later findings in one block" 1 "FINDINGS 3" "${status_head}" "${tmp}/recent-zero-then-findings.txt"
+expect "first zero cannot hide later findings in one block" 1 "FINDINGS 3" \
+  "${status_head}" "${tmp}/recent-zero-then-findings.txt"
 # Ablation: deleting ONLY the status-block verdict line is what flips the real summary.
 grep -vxF "${verdict_line}" "${status_fixture}" >"${tmp}/status-no-verdict.txt"
 expect "status-block layout minus verdict line" 1 "NONE no-verdict" "${status_head}" "${tmp}/status-no-verdict.txt"
@@ -221,7 +226,8 @@ awk -v v="${verdict_line}" '
   { print }
   /<!-- walkthrough_start -->/ { print v }
 ' "${status_fixture}" >"${tmp}/status-verdict-in-walkthrough.txt"
-expect "status-block verdict moved into the walkthrough" 1 "NONE no-verdict" "${status_head}" "${tmp}/status-verdict-in-walkthrough.txt"
+expect "status-block verdict moved into the walkthrough" 1 "NONE no-verdict" \
+  "${status_head}" "${tmp}/status-verdict-in-walkthrough.txt"
 # The range header is still read from `recent_review` only: a status-only summary has no range.
 awk '/<!-- recent_review_start -->/ { skip = 1 } !skip { print } /<!-- recent_review_end -->/ { skip = 0 }' \
   "${status_fixture}" >"${tmp}/status-only.txt"
@@ -229,9 +235,12 @@ expect "status block without a recent_review block" 1 "NONE no-recent-review" "$
 awk -v h="${status_head}" '
   /Reviewing files that changed/ { next }
   { print }
-  /<!-- recent_review_status_start -->/ { print "Reviewing files that changed from the base of the PR and between " h " and " h "." }
+  /<!-- recent_review_status_start -->/ {
+    print "Reviewing files that changed from the base of the PR and between " h " and " h "."
+  }
 ' "${status_fixture}" >"${tmp}/status-range-in-status.txt"
-expect "status-block layout with the range header only in the status block" 1 "NONE no-range" "${status_head}" "${tmp}/status-range-in-status.txt"
+expect "status-block layout with the range header only in the status block" 1 "NONE no-range" \
+  "${status_head}" "${tmp}/status-range-in-status.txt"
 
 # A body larger than a pipe buffer must be judged the same way. Piping it into an early-exiting
 # `grep -q` under pipefail reports a match as a miss, which turned both of these into
@@ -253,7 +262,8 @@ expect "large green summary" 0 "GREEN" "${green_head}" "${tmp}/big-green.txt"
 expect "large summary with a did-not-run marker" 1 "NONE did-not-run" "${green_head}" "${tmp}/big-limited.txt"
 
 # Not a summary comment at all.
-printf 'Reviewing files that changed from the base of the PR and between %s and %s.\n' "${green_head}" "${green_head}" >"${tmp}/plain.txt"
+printf 'Reviewing files that changed from the base of the PR and between %s and %s.\n' \
+  "${green_head}" "${green_head}" >"${tmp}/plain.txt"
 expect "non-summary body" 1 "NONE not-a-summary" "${green_head}" "${tmp}/plain.txt"
 
 # Usage: an abbreviated head is refused rather than prefix-matched.
@@ -279,10 +289,11 @@ json_verdict() { # json_verdict <json-file> → prints "rc<TAB>output"
   set -e
   printf '%s\t%s\n' "${rc}" "${got}"
 }
-for f in "${green_fixture}" "${limited_fixture}" "${walkthrough_fixture}" "${status_fixture}" "${tmp}/status-zero-recent-findings.txt" "${tmp}/plain.txt"; do
+for f in "${green_fixture}" "${limited_fixture}" "${walkthrough_fixture}" "${status_fixture}" \
+  "${tmp}/status-zero-recent-findings.txt" "${tmp}/plain.txt"; do
   for h in "${green_head}" "${limited_head}" "${status_head}" "${other_head}"; do
     checks=$((checks + 1))
-    jq -n --arg h "${h}" --rawfile b "${f}" '{head: $h, body: $b}' >"${tmp}/pair.json"
+    jq -Rs --arg h "${h}" '{head: $h, body: .}' <"${f}" >"${tmp}/pair.json"
     set +e
     want="$(bash "${tool}" --head "${h}" --input "${f}" 2>/dev/null)"
     want_rc=$?
@@ -291,14 +302,15 @@ for f in "${green_fixture}" "${limited_fixture}" "${walkthrough_fixture}" "${sta
     if [ "${got}" = "${want_rc}	${want}" ]; then
       echo "ok   json parity: $(basename "${f}") @ ${h:0:8} → ${want}"
     else
-      echo "FAIL json parity: $(basename "${f}") @ ${h:0:8}: --head gave rc=${want_rc} '${want}', json gave '${got}'" >&2
+      echo "FAIL json parity: $(basename "${f}") @ ${h:0:8}: --head gave rc=${want_rc} '${want}'," \
+        "json gave '${got}'" >&2
       failures=$((failures + 1))
     fi
   done
 done
 # The parity loop must include a GREEN, or it could pass with the JSON mode judging nothing.
 checks=$((checks + 1))
-jq -n --arg h "${green_head}" --rawfile b "${green_fixture}" '{head: $h, body: $b}' >"${tmp}/green.json"
+jq -Rs --arg h "${green_head}" '{head: $h, body: .}' <"${green_fixture}" >"${tmp}/green.json"
 if [ "$(json_verdict "${tmp}/green.json")" = "0	GREEN" ]; then echo "ok   json mode reaches GREEN"; else
   echo "FAIL json mode did not reach GREEN on the real green summary" >&2
   failures=$((failures + 1))

@@ -7,6 +7,7 @@
 # test-inputs: .claude/scripts/platform-live-health.test.sh
 # test-inputs: .claude/scripts/squash-closing-keywords.sh
 # test-inputs: .claude/scripts/squash-closing-keywords.test.sh .github/workflows/ci.yaml AGENTS.md
+# test-inputs: .claude/scripts/test-fixture-lib.shlib
 # prod-kube-context.test.sh — RED/GREEN coverage for the prod kube-context resolver.
 #
 # The defect this guards against is an agent-host definition naming a context that either does not
@@ -34,19 +35,12 @@ SCRIPT="$SCRIPT_DIR/prod-kube-context.sh"
   exit 1
 }
 
+# shellcheck source=.claude/scripts/test-fixture-lib.shlib
+source "$SCRIPT_DIR/test-fixture-lib.shlib" || exit 2
+
 TMP=$(mktemp -d)
 completed=0
-# bash 3.2 can report a set -u abort as exit 0 once an EXIT trap runs, so require completion.
-# shellcheck disable=SC2329 # Invoked indirectly by the EXIT trap.
-on_exit() {
-  local status=$?
-  rm -rf "$TMP"
-  if [ "${completed}" != 1 ] && [ "${status}" = 0 ]; then
-    echo "prod-kube-context.test.sh: aborted before finishing; reporting failure rather than a clean pass" >&2
-    exit 1
-  fi
-}
-trap on_exit EXIT
+trap 'test_fixture_exit "$?" "$TMP" "$completed" prod-kube-context.test.sh' EXIT
 
 fails=0
 asserts=0
@@ -61,23 +55,27 @@ payload() {
   printf '%s' "$TMP/$1"
 }
 
-# run_case <name> <input-file> <want-rc> <want-stdout>
+# run_case <name> <input-file> <want-rc> <want-stdout> [resolver options...]
 # want-stdout of "" asserts stdout is EMPTY -- a fail-closed path must never emit a context name a
 # caller could go on to use.
 run_case() {
   local name=$1 input=$2 want_rc=$3 want_out=$4
+  shift 4
   asserts=$((asserts + 1))
-  local out rc
-  set +e
-  out=$("$SCRIPT" --input "$input" 2>"$TMP/err.$asserts")
-  rc=$?
-  set -e
+  local rc=0 actual="$TMP/out.$asserts" expected="$TMP/expected.$asserts"
+  "$SCRIPT" --input "$input" "$@" >"$actual" 2>"$TMP/err.$asserts" || rc=$?
   if [ "$rc" != "$want_rc" ]; then
     note_fail "$name: exit $rc, want $want_rc (stderr: $(tr '\n' ' ' <"$TMP/err.$asserts"))"
     return
   fi
-  if [ "$out" != "$want_out" ]; then
-    note_fail "$name: stdout '$out', want '$want_out'"
+  # Command substitution would discard trailing newlines on both failure and success.
+  if [ -n "$want_out" ]; then
+    printf '%s\n' "$want_out" >"$expected"
+  else
+    : >"$expected"
+  fi
+  if ! cmp -s "$actual" "$expected"; then
+    note_fail "$name: stdout differs from the expected response '$want_out'"
     return
   fi
   # Every fail-closed exit must say what to DO, not merely that it failed. A guard that blocks
@@ -122,13 +120,13 @@ run_case "no prod context fails closed" "$(payload none '{
 
 run_case "empty context list fails closed" "$(payload empty '{"contexts":[]}')" 2 ""
 
-run_case "absent contexts key fails closed" "$(payload nokey '{}')" 2 ""
+run_case "absent contexts key fails closed" "$(payload no-key '{}')" 2 ""
 
 # ---------------------------------------------------------------------------
 # 4. Fail closed: ambiguous. Two equally-privileged prod contexts and no basis
 #    to choose -> refuse, rather than pick the first and look successful.
 # ---------------------------------------------------------------------------
-run_case "ambiguous non-oidc candidates fail closed" "$(payload ambig '{
+run_case "ambiguous non-oidc candidates fail closed" "$(payload ambiguous '{
   "contexts":[
     {"name":"admin@prod","context":{"cluster":"prod","user":"admin-prod"}},
     {"name":"backup@prod","context":{"cluster":"prod","user":"backup-prod"}}
@@ -136,7 +134,7 @@ run_case "ambiguous non-oidc candidates fail closed" "$(payload ambig '{
 }')" 2 ""
 
 # ...and ambiguity WITHIN the preferred tier is still ambiguity.
-run_case "two oidc candidates fail closed" "$(payload ambig_oidc '{
+run_case "two oidc candidates fail closed" "$(payload ambiguous-oidc '{
   "contexts":[
     {"name":"oidc@prod","context":{"cluster":"prod","user":"oidc-prod"}},
     {"name":"oidc2@prod","context":{"cluster":"prod","user":"oidc-prod-2"}}
@@ -149,19 +147,14 @@ run_case "two oidc candidates fail closed" "$(payload ambig_oidc '{
 # ---------------------------------------------------------------------------
 run_case "malformed json fails closed" "$(payload bad 'not json at all')" 2 ""
 
-asserts=$((asserts + 1))
-set +e
-out=$("$SCRIPT" --input "$TMP/definitely-absent" 2>/dev/null)
-rc=$?
-set -e
-[ "$rc" = "2" ] && [ -z "$out" ] || note_fail "missing input file: exit $rc out '$out', want exit 2 and empty stdout"
+run_case "missing input file" "$TMP/definitely-absent" 2 ""
 
 # ---------------------------------------------------------------------------
 # 6. Negative control. The ambiguity guard must be firing for the RIGHT reason:
 #    disambiguate the fixture from case 4 and it must now SUCCEED. Without this,
 #    a resolver that failed closed unconditionally would pass every case above.
 # ---------------------------------------------------------------------------
-run_case "NEGATIVE CONTROL: disambiguated fixture succeeds" "$(payload disambig '{
+run_case "NEGATIVE CONTROL: disambiguated fixture succeeds" "$(payload resolved '{
   "contexts":[
     {"name":"admin@prod","context":{"cluster":"prod","user":"admin-prod"}},
     {"name":"backup@staging","context":{"cluster":"staging","user":"backup-staging"}}
@@ -171,17 +164,12 @@ run_case "NEGATIVE CONTROL: disambiguated fixture succeeds" "$(payload disambig 
 # ---------------------------------------------------------------------------
 # 7. --cluster is honoured, so the resolver is not hard-wired to one cluster name.
 # ---------------------------------------------------------------------------
-asserts=$((asserts + 1))
-set +e
-out=$("$SCRIPT" --input "$(payload multi '{
+run_case "explicit staging cluster" "$(payload multi '{
   "contexts":[
     {"name":"oidc@prod","context":{"cluster":"prod","user":"oidc-prod"}},
     {"name":"oidc@staging","context":{"cluster":"staging","user":"oidc-staging"}}
   ]
-}')" --cluster staging 2>/dev/null)
-rc=$?
-set -e
-[ "$rc" = "0" ] && [ "$out" = "oidc@staging" ] || note_fail "--cluster staging: exit $rc out '$out', want 0 and oidc@staging"
+}')" 0 "oidc@staging" --cluster staging
 
 echo "prod-kube-context.test.sh: $asserts assertion(s), $fails failure(s)"
 completed=1

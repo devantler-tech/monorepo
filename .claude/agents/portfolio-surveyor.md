@@ -507,7 +507,7 @@ public and private — no per-repo loop needed to enumerate):
      recovering the identity from a field whose shape exists for a different purpose and may carry no
      sha at all. Emitting it here makes the mandated match implementable from the push signal itself.
      🔴 **A lane is NOT one writer — the discount needs the push to be YOURS, not merely your lane's.**
-     Each machine-local instance shares its namespace with the Agent Improver schedule (see the
+     An instance's namespace can also carry the Agent Improver's work (see the
      consumer's *Writer namespaces*), so a sibling role can repair a PR your creation record covers,
      on a branch in your own namespace. Discounting on lane + creation record alone therefore throws
      away a genuinely live sibling push and authorises writing over work in progress — the exact
@@ -1583,9 +1583,9 @@ intentional tombstone, never drift.) The list:
 `agent-plugins`, `provider-upjet-unifi`, `provider-umami`, `provider-healthchecks`, `provider-anthropic`, `provider-cloudflare`, `provider-kagent`, `provider-stalwart`, `kyverno-policies`, `fleetdm`, `aws`,
 `cloudflare`, `world-at-ruin`, `wedding-app`, `ascoachingogvaner`, `unifi`, `healthchecks`, `anthropic`, `business-site`,
 `setup-agent-skills-action`, `update-agent-skills-action`, `guard-installed-skill-edits-action`,
-`bookkeeper`.
+`bookkeeper`, `kturbine`.
 Archived repos (read `.archived` live) are
-read-only: skip them entirely —
+read-only: skip them:
 no CI-red pass, no actionable signal (their stale bot PRs are unmergeable by design).
 
 Keep your *own* footprint small: prefer `--jq` to project just the fields you need, never echo raw

@@ -182,16 +182,23 @@ calls=$(($(cat "$STUB_CALLS" 2>/dev/null || echo 0) + 1)); echo "$calls" > "$STU
 [ "${STUB_FAIL_AT:-0}" != "$calls" ] || exit 2
 for endpoint in "$@"; do
   case "$endpoint" in
-    orgs/devantler-tech) printf '[{"public_repos":2,"total_private_repos":%s}]\n' "${STUB_PRIVATE:-1}" ;;
+    orgs/devantler-tech)
+      private=${STUB_PRIVATE:-1}
+      [ "${STUB_NEW_REPO_AT:-99}" -gt "$calls" ] || private=2
+      printf '[{"public_repos":2,"total_private_repos":%s}]\n' "$private" ;;
     orgs/devantler-tech/repos\?type=all\&per_page=100)
       if [ "${STUB_ALL_ARCHIVED:-0}" = 1 ]; then
         echo '[[{"name":"one","archived":true},{"name":"two","archived":true},{"name":"old","archived":true}]]'
-      elif [ "${STUB_NEW_REPO_AT:-0}" = "$calls" ]; then
+      elif [ "${STUB_NEW_REPO_AT:-99}" -le "$calls" ] || { [ "${STUB_REPO_FLAPS:-0}" = 1 ] && [ $((calls % 4)) = 1 ]; }; then
         echo '[[{"name":"one","archived":false},{"name":"two","archived":false}],[{"name":"old","archived":true},{"name":"new","archived":false}]]'
       else
         echo '[[{"name":"one","archived":false},{"name":"two","archived":false}],[{"name":"old","archived":true}]]'
       fi ;;
-    repos/devantler-tech/one/pulls\?state=open\&per_page=100) echo "${STUB_ONE:-$STUB_ONE_DEFAULT}" ;;
+    repos/devantler-tech/one/pulls\?state=open\&per_page=100)
+      if [ "$calls" -lt "${STUB_SETTLED_AT:-0}" ]; then
+        # Another draft on every read until then, as while agents open and close them.
+        printf '[[{"node_id":"X%s","draft":true,"head":{"ref":"claude/x","repo":{"full_name":"devantler-tech/one"}},"base":{"repo":{"full_name":"devantler-tech/one"}},"user":{"login":"devantler"}}]]\n' "$calls"
+      else echo "${STUB_ONE:-$STUB_ONE_DEFAULT}"; fi ;;
     repos/devantler-tech/two/pulls\?state=open\&per_page=100) [ "${STUB_SHORT:-0}" = 1 ] || echo '[[]]' ;;
     repos/devantler-tech/new/pulls\?state=open\&per_page=100) echo '[[]]' ;;
     *) exit 2 ;;
@@ -241,9 +248,29 @@ STUB_ONE='[{"message":"Not Found"}]' live "a page that is not a list is UNKNOWN"
 STUB_ONE='[]' live "an answer without a page is UNKNOWN" 2 "verdict=UNKNOWN"
 STUB_PRIVATE=null live "an invisible private repository total is UNKNOWN" 2 "verdict=UNKNOWN"
 STUB_PRIVATE=5 live "an inventory the credential cannot list in full is UNKNOWN" 2 "verdict=UNKNOWN"
-for at in 3 5; do
-  STUB_NEW_REPO_AT=$at live "a repository appearing mid-read (call $at) is UNKNOWN" 2 "verdict=UNKNOWN"
-done
+
+# A change during the read asks for another read, never for a guess: only two reads in a row that
+# agree give a count, and after five of them the answer stays UNKNOWN.
+# settles <name> <want-calls> — a count that needed more reads, and exactly how many calls it took
+settles() {
+  live "$1" 0 "open_drafts: claude=1 codex=1 other=2 total=4"
+  if [ "$(cat "$FIX/calls")" = "$2" ]; then pass=$((pass + 1)); else
+    fail=$((fail + 1))
+    echo "FAIL: $1 took $(cat "$FIX/calls") calls, want $2"
+  fi
+}
+STUB_SETTLED_AT=4 settles "a draft changing between the first two reads is counted from the next two" 7
+STUB_SETTLED_AT=8 settles "drafts that settle for the last two reads are counted" 11
+STUB_SETTLED_AT=99 live "drafts that never settle are UNKNOWN" 2 "verdict=UNKNOWN"
+if [ "$(cat "$FIX/calls")" = 11 ]; then pass=$((pass + 1)); else
+  fail=$((fail + 1))
+  echo "FAIL: drafts that never settle must stop after five reads, took $(cat "$FIX/calls") calls"
+fi
+STUB_NEW_REPO_AT=3 settles "a repository appearing before the second read is included" 7
+STUB_NEW_REPO_AT=5 settles "a repository appearing after the second read is included" 9
+STUB_REPO_FLAPS=1 live "a repository listing that never settles is UNKNOWN" 2 "verdict=UNKNOWN"
+STUB_SETTLED_AT=4 STUB_FAIL_AT=6 live "a failed further read is UNKNOWN" 2 "verdict=UNKNOWN"
+STUB_SETTLED_AT=4 STUB_LATE_FAIL_AT=7 live "a further inventory failing after a whole answer is UNKNOWN" 2 "verdict=UNKNOWN"
 STUB_ONE="[[$(pull A true claude/a-1 devantler-tech/one devantler),$(pull A true claude/a-1 devantler-tech/one devantler)]]" \
   live "a draft read twice in one pass is UNKNOWN" 2 "verdict=UNKNOWN"
 
@@ -261,7 +288,9 @@ if [ -n "$select_text" ] && [ -n "$survey_text" ] &&
   grep -Fq 'open **no** draft but a hotfix.' <<<"$select_text" &&
   grep -Fq "own lane is \`UNKNOWN\` or \`OVER\`" <<<"$select_text" &&
   grep -Fq "Only on \`OVER\` may" <<<"$select_text" &&
-  grep -Fq "\`UNKNOWN\` is an unread count, so it admits no unblocker." <<<"$select_text" &&
+  grep -Fq "\`UNKNOWN\` is an unread count, so it admits neither." <<<"$select_text" &&
+  grep -Fq "more draft under *One more when nothing can move*" <<<"$select_text" &&
+  grep -Fq "### One more when nothing can move" "$SCRIPT_DIR/../guides/work-selection.md" &&
   grep -Fq 'An unblocker is finishing work, so the per-lane bound does not block it' "$SCRIPT_DIR/../guides/cadence.md" &&
   ! grep -Fq 'lane-draft-count.sh' <<<"$survey_text"; then
   pass=$((pass + 1))

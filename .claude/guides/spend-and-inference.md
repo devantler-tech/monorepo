@@ -98,12 +98,81 @@ an earlier trial ran that day. The same isolation, finite lifetime and verified 
 still apply. No open-ended retry loop, indefinite resource retention or unbounded trial is authorized.
 
 This grant does not authorize production mutations outside the existing delivery contract, permanent
-or recurring capacity, new credentials, purchases of inference credits, paid inference or overage,
+or recurring capacity (see *Server capacity*), new credentials, purchases of inference credits, paid inference or overage,
 runtime permission changes, or bypassing CI/review gates. Preserve specific maintainer-selected
 deployment routes, such as ARC rather than purchased hosted runners. An unresolved safety or
 ownership fact remains a named blocker; cost alone is not one for a trial within this scope.
 
+## Server capacity
+
+**Standing maintainer authorization, interactive direction 2026-12-27:** agents may scale the hardware
+the portfolio runs on without asking, when that is the only option to make room: "You are
+allowed to scale hardware without asking me when it is the only option to make room", and "FinOps is
+still a really important practice".
+
+**Look for room first.** Scale only when these don't give enough, and say so in the pull request:
+
+1. Remove what nobody needs any more, and stop what runs without use.
+2. Bring reservations and limits in line with measured use, without weakening the
+   [protected outcomes](../finops/lifestyle-floor.md).
+3. Move workloads to servers with room, or let the autoscaler add a server for as long as it is needed.
+
+**Then take the smallest step that is enough.** Scale through the reviewed manifests like every other
+production change. The pull request names what needs the room, what was tried first, and when the
+capacity can go again. Whoever adds it also checks afterwards that it is used, and takes back what is
+not. Server details, prices and amounts stay out of public text.
+
+This covers servers and their storage at the providers already in use. Buying anything else, or from
+a new provider, stays with the maintainer. Looking for a better provider is wanted: see
+*Provider choice*.
+
+## Provider choice
+
+**Maintainer direction 2026-12-27:** we are never tied to one provider. This covers every kind: hosting,
+network, email, payments, AI models and any other service. "We always want the best mix
+and balance for our use cases!"
+
+- **What counts as best:** the lowest total cost that still meets our service levels and the
+  [protected outcomes](../finops/lifestyle-floor.md). Total cost includes moving, running it ourselves
+  and data traffic. One provider or several are both fine.
+- **When to compare:** before choosing a service, when a contract renews or a price changes, when a
+  provider misses our service levels, and when a cost has become large. It is not a constant search.
+- **Prove it first:** write down what counts as better, then try the candidate on a small real part
+  beside the current provider. Switch one thing at a time, keep the way back until the new one has held
+  up, and don't pay for both longer than the switch needs.
+- **For AI models:** what counts as value is defined once, in
+  [KTurbine's design](https://github.com/devantler-tech/kturbine/blob/main/docs/design.md#what-value-means).
+  Quality is a minimum and is never traded. Without enough results, today's choice stays, and it changes only
+  by a reviewed pull request.
+- **Stay able to leave:** prefer open standards, keep provider-specific parts in one place, and make
+  sure our data can be taken out. Don't build support for a second provider that nobody plans to use.
+- **Personal data:** a new provider that handles it needs an agreement, updated privacy texts and the
+  notice promised to customers before the switch.
+- **Who decides:** agents compare, test and recommend. New accounts, contracts and purchases stay with
+  the maintainer. Public list prices may be named in public; our own bills, amounts and plans may not.
+
+Comparing providers this way is ordinary engineering. It needs no spend stewardship opt-in and does not
+change the *Activation gate*: a recommendation that rests on our own figures still waits for a private
+channel.
+
 ## Inference routing
+
+**What value means, and which model and reasoning level a task gets,** is defined in one place, KTurbine's
+[design](https://github.com/devantler-tech/kturbine/blob/main/docs/design.md#what-value-means) (maintainer direction
+2026-12-28). In short: quality and consistency are a minimum, measured on our own merged work. Among the options proven
+good enough, an urgent task gets the quickest, a plan that would leave some of its week unused gives the one with
+the most accepted results, and everything else gets the cheapest. Without evidence nothing changes. The steps are in
+devantler-tech/kturbine#36. Until KTurbine chooses for them, the daily agents keep the fixed settings below.
+
+**Whether a daily agent is proven** comes from `.claude/scripts/agent-results.sh` (monorepo#4838). The first Agent
+Improver run of each week runs it, with `--since` the day the agent last changed its model or level:
+
+- `PROVEN` needs nothing. It is also what a new model or level has to reach before it stays.
+- `BELOW` needs a look at the changes `--list` names, because a later fix can name a change that did nothing wrong. If
+  they did fail, the setting from before comes back, or the cause is fixed if it is another one.
+- `TOO_FEW` proves nothing yet. The setting stays as it is.
+
+A setting changes only by a reviewed pull request that says what was found, without figures from the runs.
 
 The reviewed [inference routing policy](../plugin-consumption/inference-routing.policy.json)
 is this deployment's source for task-class aliases, effort, escalation thresholds, quota reserves,
@@ -260,6 +329,12 @@ scheduled execution chain per account across engineer and improver. Admission is
 schedule offsets and in-session preflight do not enforce it. Reserve 20% of short-window and 15% of
 weekly allowance, accounting for all attempts and unsettled consumption. These are pilot parameters,
 not measured optima. A missing estimate or bucket never becomes zero.
+
+**The kagent subscription lanes keep no 15% weekly reserve.** The maintainer's direction of 26 December 2026 is to "ALWAYS
+pace themselves to use their full week/month limits before resets, so they never let tokens go to waste". The
+[cadence guide](cadence.md#the-kagent-lane-in-cluster) says how the Engineers spread the week instead. The
+OpenAI one leaves only what code reviews on the same plan need. The 20% short-window reserve and every other limit
+here stay as they are.
 
 Each delegated writer requires an isolated worktree, explicit file/interface scope, enforced tool
 permissions and claim fencing. The delivery owner integrates the result after checking its revision

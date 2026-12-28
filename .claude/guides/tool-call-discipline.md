@@ -91,8 +91,20 @@ window, unnoticed. The work was never the bottleneck; the **scheduling** was.
   re-reads a background task's output file (**112 such calls in scheduled runs, 5.3 h blocked**, in
   7 days to 2026-11-16; #5087). Unchaining does not comply: sessions adapted
   by issuing the bare `sleep N` as its own call instead (**442 standalone sleeps in one day**,
-  2026-07-18). A bare `sleep` bounds a local process nothing will report on (e.g. a backgrounded
-  windowed render before killing it); it never polls a backgrounded task's output file, whose
+  2026-07-18). The project hook
+  also refuses the wait without a loop, in any call that is not backgrounded: 30 s or more of `sleep`
+  before a remote read, a clock read or a task's output, a bare `sleep`, and `gh run watch`
+  (**39 of 69 minutes per kagent Claude Engineer run** on 26 December 2026; #5494).
+  **`Monitor` works on kagent too**: load it with ToolSearch, and its events reach the run while it does
+  other work. Ending the turn there ends the run and its watchers, so with nothing else to do, stop the
+  watcher and end the run. **Codex: give a slow command one long wait.** Set `yield_time_ms` to what the
+  command needs, up to 30000 for `exec_command` and 300000 for a `write_stdin` with no input; both return
+  as soon as it finishes. Where a script runs the commands (`exec`), its first line gets 30000 too, and
+  `wait` gets 300000. Put a `timeout` before each command that could hang, since the call returns with the
+  slowest one. Each empty check sends the whole context again and spends the plan's week: on
+  27 December 2026 that was 25 to 59% of the turns in ten OpenAI Engineer runs (monorepo#5753). A `sleep` still
+  bounds a local process nothing will report on (e.g. a backgrounded windowed render before killing
+  it, in the same call); it never polls a backgrounded task's output file, whose
   completion the runtime announces — **27 of 76** blocked `sleep N && <poll>` actions did exactly
   that (7 days to 2026-08-09).
   🔴 **`run_in_background` is this lane's live busy-wait shape.** Wrapping
@@ -110,6 +122,11 @@ window, unnoticed. The work was never the bottleneck; the **scheduling** was.
   🔴 **Ending the run REQUIRES stopping every in-flight watcher first — `TaskStop`, not merely a
   closing message.** A watcher left armed reopens the session after the run believed it was over;
   **6 idles (1.09h)** in the same window woke on a watcher that had merely TIMED OUT.
+  The same holds for a command the harness **moved to the background** because it passed its time limit. Its
+  answer names the task ID: read the result, or stop the task, before the last message. Otherwise the run
+  stays open and holds its store until the command is stopped, up to 30 minutes later. **6 of 40** Claude
+  Engineer runs from 23 to 27 December 2026 did, 139 minutes together, and none of those commands gave a
+  result (monorepo#5765).
   🔴 In a **delegated run** (you were dispatched as a subagent), **nothing resurrects you.** Your
   background tasks end when you return, and the runtime's launch message tells you to wait for them
   first. That message tells you the result is lost if you return. It does not require you to wait. So
@@ -174,7 +191,7 @@ window, unnoticed. The work was never the bottleneck; the **scheduling** was.
   **Shell-specific notes, so nobody "fixes" working code:** in **bash** `set -- $pair` splits
   correctly and needs no change; `set -- ${=pair}` is zsh's explicit-split flag and is a **syntax
   error in bash** (`bad substitution`), so never introduce it in a script with a `#!/usr/bin/env bash`
-  shebang or in the Codex sibling's bash-backed session. **When you do not know the active shell, use
+  shebang or in a Codex harness's bash-backed session. **When you do not know the active shell, use
   the parameter-expansion form above** — it is the only one of the three with no shell restriction.
   **Not the same hazard:** `for x in $(cmd)` *does* split under zsh (command substitution is still
   IFS-split; only parameter expansion is exempt), so an unexpected result there is ordinary

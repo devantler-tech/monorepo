@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # lane-draft-count.sh — answer the PER-LANE half of the WIP intake cap in AGENTS.md (Cadence &
-# focus): "While your own lane holds more than 20 open drafts, open no new ones." Counts every open
+# focus): what a lane with more than 20 open drafts may still open. Counts every open
 # draft PR across the devantler-tech organisation by lane. A draft belongs to a lane only when its
 # branch is in the lane's namespace, it comes from the same repository, AND its author is the
 # lane's registered identity: every instance authors as the same login, so the namespace is what
 # separates the lanes, while the author check keeps a collaborator or bot using the prefix from
 # inflating one (monorepo#2562).
 #
-# This checks ONE bound. The per-run limit (at most 5 new drafts per run) is separate and still
+# This checks ONE bound. The per-run limit (at most 5 new unmerged drafts) is separate and still
 # applies: a WITHIN here never means "a draft is allowed" on its own.
 #
 # Read-only. Emits only counts and registry namespace names — no PR titles, bodies or branch names,
@@ -28,18 +28,20 @@
 #   - a credential that cannot list every organisation repository (public + private), since a
 #     repository it cannot see contributes nothing. Archived repositories stay in that check on
 #     purpose: whether an INVISIBLE repository is archived cannot be known either;
-#   - two full reads that disagree on any draft's attribution (id, branch, fork, author), meaning
-#     a PR opened, closed, converted or was renamed while it was being read;
+#   - no two consecutive full reads that agree on every draft's attribution (id, branch, fork,
+#     author), meaning PRs kept being opened, closed, converted or renamed while being read;
 #   - a repository inventory that differs across the three reads taken before, between and after
-#     the two draft scans (a repository created, transferred in or unarchived mid-read);
+#     those two draft scans (a repository created, transferred in or unarchived mid-read);
 #   - a duplicate PR id within one read.
+# A disagreement is read again, up to five draft scans in all: several agents work at the same
+# time, so one pull request changing during a count is ordinary and must not cost a run its intake.
 #
 # Usage: lane-draft-count.sh --lane <namespace> [--cap N] [--instances FILE]
 #
 # Exit codes:
 #   0  WITHIN  — the lane holds N <= cap open drafts; the per-lane bound does not block a draft
-#   1  OVER    — the lane holds more than cap open drafts; open none but a hotfix or an unblocker
-#                of parked work (cadence guide, "An unblocker is finishing work"); finish instead
+#   1  OVER    — the lane holds more than cap open drafts; open none but a hotfix, an unblocker of
+#                parked work or one more when nothing can move (cadence guide); finish instead
 #   2  UNKNOWN — usage error, unreadable registry, or an incomplete read
 #
 # Test seams (when LANE_DRAFTS_JSON is set, gh is never invoked; all must then be set):
@@ -185,17 +187,26 @@ else
     echo "verdict=UNKNOWN"
     exit 2
   }
-  nodes2=$(read_drafts "$(printf '%s' "$inv2" | jq -r '.repos[] | select(.archived | not) | .name')") || {
-    echo "verdict=UNKNOWN"
-    exit 2
-  }
-  # A third inventory AFTER the last scan closes the remaining window: a repository created,
-  # transferred in or unarchived during that scan would otherwise be missing from both draft
-  # reads while both inventories still described the old set.
-  inv3=$(read_inventory) || {
-    echo "verdict=UNKNOWN"
-    exit 2
-  }
+  scans=1
+  while :; do
+    nodes2=$(read_drafts "$(printf '%s' "$inv2" | jq -r '.repos[] | select(.archived | not) | .name')") || {
+      echo "verdict=UNKNOWN"
+      exit 2
+    }
+    # A third inventory AFTER the last scan closes the remaining window: a repository created,
+    # transferred in or unarchived during that scan would otherwise be missing from both draft
+    # reads while both inventories still described the old set.
+    inv3=$(read_inventory) || {
+      echo "verdict=UNKNOWN"
+      exit 2
+    }
+    scans=$((scans + 1))
+    # Stop on agreement or at the bound; the checks below judge the last two scans either way.
+    if [ "$inv$inv2$nodes" = "$inv2$inv3$nodes2" ] || [ "$scans" -ge 5 ]; then break; fi
+    inv=$inv2
+    nodes=$nodes2
+    inv2=$inv3
+  done
 fi
 
 jq -en --argjson a "$inv" --argjson b "$inv2" --argjson c "${inv3:-$inv2}" '$a == $b and $b == $c' >/dev/null ||
