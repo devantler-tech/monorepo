@@ -53,11 +53,14 @@ take it, then report what you did. This holds in interactive sessions too.
 - **The runtime's own safety rules still apply.** This rule cannot lift them. Where they demand a
   confirmation, ask once, then work on something else. 24 hours without an answer is not a yes to them.
 - **Where to announce:** in the reply of an interactive session. An unattended run files a
-  `maintainer-ask` issue titled `📣 Announcement: <what>`. The emoji comes first, so that he can spot it
-  among his GitHub notifications (maintainer, 2026-12-28). Its `### If unanswered` says what happens, and
+  `maintainer-ask` issue titled `Announcement: <what>`. Its `### If unanswered` says what happens, and
   when. Sensitive details never go in it. Close a plain announcement once a digest has delivered it.
   Keep one that waits for his answer open until he answers or the 24 hours are over. Read the replies
   again right before you act, then record the result and close it.
+- **An emoji first in an issue title means that it needs something from him** (maintainer, 2026-12-28). It
+  lets him spot those issues among his GitHub notifications. A question starts with `🙋 Ask:`, a share ask
+  with `🙋 Share:`, and an announcement he can still stop or change with `📣 Announcement:`. The digest of
+  open asks starts with 🙋 too. No other issue starts with an emoji, a plain announcement included.
 - **This limits approval questions only.** A request for something only he can do stays required: a
   post's share ask, an `ESCALATE` from the lane watch, or a sign-in only he can restore.
 - **Never make his yes a condition for ordinary work.** A parked item names a technical condition and the
