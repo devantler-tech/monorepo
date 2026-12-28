@@ -153,6 +153,23 @@ channel.
 
 ## Inference routing
 
+**What value means, and which model and reasoning level a task gets,** is defined in one place, KTurbine's
+[design](https://github.com/devantler-tech/kturbine/blob/main/docs/design.md#what-value-means) (maintainer direction
+2026-12-28). In short: quality and consistency are a minimum, measured on our own merged work. Among the options proven
+good enough, an urgent task gets the quickest, a plan that would leave some of its week unused gives the one with
+the most accepted results, and everything else gets the cheapest. Without evidence nothing changes. The steps are in
+devantler-tech/kturbine#36. Until KTurbine chooses for them, the daily agents keep the fixed settings below.
+
+**Whether a daily agent is proven** comes from `.claude/scripts/agent-results.sh` (monorepo#4838). The first Agent
+Improver run of each week runs it, with `--since` the day the agent last changed its model or level:
+
+- `PROVEN` needs nothing. It is also what a new model or level has to reach before it stays.
+- `BELOW` needs a look at the changes `--list` names, because a later fix can name a change that did nothing wrong. If
+  they did fail, the setting from before comes back, or the cause is fixed if it is another one.
+- `TOO_FEW` proves nothing yet. The setting stays as it is.
+
+A setting changes only by a reviewed pull request that says what was found, without figures from the runs.
+
 The reviewed [inference routing policy](../plugin-consumption/inference-routing.policy.json)
 is this deployment's source for task-class aliases, effort, escalation thresholds, quota reserves,
 and runtime registrations. The [instance registry](../plugin-consumption/agent-instances.json)
