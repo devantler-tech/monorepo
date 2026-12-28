@@ -36,6 +36,11 @@
 #              zero: when the verdict depends on it, the read is incomplete and the helper exits
 #              2 with no verdict. This is the only shape the surveyor's read-only guard admits
 #              for a declared helper.
+#   --lines -  the same for many issues at once: stdin holds any number of such objects, and stdout
+#              gets one line for each, in their order: the exit code --input would give, then its
+#              verdict if it has one. The exit code is 0, or 2 when stdin is not JSON. It starts as
+#              many programs for a hundred issues as for one, and board-flow-fields.sh needs that:
+#              one call for each issue took minutes in the agents' sandbox (monorepo#5788).
 #
 # OUTPUT (one line on stdout)
 #   DUE <date>                 the named date is today or earlier: measuring is actionable now
@@ -72,27 +77,21 @@ usage() {
   exit 2
 }
 
-if [ "$#" -ne 2 ] || [ "$1" != "--input" ] || [ "$2" != "-" ]; then
+if [ "$#" -ne 2 ] || [ "$2" != "-" ]; then
   usage
 fi
+case "$1" in
+--input) many=no ;;
+--lines) many=yes ;;
+*) usage ;;
+esac
 command -v jq >/dev/null 2>&1 || {
   echo "kata-measure-date: jq is required" >&2
   exit 2
 }
 
 payload="$(cat)" || exit 2
-jq -se 'length == 1 and (.[0] | type == "object"
-    and (keys - ["body", "today", "sub_issues"] | length == 0)
-    and (.body | type == "string")
-    and ((has("today") | not) or (.today | type == "string" and test("^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$")))
-    and ((has("sub_issues") | not) or .sub_issues == null
-         or (.sub_issues | type == "object"
-             and ([.total, .completed] | all(type == "number" and . >= 0 and . <= 100000 and . == floor))
-             and .completed <= .total)))' \
-  <<<"${payload}" >/dev/null 2>&1 || {
-  echo "kata-measure-date: stdin must be one JSON object with a string body, an optional YYYY-MM-DD today and an optional sub_issues summary whose total and completed are whole numbers" >&2
-  exit 2
-}
+unreadable="kata-measure-date: stdin must be one JSON object with a string body, an optional YYYY-MM-DD today and an optional sub_issues summary whose total and completed are whole numbers"
 
 # is_calendar_date <value> — true only for a YYYY-MM-DD date that exists on the calendar, so a
 # well-shaped impossible date such as 2026-02-30 is never compared as if it were one.
@@ -108,14 +107,30 @@ is_calendar_date() {
   [ "$d" -ge 1 ] && [ "$d" -le "$last" ]
 }
 
-today="$(jq -r '.today // empty' <<<"${payload}")"
-if [ -n "${today}" ] && ! is_calendar_date "${today}"; then
-  echo "kata-measure-date: today is not a calendar date: ${today}" >&2
-  exit 2
-fi
-[ -n "${today}" ] || today="$(date -u +%Y-%m-%d)"
+# split_issues — one line "h<readable yes|no> <today or -> <open sub-issue yes|no|unknown>" for each
+# issue, then its body with a "b" before every line, so no body can look like the start of an issue.
+# A sub-issue summary the read did not carry is "unknown", never a count of zero. The count is
+# subtracted inside jq: it may print as `1.0`, which a shell integer test would reject.
+split_issues() {
+  jq -sr --arg many "${many}" '
+    if $many == "no" and length != 1 then error("not one object") else .[] end
+    | if type == "object"
+        and (keys - ["body", "today", "sub_issues"] | length == 0)
+        and (.body | type == "string")
+        and ((has("today") | not) or (.today | type == "string" and test("^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$")))
+        and ((has("sub_issues") | not) or .sub_issues == null
+             or (.sub_issues | type == "object"
+                 and ([.total, .completed] | all(type == "number" and . >= 0 and . <= 100000 and . == floor))
+                 and .completed <= .total))
+      then "hyes \(.today // "-") \(if .sub_issues == null then "unknown"
+          elif (.sub_issues.total - .sub_issues.completed) >= 1 then "yes" else "no" end)",
+        (.body | split("\n")[] | "b" + .)
+      else "hno - unknown" end' <<<"${payload}" 2>/dev/null
+}
 
-# marked_values <label> — every value on a `**<label>:**` line of the body, CRLF endings removed.
+# marked_values — reads split_issues and prints, for each issue, "i" and the rest of its first line, then
+# every value on a `**Measure on:**` ("m <value>") or `**Delivered on:**` ("d <value>") line of the body,
+# CRLF endings removed.
 #
 # WHERE A LINE COUNTS is a whitelist with two conditions, and no Markdown is parsed to apply it.
 #   1. The line starts a paragraph: it is the body's first line, follows a blank line, or stands
@@ -151,9 +166,9 @@ fi
 # is replaced, never deleted: deleting one inside `2026-0<NUL>9-20` would join the pieces into a
 # date nobody wrote.
 marked_values() {
-  jq -r '.body' <<<"${payload}" | tr '\000' '\001' | awk -v label="$1" '
+  tr '\000' '\001' | awk '
   BEGIN {
-    marker = "^ ? ? ?\\*\\*" label ":\\*\\*"
+    measure = "^ ? ? ?\\*\\*Measure on:\\*\\*"
     # Either date line, and one that is nothing but its label and a date-shaped value. Only the
     # second keeps the next line at a paragraph start: any other text could open an inline span
     # (a code span, a link) that runs on into the line below.
@@ -163,7 +178,6 @@ marked_values() {
     fence = "^[ \t]*((>|([-+*]|[0-9]+[.)])[ \t])[ \t]*)*(```|~~~)"
     # A < that could start a tag, a closing tag, a comment, a declaration or an instruction.
     angle = "<[A-Za-z/!?]"
-    fresh = 1
   }
   # whole_comment(line): is the line one complete HTML comment and nothing else?
   function whole_comment(s,    p) {
@@ -175,106 +189,134 @@ marked_values() {
     # and whatever stands after that on the line is raw HTML again.
     return (p > 0 && substr(s, p + 3) ~ /^[ \t]*$/ && substr(s, 1, p - 1) !~ /[<>]/)
   }
-  { sub(/\r$/, "") }
+  function report(value) { print ($0 ~ measure ? "m " : "d ") value }
+  # The first line of an issue. Nothing the scan learned from the one before it may stay.
+  /^h/ { print "i " substr($0, 2); below = 0; fresh = 1; next }
+  { $0 = substr($0, 2); sub(/\r$/, "") }
   # From the first possible fence or HTML on, nothing can be placed. A date line on that line or
   # below it is reported.
   !below && ($0 ~ fence || $0 ~ angle) && !whole_comment($0) { below = 1 }
   below {
-    if ($0 ~ marker) print "(misplaced)"
+    if ($0 ~ dateline) report("(misplaced)")
     next
   }
   /^[ \t]*$/ { fresh = 1; next }
   $0 ~ dateline {
     starts = fresh
     fresh = (starts && $0 ~ whole)
-    if ($0 ~ marker) {
-      v = $0
-      sub(marker "[ \t]*", "", v)
-      sub(/[ \t]+$/, "", v)
-      # A line that does not start a paragraph, and an empty value, each become a placeholder
-      # that is no date. Validation must see both: neither may be dropped, and command
-      # substitution would strip a trailing empty line.
-      if (!starts) print "(misplaced)"
-      else print (v == "" ? "(empty)" : v)
-    }
+    v = $0
+    sub(dateline "[ \t]*", "", v)
+    sub(/[ \t]+$/, "", v)
+    # A line that does not start a paragraph, and an empty value, each become a placeholder
+    # that is no date. Validation must see both: neither may be dropped.
+    if (!starts) report("(misplaced)")
+    else report(v == "" ? "(empty)" : v)
     next
   }
   { fresh = 0 }'
 }
 
-# one_date <label> <unknown-suffix> — prints the single calendar date the body names on that line,
-# or nothing when it has no such line. Exits 2 with an UNKNOWN verdict on a value that is not a
+# one_date <values> <unknown-suffix> — sets `found` to the single calendar date among the values, one on
+# each line, or to nothing when there are none. It fails with an UNKNOWN verdict on a value that is not a
 # calendar date or on two different dates: the helper never picks one.
 one_date() {
-  local values value dates
-  # A body that could not be scanned is unreadable input, never "no such line".
-  values="$(marked_values "$1")" || exit 2
+  local values="${1%$'\n'}" value several=no
+  found=""
   [ -n "${values}" ] || return 0
   while IFS= read -r value; do
     is_calendar_date "${value}" || {
-      echo "UNKNOWN malformed$2"
-      exit 2
+      verdict="UNKNOWN malformed$2"
+      return 1
     }
+    [ -z "${found}" ] || [ "${value}" = "${found}" ] || several=yes
+    found="${value}"
   done <<<"${values}"
-  # Errexit is off in here (the caller tests this function's status), so a failed sort is checked
-  # by hand: an empty list must never be reported as two conflicting dates.
-  dates="$(sort -u <<<"${values}")" || exit 2
-  [ -n "${dates}" ] || exit 2
-  if [ "$(grep -c . <<<"${dates}")" -ne 1 ]; then
-    echo "UNKNOWN conflicting$2 $(paste -sd, - <<<"${dates}")"
-    exit 2
+  if [ "${several}" = yes ]; then
+    verdict="UNKNOWN conflicting$2 $(sort -u <<<"${values}" | paste -sd, -)"
+    return 1
   fi
-  printf '%s\n' "${dates}"
 }
 
-# A verdict printed inside the substitution is the helper's whole answer, so pass it through.
-measure_on="$(one_date "Measure on" "")" || {
-  [ -z "${measure_on}" ] || printf '%s\n' "${measure_on}"
+# judge — sets `verdict` and `code` for the issue in `readable`, `today`, `open_child`, `measure` and
+# `delivered`. It starts no program for an issue without two different dates, because the sandbox the
+# agents run in is slow at that (monorepo#5788).
+judge() {
+  local measure_on delivered_on hides_nothing
+  verdict="" code=2
+  if [ "${readable}" != yes ]; then
+    echo "${unreadable}" >&2
+    return 0
+  fi
+  if [ "${today}" = - ]; then
+    today="${utc_today}"
+  elif ! is_calendar_date "${today}"; then
+    echo "kata-measure-date: today is not a calendar date: ${today}" >&2
+    return 0
+  fi
+
+  one_date "${measure}" "" || return 0
+  measure_on="${found}"
+  if [ -z "${measure_on}" ]; then
+    verdict="UNKNOWN missing"
+    return 0
+  fi
+  if [[ ! "${measure_on}" > "${today}" ]]; then
+    verdict="DUE ${measure_on}" code=0
+    return 0
+  fi
+
+  # The date is still ahead. That is skip reason (d) only when the skip hides nothing, so that is
+  # established before the Kata may be called not due (monorepo#3619).
+  one_date "${delivered}" "-delivery" || return 0
+  delivered_on="${found}"
+  hides_nothing=no
+  # A delivery date still ahead records an intention, not a delivery.
+  if [ -n "${delivered_on}" ] && [[ ! "${delivered_on}" > "${today}" ]]; then
+    hides_nothing=yes
+  fi
+  if [ "${hides_nothing}" = yes ]; then
+    verdict="NOT-DUE ${measure_on}" code=1
+    return 0
+  fi
+  # No delivery line, so the verdict now rests on the sub-issues. An OPEN one carries the remaining
+  # delivery work and stays selectable; a closed one proves only that it closed. A summary the read
+  # did not carry is not a count of zero: calling the Kata undelivered on it could select a parent
+  # whose open child already holds the work, so the read is incomplete and gets no verdict.
+  case "${open_child}" in
+  yes) verdict="NOT-DUE ${measure_on}" code=1 ;;
+  no) verdict="UNDELIVERED ${measure_on}" code=0 ;;
+  *) echo "kata-measure-date: the verdict needs the sub-issue summary, and stdin did not carry one" >&2 ;;
+  esac
+}
+
+# answer — judges the issue that was read, if there is one, and prints its verdict.
+answer() {
+  [ -n "${readable}" ] || return 0
+  judge
+  if [ "${many}" = yes ]; then
+    printf '%s\n' "${code}${verdict:+ ${verdict}}"
+  elif [ -n "${verdict}" ]; then
+    printf '%s\n' "${verdict}"
+  fi
+}
+
+utc_today="$(date -u +%Y-%m-%d)"
+# Input that could not be scanned is unreadable, never "no such line".
+rows="$(split_issues | marked_values)" || {
+  echo "${unreadable}" >&2
   exit 2
 }
-if [ -z "${measure_on}" ]; then
-  echo "UNKNOWN missing"
-  exit 2
-fi
-
-if [[ ! "${measure_on}" > "${today}" ]]; then
-  echo "DUE ${measure_on}"
-  exit 0
-fi
-
-# The date is still ahead. That is skip reason (d) only when the skip hides nothing, so that is
-# established before the Kata may be called not due (monorepo#3619).
-delivered_on="$(one_date "Delivered on" "-delivery")" || {
-  [ -z "${delivered_on}" ] || printf '%s\n' "${delivered_on}"
-  exit 2
-}
-hides_nothing=no
-# A delivery date still ahead records an intention, not a delivery.
-if [ -n "${delivered_on}" ] && [[ ! "${delivered_on}" > "${today}" ]]; then
-  hides_nothing=yes
-fi
-if [ "${hides_nothing}" = yes ]; then
-  echo "NOT-DUE ${measure_on}"
-  exit 1
-fi
-# No delivery line, so the verdict now rests on the sub-issues. An OPEN one carries the remaining
-# delivery work and stays selectable; a closed one proves only that it closed. A summary the read
-# did not carry is not a count of zero: calling the Kata undelivered on it could select a parent
-# whose open child already holds the work, so the read is incomplete and gets no verdict.
-# Subtracted inside jq: a count may print as `1.0`, which a shell integer test would reject.
-open_child="$(jq -r 'if .sub_issues == null then "unknown"
-  elif (.sub_issues.total - .sub_issues.completed) >= 1 then "yes" else "no" end' <<<"${payload}")"
-case "${open_child}" in
-yes)
-  echo "NOT-DUE ${measure_on}"
-  exit 1
-  ;;
-no)
-  echo "UNDELIVERED ${measure_on}"
-  exit 0
-  ;;
-*)
-  echo "kata-measure-date: the verdict needs the sub-issue summary, and stdin did not carry one" >&2
-  exit 2
-  ;;
-esac
+readable="" today="" open_child="" measure="" delivered="" code=0
+while IFS= read -r row; do
+  case "${row}" in
+  "i "*)
+    answer
+    read -r readable today open_child <<<"${row#i }"
+    measure="" delivered=""
+    ;;
+  "m "*) measure="${measure}${row#m }"$'\n' ;;
+  "d "*) delivered="${delivered}${row#d }"$'\n' ;;
+  esac
+done <<<"${rows}"
+answer
+[ "${many}" = yes ] || exit "${code}"

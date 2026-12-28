@@ -189,20 +189,16 @@ ready_list() {
     | select((.body | type) == "string" and (.body | contains("**Measure on:**")))
     | {id: "\(.repository.name)#\(.number)", in: {body, today: $today, sub_issues: .subIssuesSummary}}' 2>/dev/null) ||
     unknown "the measurement dates did not parse"
-  dates=""
-  while IFS= read -r line; do
-    [ -n "$line" ] || continue
-    code=0
-    verdict=$(printf '%s' "$line" | jq -c .in | "$here/kata-measure-date.sh" --input - 2>/dev/null) || code=$?
-    case "$code:$verdict" in
-    0:DUE* | 0:UNDELIVERED* | 2:"UNKNOWN missing") continue ;;
-    1:NOT-DUE*) state=measuring ;;
-    *) state=unreadable ;;
-    esac
-    dates="${dates}$(printf '%s' "$line" | jq -r .id) ${state}
-"
-  done <<<"$dated"
-  dates=$(printf '%s' "$dates" | jq -Rn '[inputs | split(" ") | {(.[0]): .[1]}] | add // {}') || unknown "the measurement dates did not parse"
+  # All cards are judged in one call: a call for each takes minutes in the agents' sandbox (monorepo#5788).
+  verdicts=$(printf '%s' "$dated" | jq -c .in | "$here/kata-measure-date.sh" --lines - 2>/dev/null) || unknown "the measurement dates could not be judged"
+  dates=$(printf '%s' "$dated" | jq -r .id | jq -Rn --arg verdicts "$verdicts" '
+    [inputs] as $ids | ($verdicts | split("\n")) as $said
+    | if ($said | length) != ($ids | length) then error("not one verdict for each card") else . end
+    | [range($ids | length) as $i | $said[$i]
+        | if test("^0 (DUE|UNDELIVERED) ") or . == "2 UNKNOWN missing" then empty
+          elif test("^1 NOT-DUE ") then {($ids[$i]): "measuring"}
+          else {($ids[$i]): "unreadable"} end]
+    | add // {}' 2>/dev/null) || unknown "the measurement dates did not parse"
 
   result=$(printf '%s' "$data" | jq --arg now "$now" --argjson dates "$dates" '
     def id: "\(.repository.name)#\(.number)";
