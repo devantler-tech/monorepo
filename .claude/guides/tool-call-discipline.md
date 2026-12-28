@@ -111,6 +111,7 @@ window, unnoticed. The work was never the bottleneck; the **scheduling** was.
   `for i in $(seq 1 40); do gh pr view …; sleep 30; done` in a backgrounded call moves the wait out of
   the guard's VIEW, never out of the RUN, and the hook does not stop it: **560 of 904** backgrounded
   Bash launches carried such a loop (7 days to 2026-08-23).
+  A run without `Monitor` may use one backgrounded call that ends when its condition holds.
   🔴 **A backgrounded task's completion notification resurrects the session**, so the run stays open
   until it fires and the cost lands on the NEXT dispatch. Across 176 Engineer runs in that window:
   **240 idles totalling 28.0h**; polling runs took a median **62.8min against 42.4min** and overran

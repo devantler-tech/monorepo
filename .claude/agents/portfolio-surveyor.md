@@ -912,8 +912,8 @@ public and private — no per-repo loop needed to enumerate):
      surrounding whitespace are stripped** — the agent-hint block now sits in front of that marker
      (monorepo#2819) and is followed by a blank line, so stripping the comment alone still leaves the
      body starting with a newline and an anchored match still fails. Both are part of the match rather
-     than an allowance. The status stays a **required corroborator**
-     **only while it is INFORMATIVE** — `Review completed` shows an ended attempt
+     than an allowance. The status stays a **corroborator**
+     **only while it is INFORMATIVE**, never a required one — `Review completed` shows an ended attempt
      (a `## Review failed` summary beside it is a service failure: `cr:no-gate`);
      `Review rate limited`, or another explicit not-run marker, defeats the
      green; and `Review skipped: automatic reviews are disabled` (the default) or

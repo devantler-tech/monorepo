@@ -824,8 +824,8 @@ posts re-review results as COMMENTED and structurally never re-APPROVEs after a 
 so a promoted PR whose only blocker is a **`coderabbitai[bot]`-authored** CHANGES_REQUESTED review at
 an old head (current-head green review from any lane, zero findings/threads, green checks) will
 never clear by re-firing that reviewer. Recognise the class on first sight, stop spending review
-requests on it, and surface the stale-review dismissal to the maintainer as a one-click immediately
-(dismissing a review on a promoted PR is reserved to him).
+requests on it, and surface the stale-review dismissal to the maintainer as a one-click immediately.
+Dismissing a review is his, on a draft too.
 **A `devantler` CHANGES_REQUESTED is NOT self-evidently the maintainer's — every agent instance
 reviews under that same login.** So authorship by login alone cannot tell his block apart from a
 sibling instance's own superseded review, and reading the second as the first parks a finished PR

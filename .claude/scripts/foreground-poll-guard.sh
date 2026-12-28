@@ -256,8 +256,9 @@ if [ "${verdict}" = deny ]; then
 deny: foreground remote poll loop. A loop that sleeps while polling GitHub or a cluster blocks
 the run until it times out (.claude/guides/tool-call-discipline.md, "NEVER foreground-block on a
 remote wait"). Arm ONE watcher instead and go do other work: the Monitor tool with this
-until-loop, or the same call with run_in_background. In a delegated run, make one bounded
-read of the condition, or stop and report the state to your parent.
+until-loop. Only a run without Monitor uses run_in_background, for one call that ends when its
+condition holds. In a delegated run, make one bounded read of the condition, or stop and report
+the state to your parent.
 EOF
   exit 2
 fi
@@ -266,8 +267,9 @@ if [ "${verdict}" = deny-task ]; then
 deny: foreground wait on a background task. A loop that sleeps while it re-reads a background
 task's output file blocks the run for nothing: the runtime announces when that task finishes
 (.claude/guides/tool-call-discipline.md, "NEVER foreground-block on a remote wait"). Go do other
-work and act on the notification. To wait for a line the task prints, run this same loop with
-run_in_background, which sends one notification when it exits.
+work and act on the notification. To wait for a line the task prints, give this same loop to the
+Monitor tool. Only a run without Monitor uses run_in_background, for one call that ends when its
+condition holds.
 EOF
   exit 2
 fi
@@ -276,9 +278,9 @@ if [ "${verdict}" = deny-clock ]; then
 deny: foreground clock-wait loop. A loop that only sleeps until a clock time blocks the run just
 as a poll loop does (.claude/guides/tool-call-discipline.md, "NEVER foreground-block on a remote
 wait"), and waiting for a minute and then reading GitHub once is the same wait cut into pieces.
-Do other work and arm ONE watcher for the condition itself: the Monitor tool, or the same call
-with run_in_background. In a delegated run with nothing else to do, stop and report the state
-to your parent.
+Do other work and arm ONE watcher for the condition itself: the Monitor tool. Only a run
+without Monitor uses run_in_background, for one call that ends when its condition holds. In a
+delegated run with nothing else to do, stop and report the state to your parent.
 EOF
   exit 2
 fi

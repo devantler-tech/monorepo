@@ -273,8 +273,12 @@ assert_prose "${constitution}" 'bind a relative timer to its provider event rath
   "a provider timer could restart whenever an agent reads it"
 assert_prose "${constitution}" 'command replies for message limits' \
   "constitution omits CodeRabbit message-limit evidence"
-assert_prose "${constitution}" 'required corroborator, never a satisfier' \
+assert_prose "${constitution}" 'corroborator, never a satisfier' \
   "the CodeRabbit commit status can satisfy the green-review gate on its own"
+assert_absent "${constitution}" 'required corroborator' \
+  "the CodeRabbit commit status is called required, although most heads never carry an informative one"
+assert_absent "${surveyor}" 'required corroborator' \
+  "the surveyor calls the CodeRabbit commit status required"
 assert_prose "${surveyor}" 'Review skipped: automatic reviews are disabled' \
   "surveyor lost the not-run CodeRabbit status marker"
 assert_prose "${surveyor}" "the \`description\` is the discriminator, never the state" \

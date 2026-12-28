@@ -331,8 +331,8 @@ veto real greens. **The reply belongs to this round only when it postdates the n
 CodeRabbit request marker at this head, and that marker is newer than the round's newest restarting
 artifact.** An earlier round's durable refusal never defeats a later round's green. Positive
 identification of the artifact is the rule here as everywhere else. That closes the fail-open on a record that does not expire, which is
-precisely what the transient status could never do. The status remains a **required corroborator,
-never a satisfier** *when it is informative* — it proves only that *a* run completed, so a green
+precisely what the transient status could never do. The status remains a **corroborator,
+never a satisfier**, and only *while it is informative* — it proves only that *a* run completed, so a green
 still needs the real artifact its row names, positively identified.
 
 ⚠️ **Bugbot's green is a status check, NOT a review object and NOT a comment** — a gate or survey that

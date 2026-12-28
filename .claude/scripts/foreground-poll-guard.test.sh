@@ -71,12 +71,23 @@ run() {
   err=$(cat "${tmp}/${name}.err")
 }
 
+# A refusal that offers a background loop beside Monitor recommends the wait that the guide calls a busy-wait (#5780).
+expect_monitor_advice() {
+  local text
+  text=$(tr "\n" " " <<<"${err}")
+  if ! grep -Eq "Monitor tool.*Only a run without Monitor uses run_in_background, for one call that ends when its condition holds" <<<"${text}"; then
+    fail_case "$1: the refusal must send the wait to Monitor, and to a background call only without it: ${err}"
+  fi
+}
+
 expect_deny() {
   run "$1" "$2"
   if [ "${rc}" -ne 2 ]; then
     fail_case "$1: expected a denial (exit 2), got exit ${rc}"
   elif ! grep -q 'deny: foreground remote poll loop' <<<"${err}"; then
     fail_case "$1: exit 2 without the guard's own reason: ${err}"
+  else
+    expect_monitor_advice "$1"
   fi
 }
 
@@ -86,6 +97,8 @@ expect_deny_clock() {
     fail_case "$1: expected a clock-wait denial (exit 2), got exit ${rc}"
   elif ! grep -q 'deny: foreground clock-wait loop' <<<"${err}"; then
     fail_case "$1: exit 2 without the clock-wait reason: ${err}"
+  else
+    expect_monitor_advice "$1"
   fi
 }
 
@@ -95,6 +108,8 @@ expect_deny_task() {
     fail_case "$1: expected a task-output denial (exit 2), got exit ${rc}"
   elif ! grep -q 'deny: foreground wait on a background task' <<<"${err}"; then
     fail_case "$1: exit 2 without the task-output reason: ${err}"
+  else
+    expect_monitor_advice "$1"
   fi
 }
 
