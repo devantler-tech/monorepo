@@ -658,8 +658,9 @@ kagent_fetch_runs() {
       KAGENT_REASON="$store store, native-report-names-a-transcript-or-subagent"
       return 1
     fi
+    # A further Engineer on the same provider is numbered, such as claude-subscription-2.
     provider=unrecognised
-    if [[ "$agent" =~ ^agentic-engineer/(agentic-engineer|agent-improver)-(claude-api|claude-subscription|openai-api|openai-subscription)$ ]]; then
+    if [[ "$agent" =~ ^agentic-engineer/(agentic-engineer|agent-improver)-(claude-api|claude-subscription|openai-api|openai-subscription)(-[2-9])?$ ]]; then
       provider=${BASH_REMATCH[2]}
     fi
     if [ "$transcript" != none ]; then
@@ -715,7 +716,7 @@ kagent_fetch_runs() {
       continue
     fi
     case "$store" in
-    agentic-engineer | agentic-engineer-openai) KAGENT_RUNS_AE=$((KAGENT_RUNS_AE + 1)) ;;
+    agentic-engineer | agentic-engineer-claude-2 | agentic-engineer-openai) KAGENT_RUNS_AE=$((KAGENT_RUNS_AE + 1)) ;;
     *) KAGENT_RUNS_AI=$((KAGENT_RUNS_AI + 1)) ;;
     esac
     case "$kind" in
@@ -897,8 +898,8 @@ kagent_collect() {
     KAGENT_REASON=scratch-unwritable
   elif ! kagent_resolve_context; then
     KAGENT_REASON=no-prod-context
-  elif kagent_list_store agentic-engineer && kagent_list_store agentic-engineer-openai &&
-    kagent_list_store agent-improver && kagent_fetch_runs; then
+  elif kagent_list_store agentic-engineer && kagent_list_store agentic-engineer-claude-2 &&
+    kagent_list_store agentic-engineer-openai && kagent_list_store agent-improver && kagent_fetch_runs; then
     if kagent_take_files "$KAGENT_TMP"; then
       KAGENT_STATE=observed KAGENT_REASON=none
     else
