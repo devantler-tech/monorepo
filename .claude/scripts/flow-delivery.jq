@@ -65,14 +65,14 @@ def draft_opened($events; $created; $merged):
 
 # The first release whose tag stands at the merge commit or after it on the default branch has the change.
 # A queue makes the merge commit before it merges, so the commits are compared and never the merge time.
-# Null also stands for a change that no release has yet, and for a list that ends before the change.
+# Default branches are linear and we release only from them, so the later commit has the earlier one.
+# Null also stands for a change that no release has yet, and for a list that was cut short.
 def going_live($repo; $landed; $merged):
   (($found[0] // {})[$repo] // null) as $list
   | [$list.nodes[]?
       | select(.isDraft == false and .isPrerelease == false)
       | {tagged: (.tagCommit.committedDate | timestamp), published: (.publishedAt | timestamp)}] as $all
-  | if $landed == null or $list == null or any($all[]; .tagged == null or .published == null) then null
-    elif $list.complete != true and all($all[]; .tagged >= $landed) then null
+  | if $landed == null or $list.complete != true or any($all[]; .tagged == null or .published == null) then null
     else ([$all[] | select(.tagged >= $landed) | .published] | min) as $live
       | if $live == null then null else {active: ([0, $live - $merged] | max), blocked: 0} end
     end;

@@ -160,6 +160,7 @@ fetch_delivery_pages() {
 }
 
 # The releases of every repository in the merged pages, newest first, back to the start of the window.
+# complete says that no release with a change from the window can be missing.
 fetch_releases() { # $1=pages file
   local repo cursor page all='[]' complete start repos
   start=$(jq -rn --arg now "$NOW_UTC" --argjson days "$WINDOW_DAYS" \
@@ -175,17 +176,16 @@ fetch_releases() { # $1=pages file
         query($owner:String!,$name:String!,$cursor:String){repository(owner:$owner,name:$name){
           releases(first:100,after:$cursor,orderBy:{field:CREATED_AT,direction:DESC}){
             pageInfo{hasNextPage endCursor}
-            nodes{publishedAt isDraft isPrerelease tagCommit{committedDate}}
+            nodes{createdAt publishedAt isDraft isPrerelease tagCommit{committedDate}}
           }}}' --jq .data.repository.releases 2>/dev/null) || return 1
       all=$(jq -cn --argjson all "$all" --argjson page "$page" '$all + $page.nodes') || return 1
-      if [ "$(jq -r .pageInfo.hasNextPage <<<"$page")" = false ]; then
+      # A commit is never newer than its release. So once the newest first list reaches a release that was
+      # made before the window, no later page has one with a change from the window.
+      if jq -e --argjson start "$start" '.pageInfo.hasNextPage == false
+        or (.nodes[-1].createdAt | fromdateiso8601) < $start' <<<"$page" >/dev/null; then
         complete=true
         break
       fi
-      # One release from before the window is enough: every change in the window came after it.
-      jq -e --argjson start "$start" 'any(.[]; .isDraft == false
-        and (.tagCommit.committedDate // "" | try fromdateiso8601 catch null) != null
-        and (.tagCommit.committedDate | fromdateiso8601) < $start)' <<<"$all" >/dev/null && break
       cursor=$(jq -r .pageInfo.endCursor <<<"$page")
     done
     jq -cn --arg repo "$repo" --argjson complete "$complete" --argjson nodes "$all" \

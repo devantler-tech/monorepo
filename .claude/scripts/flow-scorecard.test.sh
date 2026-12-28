@@ -752,8 +752,8 @@ expect_wait() { # $1=what $2=want $3=releases file
   if [ "$got" = "$2" ]; then pass "$1"; else fail "$1: $got"; fi
 }
 expect_wait "delivery measures from the merge to the first release with the change" "[2,2,3600]" "$tmp/releases.json"
-jq '.[].complete = false | .[].nodes |= .[0:1]' "$tmp/releases.json" >"$tmp/releases-cut.json"
-expect_wait "a release list that ends before the change is unknown" '[0,4,"UNKNOWN"]' "$tmp/releases-cut.json"
+jq '.[].complete = false' "$tmp/releases.json" >"$tmp/releases-cut.json"
+expect_wait "a release list that was cut short is unknown" '[0,4,"UNKNOWN"]' "$tmp/releases-cut.json"
 jq '.[].nodes[3].tagCommit = null' "$tmp/releases.json" >"$tmp/releases-no-commit.json"
 expect_wait "a release without a commit makes the wait unknown" '[0,4,"UNKNOWN"]' "$tmp/releases-no-commit.json"
 cp "$tmp/delivery-merged.json" "$tmp/delivery-fixes.json"
