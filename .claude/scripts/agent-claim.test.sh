@@ -84,14 +84,18 @@ git clone --quiet "$bare" "$clone_c"
 # Disposable SSH signing identity: no host keys, keyring or real remote are used.
 ssh-keygen -q -t ed25519 -N '' -C agent-claim-test@example.com -f "$tmp/claim-key"
 printf 'agent-claim-test@example.com %s\n' "$(cat "$tmp/claim-key.pub")" >"$tmp/allowed-signers"
+# sign_as_agent <clone>: signs with the test key, never with the identity of the machine.
+sign_as_agent() {
+  git -C "$1" config user.email "agent-claim-test@example.com"
+  git -C "$1" config user.name "agent-claim-test"
+  git -C "$1" config commit.gpgsign false
+  git -C "$1" config gpg.format ssh
+  git -C "$1" config gpg.ssh.program ssh-keygen
+  git -C "$1" config user.signingKey "$tmp/claim-key"
+  git -C "$1" config gpg.ssh.allowedSignersFile "$tmp/allowed-signers"
+}
 for c in "$clone_a" "$clone_b" "$clone_c"; do
-  git -C "$c" config user.email "agent-claim-test@example.com"
-  git -C "$c" config user.name "agent-claim-test"
-  git -C "$c" config commit.gpgsign false
-  git -C "$c" config gpg.format ssh
-  git -C "$c" config gpg.ssh.program ssh-keygen
-  git -C "$c" config user.signingKey "$tmp/claim-key"
-  git -C "$c" config gpg.ssh.allowedSignersFile "$tmp/allowed-signers"
+  sign_as_agent "$c"
 done
 
 ISSUE=2302
@@ -2167,8 +2171,7 @@ cat "${0%/*}/verdict"
 exit "$(cat "${0%/*}/status")"
 STUB
 git clone --quiet "$bare" "$tmp/advice-clone"
-git -C "$tmp/advice-clone" config user.email "agent-claim-test@example.com"
-git -C "$tmp/advice-clone" config user.name "agent-claim-test"
+sign_as_agent "$tmp/advice-clone"
 git -C "$tmp/advice-clone" config "url.${bare}.insteadOf" "https://github.com/example-org/example.git"
 
 # advice <issue> <address> <verdict> <status> — acquires and leaves rc, out and err.
