@@ -44,8 +44,8 @@ a request whose tenant names another agent, and checks that each conversation be
 in the path. [Routing rules][gateway-routing] Three conditions have to hold:
 
 - the devices can't reach the controller in any other way, including its gRPC port
-- the path is matched exactly, after it has been normalized, together with only the subpaths that
-  A2A needs
+- the path is matched exactly, after it has been normalized, and only the paths below it that
+  A2A needs pass too
 - the token is made for this address, so that kagent's own web page refuses it and this address
   refuses that page's token
 
