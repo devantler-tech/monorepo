@@ -240,9 +240,18 @@ while IFS=$'\t' read -r action item blocker route; do
   [ -n "${action}" ] || continue
   pr_count=$((pr_count + 1))
   case "${action}" in
-  MISSING) add "MISSING     ${item}"; continue ;;
-  DUPLICATE) add "DUPLICATE   ${item}"; continue ;;
-  CLOSES) add "MISSING     ${item}  (record names ${blocker}, which this PR closes)"; continue ;;
+  MISSING)
+    add "MISSING     ${item}"
+    continue
+    ;;
+  DUPLICATE)
+    add "DUPLICATE   ${item}"
+    continue
+    ;;
+  CLOSES)
+    add "MISSING     ${item}  (record names ${blocker}, which this PR closes)"
+    continue
+    ;;
   LOOKUP) ;;
   *) unknown "unrecognized pull request record action" ;;
   esac
