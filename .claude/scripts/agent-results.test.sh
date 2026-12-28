@@ -37,17 +37,24 @@ trap on_exit EXIT
 cat >"$FIX/gh" <<'GH'
 #!/usr/bin/env bash
 set -euo pipefail
-here=${0%/*} from='' to='' after=0
+here=${0%/*} from='' to='' after=0 all=false
 for word in "$@"; do
   case "$word" in
   q=*)
     [[ "$word" == *'author:app/botantler-1 author:app/botantler-2 head:kagent/'* ]] || exit 1
     range=${word##*created:} from=${range%%..*} to=${range##*..}
+    [[ "$word" == *' archived:false '* ]] || all=true
     ;;
   after=*) after=${word#after=} ;;
   esac
 done
 [ ! -e "$here/down" ] || exit 1
+# A question without the filter on archived repositories is the check of an empty week.
+if [ "$all" = true ]; then
+  [ ! -e "$here/unchecked" ] || exit 1
+  jq -nc --argjson count "$(cat "$here/hidden" 2>/dev/null || echo 0)" '{data: {search: {issueCount: $count}}}'
+  exit 0
+fi
 jq -c --arg from "$from" --arg to "$to" --argjson after "$after" --argjson more "$(cat "$here/more" 2>/dev/null || echo 0)" '
   map(select(.createdAt[0:10] >= $from and .createdAt[0:10] <= $to)) |
   {data: {search: {issueCount: (length + $more), pageInfo: {hasNextPage: (length > $after + 50), endCursor: "\($after + 50)"}, nodes: .[$after:$after + 50]}}}
@@ -60,9 +67,9 @@ chmod +x "$FIX/gh"
 helpers='
   def later($days): (fromdateiso8601 + $days * 86400) | todate;
   def change($n; f): map(if .number == $n then f else . end);
-  def pull($number; $title; $repo; $days): {source: {__typename: "PullRequest", number: $number, title: $title,
-    createdAt: (.mergedAt | later($days)), mergedAt: (.mergedAt | later($days)), repository: {name: $repo}}};
-  def bug($number; $body; $days): {source: {__typename: "Issue", number: $number, body: $body, createdAt: (.mergedAt | later($days)),
+  def pull($number; $title; $repo; $days): {createdAt: (.mergedAt | later($days)), source: {__typename: "PullRequest", number: $number,
+    title: $title, mergedAt: (.mergedAt | later($days)), repository: {name: $repo}}};
+  def bug($number; $body; $days): {createdAt: (.mergedAt | later($days)), source: {__typename: "Issue", number: $number, body: $body, createdAt: (.mergedAt | later($days)),
     issueType: {name: "Bug"}, repository: {name: "ksail"}}};
   def named(e): . as $change | .timelineItems.nodes += [$change | e];
   def closes($number; $events; $pulls): .closingIssuesReferences.nodes += [{number: $number, repository: {name: "ksail"},
@@ -70,7 +77,7 @@ helpers='
   def reopened($days): {__typename: "ReopenedEvent", createdAt: (.mergedAt | later($days))};
 '
 changes() { # <how many> [<filter>]
-  rm -f "$FIX/down" "$FIX/more"
+  rm -f "$FIX/down" "$FIX/more" "$FIX/hidden" "$FIX/unchecked"
   jq -n --argjson count "$1" "$helpers"'
     [range(1; $count + 1) | {number: ., title: "fix: change \(.)", headRefName: "kagent/change-\(.)", state: "MERGED",
       createdAt: (1796083200 + . * 10800 | todate), repository: {name: "ksail"},
@@ -117,6 +124,8 @@ changes 30 'change(1; named(pull(90; "fix(deps): bump a library"; "ksail"; 2)))'
 expect 'a dependency update is no repair' 0 "$clean"
 changes 30 'change(1; named(pull(90; "fix: repair"; "platform"; 2)))'
 expect 'a fix in another repository is no repair' 0 "$clean"
+changes 30 'change(1; . as $c | named(pull(90; "fix: something else"; "ksail"; 2) | .createdAt = ($c.mergedAt | later(-1))))'
+expect 'a fix that named the change before its merge is no repair' 0 "$clean"
 changes 30 'change(1; named(pull(90; "fix: repair"; "ksail"; 8)))'
 expect 'a fix after the time is no repair' 0 "$clean"
 expect 'the second look sees it' 0 'repaired=1' --window 14
@@ -149,6 +158,10 @@ changes 30 && : >"$FIX/down"
 expect 'a read that failed is never proven' 2 'UNKNOWN: the changes could not be read'
 changes 30 && echo 1 >"$FIX/more"
 expect 'a search that leaves some out is never proven' 2 'UNKNOWN: the search did not give every change it counted'
+changes 30 && echo 1 >"$FIX/hidden"
+expect 'an empty week that is not empty is never proven' 2 'UNKNOWN: a week looks empty but is not'
+changes 30 && : >"$FIX/unchecked"
+expect 'an empty week that could not be checked is never proven' 2 'UNKNOWN: an empty week could not be checked'
 changes 30 'change(1; .timelineItems.pageInfo.hasPreviousPage = true)'
 expect 'a change with more history than was read is never proven' 2 'UNKNOWN: a change is named by more than GitHub shows at once'
 expect 'an unknown argument is refused' 2 'unknown argument' --lane

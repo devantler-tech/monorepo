@@ -93,12 +93,12 @@ since=${since:-$(jq -rn --arg now "$now" '$now | fromdateiso8601 - 45 * 86400 | 
 # shellcheck disable=SC2016 # $-names are GraphQL variables.
 query='query($q:String!,$after:String){search(query:$q,type:ISSUE,first:50,after:$after){issueCount pageInfo{hasNextPage endCursor}
 nodes{... on PullRequest{number title headRefName state createdAt mergedAt closedAt repository{name}
-timelineItems(last:50,itemTypes:[CROSS_REFERENCED_EVENT]){pageInfo{hasPreviousPage} nodes{... on CrossReferencedEvent{source{__typename
-... on PullRequest{number title createdAt mergedAt repository{name}} ... on Issue{number body createdAt issueType{name} repository{name}}}}}}
+timelineItems(last:50,itemTypes:[CROSS_REFERENCED_EVENT]){pageInfo{hasPreviousPage} nodes{... on CrossReferencedEvent{createdAt source{__typename
+... on PullRequest{number title mergedAt repository{name}} ... on Issue{number body createdAt issueType{name} repository{name}}}}}}
 closingIssuesReferences(first:10){pageInfo{hasNextPage} nodes{number repository{name}
 closedByPullRequestsReferences(last:20){nodes{number mergedAt}}
 timelineItems(last:50,itemTypes:[REOPENED_EVENT,CROSS_REFERENCED_EVENT]){pageInfo{hasPreviousPage} nodes{__typename
-... on ReopenedEvent{createdAt} ... on CrossReferencedEvent{source{__typename ... on PullRequest{number title createdAt mergedAt repository{name}}}}}}}}}}}}'
+... on ReopenedEvent{createdAt} ... on CrossReferencedEvent{createdAt source{__typename ... on PullRequest{number title mergedAt repository{name}}}}}}}}}}}}'
 
 changes=$(mktemp "${TMPDIR:-/tmp}/agent-results.XXXXXX") || fail 'no temporary file'
 finished=0
@@ -134,6 +134,13 @@ while [[ "$week" < "${now:0:10}" || "$week" == "${now:0:10}" ]]; do
     after=$(jq -r '.data.search.pageInfo.endCursor' <<<"$page")
   done
   [ "$got" = "$(jq -r '.data.search.issueCount' <<<"$page")" ] || fail 'the search did not give every change it counted'
+  # The filter on archived repositories can hide changes, so a week without any is asked again without it.
+  if [ "$got" = 0 ]; then
+    # shellcheck disable=SC2016
+    page=$("$gh" api graphql -f query='query($q:String!){search(query:$q,type:ISSUE,first:1){issueCount}}' \
+      -f q="org:$org is:pr $authors head:kagent/ created:$week..$end" 2>/dev/null) || fail 'an empty week could not be checked'
+    [ "$(jq -r '.data.search.issueCount' <<<"$page" 2>/dev/null)" = 0 ] || fail 'a week looks empty but is not'
+  fi
   week=$(jq -rn --arg day "$end" '$day + "T00:00:00Z" | fromdateiso8601 + 86400 | todate[0:10]')
 done
 
@@ -145,10 +152,11 @@ result=$(jq -rs --arg now "$now" --argjson window "$window" --argjson last "$las
   map(select(.headRefName | startswith("kagent/"))) | unique_by([.repository.name, .number]) |
   map(. as $change | .repository.name as $repo | ((.mergedAt // .closedAt) as $t | if $t then ($t | at) else null end) as $done |
     def soon: . != null and at > $done and at <= $done + $window * 86400;
-    def later: .__typename == "PullRequest" and .repository.name == $repo and (.createdAt | soon) and (.mergedAt | soon);
+    # A repair names the change after its merge. One that named it before only builds on it.
+    def later: .__typename == "PullRequest" and .repository.name == $repo and (.at | soon) and (.mergedAt | soon);
+    def sources: .timelineItems.nodes[] | select(.source? != null) | .source + {at: .createdAt};
     [.closingIssuesReferences.nodes[] | select(.repository.name == $repo)] as $issues |
-    [.timelineItems.nodes[].source | select(. != null)] as $named |
-    [$named[], ($issues[].timelineItems.nodes[] | .source? // empty) | select(later)] as $fixes |
+    [sources] as $named | [$named[], ($issues[] | sources) | select(later)] as $fixes |
     {
       name: "\($repo)#\(.number)",
       agent: (if .headRefName | startswith("kagent/openai/") then "openai" else "claude" end),
