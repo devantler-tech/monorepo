@@ -89,6 +89,11 @@ lease and uploads no memory itself. A run whose turn does not succeed saves no m
 lost with its sandbox, and the next run starts from the last saved memory. A run whose turn succeeded can
 still end in an error after the save, such as a failed lease release; its memory stays saved.
 
+**End the run before kagent does.** A run that reaches the deadline is stopped within seconds. Its pull
+requests stay, but its report, its transcript and what it learned are lost. So note the time when the run
+starts. After three hours, start no new item: bring open work to a safe state on GitHub, write your memory
+and end the turn before three and a half hours are over.
+
 **A Claude and an OpenAI Engineer often work at the same time.** They write to the same `kagent/*`
 namespace and share one draft limit, so an own draft can be the other's current work. Hold the claim
 before you change anything: `agent-claim/<issue>` for an issue, `agent-claim/<pr-number>` for fixes on an
