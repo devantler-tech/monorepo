@@ -194,6 +194,10 @@ Check the per-lane bound with `.claude/scripts/lane-draft-count.sh --lane <names
 UNKNOWN: not permitted). Hotfixes and filing issues are exempt; an unblocker of parked work
 only from the per-lane bound. Full rules and kagent exceptions: [cadence guide](.claude/guides/cadence.md).
 
+**Launch, 31 December 2026 and 1 January 2027:** before you merge or release anything in `business-site` or
+`platform`, read what to [leave alone](https://github.com/devantler-tech/business-site/issues/1495#issuecomment-7989914445).
+Live breakage still goes first. Remove these lines when that issue closes.
+
 ### Durable memory — your native memory + the run report
 
 - The runtime's **native persistent memory** is the single cross-run store. Roadmaps are GitHub Issues;
