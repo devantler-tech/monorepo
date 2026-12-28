@@ -68,6 +68,8 @@ case "$6" in
     path=${6#"$services/agentic-engineer-lane-store-reader/proxy/"}; base=$FAKE; tag="" ;;
   "$services/agentic-engineer-claude-2-lane-store-reader/proxy/"*)
     path=${6#"$services/agentic-engineer-claude-2-lane-store-reader/proxy/"}; base=$FAKE/claude-2; tag="claude-2:" ;;
+  "$services/agentic-engineer-openai-2-lane-store-reader/proxy/"*)
+    path=${6#"$services/agentic-engineer-openai-2-lane-store-reader/proxy/"}; base=$FAKE/openai-2; tag="openai-2:" ;;
   "$services/agentic-engineer-openai-lane-store-reader/proxy/"*)
     path=${6#"$services/agentic-engineer-openai-lane-store-reader/proxy/"}; base=$FAKE/openai; tag="openai:" ;;
   "$services/agent-improver-lane-store-reader/proxy/"*)
@@ -807,7 +809,7 @@ expect "a refused OpenAI store is UNKNOWN and leaves the verdict" 0 "openai=UNKN
 scenario live-claude-2
 role_store "$FAKE/claude-2"
 live
-expect "the second Claude engineer's state comes last" 0 "claude_2=PRODUCING claude_2_newest=2026-11-09/161500"
+expect "the second Claude engineer's state comes after the OpenAI engineers'" 0 "claude_2=PRODUCING claude_2_newest=2026-11-09/161500"
 store_requests "liveness reads the second Claude engineer's store" "claude-2:runs/"
 index 2026-11-05/ >"$FAKE/claude-2/runs_"
 live
@@ -815,6 +817,19 @@ expect "an overdue second Claude store is named and leaves the verdict" 0 "claud
 printf '%s\n' "$REFUSED" >"$FAKE/claude-2/ALL.err"
 live
 expect "a refused second Claude store is UNKNOWN and leaves the verdict" 0 "claude_2=UNKNOWN claude_2_reason=store-refused"
+
+# So does the second OpenAI engineer.
+scenario live-openai-2
+role_store "$FAKE/openai-2"
+live
+expect "the second OpenAI engineer's state comes last" 0 "openai_2=PRODUCING openai_2_newest=2026-11-09/161500"
+store_requests "liveness reads the second OpenAI engineer's store" "openai-2:runs/"
+index 2026-11-05/ >"$FAKE/openai-2/runs_"
+live
+expect "an overdue second OpenAI store is named and leaves the verdict" 0 "openai_2=NOT-PRODUCING openai_2_reason=overdue"
+printf '%s\n' "$REFUSED" >"$FAKE/openai-2/ALL.err"
+live
+expect "a refused second OpenAI store is UNKNOWN and leaves the verdict" 0 "openai_2=UNKNOWN openai_2_reason=store-refused"
 
 scenario live-no-improver
 live

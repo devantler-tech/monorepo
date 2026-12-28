@@ -12862,10 +12862,13 @@ KUBECTL_STUB
   }
   local E="$K/agentic-engineer-lane-store-reader" I="$K/agent-improver-lane-store-reader"
   local O="$K/agentic-engineer-openai-lane-store-reader" C2="$K/agentic-engineer-claude-2-lane-store-reader"
-  mkdir -p "$E" "$I" "$O" "$C2"
-  # The second Claude engineer has a store of its own, which holds no run yet.
+  local O2="$K/agentic-engineer-openai-2-lane-store-reader"
+  mkdir -p "$E" "$I" "$O" "$C2" "$O2"
+  # The second engineer of each subscription has a store of its own, which holds no run yet.
   kidx runs/ >"$C2/_root"
   kidx >"$C2/runs_"
+  kidx runs/ >"$O2/_root"
+  kidx >"$O2/runs_"
   kidx runs/ >"$E/_root"
   kidx 2026-12-06/ 2026-12-07/ >"$E/runs_"
   kidx report-120000.md >"$E/runs_2026-12-06_"
@@ -12964,6 +12967,18 @@ KUBECTL_STUB
     "by provider: claude-api 1, claude-subscription 2, openai-api 1."
   kidx >"$C2/runs_"
   rm "$C2/runs_2026-12-07_" "$C2/runs_2026-12-07_report-100000.md"
+
+  # So is a run of the second OpenAI engineer.
+  kidx 2026-12-07/ >"$O2/runs_"
+  kidx report-110000.md >"$O2/runs_2026-12-07_"
+  kreport agentic-engineer-openai-subscription-2 codex none >"$O2/runs_2026-12-07_report-110000.md"
+  out=$(kagent_run efficiency)
+  check "kagent stores: the second OpenAI engineer's runs count as engineer runs" "$out" \
+    "agentic-engineer 4, agent-improver 0; Claude Code 2, Codex 2,"
+  check "kagent stores: the second OpenAI engineer's runs count under their provider" "$out" \
+    "by provider: claude-api 1, claude-subscription 1, openai-api 1, openai-subscription 1."
+  kidx >"$O2/runs_"
+  rm "$O2/runs_2026-12-07_" "$O2/runs_2026-12-07_report-110000.md"
 
   # The lane's Claude transcripts join the numerator files but are not this host's dispatches, so
   # the dispatch section states the population mismatch whenever the lane adds any, even beside one
@@ -13521,6 +13536,9 @@ KUBECTL_STUB
     mkdir -p "$KW/agentic-engineer-claude-2-lane-store-reader"
     kidx runs/ >"$KW/agentic-engineer-claude-2-lane-store-reader/_root"
     kidx >"$KW/agentic-engineer-claude-2-lane-store-reader/runs_"
+    mkdir -p "$KW/agentic-engineer-openai-2-lane-store-reader"
+    kidx runs/ >"$KW/agentic-engineer-openai-2-lane-store-reader/_root"
+    kidx >"$KW/agentic-engineer-openai-2-lane-store-reader/runs_"
     kidx runs/ >"$KW/agentic-engineer-openai-lane-store-reader/_root"
     kidx >"$KW/agentic-engineer-openai-lane-store-reader/runs_"
     kidx runs/ >"$KW/agentic-engineer-lane-store-reader/_root"
