@@ -36,6 +36,8 @@ trap on_exit EXIT
 
 pass=0
 fail=0
+# These boards hold a few cards each. Ready 1b tests the line that a short list adds.
+export BOARD_READY_MIN=0
 STATUS='🏃🏻‍♂️ In Progress'
 
 check() { # check <name> <expected-exit> <actual-exit> <output> [needle] [absent-needle]
@@ -325,6 +327,36 @@ refine - business-site#7 effort=- ready-since=-"
 
 ready_run --limit 1
 if [ "$rc" = 0 ] && [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 2 ]; then ok; else bad "limit: $out"; fi
+
+# Ready 1b. A list that runs low says so, and filling it counts as one startable item, so a run is sent
+# back for it. --limit does not hide the line. Twelve startable issues with three business ones, one of them
+# growth, are enough; one less of any kind is not.
+ready_run_min() { BOARD_READY_MIN=12 ready_run "$@"; }
+: | ready_board '[]'
+ready_run_min
+ready_expect "refill an empty list" 0 "board-flow-fields: ready=0 startable=1 growth=0 business=0 blocked=0 has-pull-request=0 claimed=0 measuring=0 without-priority=0 unreadable=0 continuing=0
+refill - startable=0/12 business=0/3 growth=0/1"
+# stocked <growth> <business> <other> — that many startable issues of each kind, and one without a Priority
+stocked() {
+  local i
+  for ((i = 1; i <= $1; i++)); do card platform "10$i" "$(below 4720)"; done
+  for ((i = 1; i <= $2; i++)); do card platform "20$i" "$(below 3934)"; done
+  for ((i = 1; i <= $3; i++)); do card ksail "30$i" .; done
+  card ksail 400 '.content.issueFieldValues.nodes = [{}]'
+}
+stocked 1 2 9 | ready_board '[]'
+ready_run_min --limit 1
+case "$rc:$out" in *refill*) bad "refill a full list: $out" ;; 0:*"startable=12 "*) ok ;; *) bad "full list: exit $rc $out" ;; esac
+for stock in "1 2 8|startable=11/12 business=3/3 growth=1/1" "0 3 9|startable=12/12 business=3/3 growth=0/1" "1 1 10|startable=12/12 business=2/3 growth=1/1"; do
+  # shellcheck disable=SC2086 # three numbers
+  stocked ${stock%%|*} | ready_board '[]'
+  ready_run_min --limit 1
+  counted=${stock#*startable=}
+  counted=$((${counted%%/*} + 1))
+  case "$rc:$out" in 0:*" startable=$counted "*"refill - ${stock#*|}"*) ok ;; *) bad "refill ${stock}: exit $rc $out" ;; esac
+done
+BOARD_READY_MIN=a ready_run
+if [ "$rc" = 2 ]; then ok; else bad "a minimum that is no number: exit $rc $out"; fi
 
 # Ready 2. What can't be started is left out, each for its own reason, and counted.
 {
