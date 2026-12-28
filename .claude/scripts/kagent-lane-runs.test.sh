@@ -375,6 +375,17 @@ run list
 expect "runs/ holding entries that are not run folders is UNKNOWN" 2 - "(runs-index-holds-2-entries-that-are-not-run-folders)"
 no_stdout "a runs/ index with stray entries prints no partial list"
 
+scenario list-rows
+index 2026-11-09/ 2026-11-08/ rows/ >"$FAKE/runs_"
+run list
+expect "the folder of the runs' short rows is not a run" 0 "2026-11-09"
+absent "the rows' folder is not listed" "rows"
+
+scenario list-rows-as-file
+index 2026-11-09/ rows >"$FAKE/runs_"
+run list
+expect "a file in the place of the rows' folder is UNKNOWN" 2 - "(runs-index-holds-1-entries-that-are-not-run-folders)"
+
 scenario list-bad-date
 index 2026-11-09/ 2026-02-30/ >"$FAKE/runs_"
 run list
