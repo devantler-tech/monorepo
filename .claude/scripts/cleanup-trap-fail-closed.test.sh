@@ -322,9 +322,12 @@ silent-scheduled-workflows.test.sh|
 security-advisory-sweep.test.sh|
 delivered-open-candidates.test.sh|
 lane-draft-count.test.sh|
+plan-pace.test.sh|
 kagent-lane-runs.sh|
 kagent-lane-runs.test.sh|
 portfolio-surveyor.test.sh|
+agent-results.sh|
+agent-results.test.sh|
 review-request-comment.test.sh|
 squash-closing-keywords.test.sh|
 surveyor-hook-dispatch.test.sh|
