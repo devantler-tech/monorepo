@@ -624,25 +624,13 @@ naming it here does not put its issues on the public board. Read visibility live
 
 ### Half-done issues
 
-An issue is half done when a part of it is merged, no pull request is open and nothing blocks it. **A merged
-first part doesn't finish an item.** No other list shows these issues: the pull request check finds only open
-ones, and `--ready` reads another column. This query names them (monorepo#5793):
+An issue is half done when a part of it is merged, its sub-issues are closed, and no open delivery
+pull request, blocker or live claim holds it. `.claude/scripts/board-flow-fields.sh --ready` reads
+In Progress as well as Ready. Its `continue` lines list half-done issues before new work, ordered by
+Priority and first start. The `continuing` count is separate from the `startable` count. An `UNKNOWN`
+read needs a fresh check before it can establish that there are no continuations.
 
-```bash
-gh api graphql --paginate -f query='query($endCursor:String){organization(login:"devantler-tech"){projectV2(number:5){
-  items(first:50,after:$endCursor,query:"status:\"*In Progress\" is:open is:issue -type:Epic -label:blocked"){
-    totalCount pageInfo{hasNextPage endCursor} nodes{content{... on Issue{number repository{name}
-      subIssuesSummary{total completed} issueDependenciesSummary{blockedBy}
-      timelineItems(last:100,itemTypes:[CROSS_REFERENCED_EVENT]){nodes{... on CrossReferencedEvent{
-        source{... on PullRequest{state body}}}}}}}}}}}}' --jq '.data.organization.projectV2.items
-  | "read \(.nodes | length) of \(.totalCount)", (.nodes[].content | .number as $n
-  | select(.issueDependenciesSummary.blockedBy == 0 and .subIssuesSummary.total == .subIssuesSummary.completed)
-  | [.timelineItems.nodes[].source | select(.body // "" | test("(?i)part of [^ ]*#\($n)\\b")) | .state] as $prs
-  | select(($prs | index("MERGED")) and ($prs | index("OPEN") | not)) | "\(.repository.name)#\($n)")'
-```
-
-An answer without its `read` lines, or with `read 0 of 0`, is UNKNOWN and never "nothing half done". When the
-rest of an issue can only wait, record the wait and move the card to Ready, as the
+When the rest of an issue can only wait, record the wait and move the card to Ready as the
 [board guide](issues-and-board.md#every-issue-belongs-on-the-board) says.
 
 ### Client requests
@@ -707,9 +695,9 @@ flow improvement follows from a policy change alone; missing timestamps remain u
 
 ### Pick a single item
 
-`.claude/scripts/board-flow-fields.sh --ready` reads the live board, leaves out what can't start and sorts
-the rest by kind, native Priority and waiting time. It can't judge profit, so its first line is not a
-decision. A client request that may start comes before everything on it.
+After the `continue` lines, `.claude/scripts/board-flow-fields.sh --ready` lists Ready work by kind,
+native Priority and waiting time. Compare its eligible candidates by expected effect on profit. A
+client request that may start comes first among new work.
 
 1. **Take the first group you can work on:** the growth and business items with the highest Priority on
    the list, or the other items when no growth or business item can start.
