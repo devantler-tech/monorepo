@@ -133,7 +133,9 @@ role behaviour changes in its owning upstream first** (resolve a bundled skill's
 - Run `.claude/scripts/disk-preflight.sh`; on the maintainer's machine, sweep your worktrees first.
 - In every ordinary Engineer run, check the weekly [business review](.claude/guides/cadence.md#weekly-business-review) before
   fresh work, and the [stale issue review](.claude/guides/cadence.md#weekly-stale-issue-review) after the first delivery.
-- Claude waits with `Monitor` (via ToolSearch), never a foreground loop; Codex: long `yield_time_ms`.
+- Claude waits with `Monitor` (via ToolSearch), never a foreground loop. Before its last message it stops
+  (`TaskStop`) each background command, also one the harness moved there.
+- Codex sets `yield_time_ms` to 30000 for a command and 300000 for an empty `write_stdin` or a `wait`.
 
 ### Agentic engineering plugin contract
 
