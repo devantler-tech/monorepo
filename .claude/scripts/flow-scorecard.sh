@@ -29,6 +29,8 @@
 # The opt-in delivery section measures draft work, checks and review, queue time
 # and the wait for a release from merged pull requests (monorepo#5803). Platform
 # deploys inside its merge queue, so there the change is live before its release.
+# Only changes whose type starts a release count for that wait. Titles are read for
+# the type and never printed.
 #
 # Test seams (all optional; when set, gh is never invoked for that surface):
 #   FLOW_ITEMS_JSON        file: JSON array shaped like the REST
@@ -129,7 +131,7 @@ fetch_delivery_pages() {
     pages=$(gh api graphql --paginate --slurp -f q="$query archived:false" -f query='
       query($q:String!,$endCursor:String){search(query:$q,type:ISSUE,first:100,after:$endCursor){
         issueCount pageInfo{hasNextPage endCursor}
-        nodes{... on PullRequest{id createdAt mergedAt repository{nameWithOwner isArchived}
+        nodes{... on PullRequest{id title createdAt mergedAt repository{nameWithOwner isArchived}
           mergeCommit{committedDate}
           commits(last:1){nodes{commit{committedDate}}}
           timelineItems(last:50,itemTypes:[

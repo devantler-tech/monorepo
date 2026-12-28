@@ -77,8 +77,13 @@ def going_live($repo; $landed; $merged):
       | if $live == null then null else {active: ([0, $live - $merged] | max), blocked: 0} end
     end;
 
+# Only these types start a release. Documentation, tests and chores ride along with the next one, however late.
+def releasable: (.title | type) == "string"
+  and (.title | test("^((feat|fix|perf|revert)(\\([^)]*\\))?!?|[a-z]+(\\([^)]*\\))?!):"));
+
 def stages:
   .repository.nameWithOwner as $repo
+  | releasable as $releasable
   | (.createdAt | timestamp) as $created
   | (.mergedAt | timestamp) as $merged
   | (.commits.nodes[0].commit.committedDate | timestamp) as $head
@@ -93,6 +98,7 @@ def stages:
     else {repo: $repo, review: stage($events; $head; $ready), queue: stage($events; $ready; $merged)}
     end
   # When the final commit predates opening the draft, there were no post-draft commits.
+  | .releasable = $releasable
   | .live = going_live($repo; $landed; $merged)
   | .working = if $draft == null or $head == null or $head > $merged then null
     else stage($events; $draft; ([$draft, $head] | max))
@@ -126,6 +132,6 @@ def summarize:
       working_and_correcting: (map(.working) | summarize),
       checks_and_review: (map(.review) | summarize),
       merge_queue: (map(.queue) | summarize),
-      waiting_for_release: (map(.live) | summarize)
+      waiting_for_release: (map(select(.releasable) | .live) | summarize)
     }))
   }

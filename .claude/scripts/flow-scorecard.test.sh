@@ -726,7 +726,7 @@ else
 fi
 # The wait for a release starts at the merge and ends at the first release that has the change. pr1 merged
 # at 04:00 and pr2 at 02:00, each ten minutes after its commit was made; pr3 has no release and pr4 no commit.
-jq '.[0].data.search.nodes |= [
+jq '.[0].data.search.nodes[].title = "fix(scope): private fixture title" | .[0].data.search.nodes |= [
   .[0] + {mergeCommit: {committedDate: "2026-07-14T03:50:00Z"}},
   .[1] + {mergeCommit: {committedDate: "2026-07-14T01:50:00Z"}},
   .[2] + {mergeCommit: {committedDate: "2026-07-14T09:00:00Z"}},
@@ -756,6 +756,11 @@ jq '.[].complete = false | .[].nodes |= .[0:1]' "$tmp/releases.json" >"$tmp/rele
 expect_wait "a release list that ends before the change is unknown" '[0,4,"UNKNOWN"]' "$tmp/releases-cut.json"
 jq '.[].nodes[3].tagCommit = null' "$tmp/releases.json" >"$tmp/releases-no-commit.json"
 expect_wait "a release without a commit makes the wait unknown" '[0,4,"UNKNOWN"]' "$tmp/releases-no-commit.json"
+cp "$tmp/delivery-merged.json" "$tmp/delivery-fixes.json"
+jq '.[0].data.search.nodes[1:3][].title = "docs(scope): private fixture title"' "$tmp/delivery-fixes.json" >"$tmp/delivery-merged.json"
+expect_wait "a change that starts no release does not count for the wait" "[1,1,3600]" "$tmp/releases.json"
+jq '.[0].data.search.nodes[1].title = "refactor(scope)!: private fixture title"' "$tmp/delivery-fixes.json" >"$tmp/delivery-merged.json"
+expect_wait "a breaking change of any type starts a release" "[2,2,3600]" "$tmp/releases.json"
 echo null >"$tmp/releases-none.json"
 expect_wait "a failed read of the releases is unknown and keeps the other stages" '[0,4,"UNKNOWN"]' "$tmp/releases-none.json"
 jq '.[0].data.search.pageInfo.hasNextPage = true' "$tmp/delivery.json" >"$tmp/delivery-cut.json"
