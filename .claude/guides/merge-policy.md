@@ -375,15 +375,19 @@ is our work, and nobody has to guess what we would find perfect.
 replacement and close the original: the contributor's work then shows as closed instead of merged. That
 happened to KSail #9028 and provider-cloudflare #47.
 
-**When a required analysis never starts for a fork**, the original waits. Our ruleset asks for a Code
-Quality result, GitHub runs that analysis itself, and it did not start for the forks we watched, not even
-after `devantler` updated the branch. A workflow of ours can't deliver that result. The rule stays, with
-no exception and no bypass, and the way through is settled in #5686. Until then:
+**GitHub never starts its Code Quality check for a fork**, so a repository that needs that check can't merge
+a contributor's pull request. The way through is a scan of ours that runs the same rules, also for forks
+([#5686](https://github.com/devantler-tech/monorepo/issues/5686)). KSail has it. In another repository:
 
-1. Do everything else on the original: the complete read, its CI, the review and the recorded evaluation.
-2. **It stays outside code, whoever pushes to it.** Never check it out, build or run it
+1. Do everything else on the original first: the complete read, its CI, the review and the recorded
+   evaluation. Tell the contributor that the rest is our work.
+2. Add `code-quality` to the queries of the repository's own CodeQL workflow, for every language it has. The
+   rule *Require code scanning results* then blocks every new finding.
+3. When that scan has passed on `main`, leave the repository out of the Code Quality rule in
+   [`devantler-tech/.github`](https://github.com/devantler-tech/.github/blob/main/organization-rulesets/README.md).
+   Never leave one out before that, and never bypass the rule.
+4. **A contribution stays outside code, whoever pushes to it.** Never check it out, build or run it
    locally, and never use the review exemption for programmed bots.
-3. Keep it open, name #5686 as what it waits for, and tell the contributor that the rest is our work.
 
 **So how does an external PR satisfy the third readiness condition?** *Autonomy* requires a draft to be
 **tried and evaluated as a user** before promotion, and the paragraph above forbids exactly the local
