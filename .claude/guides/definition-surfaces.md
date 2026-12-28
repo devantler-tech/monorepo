@@ -127,8 +127,7 @@ in their images, read access, and the rights of their tokens.
   next steps you can already see, so the same work does not stop three times.
 - **Open it through a reviewed change** in the repository that owns the access: a pull request of its
   own, reviewed at its final commit, that says how to take the access back. It needs no separate
-  question to the maintainer, only an announcement: in the reply of an interactive session, or as an
-  `Announcement:` issue from an unattended run (see *Where to announce* in the
+  question to the maintainer, only an announcement (see *Where to announce* in the
   [maintainer channels guide](maintainer-channels.md)).
 - **Put the safety around the access, not in its absence:** isolated sandboxes, short-lived logins,
   checksums, review before merge, and a record of what was done. "It is more access" is no reason to

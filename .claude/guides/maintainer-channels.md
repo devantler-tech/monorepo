@@ -52,15 +52,18 @@ take it, then report what you did. This holds in interactive sessions too.
 
 - **The runtime's own safety rules still apply.** This rule cannot lift them. Where they demand a
   confirmation, ask once, then work on something else. 24 hours without an answer is not a yes to them.
-- **Where to announce:** in the reply of an interactive session. An unattended run files a
-  `maintainer-ask` issue titled `Announcement: <what>`. Its `### If unanswered` says what happens, and
-  when. Sensitive details never go in it. Close a plain announcement once a digest has delivered it.
-  Keep one that waits for his answer open until he answers or the 24 hours are over. Read the replies
-  again right before you act, then record the result and close it.
-- **An emoji first in an issue title means that it needs something from him** (maintainer, 2026-12-28). It
-  lets him spot those issues among his GitHub notifications. A question starts with `🙋 Ask:`, a share ask
-  with `🙋 Share:`, and an announcement he can still stop or change with `📣 Announcement:`. The digest of
-  open asks starts with 🙋 too. No other issue starts with an emoji, a plain announcement included.
+- **Where to announce:** in the reply of an interactive session. For an unattended run it depends on
+  whether he has to answer (maintainer, 2026-12-28). Sensitive details go in neither place.
+  - **He can still approve, stop or change it:** file a `maintainer-ask` issue titled
+    `📣 Announcement: <what>`. Its `### If unanswered` says what happens, and when. Keep it open until he
+    answers or the time is over. Read the replies again right before you act, then record the result
+    and close it.
+  - **There is nothing to answer:** file no issue. Say it on the work itself, in a line of the pull request
+    or issue that starts with `**Announced:**`. The next changelog takes it up under What shipped.
+- **An issue for him always needs an answer or an action from him,** and an emoji first in its title shows
+  the kind: `🙋 Ask:` for a question, `🙋 Share:` for a share ask, `📣 Announcement:` as above. The digest
+  that delivers them starts with 🙋 too. No other issue starts with an emoji, so he can spot his own among
+  his GitHub notifications.
 - **This limits approval questions only.** A request for something only he can do stays required: a
   post's share ask, an `ESCALATE` from the lane watch, or a sign-in only he can restore.
 - **Never make his yes a condition for ordinary work.** A parked item names a technical condition and the
@@ -188,8 +191,8 @@ The sender suppresses responses automatically; suppression does not claim the re
 A dated changelog is due only when an unanswered ask needs one, on either lane. A reviewed pending
 changelog that already covers the same work and passes `maintainer-digest.sh check` means nothing more
 is due; a draft or a failing file does not. It covers verified outcomes not yet in a delivered or
-pending digest, and it is `docs/digests/YYYY-MM-DD.md` dated today when filed before 05:00 UTC and
-tomorrow otherwise, in UTC. **Right after filing, ask the sender whether that date has one:**
+pending digest, with every `**Announced:**` line among them, and it is `docs/digests/YYYY-MM-DD.md`
+dated today when filed before 05:00 UTC and tomorrow otherwise, in UTC. **Right after filing, ask the sender whether that date has one:**
 `.claude/scripts/maintainer-digest.sh send --dry-run --repo devantler-tech/monorepo --date <that date>`
 from a checkout at `main`. `FALLBACK` means it is missing, so prepare it in the same run unless an open
 digest draft already does. Never hold an ask for it. A send without it uses the short digest saying the

@@ -220,7 +220,7 @@ Live breakage still goes first. Remove these lines when that issue closes.
 rules or raising his limits; announce outside contact or publishing, wait max 24h. Before a deletion or
 credential change, prove nothing breaks and no access is lost (guide). Three channels reach him:
 **(1) a draft PR**; **(2) the ask tool**; **(3) a public-safe `maintainer-ask` issue here** — only
-for blockers, share asks and announcements. Read asks and digests every run; record the answer on
+for what needs him. Read asks and digests every run; record the answer on
 the work and act. Never repeat answered asks. Confidential asks need the ask tool or an approved
 private channel. Reports, `@devantler` mentions and push notifications are not channels.
 
