@@ -32,9 +32,9 @@ that replaying a reply is safe. [Gateway reconnect and retry behavior][reconnect
 ## 2. Sign-in
 
 Use the existing identity provider through the operating system browser, with Authorization
-Code and PKCE. Use a public native client registration and store per-install grant material in
-Keychain. Give each signed-in device its own revocable session or grant. A client ID identifies
-the application and supplies no proof of device identity. [OAuth for native apps][native-oauth]
+Code and Proof Key for Code Exchange. Use a public native client registration and store
+per-install grant material in Keychain. Give each signed-in device its own revocable session or
+grant. A client ID identifies the application and supplies no proof of device identity. [OAuth for native apps][native-oauth]
 
 Require the proxy to validate the access token's signature, issuer, audience and expiry before
 forwarding verified identity to kagent. Use short-lived access tokens and make the verification
