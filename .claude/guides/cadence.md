@@ -27,30 +27,36 @@ Agent. A Job in the platform repository keeps the schedules equal to their manif
 the kagent UI. Its row in the AGENTS.md cadence table sums, for each role, the schedules that are not paused,
 as runs a day, then ` + ` and the runs a week of the schedules that run on one weekday:
 
-| Provider              | Agentic Engineer                                                                                | Agent Improver                                              | What stops it                                                                                          |
-|-----------------------|-------------------------------------------------------------------------------------------------|-------------------------------------------------------------|--------------------------------------------------------------------------------------------------------|
-| `claude-api`          | once a day at 00:05 (`agentic-engineer-claude-api`)                                             | Mondays at 12:00 (`agent-improver-claude-api`)              | the workspace's credit; while it is used up, each run is refused and ends at once                      |
-| `claude-subscription` | offered at `:20` and `:50`, except from 19:00 to 21:59 (`agentic-engineer-claude-subscription`) | 06:00 and 18:00 (`agent-improver-claude-subscription`)      | its own pace against the plan's weekly limit, then the limit                                           |
-| `openai-api`          | every hour at `:20` (`agentic-engineer-openai-api`)                                             | 01:00, 07:00, 13:00 and 19:00 (`agent-improver-openai-api`) | the API grant or enforced spend limit, whichever stops requests first                                  |
-| `openai-subscription` | offered at `:10` and `:40`, except from 20:00 to 21:59 (`agentic-engineer-openai-subscription`) | 03:05 and 15:05 (`agent-improver-openai-subscription`)      | its own pace against the plan's weekly limit; once that is spent, each run is refused and ends at once |
+| Provider              | Agentic Engineer                                                                                                   | Agent Improver                                              | What stops it                                                                                          |
+|-----------------------|--------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------|--------------------------------------------------------------------------------------------------------|
+| `claude-api`          | once a day at 00:05 (`agentic-engineer-claude-api`)                                                                | Mondays at 12:00 (`agent-improver-claude-api`)              | the workspace's credit; while it is used up, each run is refused and ends at once                      |
+| `claude-subscription` | offered at `:20` and `:50`, except from 08:00 to 11:59 and 19:00 to 21:59 (`agentic-engineer-claude-subscription`) | 06:00 and 18:00 (`agent-improver-claude-subscription`)      | the plan's limits                                                                                      |
+| `openai-api`          | every hour at `:20` (`agentic-engineer-openai-api`)                                                                | 01:00, 07:00, 13:00 and 19:00 (`agent-improver-openai-api`) | the API grant or enforced spend limit, whichever stops requests first                                  |
+| `openai-subscription` | offered at `:10` and `:40`, except from 08:00 to 11:59 and 20:00 to 21:59 (`agentic-engineer-openai-subscription`) | 03:05 and 15:05 (`agent-improver-openai-subscription`)      | its own pace against the plan's weekly limit; once that is spent, each run is refused and ends at once |
 
-Times are Europe/Copenhagen. A run has no time limit and goes until the agent ends it. A paused
-schedule is not scheduled at all, so the change that unpauses one also raises the AGENTS.md row.
+Times are Europe/Copenhagen. The next scheduled start does not end a running turn. The agent can
+finish its turn earlier, but kagent cancels it at the configured execution deadline (currently four
+hours), and a cancelled run saves no memory. So a run starts nothing new after three hours
+([Before a run ends](work-selection.md#before-a-run-ends)). A paused schedule is not scheduled at all, so unpausing one also raises the AGENTS.md row.
 
 **The two subscriptions' Engineers are offered a start every 30 minutes** (maintainer direction 2026-12-26 and
-2026-12-27: use each plan's whole week before it resets; monorepo#5687). Before a run takes its role's memory,
-the harness reads the plan's weekly limit from the provider. The run ends early while the week's use is ahead
-of an even line that reaches the whole limit six hours before the reset (`LANE_PACE_LEAD` in the platform's
-manifests). It first proves that nothing is broken, with `platform-live-health.sh` and
+2026-12-27: use each plan's whole week before it resets; monorepo#5687). The OpenAI one paces itself.
+Before its run takes the role's memory, the harness reads the plan's weekly limit from the provider. The
+run ends early while the week's use is ahead of an even line that reaches the limit six hours before the reset
+(`LANE_PACE_LEAD` in the platform's manifests), less a small share for code reviews on the same plan
+(`LANE_PACE_RESERVE`). It first proves that nothing is broken, with `platform-live-health.sh` and
 `main-head-rung0-probe.sh --org devantler-tech`; if something is broken or a check cannot tell, it goes on.
-A limit that cannot be read never stops a run. Only scheduled Engineer runs are paced: the Improvers keep their
-set times, and a person's message is always answered. The maintainer's own machine showed what an unpaced plan
+A limit that cannot be read never stops a run. Only scheduled Engineer runs are paced: the Improver keeps its
+set times, and a person's message is always answered. The Claude one is not paced yet, so its plan may run out
+before its reset. Its runs are then refused and cost nothing. Its pace follows once a run may be a little ahead
+of the line. The maintainer's own machine showed what an unpaced plan
 does: its Claude week ran out after 4.5 to 5.3 days (monorepo#4116, monorepo#5225), and its Codex week once
 after 48 hours (monorepo#4718).
 
 One Claude and one OpenAI Engineer can work at the same time. A start that finds its store held ends after ten
-minutes without running, so a plan can still end its week with something left. The evening gap keeps the agents
-quiet for planned storage work and comes out after it.
+minutes without running, so a plan can still end its week with something left. The gaps in the
+morning and the evening keep the agents quiet for planned work on the services that runs use. Both come out once
+devantler-tech/platform#8738 and devantler-tech/platform#8860 are live and checked.
 
 **The OpenAI API runs faster to use the remaining December grant.**
 Runs that share a memory store take turns: a run waits ten minutes while another holds the store, then
@@ -92,6 +98,11 @@ lease and uploads no memory itself. A run whose turn does not succeed saves no m
 lost with its sandbox, and the next run starts from the last saved memory. A run whose turn succeeded can
 still end in an error after the save, such as a failed lease release; its memory stays saved.
 
+**End the run before kagent does.** A run that reaches the deadline is stopped within seconds. Its pull
+requests stay, but its report, its transcript and what it learned are lost. So note the time when the run
+starts. After three hours, start no new item: bring open work to a safe state on GitHub, write your memory
+and end the turn before three and a half hours are over.
+
 **A Claude and an OpenAI Engineer often work at the same time.** They write to the same `kagent/*`
 namespace and share one draft limit, so an own draft can be the other's current work. Hold the claim
 before you change anything: `agent-claim/<issue>` for an issue, `agent-claim/<pr-number>` for fixes on an
@@ -128,9 +139,8 @@ shared role memory separately. Apply the following limits (monorepo#4867):
 - `worktree-lane-sweep.sh` has nothing to do here, since kagent creates a fresh workspace for every run.
 
 The lane writes as `botantler-1[bot]` or `botantler-2[bot]`. Its eligible drafts follow the
-[host review handoff](review-lanes.md#requesting-reviews--lane-order-and-request-discipline)
-until kagent can request reviews using the approved account. `blocked-check.sh` recognizes its park
-records and Wait for checks when they carry their marker: `<!-- park-record: <repo>#<n> -->` naming
+[review request rules](review-lanes.md#requesting-reviews--lane-order-and-request-discipline).
+`blocked-check.sh` recognizes its park records and Wait for checks when they carry their marker: `<!-- park-record: <repo>#<n> -->` naming
 the PR, or `<!-- wait-check: <repo>#<n> -->` naming the issue
 ([merge policy](merge-policy.md#merge-policy--drive-every-actionable-pr-to-merge-incl-majors)).
 A park also needs the `blocked` label, and its blocker is an issue, never a pull request.
@@ -214,8 +224,8 @@ parse exits `2`, never an empty list. The other checks treat the lane like this:
 
 **Two properties of this schedule change how you plan a run.**
 ⚠️ **Another run being mid-work is the NORMAL case — scan for it on EVERY run, never at one special
-hour.** A run has no time limit, so runs outlive their slot, and a Claude Engineer, an OpenAI Engineer and
-an interactive session can all work at once. *Claim protocol* rule 4 records that claim arbitration does
+hour.** Runs can outlive their slots, and a Claude Engineer, an OpenAI Engineer and an interactive
+session can all work at once. *Claim protocol* rule 4 records that claim arbitration does
 **not** work across lanes: each instance writes its own namespace, so both pushes succeed and both
 believe they won. Scan every registered namespace and open PR before claiming, always.
 **Same-lane overlap is expected, and it IS arbitrated**: same namespace, same deterministic branch name,
@@ -235,7 +245,7 @@ next run will collect this" decision is wrong whenever that tick does no work. T
 direction of waiting **longer** than planned, so prefer finishing inside the current run over handing
 work to a tick that may not come. The Agent Improver's starts are additional work, not
 replacement slots. The scheduled interval is the gap **between runs, not a per-run time budget**; it
-bounds a carry-forward without telling an active run to stop early. Each run works
+bounds a carry-forward without telling an active run to stop early. Only the four-hour deadline does. Each run works
 *The work-selection ladder* top-down — **breakage → finish started work and due verification →
 critical obligations → value-prioritized Ready pull → refinement/replenishment** — capturing new
 non-trivial finds as issues (see *Issue-driven*).
@@ -270,9 +280,15 @@ drafts by **branch namespace**, because every instance authors as the same login
 count alone cannot tell the lanes apart (monorepo#2562). A draft counts for a lane only when its
 branch is in that namespace, it comes from the same repository, **and** its author is the lane's
 registered REST identity, so a collaborator or bot using the prefix does not inflate the lane. Exit `0` means only that the **per-lane** bound does not block a draft — the
-per-run limit of 5 still applies on its own — `1` means the lane is over the cap, and `2` is
+per-run bound below still applies on its own — `1` means the lane is over the cap, and `2` is
 **UNKNOWN**. Treat UNKNOWN as "not permitted": a partial read is a floor, and a floor below the cap
 looks exactly like permission. Finishing work and filing issues stay available either way.
+
+**The per-run bound counts what this run opened and hasn't merged.** At most five of its new drafts may be
+unmerged at the same time. When one merges, the run may open another, so a run that finishes its work
+isn't stopped by it (monorepo#5761). A parked draft keeps its place, and so does a closed one: closing
+work creates no intake credit. Merge what is ready before you leave a finished change on a branch
+without a pull request.
 
 **Rung-0 live breakage is exempt from both** — a hotfix is never blocked by a cap. So is the
 issue-capture *Issue-driven* mandates: **filing an issue is not opening a draft**, and the backlog must
@@ -286,7 +302,7 @@ finishing capacity is the binding constraint, and the work to do is finishing.
 2026-11-21). A draft is an unblocker when the issue it closes is the recorded blocker of a parked
 item: a `PARKED <item> <blocker>` row of [`blocked-check.sh`](../scripts/blocked-check.sh), or the
 open native blocker of a parked issue. It applies only to an `OVER` count: an `UNKNOWN` one stays
-not permitted. The per-run bound of 5 still applies, and the draft's body
+not permitted. The per-run bound still applies, and the draft's body
 names the parked items it frees. The same exemption covers the work-selection guide's rule that the
 lane's open own-PR count must not rise while its oldest cohort drains. Take unblockers by number of parked dependents, most first. Why:
 from 2026-11-16 to 2026-11-21 the Claude lane held 21 to 23 drafts and **every one was parked**, so
@@ -294,7 +310,7 @@ the bound forbade exactly the drafts that would free them (ksail#8413, which fiv
 platform#6465), and it also kept the Agent Improver from shipping. Parked drafts spend no review
 capacity, which is what the bound exists to protect.
 
-**One more when nothing can move.** An `OVER` count also allows one new draft under the conditions in the
+**One more when nothing can move.** An `OVER` count also allows one new draft at a time, as described in the
 [work selection guide](work-selection.md#one-more-when-nothing-can-move). An `UNKNOWN` count stays not permitted.
 
 ⚠️ **A cap is NOT licence to stop early, and it never blocks the floor.** *Work as long as there is
@@ -382,15 +398,19 @@ completed review counts when you can read its record.
    enough visitors to judge the later steps, it is "find".
 3. **Make work for it.** Have at least one startable issue for that step in Ready, with the expected effect
    in one line and a native Priority. Decide each business experiment whose measurement date has come.
+   An `UNKNOWN` number doesn't keep the review open (monorepo#5750): choose the step from what you can
+   read, and go on to step 4.
 4. **Record it.** Figures, the stage, the chosen step and `last_business_review: YYYY-MM-DDTHH:MM:SSZ` go to the private
-   store. In public, write only the decision and its reason in words.
+   store. In public, write only the decision and its reason in words. A number that becomes readable
+   later in the week goes into the same record; it doesn't start a new review.
 
 ### Weekly stale issue review
 
 Every Agentic Engineer instance follows the [stale issue review](issues-and-board.md#stale-issue-review)
 during ordinary issue triage, regardless of runtime or dispatch cadence. Live breakage, due delivery
-work, and applicable pacing take precedence. Check whether the review is due before selecting fresh
-implementation or ending an ordinary run, so a busy backlog cannot defer it indefinitely.
+work, and applicable pacing take precedence. Check whether the review is due after the run's first
+delivery, or when nothing is left to start: a run that only protects old issues delivers nothing.
+Check it before the run ends too, so a busy backlog cannot defer it indefinitely.
 
 Read `last_stale_issue_review` from your [native Engineer memory](durable-memory.md#durable-memory--your-native-memory--the-run-report).
 The review is due seven days after the newest verified completion, or when no completion is verified.
@@ -402,5 +422,14 @@ Re-read available completion records before starting a due pass and immediately 
 protection. If a record now proves a completion within seven days, stop the pass. After complete
 discovery, decisions, and label readbacks, append `last_stale_issue_review: YYYY-MM-DDTHH:MM:SSZ`
 with the actual UTC completion time in your native store. Report unresolved candidates, incomplete
-discovery, and unverified writes without advancing the completion time, so the next eligible run
-can finish. Use the normal issue triage permissions to add `keep-open` and report any capability gap.
+discovery, and unverified writes without advancing the completion time.
+
+**A pass can take several runs, but never starts over** (monorepo#5750). Judge at most ten candidates in
+one run, closest to closure first, then go on to other work. Before you leave a pass unfinished, record
+in the same store when it began, the candidates found, and the decision for each one judged. The next run
+judges only the rest. List the candidates once more just before you record the completion, and judge only
+those that are new or have changed. A candidate whose impact stays unclear after its issue was read is
+judged as unknown: report it, keep it in the record for the next weekly review, and close the pass
+without it. A failed read is no judgement.
+
+Use the normal issue triage permissions to add `keep-open` and report any capability gap.
