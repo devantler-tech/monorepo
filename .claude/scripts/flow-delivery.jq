@@ -1,0 +1,89 @@
+# monorepo#5803 — measure the stages the merge-queue timeline can establish.
+def timestamp: if type == "string" then try fromdateiso8601 catch null else null end;
+
+def merged_partition:
+  if type != "array" or length == 0 then error("missing search pages") else . end
+  | if all(.[]; ((.errors // []) | length) == 0 and (.data.search.nodes | type) == "array")
+    then map(.data.search) else error("invalid search page") end
+  | (.[0].issueCount) as $count
+  | [.[].nodes[]] as $rows
+  | if ($count | type) == "number" and $count >= 0 and $count < 1000
+       and all(.[]; .issueCount == $count)
+       and all(.[0:-1][]; .pageInfo.hasNextPage == true)
+       and .[-1].pageInfo.hasNextPage == false
+       and ($rows | length) == $count
+       and all($rows[];
+          (.id | type) == "string" and (.id | length) > 0
+          and (.mergedAt | timestamp) != null
+          and .repository.isArchived == false
+          and (.repository.nameWithOwner | type) == "string"
+          and (.repository.nameWithOwner | test("^devantler-tech/[A-Za-z0-9._-]+$")))
+       and ([$rows[].id] | unique | length) == $count
+    then $rows else error("incomplete merged pull request search") end;
+
+def merged_rows:
+  if length == 0 then error("missing search intervals") else [.[] | merged_partition[]] end
+  | if ([.[].id] | unique | length) == length then . else error("repeated merge across intervals") end;
+
+def events:
+  if .pageInfo.hasPreviousPage != false or (.nodes | type) != "array" then null
+  else [.nodes[] | {kind: .__typename, time: (.createdAt | timestamp), label: .label.name}]
+    | if all(.[];
+        .time != null and (.kind == "AddedToMergeQueueEvent"
+          or ((.kind == "LabeledEvent" or .kind == "UnlabeledEvent") and (.label | type) == "string")))
+      then sort_by(.time) else null end
+  end;
+
+def overlap($start; $end; $from; $to):
+  [0, ([$end, $to] | min) - ([$start, $from] | max)] | max;
+
+def blocked_seconds($events; $from; $to):
+  reduce ($events[] | select(.label == "blocked")) as $event
+    ({open: null, seconds: 0, incomplete: false};
+     if $event.kind == "LabeledEvent" then .open //= $event.time
+     elif .open == null then .incomplete = true
+     else .seconds += overlap(.open; $event.time; $from; $to) | .open = null
+     end)
+  | if .incomplete then null
+    elif .open == null then .seconds
+    else .seconds + overlap(.open; $to; $from; $to)
+    end;
+
+def stage($events; $from; $to):
+  blocked_seconds($events; $from; $to) as $blocked
+  | if $blocked == null then null else {active: ($to - $from - $blocked), blocked: $blocked} end;
+
+def stages:
+  .repository.nameWithOwner as $repo
+  | (.mergedAt | timestamp) as $merged
+  | (.commits.nodes[0].commit.committedDate | timestamp) as $head
+  | (.timelineItems | events) as $events
+  | ([$events[]? | select(.kind == "AddedToMergeQueueEvent" and .time >= $head and .time <= $merged) | .time] | min) as $ready
+  | if $head == null or $ready == null or $events == null then
+      {repo: $repo, review: null, queue: null}
+    else {repo: $repo, review: stage($events; $head; $ready), queue: stage($events; $ready; $merged)}
+    end;
+
+def percentiles:
+  sort as $values | length as $n
+  | if $n == 0 then {p50: "UNKNOWN", p90: "UNKNOWN"}
+    else {p50: (($values[(($n - 1) / 2 | floor)] + $values[($n / 2 | floor)]) / 2),
+      p90: $values[(($n * 0.9 | ceil) - 1)]}
+    end;
+
+def summarize:
+  length as $total
+  | map(select(. != null)) as $known
+  | {known: ($known | length), unknown: ($total - ($known | length)),
+     active_seconds: ($known | map(.active) | percentiles),
+     blocked_seconds: ($known | map(.blocked) | percentiles)};
+
+($now | timestamp) as $end
+| ($end - ($days * 86400)) as $start
+| merged_rows
+| map(select((.mergedAt | timestamp) >= $start and (.mergedAt | timestamp) <= $end) | stages) as $rows
+| {merged: ($rows | length), repositories: ($rows | group_by(.repo) | map({
+     repository: .[0].repo,
+     checks_and_review: (map(.review) | summarize),
+     merge_queue: (map(.queue) | summarize)
+   }))}

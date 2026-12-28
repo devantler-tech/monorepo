@@ -25,6 +25,9 @@
 #   - GitHub search caps at 1000 results per query; counts near that are floors.
 #
 # Usage: flow-scorecard.sh [--window-days N] [--section wip|throughput|starts|age|mix|all] [--instances FILE]
+#        flow-scorecard.sh --section delivery [--window-days N]
+# The delivery section is opt-in. It measures the two stages around queue entry
+# from merged pull requests (monorepo#5803).
 #
 # Test seams (all optional; when set, gh is never invoked for that surface):
 #   FLOW_ITEMS_JSON        file: JSON array shaped like the REST
@@ -36,6 +39,7 @@
 #   FLOW_EVENTS_JSON       file: JSON array of {id, truncated, events:[{at, from, to}]}
 #   FLOW_NOW_UTC           fixed ISO-8601 clock for deterministic date math
 #   FLOW_WIP_GUIDE         file read for the confirmed ceilings instead of the board guide
+#   FLOW_DELIVERY_JSON     file: GraphQL page arrays for the delivery section
 set -uo pipefail
 
 WINDOW_DAYS=7
@@ -70,7 +74,7 @@ while [ $# -gt 0 ]; do
     shift 2
     ;;
   -h | --help)
-    sed -n '2,38p' "$0"
+    sed -n '2,/^set -uo pipefail/s/^# //p' "$0"
     exit 0
     ;;
   *)
@@ -90,9 +94,9 @@ esac
 # while producing no metrics; this exact failure shipped once in the telemetry
 # miner and is not being repeated here).
 case "$SECTION" in
-wip | throughput | starts | age | mix | all) : ;;
+wip | throughput | starts | age | mix | delivery | all) : ;;
 *)
-  echo "--section must be one of: wip throughput starts age mix all" >&2
+  echo "--section must be one of: wip throughput starts age mix delivery all" >&2
   exit 2
   ;;
 esac
@@ -106,6 +110,62 @@ fi
 # script needs no GNU-vs-BSD date(1) flags and runs identically on both CI legs.
 CUTOFF_DATE=$(jq -rn --arg now "$NOW_UTC" --argjson d "$WINDOW_DAYS" \
   '(($now|fromdateiso8601) - ($d*86400)) | todate | .[0:10]')
+
+fetch_delivery_pages() {
+  local windows window query pages count control
+  # Search caps discovery at 1,000. Disjoint UTC intervals keep larger windows
+  # below that limit and a fixed end keeps new merges out of an active page walk.
+  windows=$(jq -rn --arg now "$NOW_UTC" --argjson days "$WINDOW_DAYS" '
+    ($now | fromdateiso8601) as $end
+    | ($end - $days * 86400) as $start
+    | (range(($start / 86400 | floor); ($end / 86400 | floor) + 1) * 86400) as $midnight
+    | [([$start, $midnight] | max | todate), ([$end, $midnight + 86399] | min | todate)]
+    | join("..")') || return 1
+  while IFS= read -r window; do
+    query="org:devantler-tech is:pr is:merged merged:$window"
+    # shellcheck disable=SC2016 # GraphQL variables are literal query text.
+    pages=$(gh api graphql --paginate --slurp -f q="$query archived:false" -f query='
+      query($q:String!,$endCursor:String){search(query:$q,type:ISSUE,first:100,after:$endCursor){
+        issueCount pageInfo{hasNextPage endCursor}
+        nodes{... on PullRequest{id mergedAt repository{nameWithOwner isArchived}
+          commits(last:1){nodes{commit{committedDate}}}
+          timelineItems(last:50,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,LABELED_EVENT,UNLABELED_EVENT]){
+            pageInfo{hasPreviousPage}
+            nodes{__typename
+              ... on AddedToMergeQueueEvent{createdAt}
+              ... on LabeledEvent{createdAt label{name}}
+              ... on UnlabeledEvent{createdAt label{name}}
+            }
+          }
+        }}
+      }}' 2>/dev/null) || return 1
+    count=$(jq -er '.[0].data.search.issueCount' <<< "$pages" 2>/dev/null) || return 1
+    if [ "$count" = 0 ]; then
+      # shellcheck disable=SC2016 # GraphQL variables are literal query text.
+      control=$(gh api graphql -f q="$query" -f query='query($q:String!){search(query:$q,type:ISSUE,first:1){issueCount}}' \
+        --jq .data.search.issueCount 2>/dev/null) || return 1
+      [ "$control" = 0 ] || return 1
+    fi
+    printf '%s\n' "$pages"
+  done <<< "$windows"
+}
+
+if [ "$SECTION" = delivery ]; then
+  script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+  # Buffer the result so a malformed later record cannot leave a partial report on stdout.
+  report=$(
+    if [ -n "${FLOW_DELIVERY_JSON:-}" ]; then cat -- "$FLOW_DELIVERY_JSON" 2>/dev/null
+    else fetch_delivery_pages; fi |
+      jq -ces --arg now "$NOW_UTC" --argjson days "$WINDOW_DAYS" \
+        -f "$script_dir/flow-delivery.jq" 2>/dev/null
+  ) || report=""
+  if [ -z "$report" ]; then
+    echo "delivery: UNKNOWN — merged pull request discovery was incomplete or malformed" >&2
+    exit 2
+  fi
+  printf '%s\n' "$report"
+  exit 0
+fi
 
 FAILED_SECTIONS=""
 DISCOVERY_UNKNOWN=0
