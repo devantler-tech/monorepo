@@ -469,8 +469,12 @@ open or closed delivery threads, record each authenticated answer on its origina
 Never repeat an answered ask. Slack is retired; confidential direction uses the interactive tool.
 
 **Maintainer comments on your own work are instructions — handle them first.** Before
-selecting new work, attribute every surfaced `CANDIDATE-MAINTAINER-COMMENT` and
-`CANDIDATE-MAINTAINER-ISSUE-COMMENT`.
+selecting new work, run `bash .claude/scripts/maintainer-comments-open.sh` (monorepo#5862). It lists what he
+wrote in the last two days and nobody has marked as handled, on merged and closed work too. Put each wish
+on the work or give it an issue, act on it, and answer him where he asks something or you decide otherwise.
+Then set the mark, the reaction 👀 on his comment, as the command's help says. The mark means handled, never
+only read. Exit `2` is UNKNOWN, never "nothing open". Attribute every row, and every surfaced
+`CANDIDATE-MAINTAINER-COMMENT` and `CANDIDATE-MAINTAINER-ISSUE-COMMENT`.
 🔴 **Attribute the COMMENT; never gate on a creation record.** That gate is retired: it keyed on
 something you do not have — you never read memory — and no maintainer-authored PR could ever satisfy
 it, so it parked exactly the PRs you are now responsible for driving. Whether you may drive a PR is

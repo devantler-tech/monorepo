@@ -576,6 +576,13 @@ re-validated above. Every review lane re-reviews on each push and can post at an
 monorepo#2927 the blocking review landed **93 minutes after** the PR was promoted. So a survey-time
 zero is not evidence at merge time.
 
+🔴 **His comments get the same last look.** A plain comment blocks nothing on GitHub, so right before the
+merge also run `bash .claude/scripts/maintainer-comments-open.sh devantler-tech/<repo> <n>`.
+On business-site#2097 a run merged 25 minutes after his comment without a word about it (monorepo#5862).
+Exit `1` lists what nobody has marked as handled: handle that first. A wish for this change goes into it.
+An idea for later gets its own issue, and he gets an answer that links it. Then set the mark and merge.
+Exit `2` is UNKNOWN: don't merge.
+
 🔴 **A FAILED read must never satisfy this gate — that is why the command captures and checks instead
 of piping straight to `jq`.** Without `pipefail`, `gh api … | jq -s …` on an auth, network, or API
 failure leaves an empty stream, `jq -s` evaluates it as `[]`, prints **`0`**, and exits **`0`** —
