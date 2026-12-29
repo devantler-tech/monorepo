@@ -249,6 +249,7 @@ ci-job-wiring.sh|$repo_root/.github/workflows/ci.yaml
 disk-preflight.sh|
 gnu-only-syntax-guard.sh|
 maintainer-comment-candidates.sh|
+maintainer-comments-open.sh|
 pr-worktree-holder.sh|--input -|exit:2
 required-gate-completeness.sh|--input -|exit:2
 silent-scheduled-workflows.sh|
@@ -364,6 +365,7 @@ bash-parse-guard.test.sh|
 comment-disclosure-drift.test.sh|
 gnu-only-syntax-guard.test.sh|
 maintainer-comment-candidates.test.sh|
+maintainer-comments-open.test.sh|
 pr-ownership-disclosure.test.sh|
 pr-worktree-holder.test.sh|
 required-gate-completeness.test.sh|
