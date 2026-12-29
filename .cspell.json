@@ -3,6 +3,7 @@
   "language": "en,en-GB",
   "dictionaries": ["bash", "docker", "golang", "k8s"],
   "words": [
+    "Reactable",
     "acked",
     "acks",
     "actortemplates",
