@@ -156,7 +156,8 @@ $status.if == "always()" and
 ($lint | keys == ["name", "permissions", "uses", "with"]) and
 $lint.permissions == {contents:"read"} and
 $lint.with.flavor == "cupcake" and
-($lint.with | keys - ["flavor", "linters-with-open-findings", "required-linters"] == []) and
+$lint.with["download-in-parallel"] == true and
+($lint.with | keys - ["download-in-parallel", "flavor", "linters-with-open-findings", "required-linters"] == []) and
 $lint.with["required-linters"] == "BASH_SHELLCHECK" and
 ($open - ["COPYPASTE_JSCPD", "EDITORCONFIG_EDITORCONFIG_CHECKER"] == []) and
 # The aggregate reads one line and permits skips for path-filtered jobs.
@@ -203,6 +204,7 @@ for mutation in \
   '.jobs["lint-repository"]["continue-on-error"] = true' \
   '.jobs["lint-repository"].permissions.contents = "write"' \
   '.jobs["lint-repository"].with.flavor = "go"' \
+  'del(.jobs["lint-repository"].with["download-in-parallel"])' \
   '.jobs["lint-repository"].with["catalogue-fixture"] = true' \
   '.jobs.status.needs |= map(select(. != "lint-repository"))' \
   '.jobs.status.steps[0].with["job-results"] |= sub("needs[.]lint-repository[.]result =="; "github.ref ==")' \

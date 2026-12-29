@@ -1166,6 +1166,7 @@ jobs:
     uses: devantler-tech/.github/.github/workflows/validate-megalinter.yaml@d31bec4382d369830bd2531fe39b058fe8407953 # v28.8.1
     with:
       flavor: cupcake
+      download-in-parallel: true
       required-linters: BASH_SHELLCHECK
       # These still have old findings (#5436). Every other linter must be clean. Remove a
       # name when its findings are gone; the check gives a notice when that is the case.
