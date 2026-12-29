@@ -196,6 +196,11 @@ jobs:
               # (monorepo#3163), so its wrapper and test run in the same job.
               - '.claude/scripts/maintainer-comment-candidates.sh'
               - '.claude/scripts/maintainer-comment-candidates.test.sh'
+              # The start-of-run and pre-merge read of the maintainer's comments runs that classifier
+              # and is named by the run procedure (monorepo#5862).
+              - '.claude/scripts/maintainer-comments-open.sh'
+              - '.claude/scripts/maintainer-comments-open.test.sh'
+              - '.claude/skills/portfolio-maintenance/SKILL.md'
               # The sweep wrapper consumes this guard's findings, so its own test
               # belongs to the same gate: a change to either side can break the
               # consumption rule that decides which findings are real.
@@ -754,6 +759,11 @@ jobs:
         run: |
           shellcheck -x -P SCRIPTDIR .claude/scripts/maintainer-comment-candidates.sh .claude/scripts/maintainer-comment-candidates.test.sh
           bash .claude/scripts/maintainer-comment-candidates.test.sh
+      # Hermetic: gh is stubbed on PATH (monorepo#5862).
+      - name: Verify the read of open maintainer comments
+        run: |
+          shellcheck -x -P SCRIPTDIR .claude/scripts/maintainer-comments-open.sh .claude/scripts/maintainer-comments-open.test.sh
+          bash .claude/scripts/maintainer-comments-open.test.sh
 
   test-surveyor-forge-vocabulary:
     name: Test surveyor forge vocabulary conformance
