@@ -127,12 +127,12 @@ for login in devantler 'botantler-1[bot]' 'botantler-2[bot]'; do
 done
 
 comment 1 devantler 2026-12-29T12:51:05Z "${wish}" | item stranger 1
-mark stranger 1 passer-by
-expect "a stranger cannot hide a comment" stranger 1 "MAINTAINER-COMMENTS open=1 handled=0 items=1" "${one[@]}"
+mark stranger 1 passer-by botantler-2
+expect "a stranger cannot hide a comment, not even with the name of our bot" stranger 1 "MAINTAINER-COMMENTS open=1 handled=0 items=1" "${one[@]}"
 # Ablation: accept every account, and the same scenario reads as handled.
 mkdir -p "${tmp}/ablated"
 cp -R "${here}/comment-disclosure-drift-go" "${here}/go-helper-build.sh" "${here}/maintainer-comment-candidates.sh" "${tmp}/ablated/"
-sed 's/| IN("devantler", "botantler-1".*"botantler-2\[bot\]"))/| length > 0)/' "${tool}" >"${tmp}/ablated/maintainer-comments-open.sh"
+sed 's/| IN("devantler", "botantler-1\[bot\]", "botantler-2\[bot\]"))/| length > 0)/' "${tool}" >"${tmp}/ablated/maintainer-comments-open.sh"
 chmod +x "${tmp}/ablated/maintainer-comments-open.sh"
 tested="${tmp}/ablated/maintainer-comments-open.sh" expect "ablation: without the account list a stranger hides it" \
   stranger 0 "MAINTAINER-COMMENTS open=0 handled=1 items=1" "${one[@]}"
@@ -182,9 +182,11 @@ jq -cn --arg url "${url}" '{data: {repository: {issueOrPullRequest: {__typename:
   comments: {totalCount: 0, nodes: []}, reviews: {totalCount: 1, nodes: [{id: "R1", createdAt: "2026-12-29T12:00:00Z",
   author: {login: "devantler"}, body: "Do not merge this.", url: "\($url)#pullrequestreview-1"}]}}}}}' >"${tmp}/review/item"
 echo '[]' >"${tmp}/review/inline"
-echo '{"data":{"node":{"reactionGroups":[{"content":"EYES","reactors":{"nodes":[{"login":"passer-by"}]}}]}}}' >"${tmp}/review/reactions-review"
+echo '{"data":{"node":{"reactionGroups":[{"content":"EYES","reactors":{"nodes":[{"__typename":"User","login":"passer-by"}]}}]}}}' >"${tmp}/review/reactions-review"
 expect "the text of a review counts too" review 1 "MAINTAINER-COMMENTS open=1 handled=0 items=1" "${one[@]}"
-echo '{"data":{"node":{"reactionGroups":[{"content":"EYES","reactors":{"nodes":[{"login":"botantler-2"}]}}]}}}' >"${tmp}/review/reactions-review"
+echo '{"data":{"node":{"reactionGroups":[{"content":"EYES","reactors":{"nodes":[{"__typename":"User","login":"botantler-2"}]}}]}}}' >"${tmp}/review/reactions-review"
+expect "a person with the name of our bot can't mark it" review 1 "MAINTAINER-COMMENTS open=1 handled=0 items=1" "${one[@]}"
+echo '{"data":{"node":{"reactionGroups":[{"content":"EYES","reactors":{"nodes":[{"__typename":"Bot","login":"botantler-2"}]}}]}}}' >"${tmp}/review/reactions-review"
 expect "and can be marked" review 0 "MAINTAINER-COMMENTS open=0 handled=1 items=1" "${one[@]}"
 
 # More comments than one page: the older ones come through REST, or the read is not complete.

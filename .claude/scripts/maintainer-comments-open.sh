@@ -234,7 +234,8 @@ fi
 grep -q '^CANDIDATE-SCAN ' "${work}/rows" || die "the classifier did not finish"
 grep '^CANDIDATE-MAINTAINER' "${work}/rows" >"${work}/mine" || true
 
-# The mark counts only from our own accounts: anyone can react on a public repository.
+# The mark counts only from our own accounts: anyone can react on a public repository. REST names a
+# bot `<name>[bot]`, which no person can be called; GraphQL gives the bare name, so its type decides.
 marked() { # marked <comment url>
   local path id
   path="$(sed -E 's#^https://github.com/([^/]+/[^/]+)/.*$#\1#' <<<"$1")"
@@ -245,16 +246,17 @@ marked() { # marked <comment url>
   *)
     # shellcheck disable=SC2016 # GraphQL variables, not shell expansions
     gh api graphql -f id="$(jq -r --arg url "$1" '.[] | select(.html_url == $url) | .id' "${work}/comments")" \
-      -f query='query($id:ID!){node(id:$id){... on Reactable{reactionGroups{content reactors(first:100){nodes{... on User{login} ... on Bot{login}}}}}}}' \
+      -f query='query($id:ID!){node(id:$id){... on Reactable{reactionGroups{content reactors(first:100){nodes{__typename ... on User{login} ... on Bot{login}}}}}}}' \
       >"${work}/page" 2>/dev/null || die "read-failed mark $1"
-    jq -c '[.data.node.reactionGroups[] | select(.content == "EYES") | .reactors.nodes[] | {user: .}]' "${work}/page" >"${work}/marks" ||
+    jq -c '[.data.node.reactionGroups[] | select(.content == "EYES") | .reactors.nodes[]
+      | {user: {login: (if .__typename == "Bot" then "\(.login)[bot]" else .login end)}}]' "${work}/page" >"${work}/marks" ||
       die "malformed mark $1"
     path=""
     ;;
   esac
   [ -z "${path}" ] || gh api --paginate "repos/${path}/reactions?content=eyes&per_page=100" >"${work}/marks" 2>/dev/null ||
     die "read-failed mark $1"
-  jq -s -r 'any(.[][]; .user.login // "" | IN("devantler", "botantler-1", "botantler-2", "botantler-1[bot]", "botantler-2[bot]"))' \
+  jq -s -r 'any(.[][]; .user.login // "" | IN("devantler", "botantler-1[bot]", "botantler-2[bot]"))' \
     "${work}/marks" 2>/dev/null || die "malformed mark $1"
 }
 
