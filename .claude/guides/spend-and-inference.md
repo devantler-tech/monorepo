@@ -171,6 +171,8 @@ Improver run of each week runs it, with `--since` the day the agent last changed
 - `BELOW` needs a look at the changes `--list` names, because a later fix can name a change that did nothing wrong. If
   they did fail, the setting from before comes back, or the cause is fixed if it is another one.
 - `TOO_FEW` proves nothing yet. The setting stays as it is.
+- `UNKNOWN` means a change with uncertain provider attribution could affect the recent sample.
+  Leave the setting as it is. The overall change counts still include those changes.
 
 A setting changes only by a reviewed pull request that says what was found, without figures from the runs.
 

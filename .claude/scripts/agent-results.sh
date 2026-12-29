@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # agent-results.sh — say how many of the kagent agents' changes held up after the merge, read-only.
 #
-# WHY THIS EXISTS (monorepo#4838, devantler-tech/kturbine#36)
+# WHY THIS EXISTS (monorepo#4838, monorepo#5831, devantler-tech/kturbine#36)
 #   A model and a reasoning level are chosen by what our own merged work shows. Reverts alone hide
 #   most of it: we squash and repair forward, so a change that failed is named by a later fix, by a
 #   new Bug, or its issue is opened again.
@@ -33,18 +33,20 @@
 # OUTPUT (stdout). Counts, repositories and numbers only: titles and texts are not ours to pass on.
 #   RESULTS <agent> <kind> <verdict> last=<n> accepted=<n> failed=<n> closed=<n> of=<all finished>
 #   CHANGES merged=<n> failed=<n> rate=<percent> reverted=<n> repaired=<n> bug=<n> reopened=<n> too_young=<n>
+#   ATTRIBUTION unknown=<n> finished changes without a single proven lane
 #   FAILED <agent> <repository>#<number> <reason>:<number>
-#   agent is claude or openai, by the branch (kagent/openai/ or any other kagent/). kind is all, or
+#   agent is claude or openai, by the commits, or unknown in FAILED. kind is all, or
 #   feat, fix, docs or other, by the title. One change can have several reasons and counts once.
 #
 #   PROVEN   four of five of the last N were accepted
 #   BELOW    that can no longer be reached
 #   TOO_FEW  fewer than N are finished, and it still can be
+#   UNKNOWN  a change with unknown attribution could enter the last N
 #
 # EXIT CODES
 #   0  every agent with a finished change is PROVEN over all kinds
 #   1  one is BELOW
-#   2  one is TOO_FEW and none is BELOW, a read failed or was cut short, or a usage error.
+#   2  one is TOO_FEW or UNKNOWN and none is BELOW, a read failed or was cut short, or a usage error.
 #      Never read 2 as proven.
 set -euo pipefail
 
@@ -93,6 +95,8 @@ since=${since:-$(jq -rn --arg now "$now" '$now | fromdateiso8601 - 45 * 86400 | 
 # shellcheck disable=SC2016 # $-names are GraphQL variables.
 query='query($q:String!,$after:String){search(query:$q,type:ISSUE,first:50,after:$after){issueCount pageInfo{hasNextPage endCursor}
 nodes{... on PullRequest{number title headRefName state createdAt mergedAt closedAt repository{name}
+headRefOid commits(first:20){totalCount pageInfo{hasNextPage} nodes{commit{oid message committedDate
+parents(first:2){totalCount} author{user{login}} signature{isValid wasSignedByGitHub}}}}
 timelineItems(last:50,itemTypes:[CROSS_REFERENCED_EVENT]){pageInfo{hasPreviousPage} nodes{... on CrossReferencedEvent{createdAt source{__typename
 ... on PullRequest{number title mergedAt repository{name}} ... on Issue{number body createdAt issueType{name} repository{name}}}}}}
 closingIssuesReferences(first:10){pageInfo{hasNextPage} nodes{number repository{name}
@@ -118,6 +122,9 @@ trap on_exit EXIT
 authors=$(jq -er '.instances[] | select(.namespace == "kagent") |
   [.authors.search, (.furtherAuthors // [])[].search] | map("author:" + .) | join(" ")' "$instances" 2>/dev/null) ||
   fail 'the instance registry names no kagent author'
+commit_authors=$(jq -cer '.instances[] | select(.namespace == "kagent") |
+  [.authors.rest, (.furtherAuthors // [])[].rest] | select(length > 0 and all(.[]; type == "string" and length > 0))' "$instances" 2>/dev/null) ||
+  fail 'the instance registry names no kagent commit author'
 
 week=$since
 while [[ "$week" < "${now:0:10}" || "$week" == "${now:0:10}" ]]; do
@@ -144,10 +151,36 @@ while [[ "$week" < "${now:0:10}" || "$week" == "${now:0:10}" ]]; do
   week=$(jq -rn --arg day "$end" '$day + "T00:00:00Z" | fromdateiso8601 + 86400 | todate[0:10]')
 done
 
-result=$(jq -rs --arg now "$now" --argjson window "$window" --argjson last "$last" --argjson list "$list" '
+result=$(jq -rs --arg now "$now" --argjson window "$window" --argjson last "$last" --argjson list "$list" --argjson commit_authors "$commit_authors" '
   def at: fromdateiso8601;
   def is($word): test("^" + $word + "\\b"; "i") and (test("^fix\\(deps"; "i") | not);
   def names($n): (. // "") | test("(#|/pull/)\($n)(?![0-9])");
+  # Review lanes defined the shared-branch trailer rule when #5514 merged. Earlier
+  # unmarked commits need an explicit historical provider branch.
+  def trailer_rule_from: "2026-12-20T19:17:20Z";
+  def commit_lane($legacy):
+    .author.user.login as $author |
+    if ($commit_authors | index($author)) == null or .signature.isValid != true
+       or .signature.wasSignedByGitHub != true or (.message | type) != "string"
+    then "unknown"
+    elif (.message | gsub("\r\n"; "\n") | sub("[[:space:]]+$"; "") | split("\n\n")
+          | if length < 2 then false else last | test("(^|\n)Co-Authored-By:[ \t]+Claude([ \t]|<|$)"; "i") end)
+    then "claude"
+    elif $legacy != null then $legacy
+    elif (.committedDate | type) == "string" and .committedDate >= trailer_rule_from then "openai"
+    else "unknown" end;
+  def provider:
+    .headRefOid as $head |
+    ([.headRefName | capture("^kagent/(?<lane>claude|openai)/")? | .lane] | first) as $legacy |
+    .commits as $history |
+    if $history.pageInfo.hasNextPage != false or ($history.nodes | type) != "array"
+       or ($history.nodes | length) != $history.totalCount or ($head | type) != "string"
+       or (any($history.nodes[]; .commit.oid == $head) | not)
+       or any($history.nodes[]; (.commit.parents.totalCount | type) != "number")
+    then "unknown"
+    else [$history.nodes[].commit | select(.parents.totalCount < 2) | commit_lane($legacy)] | unique |
+      if length == 1 and ($legacy == null or .[0] == $legacy) then .[0] else "unknown" end
+    end;
   ($now | at) as $today |
   map(select(.headRefName | startswith("kagent/"))) | unique_by([.repository.name, .number]) |
   map(. as $change | .repository.name as $repo | ((.mergedAt // .closedAt) as $t | if $t then ($t | at) else null end) as $done |
@@ -159,7 +192,7 @@ result=$(jq -rs --arg now "$now" --argjson window "$window" --argjson last "$las
     [sources] as $named | [$named[], ($issues[] | sources) | select(later)] as $fixes |
     {
       name: "\($repo)#\(.number)",
-      agent: (if .headRefName | startswith("kagent/openai/") then "openai" else "claude" end),
+      agent: provider,
       kind: ([.title | scan("^(feat|fix|docs)\\b")[0]] | first // "other"),
       done: $done, merged: (.mergedAt != null), old: ($done != null and $done + $window * 86400 <= $today),
       whole: (([.timelineItems, $issues[].timelineItems] | all(.[]; .pageInfo.hasPreviousPage | not)) and (.closingIssuesReferences.pageInfo.hasNextPage | not)),
@@ -176,13 +209,18 @@ result=$(jq -rs --arg now "$now" --argjson window "$window" --argjson last "$las
     }) |
   if any(.[]; .old and (.whole | not)) then "CUT" else
     (map(select(.done != null and (.old | not))) | length) as $young | map(select(.old)) as $all |
-    def share: ($last * 4 / 5 | ceil) as $need |
+    ($all | map(select(.agent == "unknown"))) as $unattributed |
+    def share($possible): ($last * 4 / 5 | ceil) as $need |
       (sort_by(.done) | .[-$last:]) as $some | ($some | map(select(.merged and .why == [])) | length) as $accepted |
-      (if $accepted >= $need and ($some | length) == $last then "PROVEN"
+      (if any($possible[]; ($some | length) < $last or .done >= $some[0].done) then "UNKNOWN"
+        elif $accepted >= $need and ($some | length) == $last then "PROVEN"
         elif ($some | length) - $accepted > $last - $need then "BELOW" else "TOO_FEW" end) +
       " last=\($some | length) accepted=\($accepted) failed=\($some | map(select(.why != [])) | length) closed=\($some | map(select(.merged | not)) | length) of=\(length)";
-    ($all | group_by(.agent)[] | .[0].agent as $agent |
-      "RESULTS \($agent) all \(share)", (group_by(.kind)[] | "RESULTS \($agent) \(.[0].kind) \(share)")),
+    ($all | map(select(.agent != "unknown")) | group_by(.agent)[] | .[0].agent as $agent |
+      "RESULTS \($agent) all \(share($unattributed))",
+      (group_by(.kind)[] | .[0].kind as $kind |
+        ($unattributed | map(select(.kind == $kind))) as $possible | "RESULTS \($agent) \($kind) \(share($possible))")),
+    "ATTRIBUTION unknown=\($unattributed | length)",
     ($all | map(select(.merged)) | (map(select(.why != [])) | length) as $failed |
       def of($reason): map(select(any(.why[]; startswith($reason + ":")))) | length;
       "CHANGES merged=\(length) failed=\($failed) rate=\(if length > 0 then $failed * 1000 / length | round / 10 else 0 end) " +
@@ -196,5 +234,5 @@ finished=1
 verdicts=$(sed -n 's/^RESULTS [a-z]* all \([A-Z_]*\) .*/\1/p' <<<"$result")
 case " ${verdicts//$'\n'/ } " in
 *' BELOW '*) exit 1 ;;
-'  ' | *' TOO_FEW '*) exit 2 ;;
+'  ' | *' TOO_FEW '* | *' UNKNOWN '*) exit 2 ;;
 esac
