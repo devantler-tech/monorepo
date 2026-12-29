@@ -30,7 +30,8 @@
 # work, checks and review, queue time and the wait for a release (monorepo#5803).
 # The first two elapsed timings include blocked time. The issue's blocked label
 # supplies a separate duration where a complete history supports it. Platform
-# deploys inside its merge queue, so there the change is live before its release.
+# deploys inside its merge queue. Its production timestamp is reported relative
+# to the merge, so a deployment that finished during queue checks is negative.
 # Only changes whose type starts a release count for that wait. Titles are read for
 # the type and never printed.
 #
@@ -42,6 +43,8 @@
 #   FLOW_SUBSTANTIVE_JSON  file: JSON array of {number, created_at, repository_url, type}
 #   FLOW_PRS_JSON          file: array of {title, headRefName, mergedAt, author:{login}, isCrossRepository, repo}
 #   FLOW_EVENTS_JSON       file: JSON array of {id, truncated, events:[{at, from, to}]}
+#   FLOW_PRODUCTION_JSON   objects mapping Platform merge SHAs to successful
+#                          production job completion times (Unix seconds)
 #   FLOW_NOW_UTC           fixed ISO-8601 clock for deterministic date math
 #   FLOW_WIP_GUIDE         file read for the confirmed ceilings instead of the board guide
 #   FLOW_DELIVERY_JSON     file: GraphQL page arrays for the delivery section
@@ -229,6 +232,56 @@ fetch_pages_deployments() {
   return 1
 }
 
+fetch_platform_production() { # $1=merged search pages
+  local revisions range runs sha run_ids run jobs
+  local -a ids times
+  revisions=$(jq -ces '
+    [.[][].data.search.nodes[]
+      | select(.repository.nameWithOwner == "devantler-tech/platform" and .baseRefName == "main")
+      | .mergeCommit
+      | select((.oid // "") | test("^[0-9a-f]{40}$"))
+      | select((try (.committedDate | fromdateiso8601) catch null) != null)]
+    | unique_by(.oid)' "$1") || return 1
+  [ "$revisions" != '[]' ] || return 0
+  range=$(jq -er --arg end "$NOW_UTC" '(map(.committedDate) | min) + ".." + $end' <<<"$revisions") || return 1
+  runs=$(gh api --paginate --slurp -X GET repos/devantler-tech/platform/actions/workflows/ci.yaml/runs \
+    -f event=merge_group -f created="$range" -f per_page=100 2>/dev/null | jq -re --argjson revisions "$revisions" '
+      select(length > 0 and all(.[]; (.workflow_runs | type) == "array"))
+      | .[0].total_count as $total
+      | [.[].workflow_runs[]] as $runs
+      | select(($total | type) == "number" and $total < 1000 and ($runs | length) == $total
+          and ($runs | map(.id) | unique | length) == $total
+          and all($runs[]; (.id | type) == "number" and .id > 0 and (.id | floor) == .id
+            and (.head_sha // "" | test("^[0-9a-f]{40}$"))
+            and .event == "merge_group" and (.head_branch | type) == "string"))
+      | INDEX($revisions[]; .oid) as $merged
+      | [$runs[] | select($merged[.head_sha] != null)
+          | select(.head_branch | test("^gh-readonly-queue/main/pr-[1-9][0-9]*-[0-9a-f]{40}$"))
+          | {sha: .head_sha, id: .id}]
+      | group_by(.sha) | map([.[0].sha, (map(.id | tostring) | join(" "))] | @tsv) | join("\n")') || return 1
+  [ -n "$runs" ] || return 0
+  # A failed job read affects only that revision. Every matching run must be
+  # complete before the earliest successful deployment can be established.
+  while IFS=$'\t' read -r sha run_ids; do
+    read -r -a ids <<<"$run_ids"
+    times=()
+    for run in "${ids[@]}"; do
+      jobs=$(gh api --paginate --slurp "repos/devantler-tech/platform/actions/runs/$run/jobs?filter=all&per_page=100" 2>/dev/null |
+        jq -ce --arg sha "$sha" --argjson run "$run" '
+          select(length > 0 and all(.[]; (.jobs | type) == "array"))
+          | .[0].total_count as $total
+          | [.[].jobs[]] as $jobs
+          | select(($total | type) == "number" and ($jobs | length) == $total
+              and ($jobs | map(.id) | unique | length) == $total
+              and all($jobs[]; .run_id == $run and .head_sha == $sha and (.name | type) == "string"))
+          | [$jobs[] | select(.name == "🚀 Deploy to Prod" and .conclusion == "success")
+              | .completed_at | fromdateiso8601]') || continue 2
+      times+=("$jobs")
+    done
+    printf '%s\n' "${times[@]}" | jq -cs --arg sha "$sha" '{($sha): add}' || return 1
+  done <<<"$runs"
+}
+
 fetch_claim_issue() { # $1=receipt batch, $2=commits envelope, $3=issue fields
   local query
   query=$(jq -r --argjson commits "$2" --arg fields "$3" 'to_entries | map(
@@ -249,6 +302,7 @@ fetch_claims() { # $1=pages file
   local batches batch query answer issues blocks
   batches=$(jq -ces --arg now "$NOW_UTC" --argjson days "$WINDOW_DAYS" \
     --arg mode claim-batches --argjson claims '[]' --argjson found '[]' --argjson deployments '[]' \
+    --argjson production '[]' \
     -f "$script_dir/flow-delivery.jq" "$1") || return 1
   while IFS= read -r batch; do
     [ -n "$batch" ] || continue
@@ -316,9 +370,15 @@ if [ "$SECTION" = delivery ]; then
       "$delivery_tmp/pages.json" >/dev/null; then
       fetch_pages_deployments
     fi | jq -cs '.' >"$delivery_tmp/deployments.json" 2>/dev/null || echo '[]' >"$delivery_tmp/deployments.json"
+    if [ -n "${FLOW_PRODUCTION_JSON:-}" ]; then
+      cat -- "$FLOW_PRODUCTION_JSON" 2>/dev/null
+    elif [ -z "${FLOW_DELIVERY_JSON:-}" ]; then
+      fetch_platform_production "$delivery_tmp/pages.json"
+    fi | jq -cs add >"$delivery_tmp/production.json" 2>/dev/null || echo null >"$delivery_tmp/production.json"
     jq -ces --arg now "$NOW_UTC" --argjson days "$WINDOW_DAYS" \
       --arg mode report --slurpfile claims "$delivery_tmp/claims.json" \
       --slurpfile found "$delivery_tmp/releases.json" --slurpfile deployments "$delivery_tmp/deployments.json" \
+      --slurpfile production "$delivery_tmp/production.json" \
       -f "$script_dir/flow-delivery.jq" "$delivery_tmp/pages.json" 2>/dev/null
   ) || report=""
   if [ -z "$report" ]; then

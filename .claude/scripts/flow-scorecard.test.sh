@@ -744,6 +744,31 @@ jq -cs '.[0].statuses.pageInfo.hasNextPage = true | .[]' \
 expect_pages "delivery leaves Pages timing unknown when matching history is truncated" \
   2026-07-15T00:00:00Z "$tmp/pages-truncated.json" '[0,4,"UNKNOWN"]'
 
+# Production can finish inside the queue. Match the exact revision and exclude
+# samples that predate its commit or are newer than the scorecard cutoff.
+jq --arg oid "$pages_oid" '
+  .[0].data.search.nodes |= map(.repository.nameWithOwner = "devantler-tech/platform" | .baseRefName = "main")
+  | .[0].data.search.nodes[0].mergeCommit = {oid: $oid, committedDate: "2026-07-14T02:05:00Z"}
+  | .[0].data.search.nodes[1].mergeCommit = {oid: ("a" * 40), committedDate: "2026-07-14T01:00:00Z"}
+  | .[0].data.search.nodes[2].mergeCommit = {oid: ("b" * 40), committedDate: "2026-07-14T01:00:00Z"}
+  | .[0].data.search.nodes[2].baseRefName = "preview"
+' "$tmp/delivery.json" >"$tmp/platform-merges.json"
+jq -n --arg oid "$pages_oid" '
+  def time: fromdateiso8601;
+  {($oid): [("2026-07-14T02:04:59Z" | time), ("2026-07-14T03:59:30Z" | time), ("2026-07-14T03:58:56Z" | time)],
+    ("a" * 40): [("2026-07-15T00:00:01Z" | time)],
+    ("b" * 40): [("2026-07-14T01:59:00Z" | time)],
+    ("f" * 40): [("2026-07-14T01:59:00Z" | time)]}
+' >"$tmp/platform-production.json"
+if FLOW_NOW_UTC=2026-07-15T00:00:00Z FLOW_DELIVERY_JSON="$tmp/platform-merges.json" \
+  FLOW_PRODUCTION_JSON="$tmp/platform-production.json" bash "$tool" --section delivery |
+  jq -e '.repositories[0].merge_to_production_deployment ==
+    {known: 1, unknown: 3, elapsed_seconds: {p50: -64, p90: -64}}' >/dev/null; then
+  pass "delivery keeps the signed time of the first matching Platform production deployment"
+else
+  fail "delivery lost the deployment or attributed an unrelated production job"
+fi
+
 # Claim receipts need both a signed matching commit and a PR opened as a draft.
 # The fixture uses one proof in different PR shapes to isolate the negative cases.
 claim_oid=1234567890123456789012345678901234567890
