@@ -196,6 +196,15 @@ def pages_seconds($merged; $end):
         end
     end;
 
+# A queue deployment can finish before GitHub records the merge. The signed
+# difference preserves that ordering and only uses the exact merged revision.
+def production_seconds($landed; $merged; $end):
+  if .baseRefName != "main" or $landed == null then null
+  else (($production[0] // {})[(.mergeCommit.oid // "")] // []) as $times
+    | ([$times[] | select(type == "number" and . >= $landed and . <= $end)] | min) as $live
+    | if $live == null then null else $live - $merged end
+  end;
+
 def stages($end):
   .repository.nameWithOwner as $repo
   | releasable as $releasable
@@ -204,6 +213,7 @@ def stages($end):
   | (if $repo == "devantler-tech/khoist" then try (pages_seconds($merged; $end)) catch null else null end) as $pages
   | (.commits.nodes[0].commit.committedDate | timestamp) as $head
   | (.mergeCommit.committedDate | timestamp) as $landed
+  | (if $repo == "devantler-tech/platform" then try production_seconds($landed; $merged; $end) catch null else null end) as $platform_production
   | (.timelineItems | events) as $events
   | draft_opened($events; $created; $merged) as $draft
   | claim_stages($draft) as $claim
@@ -220,6 +230,7 @@ def stages($end):
   | .releasable = $releasable
   | .live = going_live($repo; $landed; $merged)
   | .pages = $pages
+  | .production = $platform_production
   | .working = if $draft == null or $head == null or $head > $merged then null
     else stage($events; $draft.at; ([$draft.at, $head] | max))
     end;
@@ -250,6 +261,11 @@ def summarize_claims:
      blocked_known: ($blocked | length), blocked_unknown: ($total - ($blocked | length)),
      blocked_seconds: ($blocked | percentiles)};
 
+def summarize_elapsed:
+  length as $total
+  | map(select(. != null))
+  | {known: length, unknown: ($total - length), elapsed_seconds: percentiles};
+
 ($now | timestamp) as $end
 | ($end - ($days * 86400)) as $start
 | merged_rows
@@ -267,7 +283,8 @@ def summarize_claims:
       checks_and_review: (map(.review) | summarize),
       merge_queue: (map(.queue) | summarize),
       waiting_for_release: (map(select(.releasable) | .live) | summarize),
-      merge_to_pages_deployment: (length as $total | map(.pages | select(. != null))
-        | {known: length, unknown: ($total - length), elapsed_seconds: percentiles})
-    }))
+      merge_to_pages_deployment: (map(.pages) | summarize_elapsed)
+    } + (if .[0].repo == "devantler-tech/platform" then
+      {merge_to_production_deployment: (map(.production) | summarize_elapsed)}
+    else {} end)))
   } end
