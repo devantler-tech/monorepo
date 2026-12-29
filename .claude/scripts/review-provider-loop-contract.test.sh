@@ -146,7 +146,7 @@ assert_prose "${surveyor}" "a \`provider=codex\` request marker whose author""'"
   "the surveyor still counts an App-posted Codex request as pending or as a completed Codex step"
 assert_prose "${surveyor}" 'a later user-account Codex request at that head is pending as usual' \
   "the surveyor's App-request filter could also hide a user-account Codex request at the same head"
-grep -Fq 'STOP on the first successful current-head review' "${constitution}" ||
+grep -Fq 'Stop on the first successful current-head review' "${constitution}" ||
   fail "constitution does not stop the loop after one provider succeeds"
 grep -Fq 'never request a second provider after the first success' "${constitution}" ||
   fail "constitution permits redundant reviews after the gate is already satisfied"
@@ -217,7 +217,7 @@ grep -Fq 'Only one provider request may be active at a time' "${constitution}" |
 # guards keep the replacement in force and stop the retired phase returning silently.
 grep -Fq 'Never post a separate pre-trigger reservation comment' "${constitution}" ||
   fail "the measured-useless two-phase reservation can silently return"
-grep -Fq 'Put the request marker in the SAME' "${constitution}" ||
+grep -Fq 'Put the request marker in the same' "${constitution}" ||
   fail "the request marker can drift back out of the trigger comment"
 grep -Fq 'There is no pre-trigger reservation surface to scan' "${surveyor}" ||
   fail "surveyor can resurrect a reservation surface from stray legacy markers"
@@ -620,7 +620,7 @@ assert_section_prose "${constitution}" "- **CodeRabbit** (\`coderabbitai[bot]\`)
   "constitution's green-review LANE TABLE does not identify a findings-layout review"
 assert_section_prose "${constitution}" \
   "**CodeRabbit success is about its review result, not GitHub's approval event:**" \
-  '**Discriminate on SUBSTANCE, not on comment type:**' \
+  '**Discriminate on substance, not on comment type:**' \
   "and so is one whose leading comments include \`<!-- actionable-findings-layout:v1 -->\`" \
   "constitution's CodeRabbit-success paragraph does not identify a findings-layout review"
 assert_section_prose "${surveyor}" "Report \`cr@<sha>\` for a finding-free CodeRabbit" \
@@ -802,11 +802,11 @@ grep -Fq -- "${expected_head:0:10}" <<<"${green_body}" ||
 # The contract must be a required PR check, including when its own workflow wiring changes.
 # #3733: distinguish fresh applicable availability evidence from the current PR's
 # verdict/finding reads. A commit stales a review, not an ongoing account limit.
-assert_prose "${constitution}" 'READ a lane'"'"'s quota state before spending a request on it' \
+assert_prose "${constitution}" 'Read a lane'"'"'s quota state before spending a request on it' \
   "constitution does not require a read before spending a request"
-assert_prose "${constitution}" 'readable with NO write' \
+assert_prose "${constitution}" 'readable with no write' \
   "availability discovery requires a spent request"
-assert_prose "${constitution}" 'Do NOT latch that refusal for the whole run' \
+assert_prose "${constitution}" 'Do not latch that refusal for the whole run' \
   "an expired provider refusal could suppress the lane indefinitely"
 assert_prose "${constitution}" 'An expired reset or a newer successful review in the same scope invalidates an older refusal' \
   "provider recovery cannot invalidate old unavailability evidence"
@@ -820,9 +820,9 @@ assert_prose "${constitution}" 'Direct current-PR artifact reads remain mandator
   "account-level service evidence could replace PR verdict/finding reads"
 assert_prose "${constitution}" 'A bare aggregate DOWN label is insufficient' \
   "a lane-health label alone could establish fallback eligibility"
-assert_prose "${constitution}" 'never WHETHER A REVIEW IS REQUIRED' \
+assert_prose "${constitution}" 'never whether a review is required' \
   "availability evidence could relax the review gate"
-assert_section_prose "${constitution}" '**READ a lane' '**Only one provider request may be active at a time' \
+assert_section_prose "${constitution}" '**Read a lane' '**Only one provider request may be active at a time' \
   'newest same-head command-invocation reply' \
   "the quota probe omits direct provider refusal evidence"
 assert_absent "${constitution}" 'a refusal never pre-empts the FIRST CodeRabbit request of a round' \
@@ -940,7 +940,7 @@ assert_absent "${constitution}" "| \`Review completed\` | evidences a run |" \
   "the constitution still treats a 'Review completed' status as evidence that a review produced a result"
 assert_absent "${constitution}" "\`Review completed\` says a run happened" \
   "the refusal read still says a 'Review completed' status means a review happened"
-assert_prose "${constitution}" "\`Review completed\` is published over an ERRORED review too — the artifact decides, never the status" \
+assert_prose "${constitution}" "\`Review completed\` is published over an errored review too — the artifact decides, never the status" \
   "the constitution does not warn that 'Review completed' accompanies an errored review"
 assert_prose "${constitution}" "An auto-generated summary carrying \`## Review failed\` is a **service failure**: never a finding and never a green, so record \`cr:no-gate@<sha>\` and advance to the next lane" \
   "the constitution does not route an errored CodeRabbit review to cr:no-gate"
