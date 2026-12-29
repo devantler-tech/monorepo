@@ -1100,6 +1100,64 @@ jq '.[0].data.search.nodes[1].title = "refactor(scope)!: private fixture title"'
 expect_wait "a breaking change of any type starts a release" "[2,2,3600]" "$tmp/releases.json"
 echo null >"$tmp/releases-none.json"
 expect_wait "a failed read of the releases is unknown and keeps the other stages" '[0,4,"UNKNOWN"]' "$tmp/releases-none.json"
+
+# Beta's first page contains an eligible release. A failed second page must leave
+# beta unknown while preserving the timings for alpha and gamma (#5803).
+jq '.[0:1] | .[0].data.search |= (
+  .issueCount = 3 | .nodes[0] as $pr | .nodes = (["alpha", "beta", "gamma"] | map(
+    . as $repo | $pr | .id = ("pr-" + $repo) | .repository.nameWithOwner = ("devantler-tech/" + $repo)
+  ))
+)' "$tmp/delivery-fixes.json" >"$tmp/live-release-merges.json"
+jq '
+  def page($nodes; $cursor):
+    {nodes: $nodes, pageInfo: {hasNextPage: ($cursor != null), endCursor: $cursor}};
+  (.["devantler-tech/alpha"].nodes[0] + {createdAt: "2026-07-14T04:30:00Z"}) as $release
+  | {alpha: page([$release]; null),
+     beta: page([$release]; "beta-next"),
+     gamma: page([$release | .publishedAt = "2026-07-14T05:30:00Z"]; null)}
+' "$tmp/releases.json" >"$tmp/live-release-pages.json"
+mkdir "$tmp/release-bin"
+cat >"$tmp/release-bin/gh" <<'SHIM'
+#!/usr/bin/env bash
+set -euo pipefail
+case " $* " in
+  *'merged:2026-07-14'*) cat "$RELEASE_FIXTURES/live-release-merges.json" ;;
+  *'merged:2026-07-15'*'--jq .data.search.issueCount '*) echo 0 ;;
+  *'merged:2026-07-15'*)
+    echo '[{"data":{"search":{"issueCount":0,"pageInfo":{"hasNextPage":false},"nodes":[]}}}]'
+    ;;
+  *' -f owner=devantler-tech -f name='*' --jq .data.repository.releases ')
+    case " $* " in
+      *' -f name=alpha '*) jq '.alpha' "$RELEASE_FIXTURES/live-release-pages.json" ;;
+      *' -f name=beta -f cursor=beta-next '*)
+        echo beta-next >>"$RELEASE_CALLS"
+        [[ $RELEASE_MODE == malformed ]] || exit 1
+        echo '{"pageInfo":{"hasNextPage":false,"endCursor":null}}'
+        ;;
+      *' -f name=beta '*) jq '.beta' "$RELEASE_FIXTURES/live-release-pages.json" ;;
+      *' -f name=gamma '*) jq '.gamma' "$RELEASE_FIXTURES/live-release-pages.json" ;;
+      *) exit 1 ;;
+    esac
+    ;;
+  *) exit 1 ;;
+esac
+SHIM
+chmod +x "$tmp/release-bin/gh"
+release_expected='[["devantler-tech/alpha",1,0,3600],["devantler-tech/beta",0,1,"UNKNOWN"],["devantler-tech/gamma",1,0,5400]]'
+for release_mode in transport malformed; do
+  : >"$tmp/release-calls"
+  if got=$(PATH="$tmp/release-bin:$PATH" RELEASE_FIXTURES="$tmp" RELEASE_CALLS="$tmp/release-calls" \
+    RELEASE_MODE="$release_mode" FLOW_DELIVERY_JSON='' FLOW_RELEASES_JSON='' FLOW_NOW_UTC=2026-07-15T00:00:00Z \
+    bash "$tool" --section delivery --window-days 1 |
+    jq -ce '[.repositories[] | [.repository, (.waiting_for_release | .known, .unknown, .active_seconds.p50)]]') &&
+    [ "$got" = "$release_expected" ]; then
+    pass "delivery preserves complete release histories when another repository's second page fails ($release_mode)"
+  else
+    fail "delivery release history after a $release_mode error: got $got, want $release_expected"
+  fi
+  contains "delivery requested the failing repository's second release page ($release_mode)" "$tmp/release-calls" 'beta-next'
+done
+
 jq '.[0].data.search.pageInfo.hasNextPage = true' "$tmp/delivery.json" >"$tmp/delivery-cut.json"
 rc=0
 FLOW_NOW_UTC=2026-07-15T00:00:00Z FLOW_DELIVERY_JSON="$tmp/delivery-cut.json" \

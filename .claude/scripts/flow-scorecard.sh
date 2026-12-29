@@ -166,37 +166,45 @@ fetch_delivery_pages() {
   done <<<"$windows"
 }
 
-# The releases of every repository in the merged pages, newest first, back to the start of the window.
-# complete says that no release with a change from the window can be missing.
+fetch_repository_releases() { # $1=repository, $2=start of the window
+  local repo="$1" start="$2" cursor='' page all='[]'
+  # A repository contributes evidence only after reading through the whole window.
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    # shellcheck disable=SC2016 # GraphQL variables are literal query text.
+    page=$(gh api graphql -f owner="${repo%%/*}" -f name="${repo#*/}" ${cursor:+-f cursor="$cursor"} -f query='
+        query($owner:String!,$name:String!,$cursor:String){repository(owner:$owner,name:$name){
+          releases(first:100,after:$cursor,orderBy:{field:CREATED_AT,direction:DESC}){
+            pageInfo{hasNextPage endCursor}
+            nodes{createdAt publishedAt isDraft isPrerelease tagCommit{committedDate}}
+          }}}' --jq .data.repository.releases 2>/dev/null | jq -ce --arg cursor "$cursor" '
+        select((.nodes | type) == "array" and (.pageInfo.hasNextPage | type) == "boolean"
+          and all(.nodes[]; (try (.createdAt | fromdateiso8601) catch null) != null)
+          and (.pageInfo.hasNextPage == false or ((.nodes | length) > 0
+            and (.pageInfo.endCursor | type) == "string"
+            and .pageInfo.endCursor != "" and .pageInfo.endCursor != $cursor)))') || return 1
+    all=$(jq -cn --argjson all "$all" --argjson page "$page" '$all + $page.nodes') || return 1
+    # Releases are ordered newest first. Once we reach the start of the window,
+    # older releases cannot account for changes merged within the window.
+    if jq -e --argjson start "$start" '.pageInfo.hasNextPage == false
+      or (.nodes[-1].createdAt | fromdateiso8601) < $start' <<<"$page" >/dev/null; then
+      jq -cn --arg repo "$repo" --argjson nodes "$all" '{($repo): {complete: true, $nodes}}'
+      return
+    fi
+    cursor=$(jq -r .pageInfo.endCursor <<<"$page") || return 1
+  done
+  return 1
+}
+
+# A failed repository read leaves its own release wait unknown. Keep evidence
+# already read for other repositories and continue through the remaining ones.
 fetch_releases() { # $1=pages file
-  local repo cursor page all='[]' complete start repos
+  local repo start repos
   start=$(jq -rn --arg now "$NOW_UTC" --argjson days "$WINDOW_DAYS" \
     '($now | fromdateiso8601) - $days * 86400') || return 1
   repos=$(jq -r '.[].data.search.nodes[].repository.nameWithOwner' "$1" | sort -u) || return 1
   while IFS= read -r repo; do
     [ -n "$repo" ] || continue
-    cursor="" complete=false all='[]'
-    # Ten pages are 1,000 releases. A longer list stays incomplete, and says so.
-    for _ in 1 2 3 4 5 6 7 8 9 10; do
-      # shellcheck disable=SC2016 # GraphQL variables are literal query text.
-      page=$(gh api graphql -f owner="${repo%%/*}" -f name="${repo#*/}" ${cursor:+-f cursor="$cursor"} -f query='
-        query($owner:String!,$name:String!,$cursor:String){repository(owner:$owner,name:$name){
-          releases(first:100,after:$cursor,orderBy:{field:CREATED_AT,direction:DESC}){
-            pageInfo{hasNextPage endCursor}
-            nodes{createdAt publishedAt isDraft isPrerelease tagCommit{committedDate}}
-          }}}' --jq .data.repository.releases 2>/dev/null) || return 1
-      all=$(jq -cn --argjson all "$all" --argjson page "$page" '$all + $page.nodes') || return 1
-      # A commit is never newer than its release. So once the newest first list reaches a release that was
-      # made before the window, no later page has one with a change from the window.
-      if jq -e --argjson start "$start" '.pageInfo.hasNextPage == false
-        or (.nodes[-1].createdAt | fromdateiso8601) < $start' <<<"$page" >/dev/null; then
-        complete=true
-        break
-      fi
-      cursor=$(jq -r .pageInfo.endCursor <<<"$page")
-    done
-    jq -cn --arg repo "$repo" --argjson complete "$complete" --argjson nodes "$all" \
-      '{($repo): {$complete, $nodes}}' || return 1
+    fetch_repository_releases "$repo" "$start" || continue
   done <<<"$repos"
 }
 
