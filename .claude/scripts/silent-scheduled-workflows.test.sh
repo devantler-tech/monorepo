@@ -1302,6 +1302,43 @@ run --repo o/empty
 }
 lacks "EMPTY-REPOSITORY" "a head that resolves on the second read is never an empty repository"
 
+# GitHub's list of scheduled runs can miss runs. A recent run in it settles that a schedule works, and
+# spares the full list; nothing it lacks, and nothing malformed in it, may settle anything (monorepo#5721).
+scheduled() { # <id> <workflow_runs JSON>
+  put "repos/o/quick/actions/workflows/$1/runs?event=schedule&per_page=1" "{\"total_count\":1,\"workflow_runs\":$2}"
+}
+put "repos/o/quick" '{"default_branch":"main"}'
+names=(listed missed stopped other broken pair)
+rows=""
+for i in "${!names[@]}"; do
+  id=$((i + 1))
+  rows="${rows:+$rows,}{\"id\":$id,\"state\":\"active\",\"path\":\".github/workflows/${names[i]}.yaml\",\"created_at\":\"$old\"}"
+  workflow_file o/quick ".github/workflows/${names[i]}.yaml" "$daily"
+  runs o/quick "$id" 1 "schedule:$((now - 40 * d))"
+done
+put "repos/o/quick/actions/workflows?per_page=100" "{\"total_count\":${#names[@]},\"workflows\":[$rows]}"
+recent="{\"event\":\"schedule\",\"created_at\":\"$(iso $((now - 10 * h)))\"}"
+scheduled 1 "[$recent]"
+runs o/quick 2 1 "schedule:$((now - 10 * h))"
+scheduled 2 "[{\"event\":\"schedule\",\"created_at\":\"$(iso $((now - 40 * d)))\"}]"
+scheduled 3 '[]'
+scheduled 4 "[{\"event\":\"push\",\"created_at\":\"$(iso $((now - 10 * h)))\"}]"
+scheduled 5 '[{"event":"schedule","created_at":"yesterday"}]'
+scheduled 6 "[$recent,$recent]"
+: >"$tmp/log"
+REQUEST_LOG="$tmp/log" run --repo o/quick
+[ "$rc" -eq 1 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a schedule missing from both lists must exit 1, got $rc"
+}
+lacks "listed.yaml" "a recent run in the list of scheduled runs shows that the schedule works"
+! grep -q 'actions/workflows/1/runs?per_page=100' "$tmp/log" || fail "a settled schedule must not read the full run list"
+lacks "missed.yaml" "a run that only the full list holds must still count"
+for name in stopped other broken pair; do
+  has "SILENT-WORKFLOW o/quick .github/workflows/$name.yaml — no scheduled run in the last 97h (its cron fires at least every 1d)" \
+    "a filtered list that settles nothing must not hide a stopped schedule ($name)"
+done
+
 # Usage errors are UNKNOWN.
 run
 [ "$rc" -eq 2 ] || fail "no --repo must exit 2, got $rc"
