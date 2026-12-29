@@ -1324,7 +1324,7 @@ scheduled() { # <id> <workflow_runs JSON>
   put "repos/o/quick/actions/workflows/$1/runs?event=schedule&per_page=1" "{\"total_count\":1,\"workflow_runs\":$2}"
 }
 put "repos/o/quick" '{"default_branch":"main"}'
-names=(listed missed stopped other broken pair held finished own)
+names=(listed missed stopped other broken pair held finished own together)
 rows=""
 for i in "${!names[@]}"; do
   id=$((i + 1))
@@ -1362,6 +1362,13 @@ runs o/quick 8 1 "schedule:$((now - 10 * h)):failure" "schedule:$((now - 40 * d)
   cat "$finished.json"
   printf '\n'
 } >>"$finished.seq"
+# One list for the whole repository settles its schedules without asking about each. A cancelled run, an
+# old one and one that was started by hand settle nothing there either.
+all_runs() { # <workflow_runs JSON>
+  put "repos/o/quick/actions/runs?event=schedule&per_page=100" "{\"total_count\":4,\"workflow_runs\":$1}"
+}
+of() { printf '{"workflow_id":%s,%s' "$1" "${2#\{}"; } # <workflow id> <run JSON>
+all_runs "[$(of 10 "$recent"),$(of 3 "${recent/\"success\"/\"cancelled\"}"),$(of 4 "${recent/"$recent_at"/"$(iso $((now - 40 * d)))"}"),$(of 5 "${recent/\"schedule\"/\"push\"}")]"
 : >"$tmp/log"
 REQUEST_LOG="$tmp/log" run --repo o/quick
 [ "$rc" -eq 1 ] || {
@@ -1381,6 +1388,13 @@ for name in stopped other broken pair; do
   has "SILENT-WORKFLOW o/quick .github/workflows/$name.yaml — no scheduled run succeeded, failed or was skipped in the last 97h (its cron fires at least every 1d)" \
     "a filtered list that settles nothing must not hide a stopped schedule ($name)"
 done
+
+lacks "together.yaml" "a recent run in the repository's list shows that the schedule works"
+! grep -q 'actions/workflows/10/' "$tmp/log" || fail "a schedule the repository's list settled must not be asked about alone"
+# A malformed record makes that list settle nothing, not even what stands before it.
+all_runs "[$(of 3 "$recent"),$(of 10 "${recent/"$recent_at"/yesterday}")]"
+run --repo o/quick
+grep -qF "SILENT-WORKFLOW o/quick .github/workflows/stopped.yaml " "$tmp/out" || fail "a malformed list for the repository must settle nothing"
 
 # Usage errors are UNKNOWN.
 run

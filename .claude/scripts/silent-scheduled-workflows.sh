@@ -186,6 +186,14 @@ jq_run='
     else error("workflow run record")
     end;'
 
+# The newest scheduled runs of a whole repository, one `id<TAB>epoch<TAB>has-result` row each. One request
+# settles most of its schedules, where asking about each starts gh once more. It can miss runs, like the
+# list below, so it only ever shows that a schedule works. Anything malformed settles nothing.
+recent_results() { # <repo>
+  gh api "repos/$1/actions/runs?event=schedule&per_page=100" \
+    --jq "${jq_epoch} ${jq_run} [.workflow_runs[] | [(.workflow_id | numbers | tostring)] + run_evidence | select(length == 3)] | .[] | @tsv" 2>/dev/null
+}
+
 # Whether GitHub's list of scheduled runs shows a recent result. That list can miss runs.
 # Every answer without a result leads to the full list.
 # Asking this first spares most workflows a page of 100 complete run records (monorepo#5721).
@@ -488,7 +496,7 @@ read_workflow_texts() { # <repo> <pinned head>
 scan_repo() { # <repo> <pinned head>
   local repo="$1" head="$2" wf_files wf_dir id state path created encoded_path content crons gap_days
   local window limit cutoff cutoff_iso continuity found verdict page rows oldest at result recheck
-  local disabled_at files unscheduled workflow_texts
+  local disabled_at files unscheduled workflow_texts recent="" recent_asked=""
   scan_checked=0
   scan_silent=0
   scan_unknown=0
@@ -583,6 +591,11 @@ scan_repo() { # <repo> <pinned head>
       continue
     fi
     [ "$created" -gt "$cutoff" ] && continue
+    if [ -z "$recent_asked" ]; then
+      recent_asked=1
+      recent="$(recent_results "$repo")" || recent=""
+    fi
+    awk -F'\t' -v i="$id" -v c="$cutoff" '$1 == i && $2 >= c && $3 == "true" { hit = 1 } END { exit hit ? 0 : 1 }' <<<"$recent" && continue
     ran_since "$repo" "$id" "$cutoff" && continue
     # 🔴 Never judge a silence by the run list filtered with `event=schedule`: that listing is INCOMPLETE —
     # measured 2026-09-29 on a monthly workflow, it returned 3 runs (newest July) while the
@@ -689,7 +702,7 @@ checked=0
 repos_read=0
 repos_empty=0
 max_pages=5
-repos_at_once=4
+repos_at_once=8
 work="$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/silent-scheduled-workflows.XXXXXX")"
 unknown=0
 # Load the sightings once, into a private copy, so every repository is judged against the same state
@@ -785,15 +798,18 @@ judge_repo() { # <repo> <files>
   totals 1 0 "$scan_checked" "$scan_silent" "$scan_unknown"
 }
 
-# bash 3.2 has no `wait -n`, so each group ends before the next one starts.
-running=0
-for index in "${!repos[@]}"; do
-  judge_repo "${repos[index]}" "$work/$index" >"$work/$index.report" </dev/null &
-  running=$((running + 1))
-  if [ "$running" -ge "$repos_at_once" ]; then
-    wait
-    running=0
-  fi
+# One worker per place, because bash 3.2 has no `wait -n`. Each takes every repos_at_once-th repository, so
+# a slow one holds up only its own worker.
+work_from() { # <first index>
+  local index
+  for ((index = $1; index < ${#repos[@]}; index += repos_at_once)); do
+    # Its own process, so one that ends early doesn't end the worker.
+    judge_repo "${repos[index]}" "$work/$index" >"$work/$index.report" </dev/null &
+    wait "$!" || :
+  done
+}
+for ((first = 0; first < repos_at_once; first++)); do
+  work_from "$first" &
 done
 wait
 for index in "${!repos[@]}"; do
