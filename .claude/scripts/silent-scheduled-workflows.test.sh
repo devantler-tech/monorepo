@@ -1349,9 +1349,15 @@ runs o/quick 7 1 "workflow_dispatch:$((now - 9 * h))" "schedule:$((now - 10 * h)
 # A run can finish while the sweep is reading history. Count the result on the page-one re-read.
 finished="$fix/repos_o_quick_actions_workflows_8_runs_per_page_100_page_1"
 runs o/quick 8 1 "schedule:$((now - 10 * h)):pending" "schedule:$((now - 40 * d))"
-{ cat "$finished.json"; printf '\n'; } >"$finished.seq"
+{
+  cat "$finished.json"
+  printf '\n'
+} >"$finished.seq"
 runs o/quick 8 1 "schedule:$((now - 10 * h)):failure" "schedule:$((now - 40 * d))"
-{ cat "$finished.json"; printf '\n'; } >>"$finished.seq"
+{
+  cat "$finished.json"
+  printf '\n'
+} >>"$finished.seq"
 : >"$tmp/log"
 REQUEST_LOG="$tmp/log" run --repo o/quick
 [ "$rc" -eq 1 ] || {
@@ -1364,7 +1370,7 @@ lacks "listed.yaml" "a recent run in the list of scheduled runs shows that the s
 ! grep -q 'actions/workflows/1/runs?per_page=100' "$tmp/log" || fail "a settled schedule must not read the full run list"
 lacks "missed.yaml" "a failure that only the full list holds must still count"
 lacks "finished.yaml" "a run that reaches failure before the re-read must still count"
-[ "$(grep -cF 'actions/workflows/8/runs?per_page=100&page=1' "$tmp/log")" -eq 2 ] || \
+[ "$(grep -cF 'actions/workflows/8/runs?per_page=100&page=1' "$tmp/log")" -eq 2 ] ||
   fail "a pending run must reach the page-one re-read before counting as a failure"
 for name in stopped other broken pair; do
   has "SILENT-WORKFLOW o/quick .github/workflows/$name.yaml — no completed scheduled run with success or failure in the last 97h (its cron fires at least every 1d)" \
