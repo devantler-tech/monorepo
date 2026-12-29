@@ -1081,6 +1081,14 @@ expect_wait() { # $1=what $2=want $3=releases file
   if [ "$got" = "$2" ]; then pass "$1"; else fail "$1: $got"; fi
 }
 expect_wait "delivery measures from the merge to the first release with the change" "[2,2,3600]" "$tmp/releases.json"
+jq '.[].nodes += [
+  {isDraft: false, isPrerelease: false, tagCommit: {committedDate: "2026-07-14T03:55:00Z"},
+    publishedAt: "2026-07-14T03:56:00Z"},
+  {isDraft: false, isPrerelease: false, tagCommit: {committedDate: "2026-07-14T10:00:00Z"},
+    publishedAt: "2026-07-15T00:01:00Z"}
+]' "$tmp/releases.json" >"$tmp/releases-outside-report.json"
+expect_wait "delivery only counts releases between the merge and the report cutoff" \
+  '[2,2,3600]' "$tmp/releases-outside-report.json"
 jq '.[].complete = false' "$tmp/releases.json" >"$tmp/releases-cut.json"
 expect_wait "a release list that was cut short is unknown" '[0,4,"UNKNOWN"]' "$tmp/releases-cut.json"
 jq '.[].nodes[3].tagCommit = null' "$tmp/releases.json" >"$tmp/releases-no-commit.json"
