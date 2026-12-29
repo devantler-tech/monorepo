@@ -237,10 +237,14 @@ else
   fail "trap1: A sha missing ($sha_a)"
 fi
 check "trap1: stdout is exactly the acquired sha" "$sha_a" "$(cat "$out_a")"
+check "git acquire: the receipt names the acquired commit and its timestamp" 1 \
+  "$(grep -Fxc "<!-- agent-claim-receipt: $sha_a $(git -C "$clone_a" show -s --format=%ct "$sha_a") -->" "$tmp/err-a" || true)"
 
 rc_b=0
 "$tool" acquire "$ISSUE" --repo-dir "$clone_b" --remote origin >"$tmp/out-b" 2>"$tmp/err-b" || rc_b=$?
 check "trap1: B acquire exits 1 (lost)" "1" "$rc_b"
+check "git acquire: a lost claim has no receipt" 0 \
+  "$(grep -Fc '<!-- agent-claim-receipt:' "$tmp/err-b" || true)"
 
 tip="$(git -C "$clone_a" ls-remote origin "refs/heads/agent-claim/${ISSUE}" | awk '{print $1}')"
 check "trap1: remote tip equals A's sha" "$sha_a" "$tip"
@@ -1408,6 +1412,8 @@ api acquire 7101
 a1="$out"
 check "api: acquire exits 0" 0 "$rc"
 is_sha "api trap8: acquire stdout is exactly one full sha" "$a1"
+says "api acquire: the receipt names the acquired commit and its timestamp" \
+  "<!-- agent-claim-receipt: $a1 $(git --git-dir="$bare" show -s --format=%ct "$a1") -->"
 check "api trap1: the remote tip is the acquired sha" "$a1" "$(tip_of 7101)"
 check "api trap17: the candidate asks for nothing but message, parents and tree" "message parents tree" \
   "$(jq -r 'keys | join(" ")' "$api_dir/posts")"
@@ -1435,11 +1441,13 @@ says "api: a live claim says so" "LIVE — tip $a1"
 api acquire 7101
 check "api trap1: a second acquire loses, with nothing on stdout" "1 " "$rc $out"
 says "api trap1: the loss is reported as a loss" "LOST"
+silent_on "api acquire: a lost claim has no receipt" '<!-- agent-claim-receipt:'
 check "api trap1: a lost acquire creates and moves nothing, after five reads" "0 0 5" "$(posts) $(moves) $(reads)"
 api renew 7101 "$a1"
 a2="$out"
 check "api trap12: renew exits 0" 0 "$rc"
 is_sha "api trap12: renew stdout is exactly one full sha" "$a2"
+silent_on "api renew: renewal emits no acquisition receipt" '<!-- agent-claim-receipt:'
 check "api trap12: the renewed sha is a new one and the tip" "new $a2" \
   "$([[ "$a2" != "$a1" ]] && echo new) $(tip_of 7101)"
 check "api trap12: renew swaps from the held sha, without force" \
