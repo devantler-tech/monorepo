@@ -185,8 +185,11 @@ collect() {
 }
 
 collect_all() (
-  local entry record record_dir collect_finished=0
-  local records=() workers=()
+  local entry record
+  local workers=()
+  # Bash 3.2 can discard function locals before running a subshell's EXIT trap.
+  records=()
+  collect_finished=0
   record_dir=$(mktemp -d "${TMPDIR:-/tmp}/main-head-rung0.XXXXXX") || return 2
   # shellcheck disable=SC2329 # Invoked indirectly by the EXIT trap.
   cleanup_records() {
