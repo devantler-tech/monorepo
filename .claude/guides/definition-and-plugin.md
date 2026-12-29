@@ -168,7 +168,7 @@ names the pin outright, which is how the refresh script binds its gated target. 
 declaration is read from the same consumer revision as the pin, except under `--gitlink`, where no
 consumer revision is resolved and the working tree's declaration is read.
 
-🔴 **A verdict from `--adopted-ref` is only as fresh as the fetch behind it.** The check labels its
+**A verdict from `--adopted-ref` is only as fresh as the fetch behind it.** The check labels its
 pin `caller-named` and prints a `CALLER-NAMED PIN` notice with every such verdict. Count it as a
 verdict about the deployment only when the fetch of the default branch ran immediately before it and
 succeeded: run the two as one `git fetch … && plugin-definition-currency.sh --adopted-ref …` command.
@@ -201,7 +201,7 @@ the [Platform harness test](https://github.com/devantler-tech/platform/blob/36b3
 checks that the registry names the same mounted path passed to Claude's `--plugin-dir`.
 Use `--installed` to diagnose a specific directory, such as the copy baked into the image.
 
-⚠️ **`2` means UNCHECKED — never read it as current, and never let it halt a run.** Report it, continue against
+**`2` means UNCHECKED: never read it as current, and never let it halt a run.** Report it, continue against
 the reviewed definition at the pinned gitlink, and act on the recovery the script names. Treating an
 UNKNOWN as a stop condition would turn a diagnostic into the passive self-blocking this contract
 forbids everywhere else.
@@ -209,41 +209,38 @@ forbids everywhere else.
 **On drift, do not proceed as if the loaded definition were current: read the reviewed definition at
 the pinned gitlink and follow that**, and report the drift.
 
-🔴 **"At the pinned gitlink" is a REVISION, not a directory — and both ways of reaching it fail
-unaided.** The reviewed copy lives in the `libraries/agent-plugins` submodule, which is **empty in a
-fresh per-run worktree**, so there is nothing to read; and where it is already populated — the
-**shared checkout** — it sits at whatever revision it was last left on, **not this commit's
-gitlink**. Measured 2026-08-15: the shared checkout stood at `bfde8656` against a pinned `564a6a0f`,
-a difference of **311 inserted and 43 deleted lines across all four definition files**, including the
-entire observation-plane and research-fallback material. The second case is the dangerous one,
-because it returns a plausible definition and the run believes it complied while following an
-unreviewed revision. Of the five sessions that saw `DRIFT` that day, **only two read any reviewed
-definition at all** ([#2854](https://github.com/devantler-tech/monorepo/issues/2854)).
+**"At the pinned gitlink" is a revision, not a directory, and neither local way of reaching it
+works unaided.** The reviewed copy lives in the `libraries/agent-plugins` submodule, which is empty in
+a fresh per-run worktree, so there is nothing to read; and where it is already populated (the
+shared checkout) it sits at whatever revision it was last left on, not this commit's gitlink. The
+second case is the dangerous one, because it returns a plausible definition and the run believes it
+complied while following an unreviewed revision
+([#2854](https://github.com/devantler-tech/monorepo/issues/2854)).
 
-🔴 **Resolve the pin yourself — do NOT depend on the check having printed it.** Every `die` in
-`plugin-definition-currency.sh` exits **before** its reporting block, so an **UNKNOWN prints no
-pinned revision at all** — and UNKNOWN is precisely when this fallback is reached. Read the gitlink
-straight out of this commit, which cannot fail for the reasons the check does:
+**Resolve the pin yourself; do not depend on the check having printed it.** An `UNKNOWN` can end
+before the check prints its `pinned revision` line (every failure while resolving the pin does), and
+`UNKNOWN` is when this fallback is reached. Read the gitlink straight out of this commit, which
+cannot fail for the reasons the check does:
 
 ```sh
 pin=$(git --no-replace-objects rev-parse HEAD:libraries/agent-plugins)   # the pinned revision
 ```
 
-⚠️ **`--no-replace-objects` is load-bearing here, exactly as it is in *Git safety*.** A `refs/replace`
+**`--no-replace-objects` is needed here for the same reason as in *Git safety*.** A `refs/replace`
 entry for `HEAD` makes `HEAD:libraries/agent-plugins` resolve **through the replacement commit** while
 `git rev-parse HEAD` still prints the expected commit — so the pin silently names an unreviewed
 revision, and the forge read below then fetches the wrong definitions **faithfully**, reporting them
 as reviewed. That is a fail-open on the one value everything downstream trusts, and the replace ref
 lives in the shared repository, so a single stale entry reaches every worktree.
 
-⚠️ **`HEAD`'s gitlink is the reviewed pin only in a checkout that does not change it.** On a branch
+**`HEAD`'s gitlink is the reviewed pin only in a checkout that does not change it.** On a branch
 that bumps the gitlink — the check reports `ROLLOUT` — it names a proposal nobody has merged, so
 there the pin to follow is the adopted one: the `pinned revision` the check printed or, when it
 printed none, the default branch's own gitlink (`refs/remotes/origin/main:libraries/agent-plugins`
 after `git fetch origin '+refs/heads/main:refs/remotes/origin/main'` succeeds; substitute the
 remote and default branch this deployment uses).
 
-🔴 **Whenever the check printed a `pinned revision`, follow that one, whatever the notice says.** Use
+**Whenever the check printed a `pinned revision`, follow that one, whatever the notice says.** Use
 `HEAD`'s gitlink only when the check printed none **and** this checkout does not change the pin. This
 covers all three notices. On `SUPERSEDED` the default branch has moved off the pin this checkout
 holds, forward or back, so `HEAD`'s gitlink names a revision the deployment no longer uses: after a
@@ -262,8 +259,9 @@ gh api "repos/devantler-tech/agent-plugins/contents/<file>?ref=${pin}" \
   -H "Accept: application/vnd.github.raw"
 ```
 
-**Materialising it locally is the fallback, and it carries two assertions rather than one** — in a
-fresh session worktree, where that submodule is still empty:
+**Materialising it locally is the fallback**, in a fresh session worktree where that submodule is
+still empty. It needs four assertions: the revision and clean-tree checks here, then the
+hidden-index and byte checks below.
 
 ```sh
 .claude/scripts/submodule-init.sh libraries/agent-plugins   # populates an EMPTY submodule at this commit's gitlink
@@ -273,7 +271,7 @@ git -C libraries/agent-plugins status --porcelain           # and prove the tree
 
 That read-back **must equal the pinned revision**, and the status must print nothing.
 
-🔴 **The revision alone does NOT establish the content — assert the tree is clean too.** Handed an
+**The revision alone does not establish the content; assert the tree is clean too.** Handed an
 already-populated submodule, `submodule-init.sh` repairs isolation and deliberately refuses
 `git submodule update`, so a **modified tracked definition survives with `HEAD` still equal to the
 pin**: the revision assertion passes and the run follows unreviewed instructions anyway. Require an
@@ -281,7 +279,7 @@ empty `status --porcelain`, and with it the hidden-index check *Git safety* pres
 (`git -C libraries/agent-plugins ls-files -v` showing no lowercase flag and no `S`), because
 `assume-unchanged` and `skip-worktree` hide a modification from `status` entirely.
 
-🔴 **Even those three together do NOT prove the BYTES — a clean/smudge filter defeats all of them.**
+**Those three checks together still do not prove the bytes: a clean/smudge filter defeats all of them.**
 When `.gitattributes` (repository, global, or `$GIT_DIR/info/attributes`) assigns a filter to these
 paths, git compares the *cleaned* form: the file on disk can carry different instructions while
 `status --porcelain` prints nothing and `ls-files -v` reports an ordinary entry. Every assertion above
@@ -309,7 +307,7 @@ printf '%s\n' "$files" |
 Any output means the working tree is **not** the reviewed definition, whatever the other three said —
 and that includes `BYTES-UNKNOWN`, because unproven is not proven.
 
-🔴 **Every one of those guards closes a path where the naive form reports success on a check that
+**Every one of those guards closes a path where the naive form reports success on a check that
 never ran.** Piping `ls-tree` straight into the loop takes the **while's** exit status, so an
 enumeration failure runs the body zero times and prints nothing — indistinguishable from a verified
 tree. Worse, an **uninitialised submodule** makes *every* command fail: `rev-parse` and `hash-object`
@@ -325,7 +323,7 @@ This is also why **the forge read above is preferred and not merely more conveni
 revision in the request, so it is immune to replace refs, filters, and index bits alike — the local
 fallback needs all four assertions to reach the same confidence the forge read has by construction.
 
-🔴 **A mismatch is a STOP, not a retry — re-running that command cannot fix it.** The same in-place
+**A mismatch is a STOP, not a retry: re-running that command cannot fix it.** The same in-place
 repair means it exits `isolated ✓` with the stale revision still checked out — the warning *Git
 safety* already carries. Move a populated submodule onto its pin with
 `submodule-init.sh --advance <path>`, which refuses dirt and ahead-of-pin work; when it refuses, use
@@ -333,7 +331,7 @@ the forge read above, or materialise in a fresh isolated worktree and repeat the
 definition out of an already-populated submodule until its `HEAD` equals the pinned revision **and
 its tree is clean**.
 
-🔴 **`submodule-init.sh` can also stop having materialised NOTHING — which is not a dead end.** Run
+**`submodule-init.sh` can also stop having materialised nothing; that is not a dead end.** Run
 from a linked worktree, `git submodule update --init` can exit 0 while populating nothing, after
 which the helper deliberately dies `STILL EMPTY` rather than report a vacuous `isolated ✓`. That is
 the prescribed recovery worktree failing in exactly the case it was reached for, so do not let it end
@@ -367,7 +365,7 @@ Pass the refresh the consumer commit printed by the currency check:
 that commit, including during a rollout. An unreadable commit is UNKNOWN before any runtime change.
 `--gitlink <pinned revision>` selects only a plugin pin and uses the working tree's file list.
 
-⚠️ **Running the refresh never makes the pin active for THIS run — do not report it as if it had.**
+**Running the refresh never makes the pin active for this run; do not report it as if it had.**
 On a `1` or `2` the installed definition is unchanged by construction, so the runtime is still
 serving whatever it served before; and even a `0` only records that the install is now on the pin,
 because `plugin update` requires a restart. In every case the definition this run executes is the
@@ -375,29 +373,26 @@ one it booted with. That is exactly why the fallback is to read the reviewed def
 rather than to trust the install: the currency check's next verdict, in a later run, is what
 establishes that the pinned definition is live.
 
-🔴 **`plugin update` installs the MARKETPLACE LATEST — it is NOT a way to install the pin, and
-wiring the bare commands into pre-flight would be a fail-open worse than the drift.** Its own
-`--help` reads *"Update a plugin to the latest version"*, and it takes no ref or version selector.
-The two coincide only when the consumer's gitlink happens to equal the upstream tip, which is
-exactly what made the 2026-08-15 by-hand refresh look like it installed the pinned revision — the
-marketplace tip *was* `564a6a0f`. Measured the next day: pin `11b241cc` (4.3.4) against an upstream
-`main` already at `73109ad9` (4.3.6), so the bare commands would have installed a revision nobody
-here has reviewed. **Stale-install drift at least runs a previously reviewed definition; this would
-run one that was never read.** That is why the script applies only when what it would install for
+**`plugin update` installs the MARKETPLACE LATEST, not the pin, so wiring the bare commands into
+pre-flight would be a fail-open worse than the drift.** Its own `--help` reads *"Update a plugin to
+the latest version"*, and it takes no ref or version selector. The two coincide only when the
+consumer's gitlink happens to equal the upstream tip; otherwise the bare commands install a revision
+nobody here has reviewed. Stale-install drift at least runs a previously reviewed definition; this
+would run one that was never read. That is why the script applies only when what it would install for
 **that plugin** is the reviewed definition: marketplace-HEAD **==** pin, or the plugin's marketplace
 entry (apart from its version) and its whole source subtree are identical at both revisions, and that
 subtree holds only regular files (a symlink or submodule refuses, since its tree identity does not
 cover the bytes the runtime copies). A release of an unrelated plugin then no longer blocks the
 repair (#3197), and any change to this plugin still refuses rather than taking the tip.
 
-🔴 **The gate approves a REVISION, and the apply must install that revision — not whatever the clone
+**The gate approves a revision, and the apply must install that revision, not whatever the clone
 holds by then.** The marketplace clone is shared with the runtime, whose own marketplace auto-update
 takes no lock of the script's and can move it after the gate from any other session on the host. So
 the byte check compares the worktree against the gated revision's blobs, never the live `HEAD`, and
 the clone's `HEAD` is read again immediately before the apply: a clone that moved is `2`, never an
 apply ([#3783](https://github.com/devantler-tech/monorepo/issues/3783)).
 
-🔴 **None of that bounds what the apply installs: an ungated install is detected afterwards, not
+**None of that bounds what the apply installs: an ungated install is detected afterwards, not
 prevented.** `plugin update` refreshes the marketplace from its remote before it installs (it skips
 that only when the marketplace was updated moments ago) and replaces the clone when the remote has
 moved, so a revision published after the gate can still be installed. The script cannot undo that —
@@ -410,65 +405,48 @@ during the apply while the installed files still match is `2`. **On that exit `1
 revision is already installed and is served from the next dispatch: report it, and follow the
 reviewed definition at the pinned gitlink.**
 
-⚠️ **A refusal is a real finding about the ROLLOUT, not a failure of the check.** It means the
+**A refusal is a finding about the rollout, not a failure of the check.** It means the
 gitlink and upstream have diverged, so the fix is to bump `libraries/agent-plugins` to the revision
-you intend to run through the normal reviewed rollout — never to install the tip to make the
-message go away. ⚠️ And `plugin update` **requires a restart**, so a `0` never means *this* run used
-the new definition; the pinned copy is served from the next dispatch, and only a later run's
-currency check confirms it. Reading the apply-time `0` as "this run is current" is the same
-fail-open as the drift itself. When the script cannot resolve its CLI, or a refusal persists across
+you intend to run through the normal reviewed rollout, never to install the tip to make the
+message go away. When the script cannot resolve its CLI, or a refusal persists across
 rollouts, surface it on a declared *Maintainer channel* rather than leaving a silently superseded
 definition in place.
 
-🔴 **Both of those triggers name exit states of the REFRESH script, and that script exists for ONE
-native adapter — so other adapters cannot reach those escalation triggers.**
-`plugin-definition-currency.sh` takes `--runtime claude|codex|git-ref`, but
-`plugin-definition-refresh.sh` takes no runtime selector at all, and — importantly for anyone designing
-the repair path — the reason is **not** a fixed filesystem root. It accepts `--plugins-root`, so the
-directory is configurable; what makes it Claude-only is that it resolves and drives the **Claude CLI's
-control plane**, dying unless it finds an executable `claude`. A repair path for another lane therefore
-needs that lane's own control plane, not a different directory. So "run it on
-a `DRIFT`" names nothing runnable on another adapter, and *cannot resolve its CLI* and *a
-refusal persists across rollouts* both describe a script that is never invoked there. A run that
-follows this section exactly therefore detects the drift, reports it into a private store, and
-continues — every dispatch, indefinitely.
+**Those two escalation triggers name exit states of the refresh script, which serves only the Claude
+adapter.** `plugin-definition-currency.sh` takes `--runtime claude|codex|git-ref`, but
+`plugin-definition-refresh.sh` takes no runtime selector. Its directory is configurable
+(`--plugins-root`); what makes it Claude-only is that it drives the Claude CLI's control plane and
+dies unless it finds an executable `claude`. A repair path for another lane therefore needs that
+lane's own control plane, not a different directory. On another adapter, "run it on a `DRIFT`" names
+nothing runnable and neither trigger can fire, so the rule below keys on the lane's condition.
 
-**So act on the CONDITION, not on a tool's exit code.** A lane whose currency reads `DRIFT` and whose
-repair is **unavailable** (no path exists for that lane), **refused**, **fenced** (declined because
-performing it now would be unsafe), or **failed** (attempted and did not leave the install on the pin —
-including an `UNKNOWN` that produced no verdict at all) gets a **tracked, repository-visible issue** for
-that lane's drift, stating the observed state; later observations are recorded on it only when they
-change that state (below).
+**Act on the condition, not on a tool's exit code.** A lane gets a **tracked, repository-visible
+issue** for its drift when its currency reads **`DRIFT`, or an `UNKNOWN` that this run's prescribed
+recovery did not resolve**, and the recovery is **unavailable** (no path exists for that lane),
+**refused**, **fenced** (declined because performing it now would be unsafe — the Codex remove/add
+hot-swap can leave that lane with no definition at all), or **failed** (attempted and did not leave
+the install on the pin, including an `UNKNOWN` that produced no verdict at all). An unresolved
+`UNKNOWN` counts because its loaded definition is unverifiable, which is at least as bad as a known
+drift: more than one cached version under Codex, a missing store, an unreadable pin and an
+unavailable verifier all produce it. An `UNKNOWN` the run resolves to `CURRENT` or `DRIFT` in the same
+tick is not tracked; the resolved verdict governs. Neither state stops the run. The issue states the
+observed state, is discoverable by every lane, and enters the ordinary work queue; later observations
+are recorded on it only when they change that state (below).
 
-🔴 **An unresolved currency `UNKNOWN` qualifies TOO, and keying only on `DRIFT` reopens the exact
-silence this clause closes.** Read literally, the trigger needs the check to *read* `DRIFT` — so a lane
-whose currency itself exits `2` never satisfies it, opens no tracker, and reports privately forever.
-That is not a hypothetical corner: the per-instance table above makes **more than one cached version**
-under Codex an `UNKNOWN` by design, and the same `2` covers a missing store, an unreadable pin, and an
-unavailable verifier. Those are lanes whose loaded definition is *unverifiable*, which is why `2` is
-already defined as UNCHECKED and never as current — a state at least as bad as a known drift, since
-nothing even establishes which definition is being served.
-
-So the trigger is: **`DRIFT`, or an `UNKNOWN` that this run's prescribed recovery did not resolve** —
-the recovery being unavailable, refused, fenced, or attempted and still not yielding a verdict. An
-`UNKNOWN` a run *does* resolve to `CURRENT` or `DRIFT` in the same tick is not tracked; it was a
-transient, and the resolved verdict governs. Neither state is a run-stopper, exactly as before. That issue is the artifact; it is discoverable by
-every lane and enters the ordinary work queue like anything else.
-
-🔴 **`DRIFT` here is drift against the ADOPTED pin, and only that verdict is a trigger.** A `ROLLOUT`,
+**`DRIFT` here is drift against the adopted pin, and only that verdict is a trigger.** A `ROLLOUT`,
 `SUPERSEDED` or `UNADOPTED` notice is a statement about the working tree the check ran in, so it
 never opens, updates or closes a tracker, whichever verdict it accompanies: a `CURRENT` that carries
 one is a current lane, and an unmerged bump files nothing. Keyed on the working tree's gitlink, a run
 performing a rollout would file a tracker for a lane that is current, and the reset would close it on
 the next ordinary check — churn that reads as a real occurrence in the issue history.
 
-🔴 **The canonical tracker repository is exactly `devantler-tech/monorepo`: creation, lookup, duplicate
+**The canonical tracker repository is exactly `devantler-tech/monorepo`: creation, lookup, duplicate
 reconciliation, observation updates, and reset all use `devantler-tech/monorepo`.** Product selection
 does not change this destination. Issue numbers and repo-local searches converge only inside one
 repository, so choosing a tracker repository per run would defeat both reuse and the lowest-numbered
 tie-break below.
 
-🔴 **IDENTIFY the tracker by an exact MARKER, never by resemblance.** A lane's tracker carries the line
+**Identify the tracker by an exact marker, never by resemblance.** A lane's tracker carries the line
 `**Lane drift tracker:** <lane>` in its body, and only an issue carrying it is one. **`<lane>` is
 the registry's exact instance ID**. Resolve its declared definition adapter for the currency check;
 a backend selector and an instance identity are separate values. Existing `claude` and `codex` tracker
@@ -481,27 +459,27 @@ change's own follow-up issue among them — and the reset would then close work 
 says must stay open. An occurrence tracker and an issue *about* the mechanism are different things, and
 nothing but a marker separates them.
 
-🔴 **FIND the lane's existing marked, authenticated issue before opening one — one occurrence, one issue.**
+**Find the lane's existing marked, authenticated issue before opening one: one occurrence, one issue.**
 Overlapping same-lane runs are normal here, so a run that only ever creates produces duplicate queue
 items and duplicate remediation for a single drift. Look first; reuse what you find, and record on it
 only a state change.
 Two runs can still both find nothing and both file, because check-then-create is not atomic and GitHub
 offers no uniqueness constraint — so the tie-break is deterministic rather than a lock: the
 **lowest-numbered** authenticated open issue for that lane is the one.
-🔴 **Every lookup closes ALL higher-numbered authenticated duplicates, not just one the run happens to
+**Every lookup closes all higher-numbered authenticated duplicates, not just one the run happens to
 hold.** A rule that only tells a creator to clean up its own leaves an orphan whenever that creator dies
 between filing and cleaning — permanently, because nothing else is looking. Reconciliation therefore
 belongs to whoever next reads the lane, who can see every duplicate, rather than to the run that made
 one.
 
-🔴 **RE-READ currency immediately before filing.** A run that observed `DRIFT` may be about to publish a
+**Re-read currency immediately before filing.** A run that observed `DRIFT` may be about to publish a
 tracker for a lane that has since recovered: an overlapping run can read `CURRENT` while no issue yet
 exists, find nothing to close, and exit — after which the first run files from its stale observation and
 the recovered lane stays tracked, and possibly remediated, until some later check clears it. The
 recheck costs one currency read and is the only thing standing between a stale observation and a
 published one.
 
-⚠️ **The recheck NARROWS that window; it does not close it — and the residual is accepted deliberately.**
+**The recheck narrows that window but does not close it, and the residual is accepted deliberately.**
 Reading currency and creating an issue are two operations and nothing makes them atomic, so a run can
 still confirm `DRIFT`, have an overlapping run observe `CURRENT` and find nothing to close, and then
 publish a tracker for a lane that has recovered. What bounds it is the reset below: **the next currency
@@ -511,7 +489,7 @@ why those got mechanisms and this gets a sentence. Closing it properly would nee
 does not offer, or a published recovery marker — another piece of state to authenticate, expire and
 reconcile, which is the class this clause exists without.
 
-🔴 **AUTHENTICATE it — existence proves nothing on a PUBLIC repository.** An issue counts only
+**Authenticate it: existence proves nothing on a public repository.** An issue counts only
 when its exact author matches the registered instance's identity on the API surface being read and
 its body begins with the canonical generated-output disclosure. A search qualifier is an input;
 REST, GraphQL and CLI author fields use their own registered values. Never infer an App alias from
@@ -524,11 +502,10 @@ happened. Repeated unchanged observations reuse the authenticated occurrence; th
 second tracker. The registered owner of an open tracker also owns collecting recovery evidence and
 closing it, so a capability gap cannot strand the issue indefinitely.
 
-🔴 **Record a state CHANGE, never a repeat sighting — on every lane and both roles.** The open tracker
+**Record a state change, never a repeat sighting, on every lane and for both roles.** The open tracker
 already records that the lane is drifting, so a later sighting of the same condition is the same
-information, not new information. Posting it anyway buries the observations that do carry state:
-`monorepo#3143` collected nine near-identical comments in two days from both roles across hourly
-dispatches, each restating a state an earlier comment had already recorded. So every record — the
+information, not new information, and posting it anyway buries the observations that do carry
+state. So every record — the
 tracker body and each observation on it — states the verdict, the consumer pin, and the differing
 files (or their count when the list is unavailable). Before writing, read the tracker's latest
 authenticated record and write only when this run's observation differs from it in one of these ways:
@@ -542,15 +519,15 @@ authenticated record and write only when this run's observation differs from it 
    other's evidence.
 
 An unchanged observation writes nothing to the tracker — no comment, no body edit — and the run
-reports the sighting only in its own report. ⚠️ **When the recorded state cannot be read or
+reports the sighting only in its own report. **When the recorded state cannot be read or
 authenticated, record.** An older record that does not state the verdict, pin and differing files
 counts as unreadable. An unreadable record is not an unchanged one: a redundant observation costs
 noise, while a change skipped because the comparison never ran costs the signal the tracker exists to
-carry. ⚠️ **This narrows only what a REPEAT observation must do.** Creation, the marker, the
-one-issue lookup, duplicate reconciliation, authentication, and the reset on a verified recovery are
-unchanged.
+carry. These rules cover only repeat observations; creation, the marker, the one-issue lookup,
+duplicate reconciliation, authentication, and the reset on a verified recovery follow the rules
+above.
 
-🔴 **This clause tracks drift; it does NOT page a maintainer channel, and that boundary is deliberate.**
+**This clause tracks drift; it does not page a maintainer channel, and that boundary is deliberate.**
 A page that could be trusted would need a delivery record that cannot be forged, an ordering whose crash
 window does not re-page, an arbitration token distinct from the work claim, and closure serialised
 against sending — four coupled distributed-systems properties, over two systems nothing makes atomic,
@@ -578,24 +555,8 @@ source-drift occurrence with that exact description; only runtime-authenticated 
 evidence can establish that a later session actually served the pin. Do not present a sibling
 checkout or an installed cache as that attestation.
 
-🔴 **A FENCED repair is a QUALIFYING state exactly as a failed one is.** Fencing is frequently the
-correct call — the Codex remove/add hot-swap can leave that lane with no definition at all, which is
-worse than the drift — but a decision that is right every time and recorded as nothing is
-indistinguishable from a repair that was never needed. That is precisely what makes the staleness
-unbounded, and it is the same shape as the `2` UNKNOWN that must never read as `CURRENT`.
-
-⚠️ **This adds an obligation and removes none.** A `DRIFT` is still never a run-stopper, and this is
-not licence to perform a repair that was fenced as unsafe. The fallback is unchanged: read the
-reviewed definition at the pinned gitlink and follow it.
-
-**Measured 2026-08-22 — this is the condition the clause was written from.** The Claude
-lane read `CURRENT` (11 of 11 pinned files, 4.4.8) while the Codex lane read `DRIFT` (3 of 11;
-installed 4.4.2), the differing files being `agents/portfolio-surveyor.agent.md` plus two runtime
-assets. The consumer pin moved past that install at 2026-08-21T21:58:16Z (#2977), and the Codex
-scheduler store records **24 Agentic Engineer and 2 Agent Improver dispatches** on the superseded copy
-since — every one of them delegating its survey to a superseded surveyor definition. Two Agent
-Improver dispatches on that lane saw the `DRIFT`, correctly fenced the hot-swap, and continued,
-because nothing obliged them to do anything further ([#2997](https://github.com/devantler-tech/monorepo/issues/2997)).
-[#2929](https://github.com/devantler-tech/monorepo/issues/2929) and
-[#2973](https://github.com/devantler-tech/monorepo/issues/2973) are what make a repair *possible* on a
-given lane; this clause is what a run owes while it is not.
+**A fenced repair qualifies exactly as a failed one does.** Fencing is often the correct call, but a
+decision that is right every time and recorded as nothing is indistinguishable from a repair that
+was never needed, which is what makes the staleness unbounded. Filing the tracker never makes a
+`DRIFT` a run-stopper and never licenses a repair that was fenced as unsafe: read the reviewed
+definition at the pinned gitlink and follow it.
