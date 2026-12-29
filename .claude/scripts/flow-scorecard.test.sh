@@ -895,6 +895,78 @@ jq -e '.repositories[0].ready_to_claim | .blocked_known == 1 and .blocked_unknow
 expect_claim "delivery clips the rest of the blocked episode at the first draft" \
   '[1,3,1800,600]' "$tmp/delivery-claims.json" "$tmp/blocked-claim.json"
 
+# Read both history surfaces in one request after the signed receipt lookup (#5803).
+# Reuse the committed proof fixtures, projected into the live GraphQL response shapes.
+mkdir "$tmp/claim-bin"
+jq '.[0].data.search |= (.issueCount = 1 | .nodes |= .[:1])' \
+  "$tmp/delivery-claims.json" >"$tmp/live-claim-merges.json"
+jq '{data: {claim0: {object: .pr1}}}' "$tmp/claims.json" >"$tmp/live-claim-commit.json"
+jq '.pr1 | {data: {claim0: {issue: {
+  number: .issue.number, boardTimeline: .issue.timelineItems,
+  blockedBy: .blocks.blockedBy, blockerTimeline: .blocks.timelineItems
+}}}}' "$tmp/blocked-claim.json" >"$tmp/live-claim-issue.json"
+cat >"$tmp/claim-bin/gh" <<'SHIM'
+#!/usr/bin/env bash
+set -euo pipefail
+case "$*" in
+  *'merged:2026-07-14'*) cat "$CLAIM_FIXTURES/live-claim-merges.json" ;;
+  *'merged:2026-07-15'*'--jq .data.search.issueCount'*) echo 0 ;;
+  *'merged:2026-07-15'*)
+    echo '[{"data":{"search":{"issueCount":0,"pageInfo":{"hasNextPage":false},"nodes":[]}}}]'
+    ;;
+  *'releases(first:100'*) echo '{"nodes":[],"pageInfo":{"hasNextPage":false}}' ;;
+  *'claim0:'*'object(oid:'*'signature{isValid}'*)
+    echo commit >>"$CLAIM_CALLS"
+    cat "$CLAIM_FIXTURES/live-claim-commit.json"
+    ;;
+  *'claim0:'*'issue(number:18)'*)
+    board='boardTimeline:[[:space:]]*timelineItems'
+    blocker='blockerTimeline:[[:space:]]*timelineItems'
+    issue="$CLAIM_FIXTURES/live-claim-issue.json"
+    if [[ $* =~ $board && $* =~ $blocker ]]; then
+      echo combined >>"$CLAIM_CALLS"
+      [[ $CLAIM_MODE == combined ]] || exit 1
+      cat "$issue"
+    elif [[ $* =~ $board ]]; then
+      echo board >>"$CLAIM_CALLS"
+      [[ $CLAIM_MODE == board-only ]] || exit 1
+      jq 'del(.data.claim0.issue.blockerTimeline, .data.claim0.issue.blockedBy)' "$issue"
+    elif [[ $* =~ $blocker ]]; then
+      echo blocker >>"$CLAIM_CALLS"
+      [[ $CLAIM_MODE == blocker-only ]] || exit 1
+      jq 'del(.data.claim0.issue.boardTimeline)' "$issue"
+    else
+      echo unaliased >>"$CLAIM_CALLS"
+      exit 1
+    fi
+    ;;
+  *) exit 1 ;;
+esac
+SHIM
+chmod +x "$tmp/claim-bin/gh"
+expect_live_claim() { # $1=fixture mode $2=expected stages $3=expected claim queries
+  local got calls
+  : >"$tmp/claim-calls"
+  if got=$(PATH="$tmp/claim-bin:$PATH" CLAIM_FIXTURES="$tmp" CLAIM_CALLS="$tmp/claim-calls" \
+    CLAIM_MODE="$1" FLOW_DELIVERY_JSON='' FLOW_CLAIMS_JSON='' FLOW_NOW_UTC=2026-07-15T00:00:00Z \
+    bash "$tool" --section delivery --window-days 1 |
+    jq -ce '[.repositories[0] | (.ready_to_claim, .claim_to_first_draft) |
+      [.known, .unknown, .elapsed_seconds.p50, .blocked_seconds.p50]]') && [ "$got" = "$2" ]; then
+    pass "delivery reports available signed claim timing live ($1)"
+  else
+    fail "delivery live timing ($1): got $got, want $2"
+  fi
+  calls=$(paste -sd ' ' "$tmp/claim-calls")
+  if [ "$calls" = "$3" ]; then
+    pass "delivery reads the signed commit and expected issue histories ($1)"
+  else
+    fail "delivery live claim requests ($1): got $calls, want $3"
+  fi
+}
+expect_live_claim combined '[[1,0,600,420],[1,0,1800,600]]' 'commit combined'
+expect_live_claim board-only '[[1,0,600,"UNKNOWN"],[1,0,1800,"UNKNOWN"]]' 'commit combined board blocker'
+expect_live_claim blocker-only '[[0,1,"UNKNOWN","UNKNOWN"],[1,0,1800,600]]' 'commit combined board blocker'
+
 jq '.pr1.blocks.timelineItems |= (.totalCount += 2 | .nodes |= ([
   {__typename: "BlockedByAddedEvent", createdAt: "2026-07-13T21:30:00Z", blockingIssue: {id: "I_blocker"}},
   {__typename: "BlockedByRemovedEvent", createdAt: "2026-07-13T22:05:00Z", blockingIssue: {id: "I_blocker"}}
