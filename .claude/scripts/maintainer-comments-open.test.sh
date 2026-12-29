@@ -196,6 +196,14 @@ expect "a page that is missing makes the read incomplete" long 2 "UNKNOWN read-f
 echo '[]' >"${tmp}/long/rest-reviews"
 expect "a comment before the last page is found" long 1 "MAINTAINER-COMMENTS open=1 handled=0 items=1" "${one[@]}"
 
+# An issue has no reviews at all.
+mkdir -p "${tmp}/issue"
+jq -c '.data.repository.issueOrPullRequest |= (del(.reviews) | .__typename = "Issue" | .url |= sub("/pull/"; "/issues/"))' \
+  "${tmp}/long/item" >"${tmp}/issue/item"
+jq -c '.[0].html_url |= sub("/pull/"; "/issues/")' "${tmp}/long/rest-comments" >"${tmp}/issue/rest-comments"
+mark issue 1
+expect "a comment before the last page of an issue is found" issue 1 "MAINTAINER-COMMENTS open=1 handled=0 items=1" "${one[@]}"
+
 mkdir -p "${tmp}/failed" "${tmp}/gone"
 expect "a failed read is UNKNOWN" failed 2 "UNKNOWN read-failed*" "${one[@]}"
 echo '{"data":{"repository":{"issueOrPullRequest":null}}}' >"${tmp}/gone/item"

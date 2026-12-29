@@ -150,8 +150,8 @@ fi
 # An item with more comments than one page is complete only when the oldest one read is older
 # than the window. Reviews are listed by when they were begun, so an older one can still be sent
 # today. Everything else goes through REST, which can page.
-jq -r --arg since "${since}" 'select((.reviews | values | .totalCount > (.nodes | length)) or
-  (.comments | .totalCount > (.nodes | length) and ((.nodes[0].createdAt // "") >= $since))) | .url' "${work}/items" >"${work}/long" || die "malformed items"
+jq -r --arg since "${since}" 'def cut: .totalCount > (.nodes | length);
+  select((.reviews != null and (.reviews | cut)) or (.comments | cut and ((.nodes[0].createdAt // "") >= $since))) | .url' "${work}/items" >"${work}/long" || die "malformed items"
 : >"${work}/rest"
 while IFS= read -r url; do
   path="$(sed -E 's#^https://github.com/([^/]+/[^/]+)/(pull|issues)/([0-9]+)$#\1 \3#' <<<"${url}")"
