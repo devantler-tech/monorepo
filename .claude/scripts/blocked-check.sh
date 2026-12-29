@@ -174,8 +174,8 @@ while IFS= read -r row; do
   [ -n "${row}" ] && add "${row}"
 done <<<"${stale_rows}"
 
-# Judge all parked records in one JSON pass (monorepo#5721). An eligible record
-# still gets a live issue-state read below before any PARKED row is emitted.
+# Judge all parked records in one JSON pass (monorepo#5721). Each distinct blocker
+# still gets a live issue-state read below before a PARKED row is emitted.
 pr_rows="$(printf '%s' "${prs}" | jq -r --arg org "${org}" --argjson app_logins "${app_logins}" '
   def app_record($item):
       .author.__typename == "Bot"
@@ -236,6 +236,9 @@ pr_rows="$(printf '%s' "${prs}" | jq -r --arg org "${org}" --argjson app_logins 
 
 pr_count=0
 err="${TMPDIR:-/tmp}/blocked-check.$$.err"
+# Blocker references were validated above. Neither they nor GitHub issue states
+# contain the separators, so compare a complete cache key within this sweep.
+blocker_states='|'
 while IFS=$'\t' read -r action item blocker route; do
   [ -n "${action}" ] || continue
   pr_count=$((pr_count + 1))
@@ -255,19 +258,29 @@ while IFS=$'\t' read -r action item blocker route; do
   LOOKUP) ;;
   *) unknown "unrecognized pull request record action" ;;
   esac
-  repo="${blocker%#*}"
-  if state="$("${GH}" api graphql -f owner="${org}" -f name="${repo#*/}" -F number="${blocker##*#}" \
-    -f query='query($owner: String!, $name: String!, $number: Int!) {
-      repository(owner: $owner, name: $name) { issue(number: $number) { state } } }' \
-    --jq '.data.repository.issue.state // "ABSENT"' 2>"${err}")"; then
-    :
-  elif grep -Eq 'Could not resolve to an? (Repository|Issue)' "${err}"; then
-    state=ABSENT
+  cache_key="|${blocker}="
+  if [[ "${blocker_states}" == *"${cache_key}"* ]]; then
+    state="${blocker_states#*"${cache_key}"}"
+    state="${state%%|*}"
   else
+    repo="${blocker%#*}"
+    if state="$("${GH}" api graphql -f owner="${org}" -f name="${repo#*/}" -F number="${blocker##*#}" \
+      -f query='query($owner: String!, $name: String!, $number: Int!) {
+        repository(owner: $owner, name: $name) { issue(number: $number) { state } } }' \
+      --jq '.data.repository.issue.state // "ABSENT"' 2>"${err}")"; then
+      :
+    elif grep -Eq 'Could not resolve to an? (Repository|Issue)' "${err}"; then
+      state=ABSENT
+    else
+      rm -f "${err}"
+      unknown "cannot read ${blocker} for ${item}"
+    fi
     rm -f "${err}"
-    unknown "cannot read ${blocker} for ${item}"
+    case "${state}" in
+    OPEN | CLOSED | ABSENT) blocker_states+="${blocker}=${state}|" ;;
+    *) unknown "invalid state for ${blocker} on ${item}" ;;
+    esac
   fi
-  rm -f "${err}"
   if [ "${state}" = OPEN ] && [ "${route}" != ok ]; then state="NO-ROUTE"; fi
   case "${state}" in
   NO-ROUTE) add "STRANDED    ${item}  ${blocker} (${route})" ;;
