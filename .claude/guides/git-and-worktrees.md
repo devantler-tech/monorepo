@@ -368,7 +368,7 @@ command as its own call:
 
 ```sh
 .claude/scripts/worktree-lane-sweep.sh start --lane <lane>   # previous sweep: 0 clean · 1 not clean · 2 UNKNOWN
-.claude/scripts/disk-preflight.sh   # 0 enough free · 1 below the threshold (20 GB) · 2 UNKNOWN
+.claude/scripts/disk-preflight.sh   # 0 enough free · 1 below the threshold (20 GB, or 2 of a kagent run's 8) · 2 UNKNOWN
 ```
 
 The sweep is **detached**: `worktree-lane-sweep.sh` starts
@@ -397,9 +397,9 @@ reclaims recognized regenerable caches; broader host-retention cleanup is a sepa
 If it still exits `1`, or exits
 `2` at any point (`2` is never "enough"), do **no builds, tests or cluster work this run** — GitHub-only
 work such as reviews, triage and merges can go on — record it in `needs_attention`, and escalate per
-*Maintainer channels* when it persists after you have tried to resolve it. The one exception is the
-short list of [small checks a kagent run may do](cadence.md#the-kagent-lane-in-cluster) after its
-workspace reads as `UNKNOWN`.
+*Maintainer channels* when it persists after you have tried to resolve it. A kagent run is
+measured against the 8 GB it may use, and after `0` it does only
+[the checks its sandbox has room for](cadence.md#the-kagent-lane-in-cluster).
 
 **Then check that the shared checkout is not frozen behind `main`** (#3331). Project hooks run from
 the shared checkout (`$CLAUDE_PROJECT_DIR`), and older dispatch paths start from its local `HEAD`,

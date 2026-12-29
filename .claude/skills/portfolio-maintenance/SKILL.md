@@ -172,9 +172,8 @@ card.
    it does not block the run. (b) Run `disk-preflight.sh`. On `1`, run
    `build-cache-reclaim.sh --cache-only apply` once and re-check; this selects recognized
    regenerable caches, with broader host retention kept separate. If it is still `1`, or it is `2`, do no builds,
-   tests or cluster work this run (a kagent run may do the small checks the
-   [cadence guide](../../guides/cadence.md#the-kagent-lane-in-cluster) lists when its
-   workspace reads as `UNKNOWN`), record it in `needs_attention`, and
+   tests or cluster work this run (after `0`, a kagent run does only the checks the
+   [cadence guide](../../guides/cadence.md#the-kagent-lane-in-cluster) lists), record it in `needs_attention`, and
    escalate per *Maintainer channels*. (c) Run `shared-checkout-freshness.sh`; on `BEHIND` run the `--ff-only`
    command it prints; a `FROZEN` verdict is a finding to report, never an edit to discard.
 
