@@ -477,7 +477,7 @@ costs one GraphQL request. `1` names each failed workflow: read it, and when it 
 fix it on rung 0. `2` is UNKNOWN.
 
 The [silent-schedule check](../scripts/silent-scheduled-workflows.sh) looks for a scheduled run
-that reached `success` or `failure` in its window. When it reports `SILENT-WORKFLOW`, read the
+that ended as `success`, `failure` or `skipped` in its window. When it reports `SILENT-WORKFLOW`, read the
 run history for runner delays, cancellations and approval holds. Diagnose the hold before deciding
 whether to retry under the repository's ordinary dispatch rules.
 
