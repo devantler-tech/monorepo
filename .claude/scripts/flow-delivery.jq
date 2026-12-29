@@ -90,7 +90,7 @@ def original_claim($proof; $receipt):
 # Use the board's status immediately before the claim. Adding or removing an
 # item starts or ends a board membership, so an earlier Ready period cannot
 # supply the start. Timestamps at the same second as the claim are ambiguous.
-def ready_elapsed($issue; $receipt; $claim):
+def ready_entry($issue; $receipt; $claim):
   $issue.timelineItems as $timeline
   | if $issue.number != ($receipt.issue | tonumber)
       or $timeline.pageInfo.hasPreviousPage != false
@@ -104,8 +104,47 @@ def ready_elapsed($issue; $receipt; $claim):
     | ($history | last) as $last
     | if $last.kind == "ProjectV2ItemStatusChangedEvent" and $last.at < $claim
         and (($last.status // "") | test("(^| )Ready$"))
-      then $claim - $last.at else null end
+      then $last.at else null end
     end;
+
+# A dependency can stop blocking when its issue closes, even if the link
+# remains. Relation history establishes whether that extra state matters.
+def native_links:
+  reduce (sort_by(.time)[]) as $event
+    ({open: {}, removed: [], complete: true};
+      .open[$event.blocker] as $since
+      | if $event.kind == "BlockedByAddedEvent" and $since == null then
+          .open[$event.blocker] = $event.time
+        elif $event.kind == "BlockedByRemovedEvent" and $since != null then
+          .removed += [{from: $since, to: $event.time}] | del(.open[$event.blocker])
+        else .complete = false end);
+
+def issue_blocked($issue; $receipt; $from; $to):
+  $issue.timelineItems as $timeline
+  | if $issue.number != ($receipt.issue | tonumber)
+      or $timeline.pageInfo.hasPreviousPage != false
+      or ($timeline.nodes | type) != "array"
+      or ($timeline.nodes | length) != $timeline.totalCount
+    then null
+    else ($timeline | .nodes |= map(select(.__typename == "LabeledEvent" or .__typename == "UnlabeledEvent"))
+      | events) as $labels
+    | [ $timeline.nodes[]
+        | select(.__typename == "BlockedByAddedEvent" or .__typename == "BlockedByRemovedEvent")
+        | {kind: .__typename, time: (.createdAt | timestamp), blocker: .blockingIssue.id} ] as $native
+    | if $labels == null or ($labels | length) + ($native | length) != $timeline.totalCount
+        or any($native[]; .time == null or (.blocker | type) != "string" or .blocker == "")
+      then null
+      else ($native | native_links) as $links
+      | if ($links.complete | not) or ($links.open | length) != $issue.blockedBy.totalCount
+          or any($links.removed[]; overlap(.from; .to; $from; $to) > 0)
+          or any($links.open[]; overlap(.; $to; $from; $to) > 0)
+        then null else blocked_seconds($labels; $from; $to) end
+      end
+    end;
+
+def elapsed_and_blocked($proof; $receipt; $from; $to):
+  if $from == null then null
+  else {elapsed: ($to - $from), blocked: (try issue_blocked($proof.blocks; $receipt; $from; $to) catch null)} end;
 
 def claim_stages($draft):
   (claim_receipt // null) as $receipt
@@ -113,7 +152,9 @@ def claim_stages($draft):
     else (($claims[0] // {})[.id]) as $proof
       | original_claim($proof; $receipt) as $start
       | if $start == null or $start > $draft.at then {}
-        else {draft: ($draft.at - $start), wait: (try ready_elapsed($proof.issue; $receipt; $start) catch null)}
+        else (try ready_entry($proof.issue; $receipt; $start) catch null) as $ready
+        | {draft: elapsed_and_blocked($proof; $receipt; $start; $draft.at),
+           wait: elapsed_and_blocked($proof; $receipt; $ready; $start)}
         end
     end;
 
@@ -181,9 +222,11 @@ def summarize:
 def summarize_claims:
   length as $total
   | map(select(. != null)) as $known
-  # Status and receipt timestamps do not establish when the issue was blocked.
+  | ($known | map(.blocked | select(. != null))) as $blocked
   | {known: ($known | length), unknown: ($total - ($known | length)),
-     elapsed_seconds: ($known | percentiles), blocked_seconds: ([] | percentiles)};
+     elapsed_seconds: ($known | map(.elapsed) | percentiles),
+     blocked_known: ($blocked | length), blocked_unknown: ($total - ($blocked | length)),
+     blocked_seconds: ($blocked | percentiles)};
 
 ($now | timestamp) as $end
 | ($end - ($days * 86400)) as $start
