@@ -440,17 +440,18 @@ files_query='query($owner: String!, $name: String!, $oid: GitObjectID!) {
   }
 }'
 # Mode 33188 or 33261 is a regular file. The text of a symbolic link is only the path it points to.
-files_jq='select(length == 1) | .[0] | select((.errors // []) == [])
-  | .data.repository.object | select(.oid == $head)
-  | .file.object.entries
-  | select(type == "array" and all(.[]; (.path | type) == "string") and (map(.path) | unique | length) == length)
-  | map(select((.mode == 33188 or .mode == 33261) and .object.isTruncated == false)
-      | select((.object.text | type) == "string" and .object.text != "")
-      | {key: .path, value: (.object.text | if test("schedule|\\\\[xuU]") then . else "" end)})
-  | {unscheduled: map(select(.value == "") | .key), text: (map(select(.value != "")) | from_entries)}'
 read_workflow_texts() { # <repo> <pinned head>
   gh api graphql -f query="$files_query" -f owner="${1%%/*}" -f name="${1#*/}" -f oid="$2" \
-    2>/dev/null | jq -ces --arg head "$2" "$files_jq" 2>/dev/null
+    2>/dev/null | jq -ces --arg head "$2" '
+      select(length == 1) | .[0] | select((.errors // []) == [])
+      | .data.repository.object | select(.oid == $head)
+      | .file.object.entries
+      | select(type == "array" and all(.[]; (.path | type) == "string") and (map(.path) | unique | length) == length)
+      | map(select((.mode == 33188 or .mode == 33261) and .object.isTruncated == false)
+          | select((.object.text | type) == "string" and .object.text != "")
+          | {key: .path, value: (.object.text | if test("schedule|\\\\[xuU]") then . else "" end)})
+      | {unscheduled: map(select(.value == "") | .key), text: (map(select(.value != "")) | from_entries)}
+    ' 2>/dev/null
 }
 
 # Judges every workflow in `workflows` for one repository, with every content and history read pinned
@@ -504,7 +505,7 @@ scan_repo() { # <repo> <pinned head>
     fi
     # Both lists hold one path per line, and a listed path holds no newline.
     case $'\n'"$wf_files"$'\n' in *$'\n'"$path"$'\n'*) ;; *) continue ;; esac # removed from the default branch
-    case $'\n'"$unscheduled"$'\n' in *$'\n'"$path"$'\n'*) continue ;; esac   # no schedule in the complete file
+    case $'\n'"$unscheduled"$'\n' in *$'\n'"$path"$'\n'*) continue ;; esac    # no schedule in the complete file
     if ! content="$(jq -er --arg p "$path" '.[$p]' <<<"$workflow_texts" 2>/dev/null)"; then
       # Encode each path segment and pass the pinned commit as a GET field.
       encoded_path="$(jq -rn --arg p "$path" '$p | split("/") | map(@uri) | join("/")')"
