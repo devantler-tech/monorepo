@@ -305,6 +305,7 @@ census() { # census <name> <org|-> <repos|->
 }
 three="[$(repo_row alpha false main),$(repo_row beta false trunk),$(repo_row old true main)]"
 census org-complete "${org_ok}" "${three}"
+census org-all-archived '{"public_repos":1,"total_private_repos":0}' "[$(repo_row old true main)]"
 census org-truncated '{"public_repos":3,"total_private_repos":1}' "${three}"
 census org-private-count-hidden '{"public_repos":3,"total_private_repos":null}' "${three}"
 census org-unreadable - "${three}"
@@ -349,6 +350,7 @@ expect_org org-repos-malformed 2 'UNKNOWN malformed repos' 'RUNG0 '
 expect_org org-bad-name 2 'UNKNOWN unsupported-name' 'RUNG0 '
 expect_org org-one-red 1 "RUNG0 devantler-tech/beta sha=${sha} checks=1 runs=1 BREAKAGE workflow:${rel}=failure"
 expect_org org-one-empty 0 'RUNG0 devantler-tech/beta EMPTY'
+expect_org org-all-archived 0 'RUNG0-ORG devantler-tech repos=1 live=0' 'RUNG0 '
 expect_org org-two-pages 0 'repos=3 live=3'
 log=""
 

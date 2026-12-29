@@ -146,6 +146,8 @@ if [ -n "${org}" ]; then
   note "${rc}"
   # An unproven list never probes a partial set as if it were the whole organization.
   [ "${rc}" = 0 ] || exit "${worst}"
+  # A complete census can contain only archived repositories.
+  [ "${#repos[@]}" -gt 0 ] || exit 0
 fi
 
 # Each collection record has five NUL-delimited fields. The shell's captured API responses
