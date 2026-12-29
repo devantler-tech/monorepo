@@ -173,7 +173,7 @@ card.
    `build-cache-reclaim.sh --cache-only apply` once and re-check; this selects recognized
    regenerable caches, with broader host retention kept separate. If it is still `1`, or it is `2`, do no builds,
    tests or cluster work this run (after `0`, a kagent run does only the checks the
-   [cadence guide](../../guides/cadence.md#the-kagent-lane-in-cluster) lists), record it in `needs_attention`, and
+   [sandbox guide](../../guides/kagent-sandbox.md#run-limits-and-ownership) lists), record it in `needs_attention`, and
    escalate per *Maintainer channels*. (c) Run `shared-checkout-freshness.sh`; on `BEHIND` run the `--ff-only`
    command it prints; a `FROZEN` verdict is a finding to report, never an edit to discard.
 

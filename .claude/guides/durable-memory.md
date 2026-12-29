@@ -48,7 +48,7 @@ step:
    run a week beside the backup helpers below, keep using them as well.
 
    **Every kagent run starts in a fresh sandbox, so its memory is the folder `LANE_MEMORY_DIR` names**
-   (monorepo#4869, maintainer choice 2026-11-10; [cadence](cadence.md#the-kagent-lane-in-cluster)).
+   (monorepo#4869, maintainer choice 2026-11-10; [kagent sandbox](kagent-sandbox.md#run-limits-and-ownership)).
    Its harness, not the run, does the store's work, with one store for the Claude providers'
    Engineer, one for the OpenAI providers' Engineer, one for the second Engineer on each
    subscription and one for the Improver of every provider: it takes

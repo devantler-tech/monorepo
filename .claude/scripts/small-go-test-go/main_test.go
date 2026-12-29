@@ -118,8 +118,8 @@ func TestSumGroup(t *testing.T) {
 }
 
 func TestTheGuideNamesTheProgram(t *testing.T) {
-	guide, err := os.ReadFile("../../guides/cadence.md")
+	guide, err := os.ReadFile("../../guides/kagent-sandbox.md")
 	if err != nil || !strings.Contains(string(guide), "small-go-test-go . ") {
-		t.Error("the cadence guide does not name the program", err)
+		t.Error("the kagent sandbox guide does not name the program", err)
 	}
 }
