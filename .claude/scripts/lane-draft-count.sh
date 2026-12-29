@@ -98,17 +98,19 @@ done
 [ -n "$LANE" ] || unknown "--lane is required"
 is_count "$CAP" || unknown "--cap must be a non-negative integer"
 
-# Use the registered spelling for the source that proves the count. Older custom registries
-# with REST identities have a complete REST path.
+# Bind GraphQL logins to the actor type of the corresponding registered REST identity.
+# Older custom registries with REST identities have a complete REST path.
 lanes=$(jq -ec '
+  def graphql_actor:
+    {login: .graphql, kind: (if .rest | endswith("[bot]") then "Bot" else "User" end)};
   .instances | select(type == "object" and length > 0)
   | select(all(.[]; .furtherAuthors | . == null or (type == "array" and all(.[]; type == "object"
       and ([.cli, .rest, .graphql, .search] | all(type == "string" and length > 0))))))
   | [.[] | {ns: .namespace, rest: [.authors.rest, (.furtherAuthors // [])[].rest],
-      graphql: [.authors.graphql, (.furtherAuthors // [])[].graphql]}]
+      graphql: [(.authors, (.furtherAuthors // [])[]) | graphql_actor]}]
   | select(all(.ns | type == "string" and test("^[a-z][a-z0-9-]*$")))
   | select(all(.[].rest[]; type == "string" and length > 0))
-  | select(all(.[].graphql[]; . == null or (type == "string" and length > 0)))
+  | select(all(.[].graphql[].login; . == null or (type == "string" and length > 0)))
   | select(([.[].ns] | length) == ([.[].ns] | unique | length))
 ' "$INSTANCES" 2>/dev/null) || unknown "instance registry is unreadable or malformed"
 printf '%s' "$lanes" | jq -e --arg l "$LANE" 'any(.[]; .ns == $l)' >/dev/null || unknown "lane '$LANE' is not a registered namespace"
@@ -155,7 +157,7 @@ read_draft_batch() {
     query+=" r$i:repository(owner:\"$ORG\",name:\"$repo\"){
       nameWithOwner isArchived pullRequests(first:100,states:OPEN){
         totalCount pageInfo{hasNextPage}
-        nodes{id isDraft headRefName headRepository{nameWithOwner} author{login}}
+        nodes{id isDraft headRefName headRepository{nameWithOwner} author{login __typename}}
       }
     }"
     i=$((i + 1))
@@ -169,7 +171,7 @@ read_draft_batch() {
       type == "array" and all(.[];
         type == "object" and (.id | named) and (.headRefName | named)
         and (.isDraft | type == "boolean")
-        and has("author") and (.author == null or (.author.login | named))
+        and has("author") and (.author == null or ((.author.login | named) and (.author.__typename | named)))
         and has("headRepository") and (.headRepository == null or (.headRepository.nameWithOwner | named)));
     def connection:
       type == "object" and (.nodes | valid_nodes and (map(.id) | unique | length) == length)
@@ -186,7 +188,7 @@ read_draft_batch() {
     | if any(.[]; .pullRequests.pageInfo.hasNextPage) then "" | halt_error(33)
       else [.[] | .nameWithOwner as $repo | .pullRequests.nodes[] | select(.isDraft)
           | {id, headRefName, isCrossRepository: (.headRepository.nameWithOwner != $repo),
-             author: {login: .author.login}}] end
+             author: {login: .author.login, kind: .author.__typename}}] end
   ' <<<"$response" 2>/dev/null) || rc=$?
   case "$rc" in
   0) printf '%s\n' "$result" ;;
@@ -285,7 +287,7 @@ if [ -n "${LANE_DRAFTS_JSON:-}" ]; then
   inv3=$(jq -nc --arg e "${LANE_REPOS_EXPECTED_2:-${LANE_REPOS_EXPECTED:-}}" --arg v "${LANE_REPOS_VISIBLE_3:-${LANE_REPOS_VISIBLE_2:-${LANE_REPOS_VISIBLE:-}}}" '{expected: $e, visible: $v}')
 else
   live_rc=3
-  if jq -e 'all(.[].graphql[]; type == "string" and length > 0)' <<<"$lanes" >/dev/null; then
+  if jq -e 'all(.[].graphql[].login; type == "string" and length > 0)' <<<"$lanes" >/dev/null; then
     source_api=graphql
     live_rc=0
     live=$(read_live read_graphql_drafts) || live_rc=$?
@@ -317,10 +319,14 @@ jq -e '.[0] == .[1]' <<<"[$nodes,$nodes2]" >/dev/null ||
   unknown "two full reads disagree on the open drafts — one opened, closed, converted or was renamed while being read"
 
 summary=$(jq -er --arg api "$source_api" --arg lane "$LANE" '
+  def registered($instance):
+    .author as $author
+    | if $api == "graphql" then any($instance.graphql[]; .login == $author.login and .kind == $author.kind)
+      else any($instance.rest[]; . == $author.login) end;
   .[0] as $nodes | ($nodes | length) as $total
   | [.[1][] as $instance | {ns: $instance.ns, n: ([$nodes[] | select(.isCrossRepository != true
       and ((.headRefName // "") | startswith($instance.ns + "/"))
-      and ((.author.login? // "") as $login | any($instance[$api][]; . == $login)))] | length)}]
+      and registered($instance))] | length)}]
   | [(map(" \(.ns)=\(.n)") | join("")),
      (.[] | select(.ns == $lane) | .n), ($total - (map(.n) | add)), $total]
   | @tsv' <<<"[$nodes,$lanes]") || unknown "could not attribute the open drafts"

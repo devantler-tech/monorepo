@@ -307,6 +307,8 @@ done
 # spellings differ for the test lane so a reader cannot silently mix sources.
 mkdir "$FIX/graphql"
 jq '.instances["claude-local"].authors.graphql = "worker"
+    | .instances["claude-local"].furtherAuthors = [
+        {cli:"app/robot", rest:"robot[bot]", graphql:"robot", search:"app/robot"}]
     | .instances["codex-local"].authors.graphql = "devantler"' \
   "$FIX/registry.json" >"$FIX/graphql-registry.json"
 cat >"$FIX/graphql/gh" <<'STUB'
@@ -319,15 +321,18 @@ jq -nc --arg query "${4#query=}" --arg mode "${STUB_GRAPHQL_MODE:-}" --argjson c
   def pr($id; $branch; $author; $head; $draft):
     {id:$id, headRefName:$branch, isDraft:$draft, author:$author, headRepository:$head};
   {nameWithOwner:"devantler-tech/one"} as $same
-  | {login:"worker"} as $worker
+  | {login:"worker",__typename:"User"} as $worker
   | [
       pr("A"; "claude/a-1"; $worker; $same; true),
       pr("B"; "claude/b-2"; $worker; $same; false),
-      pr("C"; "codex/c-3"; {login:"devantler"}; $same; true),
+      pr("C"; "codex/c-3"; {login:"devantler",__typename:"User"}; $same; true),
       pr("D"; "claude/d-4"; $worker; {nameWithOwner:"fork/one"}; true),
-      pr("E"; "claude/e-5"; {login:"devantler"}; $same; true),
+      pr("E"; "claude/e-5"; {login:"devantler",__typename:"User"}; $same; true),
       pr("F"; "claude/f-6"; null; $same; true),
-      pr("G"; "claude/g-7"; $worker; null; true)
+      pr("G"; "claude/g-7"; $worker; null; true),
+      pr("H"; "claude/h-8"; {login:"robot",__typename:"Bot"}; $same; true),
+      pr("I"; "claude/i-9"; {login:"robot",__typename:"User"}; $same; true),
+      pr("J"; "claude/j-10"; {login:"worker",__typename:"Bot"}; $same; true)
     ] as $one
   | {data: ([
       $query | scan("(r[0-9]+):repository\\(owner:\"devantler-tech\",name:\"([A-Za-z0-9._-]+)\"\\)")
@@ -339,6 +344,7 @@ jq -nc --arg query "${4#query=}" --arg mode "${STUB_GRAPHQL_MODE:-}" --argjson c
     elif $mode == "wrong" then .data.r0.nameWithOwner = "devantler-tech/wrong"
     elif $mode == "short" then .data.r0.pullRequests.totalCount += 1
     elif $mode == "unread" then del(.data.r0.pullRequests.nodes[0].author)
+    elif $mode == "untyped" then del(.data.r0.pullRequests.nodes[0].author.__typename)
     elif $mode == "duplicate" then .data.r0.pullRequests.nodes[1].id = .data.r0.pullRequests.nodes[0].id
     elif $mode == "errors" then .errors = [{message:"partial response"}]
     elif $mode == "page" then .data.r0.pullRequests |= (.totalCount += 1 | .pageInfo.hasNextPage = true)
@@ -364,15 +370,15 @@ graph() {
 
 for extra in 0 30; do
   STUB_EXTRA_REPOS=$extra graph 2 "two stable reads for $extra extra repositories" 0 \
-    "open_drafts: claude=1 codex=1 other=4 total=6"
+    "open_drafts: claude=2 codex=1 other=6 total=9"
   [ "$(cat "$FIX/calls")" = 3 ] || {
     fail=$((fail + 1))
     echo "FAIL: wanted three inventory reads"
   }
 done
 STUB_EXTRA_REPOS=40 graph 4 "two batches per scan for 42 active repositories" 0 \
-  "open_drafts: claude=1 codex=1 other=4 total=6"
-for malformed in missing wrong short unread duplicate errors late-failure; do
+  "open_drafts: claude=2 codex=1 other=6 total=9"
+for malformed in missing wrong short unread untyped duplicate errors late-failure; do
   STUB_GRAPHQL_MODE=$malformed graph 1 "GraphQL $malformed is UNKNOWN" 2 "verdict=UNKNOWN"
 done
 STUB_GRAPHQL_MODE=page graph 1 "pagination restarts with a full REST count" 0 \
@@ -382,7 +388,7 @@ STUB_GRAPHQL_MODE=page graph 1 "pagination restarts with a full REST count" 0 \
   echo "FAIL: wanted all five REST reads after the first inventory"
 }
 STUB_GRAPHQL_MODE=settle graph 3 "GraphQL attribution must settle across two scans" 0 \
-  "open_drafts: claude=1 codex=1 other=4 total=6"
+  "open_drafts: claude=2 codex=1 other=6 total=9"
 
 # The run loop must consult this helper before opening a draft, and fail closed on it. The count is
 # the orchestrator's to read: the survey subagent's read-only guard declares no route to this
