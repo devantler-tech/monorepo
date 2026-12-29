@@ -1200,16 +1200,19 @@ runs o/r2 1 1 "schedule:$((now - 3 * h))"
 for invalid in malformed missing-ref non-commit short-oid numeric-oid wrong-repo branch-with-tab branch-with-backslash partial failed; do
   graph_exit=""
   case "$invalid" in
-    malformed) reply='<html>Bad Gateway</html>' ;;
-    missing-ref) reply="$(jq -c '.data.repository.defaultBranchRef = null' <<<"$fast_reply")" ;;
-    non-commit) reply="$(jq -c '.data.repository.defaultBranchRef.target.__typename = "Tag"' <<<"$fast_reply")" ;;
-    short-oid) reply="$(jq -c '.data.repository.defaultBranchRef.target.oid = "abcd"' <<<"$fast_reply")" ;;
-    numeric-oid) reply="$(jq -c '.data.repository.defaultBranchRef.target.oid = 1234567890123456789012345678901234567890' <<<"$fast_reply")" ;;
-    wrong-repo) reply="$(jq -c '.data.repository.nameWithOwner = "other/r2"' <<<"$fast_reply")" ;;
-    branch-with-tab) reply="$(jq -c '.data.repository.defaultBranchRef.name = "main\tother"' <<<"$fast_reply")" ;;
-    branch-with-backslash) reply="$(jq -c '.data.repository.defaultBranchRef.name = "main\\other"' <<<"$fast_reply")" ;;
-    partial) reply="$(jq -c '.errors = [{message: "timeout"}]' <<<"$fast_reply")" ;;
-    failed) reply="$fast_reply"; graph_exit=1 ;;
+  malformed) reply='<html>Bad Gateway</html>' ;;
+  missing-ref) reply="$(jq -c '.data.repository.defaultBranchRef = null' <<<"$fast_reply")" ;;
+  non-commit) reply="$(jq -c '.data.repository.defaultBranchRef.target.__typename = "Tag"' <<<"$fast_reply")" ;;
+  short-oid) reply="$(jq -c '.data.repository.defaultBranchRef.target.oid = "abcd"' <<<"$fast_reply")" ;;
+  numeric-oid) reply="$(jq -c '.data.repository.defaultBranchRef.target.oid = 1234567890123456789012345678901234567890' <<<"$fast_reply")" ;;
+  wrong-repo) reply="$(jq -c '.data.repository.nameWithOwner = "other/r2"' <<<"$fast_reply")" ;;
+  branch-with-tab) reply="$(jq -c '.data.repository.defaultBranchRef.name = "main\tother"' <<<"$fast_reply")" ;;
+  branch-with-backslash) reply="$(jq -c '.data.repository.defaultBranchRef.name = "main\\other"' <<<"$fast_reply")" ;;
+  partial) reply="$(jq -c '.errors = [{message: "timeout"}]' <<<"$fast_reply")" ;;
+  failed)
+    reply="$fast_reply"
+    graph_exit=1
+    ;;
   esac
   put "$head_query" "$reply"
   : >"$tmp/log"
