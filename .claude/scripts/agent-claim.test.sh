@@ -1253,6 +1253,12 @@ case "$method $path" in
   *) unexpected "$method $path" ;;
 esac
 
+if jq -e '.query | contains("assignees")' <<<"$body" >/dev/null; then
+  jq -r '.variables | "\(.owner)/\(.name)#\(.number)"' <<<"$body" >"$FAKE_DIR/people-asked"
+  nobody='{"data":{"repository":{"issueOrPullRequest":{"assignees":{"nodes":[]},"comments":{"pageInfo":{"hasPreviousPage":false},"nodes":[]}}}}}'
+  answer "${FAKE_PEOPLE:-$nobody}" "${FAKE_PEOPLE_RC:-0}"
+fi
+
 if jq -e '.query | startswith("mutation")' <<<"$body" >/dev/null; then
   IFS=$'\t' read -r id ref before after force count < <(jq -r '.variables.input
     | [.repositoryId, .refUpdates[0].name, (.refUpdates[0].beforeOid // "none"), .refUpdates[0].afterOid,
@@ -2162,6 +2168,47 @@ FAKE_DELIVERED="CANDIDATE-SINGLE" api verify 7116 "$held"
 silent_on "api: only a new claim is checked" "CHECK FIRST"
 api acquire 7117
 silent_on "api: an issue without merged work gives no warning" "CHECK FIRST"
+silent_on "api: an issue nobody asked for gives no warning" "comments"
+
+# people <assignees> <commenters> [cut] — GitHub's answer; a login ending in [bot] is a Bot, "-" a
+# deleted account. `true` for cut means that older comments were left out.
+people() {
+  jq -cn --arg assignees "$1" --arg commenters "$2" --argjson cut "${3:-false}" '
+    def account: if . == "-" then null
+      elif endswith("[bot]") then {__typename: "Bot", login: rtrimstr("[bot]")}
+      else {__typename: "User", login: .} end;
+    def accounts: split(" ") | map(select(. != "") | account);
+    {data: {repository: {issueOrPullRequest: {
+      assignees: {nodes: ($assignees | accounts)},
+      comments: {pageInfo: {hasPreviousPage: $cut}, nodes: ($commenters | accounts | map({author: ., body: "private words"}))}}}}}'
+}
+FAKE_PEOPLE="$(people "" "devantler newcomer botantler-1[bot] newcomer -")" api acquire 7118
+check "api: an issue that a contributor asked for is still won" "0 $(tip_of 7118)" "$rc $out"
+says "api: a won claim names the contributor who commented" "COMMENTS FIRST — newcomer commented on"
+silent_on "api: the warning never repeats a comment" "private words"
+check "api: the claimed issue's people are read" "${API_REPO}#7118" "$(cat "$api_dir/people-asked")"
+FAKE_PEOPLE="$(people "helper" "")" api acquire 7119
+says "api: a won claim names the contributor it is assigned to" "COMMENTS FIRST — helper commented on"
+FAKE_PEOPLE="$(people "devantler" "Devantler botantler-2[bot] -")" api acquire 7120
+silent_on "api: the maintainer and our bots are no contributors" "comments"
+held="$out"
+rm -f "$api_dir/people-asked"
+api verify 7120 "$held"
+check "api: only a new claim reads the people" "0 no" \
+  "$rc $([[ -f "$api_dir/people-asked" ]] && echo yes || echo no)"
+number=7121
+for people_answer in '{"data":{"repository":null}}' '{"errors":[{"message":"no"}]}' 'not JSON'; do
+  FAKE_PEOPLE="$people_answer" api acquire "$number"
+  check "api: a claim without a readable answer is still won" "0 $(tip_of "$number")" "$rc $out"
+  says "api: an unreadable answer is reported" "could not check whether a contributor asked"
+  number=$((number + 1))
+done
+FAKE_PEOPLE_RC=1 api acquire "$number"
+says "api: a failed read of the people is reported" "could not check whether a contributor asked"
+FAKE_PEOPLE="$(people "" "devantler" true)" api acquire 7125
+says "api: older comments that were not read are reported" "could not check whether a contributor asked"
+FAKE_PEOPLE="$(people "" "newcomer" true)" api acquire 7126
+says "api: a contributor in a cut list is still named" "COMMENTS FIRST — newcomer commented on"
 check_empty_capture "api: no call left the modelled endpoints or the github.com host" "$api_dir/unexpected"
 check_empty_capture "api: the API transport ran no git" "$api_dir/git-calls"
 
@@ -2178,6 +2225,14 @@ printf '%s\n' "$*" >>"${0%/*}/calls"
 cat "${0%/*}/verdict"
 exit "$(cat "${0%/*}/status")"
 STUB
+# Every issue of this group has a comment by the same contributor.
+mkdir -p "$advice_dir/bin"
+people "" "newcomer" >"$advice_dir/people"
+cat >"$advice_dir/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+cat "${0%/*}/../people"
+STUB
+chmod +x "$advice_dir/bin/gh"
 git clone --quiet "$bare" "$tmp/advice-clone"
 sign_as_agent "$tmp/advice-clone"
 git -C "$tmp/advice-clone" config "url.${bare}.insteadOf" "https://github.com/example-org/example.git"
@@ -2189,7 +2244,8 @@ advice() {
   printf '%s' "$4" >"$advice_dir/status"
   : >"$advice_dir/calls"
   rc=0
-  out="$(bash "$advice_dir/agent-claim.sh" acquire "$1" --repo-dir "$tmp/advice-clone" 2>"$advice_dir/err")" || rc=$?
+  out="$(PATH="$advice_dir/bin:$PATH" bash "$advice_dir/agent-claim.sh" acquire "$1" \
+    --repo-dir "$tmp/advice-clone" 2>"$advice_dir/err")" || rc=$?
 }
 # claimed <issue> — the claim itself is won whatever the check says: stdout is only the tip.
 claimed() { [[ "$rc" -eq 0 && -n "$out" && "$out" == "$(git -C "$bare" rev-parse "refs/heads/agent-claim/$1")" ]]; }
@@ -2200,6 +2256,12 @@ if claimed 7201 && grep -q 'CHECK FIRST' "$advice_dir/err" && [[ "$(cat "$advice
   echo "ok: a won claim names merged work"
 else
   echo "FAIL: a won claim does not name merged work" >&2
+  failures=$((failures + 1))
+fi
+if grep -q 'READ THE COMMENTS FIRST — newcomer .* example-org/example#7201' "$advice_dir/err"; then
+  echo "ok: a won claim names the contributor who commented"
+else
+  echo "FAIL: a won claim does not name the contributor who commented" >&2
   failures=$((failures + 1))
 fi
 advice 7202 "$github" "NOT-CANDIDATE example-org/example#7202 state=OPEN merged=0 open=0" 0
@@ -2217,7 +2279,7 @@ else
   failures=$((failures + 1))
 fi
 advice 7204 "$bare" "CANDIDATE-MULTI" 1
-if claimed 7204 && [[ ! -s "$advice_dir/calls" ]]; then
+if claimed 7204 && [[ ! -s "$advice_dir/calls" ]] && ! grep -q 'COMMENTS' "$advice_dir/err"; then
   echo "ok: a remote outside GitHub is not checked"
 else
   echo "FAIL: a remote outside GitHub is checked or loses the claim" >&2
