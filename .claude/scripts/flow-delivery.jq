@@ -1,4 +1,4 @@
-# monorepo#5803 — measure the stages the pull request timeline can establish.
+# monorepo#5803 — measure the stages that pull request and claim evidence can establish.
 def timestamp: if type == "string" then try fromdateiso8601 catch null else null end;
 
 def merged_partition:
@@ -59,8 +59,39 @@ def stage($events; $from; $to):
 def draft_opened($events; $created; $merged):
   (first($events[]? | select(.kind == "ReadyForReviewEvent" or .kind == "ConvertToDraftEvent")) // null) as $first
   | if $created == null or $first == null or $first.time < $created or $first.time > $merged then null
-    elif $first.kind == "ReadyForReviewEvent" then $created
-    else $first.time
+    elif $first.kind == "ReadyForReviewEvent" then {at: $created, initial: true}
+    else {at: $first.time, initial: false}
+    end;
+
+# A receipt is a lookup hint. Only an internal PR by a recognized author, with
+# exactly one local issue relationship and one receipt, supplies a candidate.
+def claim_receipt:
+  .author.login? as $author
+  | select(.isCrossRepository == false and any(["devantler", "botantler-1", "botantler-2"][]; . == $author))
+  | select((.body | type) == "string")
+  | [.body | split("\n")[] | sub("\r$"; "")] as $lines
+  | [$lines[] | capture("^(?:Fixes|Part of) #(?<issue>[1-9][0-9]*)$") | .issue] as $issues
+  | [$lines[] | select(startswith("<!-- agent-claim-receipt:"))] as $receipts
+  | select(($issues | length) == 1 and ($receipts | length) == 1)
+  | ($receipts[0] | capture("^<!-- agent-claim-receipt: (?<oid>[0-9a-f]{40}) (?<epoch>[0-9]{1,12}) -->$"))
+    + {repo: .repository.nameWithOwner, pr: .id, issue: $issues[0]};
+
+def original_claim($proof; $receipt):
+  if ($proof | type) != "object" or ($proof.signature | type) != "object" then null
+  else ($proof.committedDate | timestamp) as $time
+  | if $proof.oid != $receipt.oid or $proof.signature.isValid != true
+      or $time == null or $time != ($receipt.epoch | tonumber)
+      or ($proof.messageHeadline | type) != "string" then null
+    elif ($proof.messageHeadline | test("^chore: agent-claim #" + $receipt.issue + " nonce=[0-9a-f]{32}$"))
+    then $time else null
+    end
+  end;
+
+def claim_elapsed($draft):
+  (claim_receipt // null) as $receipt
+  | if $draft.initial != true or $receipt == null then null
+    else original_claim(($claims[0] // {})[.id]; $receipt) as $start
+      | if $start == null or $start > $draft.at then null else $draft.at - $start end
     end;
 
 # The first release whose tag stands at the merge commit or after it on the default branch has the change.
@@ -90,6 +121,7 @@ def stages:
   | (.mergeCommit.committedDate | timestamp) as $landed
   | (.timelineItems | events) as $events
   | draft_opened($events; $created; $merged) as $draft
+  | claim_elapsed($draft) as $claim
   | ([$events[]?
       | select(.kind == "AddedToMergeQueueEvent" and .time >= $head and .time <= $merged)
       | .time] | min) as $ready
@@ -98,10 +130,11 @@ def stages:
     else {repo: $repo, review: stage($events; $head; $ready), queue: stage($events; $ready; $merged)}
     end
   # When the final commit predates opening the draft, there were no post-draft commits.
+  | .claim = $claim
   | .releasable = $releasable
   | .live = going_live($repo; $landed; $merged)
   | .working = if $draft == null or $head == null or $head > $merged then null
-    else stage($events; $draft; ([$draft, $head] | max))
+    else stage($events; $draft.at; ([$draft.at, $head] | max))
     end;
 
 def percentiles:
@@ -121,17 +154,29 @@ def summarize:
       blocked_seconds: ($known | map(.blocked) | percentiles)
     };
 
+def summarize_claims:
+  length as $total
+  | map(select(. != null)) as $known
+  # A PR timeline starts when the draft opens. It cannot say which part of
+  # the preceding interval the linked issue spent blocked.
+  | {known: ($known | length), unknown: ($total - ($known | length)),
+     elapsed_seconds: ($known | percentiles), blocked_seconds: ([] | percentiles)};
+
 ($now | timestamp) as $end
 | ($end - ($days * 86400)) as $start
 | merged_rows
-| map(select((.mergedAt | timestamp) >= $start and (.mergedAt | timestamp) <= $end) | stages) as $rows
-| {
+| map(select((.mergedAt | timestamp) >= $start and (.mergedAt | timestamp) <= $end))
+| if $mode == "claim-batches" then
+    [ .[] | claim_receipt ] | group_by([.repo, .oid]) | map(select(length == 1) | .[0])
+    | range(0; length; 8) as $offset | .[$offset:$offset+8]
+  else map(stages) as $rows | {
     merged: ($rows | length),
     repositories: ($rows | group_by(.repo) | map({
       repository: .[0].repo,
+      claim_to_first_draft: (map(.claim) | summarize_claims),
       working_and_correcting: (map(.working) | summarize),
       checks_and_review: (map(.review) | summarize),
       merge_queue: (map(.queue) | summarize),
       waiting_for_release: (map(select(.releasable) | .live) | summarize)
     }))
-  }
+  } end
