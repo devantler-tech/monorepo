@@ -261,9 +261,9 @@ if ! verdicts="$(collect_all | jq -Rrs --argjson count "${#repos[@]}" --argjson 
       [$scoped[] | select((.run | objects | .check_suite_id) | positive_id)]
       | group_by(.run.check_suite_id)
       | map({key: (.[0].run.check_suite_id | floor | tostring),
-             value: if all(.[]; .scope == false and (.run.id | positive_id)) then false
+             value: (if all(.[]; .scope == false and (.run.id | positive_id)) then false
                     elif length == 1 and .[0].scope == true and (.[0].run | groupable) then .[0].run
-                    else null end})
+                    else null end)})
       | from_entries;
     def check_owner($owners):
       (.check_suite | if type == "object" then .id else null end) as $suite
