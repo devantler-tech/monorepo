@@ -472,6 +472,11 @@ run also runs [`.claude/scripts/release-publish-probe.sh`](../scripts/release-pu
 costs one GraphQL request. `1` names each failed workflow: read it, and when it publishes the product,
 fix it on rung 0. `2` is UNKNOWN.
 
+The [silent-schedule check](../scripts/silent-scheduled-workflows.sh) looks for a scheduled run
+that reached `success` or `failure` in its window. When it reports `SILENT-WORKFLOW`, read the
+run history for runner delays, cancellations and approval holds. Diagnose the hold before deciding
+whether to retry under the repository's ordinary dispatch rules.
+
 🔴 **Write that type filter UNQUOTED — `gh search issues` returns ZERO rows for the quoted
 form, and exits 0 while doing it.** Measured across the portfolio 2026-08-18:
 `gh search issues --owner devantler-tech --state open 'type:"Security"'` returns **0** while the
