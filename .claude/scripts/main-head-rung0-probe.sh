@@ -11,6 +11,8 @@
 #   treats missing evidence of either kind as UNKNOWN rather than clean. The rung-0 census is the
 #   live organization, not the Portfolio map (work-selection guide), so `--org` enumerates it and an
 #   incomplete enumeration is UNKNOWN too.
+#   Independent repository reads run four at a time so a portfolio scan fits the scheduled startup.
+#   Each worker writes one record, and records are read back in census order.
 #
 # USAGE
 #   main-head-rung0-probe.sh --org devantler-tech
@@ -182,12 +184,40 @@ collect() {
   printf '%s\0' "${repo}" "" "${sha}" "${check_pages}" "${run_pages}"
 }
 
-collect_all() {
-  local entry
+collect_all() (
+  local entry record
+  local workers=()
+  # Bash 3.2 can discard function locals before running a subshell's EXIT trap.
+  records=()
+  collect_finished=0
+  record_dir=$(mktemp -d "${TMPDIR:-/tmp}/main-head-rung0.XXXXXX") || return 2
+  # shellcheck disable=SC2329 # Invoked indirectly by the EXIT trap.
+  cleanup_records() {
+    local status=$?
+    if [ "${#records[@]}" -gt 0 ]; then rm -f -- "${records[@]}" || status=2; fi
+    rmdir -- "$record_dir" || status=2
+    if [ "$collect_finished" != 1 ] && [ "$status" -eq 0 ]; then status=2; fi
+    exit "$status"
+  }
+  trap cleanup_records EXIT
+
+  wait_batch() {
+    local pid status=0
+    for pid in "${workers[@]}"; do wait "$pid" || status=2; done
+    workers=()
+    return "$status"
+  }
   for entry in "${repos[@]}"; do
-    collect "${entry% *}" "${entry##* }"
+    record="$record_dir/${#records[@]}"
+    records+=("$record")
+    collect "${entry% *}" "${entry##* }" >"$record" &
+    workers+=("$!")
+    if [ "${#workers[@]}" -eq 4 ]; then wait_batch || return 2; fi
   done
-}
+  if [ "${#workers[@]}" -gt 0 ]; then wait_batch || return 2; fi
+  cat -- "${records[@]}" || return 2
+  collect_finished=1
+)
 
 # Read each repository's inventories once for shape, completeness and verdict.
 if ! verdicts="$(collect_all | jq -Rrs --argjson count "${#repos[@]}" --argjson f "${failed}" '

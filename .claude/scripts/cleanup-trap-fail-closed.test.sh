@@ -248,6 +248,7 @@ business-site-publication.test.sh||exit:2
 ci-job-wiring.sh|$repo_root/.github/workflows/ci.yaml
 disk-preflight.sh|
 gnu-only-syntax-guard.sh|
+main-head-rung0-probe.sh|--repo devantler-tech/monorepo|exit:2
 maintainer-comment-candidates.sh|
 maintainer-comments-open.sh|
 pr-worktree-holder.sh|--input -|exit:2
