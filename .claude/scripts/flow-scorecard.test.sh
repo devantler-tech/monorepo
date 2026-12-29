@@ -705,6 +705,45 @@ else
 fi
 not_contains "delivery omits PR titles" "$tmp/delivery-out" "private fixture title"
 
+# Even a docs merge publishes on Pages. Other revisions, refs and environments
+# cannot supply evidence for it, and successes after the report cutoff are ignored.
+pages_oid=0123456789abcdef0123456789abcdef01234567
+jq --arg oid "$pages_oid" '.[0].data.search.nodes |= map(
+  .repository.nameWithOwner = "devantler-tech/khoist" | .baseRefName = "main" | .title = "docs: update overview"
+) | .[0].data.search.nodes[0].mergeCommit.oid = $oid' "$tmp/delivery.json" >"$tmp/pages-merges.json"
+jq -n --arg oid "$pages_oid" '
+  {commitOid: $oid, ref: {name: "main"}, environment: "github-pages", createdAt: "2026-07-14T04:00:20Z",
+    statuses: {pageInfo: {hasNextPage: false}, nodes: [
+      {state: "FAILURE", createdAt: "2026-07-14T04:00:30Z"},
+      {state: "SUCCESS", createdAt: "2026-07-14T04:00:40Z"},
+      {state: "INACTIVE", createdAt: "2026-07-14T04:01:00Z"}
+    ]}} as $deployment
+  | ($deployment | .statuses.nodes[1].createdAt = "2026-07-14T04:00:25Z") as $earlier
+  | $deployment,
+    ($deployment | .statuses.nodes[1].createdAt = "2026-07-14T04:02:00Z"),
+    ($earlier | .ref.name = "preview"),
+    ($earlier | .environment = "preview"),
+    ($earlier | .commitOid = ("f" * 40)),
+    ($earlier | .createdAt = "2026-07-14T03:59:55Z")' >"$tmp/pages-deployments.json"
+expect_pages() {
+  local got
+  if got=$(FLOW_NOW_UTC="$2" FLOW_DELIVERY_JSON="$tmp/pages-merges.json" FLOW_DEPLOYMENTS_JSON="$3" \
+    bash "$tool" --section delivery | jq -ce '.repositories[0].merge_to_pages_deployment |
+       [.known, .unknown, .elapsed_seconds.p50]') && [ "$got" = "$4" ]; then
+    pass "$1"
+  else
+    fail "$1 (got $got, want $4)"
+  fi
+}
+expect_pages "delivery measures the first success for the exact merged Pages revision" \
+  2026-07-15T00:00:00Z "$tmp/pages-deployments.json" '[1,3,40]'
+expect_pages "delivery skips Pages success beyond the observation cutoff" \
+  2026-07-14T04:00:35Z "$tmp/pages-deployments.json" '[0,4,"UNKNOWN"]'
+jq -cs '.[0].statuses.pageInfo.hasNextPage = true | .[]' \
+  "$tmp/pages-deployments.json" >"$tmp/pages-truncated.json"
+expect_pages "delivery leaves Pages timing unknown when matching history is truncated" \
+  2026-07-15T00:00:00Z "$tmp/pages-truncated.json" '[0,4,"UNKNOWN"]'
+
 # Claim receipts need both a signed matching commit and a PR opened as a draft.
 # The fixture uses one proof in different PR shapes to isolate the negative cases.
 claim_oid=1234567890123456789012345678901234567890
