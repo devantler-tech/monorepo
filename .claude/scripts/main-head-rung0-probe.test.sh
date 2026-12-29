@@ -15,12 +15,23 @@ tool="${here}/main-head-rung0-probe.sh"
 tmp="$(mktemp -d)"
 
 mkdir -p "${tmp}/bin" "${tmp}/fx"
+export STUB_JQ
+STUB_JQ="$(command -v jq)"
 cat >"${tmp}/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
 [ "$1" = api ] || exit 1
 path=""
-for a in "$@"; do case "${a}" in repos/* | orgs/*) path="${a}" ;; esac; done
+slurp=0
+filter=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    repos/* | orgs/*) path="$1" ;;
+    --slurp) slurp=1 ;;
+    --jq) filter="$2"; shift ;;
+  esac
+  shift
+done
 [ -n "${STUB_LOG:-}" ] && printf '%s\n' "${path}" >>"${STUB_LOG}"
 repo=""
 case "${path}" in repos/*/*) repo="${path#repos/*/}"; repo="${repo%%/*}" ;; esac
@@ -33,10 +44,19 @@ case "${path}" in
   */commits/*) f=head.json ;;
   *) exit 1 ;;
 esac
-if [ -n "${repo}" ] && [ -f "${STUB_DIR}/${repo}/${f}" ]; then cat "${STUB_DIR}/${repo}/${f}"; exit 0; fi
-[ -n "${repo}" ] && [ -f "${STUB_DIR}/${repo}/${f}.missing" ] && exit 1
-[ -f "${STUB_DIR}/${f}" ] || exit 1
-cat "${STUB_DIR}/${f}"
+file="${STUB_DIR}/${f}"
+if [ -n "${repo}" ]; then
+  [ ! -f "${STUB_DIR}/${repo}/${f}.missing" ] || exit 1
+  if [ -f "${STUB_DIR}/${repo}/${f}" ]; then file="${STUB_DIR}/${repo}/${f}"; fi
+fi
+[ -f "${file}" ] || exit 1
+if [ -n "${filter}" ]; then
+  "${STUB_JQ}" -r "${filter}" "${file}"
+elif [ "${slurp}" = 1 ]; then
+  if ! "${STUB_JQ}" -cs . "${file}" 2>/dev/null; then cat "${file}"; fi
+else
+  cat "${file}"
+fi
 STUB
 chmod +x "${tmp}/bin/gh"
 
@@ -285,6 +305,7 @@ census() { # census <name> <org|-> <repos|->
 }
 three="[$(repo_row alpha false main),$(repo_row beta false trunk),$(repo_row old true main)]"
 census org-complete "${org_ok}" "${three}"
+census org-all-archived '{"public_repos":1,"total_private_repos":0}' "[$(repo_row old true main)]"
 census org-truncated '{"public_repos":3,"total_private_repos":1}' "${three}"
 census org-private-count-hidden '{"public_repos":3,"total_private_repos":null}' "${three}"
 census org-unreadable - "${three}"
@@ -329,6 +350,7 @@ expect_org org-repos-malformed 2 'UNKNOWN malformed repos' 'RUNG0 '
 expect_org org-bad-name 2 'UNKNOWN unsupported-name' 'RUNG0 '
 expect_org org-one-red 1 "RUNG0 devantler-tech/beta sha=${sha} checks=1 runs=1 BREAKAGE workflow:${rel}=failure"
 expect_org org-one-empty 0 'RUNG0 devantler-tech/beta EMPTY'
+expect_org org-all-archived 0 'RUNG0-ORG devantler-tech repos=1 live=0' 'RUNG0 '
 expect_org org-two-pages 0 'repos=3 live=3'
 log=""
 
@@ -363,10 +385,24 @@ for repo_count in 1 8; do
   : >"${JQ_COUNT_LOG}"
   probe_in green "${repo_args[@]:0:$((repo_count * 2))}"
   jq_calls="$(wc -l <"${JQ_COUNT_LOG}")"
-  if [ "${rc}" = 0 ] && [ "$(grep -c ' OK$' <<<"${got}")" = "${repo_count}" ] && [ "${jq_calls}" -eq "$((repo_count * 2))" ]; then
+  if [ "${rc}" = 0 ] && [ "$(grep -c ' OK$' <<<"${got}")" = "${repo_count}" ] && [ "${jq_calls}" -eq 1 ]; then
     pass "${repo_count} green repositories use ${jq_calls} jq processes"
   else flunk "${repo_count} green repositories: rc=${rc}, ${jq_calls} jq processes, output: ${got}"; fi
 done
+
+cases=$((cases + 1))
+mkdir -p "${tmp}/fx/green/a" "${tmp}/fx/green/b"
+cp "${tmp}/fx/checks-invalid-json/checks.json" "${tmp}/fx/green/a/checks.json"
+cp "${tmp}/fx/green-check-beside-nojob-red/runs.json" "${tmp}/fx/green/b/runs.json"
+probe_in green --repo devantler-tech/a --repo devantler-tech/b --repo devantler-tech/c
+if [ "${rc}" = 1 ] &&
+  [[ "${got}" == *"RUNG0 devantler-tech/a UNKNOWN malformed check_runs"* ]] &&
+  [[ "${got}" == *"RUNG0 devantler-tech/b sha=${sha} checks=2 runs=2 BREAKAGE workflow:${rel}=failure"* ]] &&
+  [[ "${got}" == *"RUNG0 devantler-tech/c sha=${sha} checks=2 runs=1 OK"* ]]; then
+  pass "malformed evidence stays with its repository"
+else
+  flunk "malformed evidence affected other repositories: rc=${rc}, output: ${got}"
+fi
 
 rm -rf "${tmp}"
 if [ "${failures}" -gt 0 ]; then
