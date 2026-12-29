@@ -145,39 +145,40 @@ in_list() { # <line> <newline-separated list>
   grep -Fxq -- "$1" <<<"$2"
 }
 
-# Print every page of one GET as one JSON array, optionally applying a projection. Each page must
-# be an array and there must be at least one: an empty answer is not an empty list.
-read_pages() { # <api path> [<projection> <jq arguments>...]
-  local endpoint="$1" raw
+# Project the rows from every page of one GET. Each page must be an array and there must be at least
+# one. All projections emit no rows for an empty list.
+read_pages() { # <api path> <projection> [<jq arguments>...]
+  local endpoint="$1" projection="$2" raw
   local filter='if length > 0 and all(.[]; type == "array") then add else "" | halt_error(30) end'
-  shift
-  if [ "$#" -gt 0 ]; then
-    # Distinguish a projection error from malformed JSON without depending on jq's parse exit code.
-    filter+=" | try ($1) catch (\"\" | halt_error(31))"
-    shift
-  fi
+  local empty_pages_re=$'^([ \t\r\n]*\\[[ \t\r\n]*\\])+[ \t\r\n]*$'
+  shift 2
   raw="$(gh api --paginate "$endpoint" 2>/dev/null)" || return 30
-  jq -crs "$@" "$filter" <<<"$raw" 2>/dev/null
+  # Most filtered reads are empty. Recognize only one or more complete empty arrays, with JSON
+  # whitespace, after gh succeeds. Every other response still goes through the full parser.
+  [[ "$raw" =~ $empty_pages_re ]] && return 0
+  # Distinguish a projection error from malformed JSON without depending on jq's parse exit code.
+  jq -crs "$@" "$filter | try ($projection) catch (\"\" | halt_error(31))" <<<"$raw" 2>/dev/null
 }
 
 # Read both states of every public repository, eight reads at a time. bash 3.2 has no `wait -n`,
 # so each group of eight ends before the next one starts.
 reads_at_once=8
-read_ahead() { # <newline-separated repositories>
-  local repo state running=0
+read_ahead() { # <repository discovery rows>
+  local repo kind state answer running=0
   answers="$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/security-advisory-sweep.XXXXXX")" || return 1
-  while read -r repo; do
-    [ -n "$repo" ] || continue
-    mkdir -p "${answers}/${repo}" || return 1
+  while IFS=$'\t' read -r repo kind; do
+    [ "$kind" = public ] || continue
     for state in triage draft; do
+      # The validated owner contains no underscores, so replacing the slash keeps keys distinct.
+      answer="${answers}/${repo/\//_}.${state}"
       (
         umask 077
         # Only validated verdict rows go to disk. A partial response cannot set the finish marker.
         if read_pages "repos/${repo}/security-advisories?state=${state}&per_page=100" \
-          "$advisory_row" --arg state "$state" --arg re "$ghsa_re" >"${answers}/${repo}/${state}.rows"; then
-          : >"${answers}/${repo}/${state}.finished"
+          "$advisory_row" --arg state "$state" --arg re "$ghsa_re" >"${answer}.rows"; then
+          : >"${answer}.finished"
         elif [ "$?" -eq 31 ]; then
-          : >"${answers}/${repo}/${state}.unparsed"
+          : >"${answer}.unparsed"
         fi
       ) </dev/null &
       running=$((running + 1))
@@ -239,12 +240,13 @@ business_deadline() { # <epoch> <n>
 
 sweep_state() { # <owner/repo> <triage|draft>
   local repo="$1" state="$2" rows id severity created age_s window deadline verdict
-  if [ -e "${answers}/${repo}/${state}.unparsed" ]; then
+  local answer="${answers}/${repo/\//_}.${state}"
+  if [ -e "${answer}.unparsed" ]; then
     report_unknown "$repo" "the ${state} advisory read did not parse"
     failed_repos+="${repo}"$'\n'
     return 0
   fi
-  if [ ! -e "${answers}/${repo}/${state}.finished" ] || ! rows="$(<"${answers}/${repo}/${state}.rows")"; then
+  if [ ! -e "${answer}.finished" ] || ! rows="$(<"${answer}.rows")"; then
     report_unknown "$repo" "the ${state} advisory read failed or returned a partial set of pages"
     failed_repos+="${repo}"$'\n'
     return 0
@@ -288,20 +290,21 @@ EOF
 }
 
 # 1. Discovery.
-if ! repos_json="$(read_pages "orgs/${org}/repos?type=all&per_page=100")"; then
-  report_unknown "$org" "repository discovery failed or returned a partial set of pages"
-  finish
-fi
 # shellcheck disable=SC2016 # jq program text; $org is a jq variable.
-if ! repo_rows="$(printf '%s\n' "$repos_json" | jq -r --arg org "$org" '
+if repo_rows="$(read_pages "orgs/${org}/repos?type=all&per_page=100" '
   .[] |
   if (.full_name | type) == "string"
      and (.full_name | test("^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$"))
      and ((.full_name | split("/")[0] | ascii_downcase) == ($org | ascii_downcase))
      and (.archived | type) == "boolean" and (.private | type) == "boolean"
   then [.full_name, (if .archived then "archived" elif .private then "private" else "public" end)] | @tsv
-  else "MALFORMED" end' 2>/dev/null)"; then
+  else "MALFORMED" end' --arg org "$org")"; then
+  :
+elif [ "$?" -eq 31 ]; then
   report_unknown "$org" "repository discovery did not parse"
+  finish
+else
+  report_unknown "$org" "repository discovery failed or returned a partial set of pages"
   finish
 fi
 if [ -z "$repo_rows" ]; then
@@ -314,7 +317,7 @@ if in_list MALFORMED "$repo_rows"; then
 fi
 
 # 2. The filtered reads.
-if ! read_ahead "$(awk -F '\t' '$2 == "public" { print $1 }' <<<"$repo_rows")"; then
+if ! read_ahead "$repo_rows"; then
   report_unknown "$org" "the filtered reads could not be started"
   finish
 fi
@@ -339,12 +342,13 @@ $repo_rows
 EOF
 
 # 3. The control.
-if ! control="$(read_pages "orgs/${org}/security-advisories?per_page=100")"; then
-  report_unknown "$org" "the control read of every advisory failed; it needs an organization owner or security manager"
-  finish
-fi
-if ! control_rows="$(printf '%s\n' "$control" | jq -r --arg re "$ghsa_re" "$control_row" 2>/dev/null)"; then
+if control_rows="$(read_pages "orgs/${org}/security-advisories?per_page=100" "$control_row" --arg re "$ghsa_re")"; then
+  :
+elif [ "$?" -eq 31 ]; then
   report_unknown "$org" "the control read did not parse"
+  finish
+else
+  report_unknown "$org" "the control read of every advisory failed; it needs an organization owner or security manager"
   finish
 fi
 expected=""

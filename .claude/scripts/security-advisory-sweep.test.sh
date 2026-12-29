@@ -331,6 +331,14 @@ assert_absent "partial advisory pages: the half-read advisory is not reported as
 assert_private "partial advisory pages"
 
 base_org
+fixture "$(read_path devantler-tech/site triage)" '[][]' 1
+run_sweep --now "$NOW"
+assert_rc "partial empty pages" 2
+assert_contains "partial empty pages: the request status still matters" \
+  "QUERY-UNKNOWN devantler-tech/site — the triage advisory read failed or returned a partial set of pages"
+assert_private "partial empty pages"
+
+base_org
 fixture "$REPOS" '[{"full_name":"devantler-tech/ksail","archived":false,"private":false}]' 1
 run_sweep --now "$NOW"
 assert_rc "partial discovery" 2
@@ -346,6 +354,13 @@ run_sweep --now "$NOW"
 assert_rc "truncated page" 2
 assert_contains "truncated page: reported" "QUERY-UNKNOWN devantler-tech/site — the draft advisory read failed"
 assert_private "truncated page"
+
+base_org
+fixture "$(read_path devantler-tech/site draft)" '[]{}'
+run_sweep --now "$NOW"
+assert_rc "non-array page after an empty page" 2
+assert_contains "non-array page: reported" "QUERY-UNKNOWN devantler-tech/site — the draft advisory read failed"
+assert_private "non-array page"
 
 base_org
 fixture "$(read_path devantler-tech/site triage)" ''
@@ -456,30 +471,49 @@ printf '%s\n' jq >>"$SWEEP_JQ_LOG"
 exec "$SWEEP_REAL_JQ" "$@"
 STUB
 chmod +x "$scratch/bin/jq"
-for extra in 0 6; do
+for extra in 0 12; do
   base_org
+  repo_count=$((2 + extra))
+  report_count=1
   repos_file="$scratch/stub/$(key_of "$REPOS").json"
   repos="$(jq -c --argjson extra "$extra" \
     '. + [range($extra) | {full_name: "devantler-tech/extra-\(.)", archived: false, private: false}]' "$repos_file")"
   fixture "$REPOS" "$repos"
   for ((i = 0; i < extra; i++)); do
     fixture "$(read_path "devantler-tech/extra-$i" triage)" '[]'
-    fixture "$(read_path "devantler-tech/extra-$i" draft)" '[]'
+    fixture "$(read_path "devantler-tech/extra-$i" draft)" $'[ \t]\n[]\r\n []'
   done
+  if [ "$extra" -gt 0 ]; then
+    last_repo="devantler-tech/extra-$((extra - 1))"
+    last_id='GHSA-cccc-7777-xxxx'
+    last_report="$(adv "$last_repo" "$last_id" triage null 60)"
+    fixture "$(read_path "$last_repo" triage)" "[][${last_report}][]"
+    control_file="$scratch/stub/$(key_of "$CONTROL").json"
+    fixture "$CONTROL" "$(<"$control_file")[${last_report}]"
+    report_count=2
+  fi
   : >"$SWEEP_JQ_LOG"
   run_sweep --now "$NOW"
-  assert_rc "complete sweep with $extra extra repositories" 0
-  assert_private "complete sweep with $extra extra repositories"
+  assert_rc "complete sweep with $repo_count public repositories" 0
+  assert_last_line "complete sweep with $repo_count public repositories" \
+    "CHECKED $report_count open advisor(ies) across $repo_count public repositor(ies); skipped 1 archived, 1 private"
+  if [ "$extra" -gt 0 ]; then
+    assert_contains "a later page is still parsed" "ADVISORY $last_repo $last_id state=triage"
+  fi
+  assert_private "complete sweep with $repo_count public repositories"
   launches="$(wc -l <"$SWEEP_JQ_LOG")"
-  expected=$((4 + 2 * (2 + extra)))
-  assertions=$((assertions + 1))
-  if [ "$launches" -le "$expected" ]; then
-    printf '  ok   %s extra repositories took %s jq launches\n' "$extra" "$launches"
-  else
-    printf '  FAIL %s extra repositories took %s jq launches, expected at most %s\n' "$extra" "$launches" "$expected"
-    failures=$((failures + 1))
+  printf '       %s public repositories took %s jq launches\n' "$repo_count" "$launches"
+  if [ "$extra" -eq 0 ]; then
+    small_launches="$launches"
   fi
 done
+assertions=$((assertions + 1))
+if [ "$small_launches" -gt 0 ] && [ "$launches" -le "$((small_launches + 1))" ]; then
+  printf '  ok   only the additional nonempty read may start another jq process\n'
+else
+  printf '  FAIL jq launch count grew from %s to %s, expected at most one more\n' "$small_launches" "$launches"
+  failures=$((failures + 1))
+fi
 
 echo
 echo "${assertions} assertions, ${failures} failure(s)"

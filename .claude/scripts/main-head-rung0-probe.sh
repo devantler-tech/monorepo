@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # main-head-rung0-probe.sh — is every live devantler-tech repository's default-branch head free of red CI?
-# (monorepo#3623, monorepo#4518)
+# (monorepo#3623, monorepo#4518, monorepo#5721)
 #
 # WHY THIS EXISTS
 #   A run that ends after rung 0 to save its weekly limit must never call a broken head clean. Reading
@@ -148,41 +148,53 @@ if [ -n "${org}" ]; then
   [ "${rc}" = 0 ] || exit "${worst}"
 fi
 
-# probe <owner/repo> <branch> — prints one RUNG0 line and returns 0 (OK), 1 (BREAKAGE) or 2 (UNKNOWN).
-probe() {
-  local repo="$1" branch="$2" commit sha check_pages run_pages verdict rc line
-  if ! commit="$(read_json "repos/${repo}/commits/${branch}")"; then
+# Each collection record has five NUL-delimited fields. The shell's captured API responses
+# cannot contain NULs, so malformed JSON stays inside its own record.
+collect() {
+  local repo="$1" branch="$2" sha check_pages run_pages
+  if ! sha="$(gh api "repos/${repo}/commits/${branch}" --jq '.sha // ""' 2>/dev/null)"; then
     # An empty repository has no head to be red; any other failed read stays UNKNOWN.
-    if [ "$(read_json "repos/${repo}/branches?per_page=1" | jq -c . 2>/dev/null)" = "[]" ]; then
-      echo "RUNG0 ${repo} EMPTY"
-      return 0
+    if [ "$(gh api "repos/${repo}/branches?per_page=1" \
+      --jq 'if type == "array" and length == 0 then "EMPTY" else "" end' 2>/dev/null)" = "EMPTY" ]; then
+      printf '%s\0' "${repo}" "EMPTY" "" "" ""
+    else
+      printf '%s\0' "${repo}" "UNKNOWN read-failed head" "" "" ""
     fi
-    echo "RUNG0 ${repo} UNKNOWN read-failed head"
-    return 2
+    return
   fi
-  sha="$(jq -r '.sha // empty' <<<"${commit}" 2>/dev/null)" || sha=""
   [[ "${sha}" =~ ^[0-9a-f]{40}$ ]] || {
-    echo "RUNG0 ${repo} UNKNOWN malformed head"
-    return 2
+    printf '%s\0' "${repo}" "UNKNOWN malformed head" "" "" ""
+    return
   }
 
-  check_pages="$(read_json --paginate "repos/${repo}/commits/${sha}/check-runs?per_page=100")" ||
+  check_pages="$(read_json --paginate --slurp "repos/${repo}/commits/${sha}/check-runs?per_page=100")" ||
     {
-      echo "RUNG0 ${repo} UNKNOWN read-failed check-runs"
-      return 2
+      printf '%s\0' "${repo}" "UNKNOWN read-failed check-runs" "" "" ""
+      return
     }
-  run_pages="$(read_json --paginate "repos/${repo}/actions/runs?head_sha=${sha}&per_page=100")" ||
+  run_pages="$(read_json --paginate --slurp "repos/${repo}/actions/runs?head_sha=${sha}&per_page=100")" ||
     {
-      echo "RUNG0 ${repo} UNKNOWN read-failed workflow-runs"
-      return 2
+      printf '%s\0' "${repo}" "UNKNOWN read-failed workflow-runs" "" "" ""
+      return
     }
+  printf '%s\0' "${repo}" "" "${sha}" "${check_pages}" "${run_pages}"
+}
 
-  # Read each page once for shape, completeness and verdict. A known failure beats a gap.
-  verdict="$(jq -n -r --arg repo "${repo}" --arg sha "${sha}" --argjson f "${failed}" \
-    --slurpfile c <(printf '%s\n' "${check_pages}") --slurpfile r <(printf '%s\n' "${run_pages}") '
-    def inventory($pages; $key):
-      try (if all($pages[]; (.[$key] | type) == "array") and (($pages[0].total_count | type) == "number")
-           then {nodes: [$pages[][$key][]], total: $pages[0].total_count} else null end) catch null;
+collect_all() {
+  local entry
+  for entry in "${repos[@]}"; do
+    collect "${entry% *}" "${entry##* }"
+  done
+}
+
+# Read each repository's inventories once for shape, completeness and verdict.
+if ! verdicts="$(collect_all | jq -Rrs --argjson count "${#repos[@]}" --argjson f "${failed}" '
+    def inventory($payload; $key):
+      try ($payload | fromjson | . as $pages
+           | if type == "array" and length > 0
+                and all($pages[]; (.[$key] | type) == "array")
+                and (($pages[0].total_count | type) == "number")
+             then {nodes: [$pages[][$key][]], total: $pages[0].total_count} else null end) catch null;
     def result($code; $line): [$code, $line] | @tsv;
     def truncated($key; $seen; $total): "truncated \($key) fetched=\($seen) total=\($total)";
     # A cancelled merge-queue run at the head has no verdict and nothing can replace it (#4814): the
@@ -217,17 +229,18 @@ probe() {
           | "workflow:\(.path // .name)=\(.conclusion)") ]
       | map(gsub("[^A-Za-z0-9_./:=@+-]"; "_")) | join(",");
 
-    "RUNG0 \($repo)" as $label
-    | inventory($c; "check_runs") as $checks
-    | inventory($r; "workflow_runs") as $workflows
+    def judge($label; $sha; $check_pages; $run_pages):
+      inventory($check_pages; "check_runs") as $checks
+    | inventory($run_pages; "workflow_runs") as $workflows
     | if $checks == null then result(2; "\($label) UNKNOWN malformed check_runs")
       elif $workflows == null then result(2; "\($label) UNKNOWN malformed workflow_runs")
       else
         ($checks.nodes | length) as $checks_seen
         | ($workflows.nodes | length) as $runs_seen
         | "\($label) sha=\($sha) checks=\($checks_seen) runs=\($runs_seen)" as $head
-        | failures($checks.nodes; $workflows.nodes) as $bad
-        | if $bad != "" then result(1; "\($head) BREAKAGE \($bad)")
+        | (try failures($checks.nodes; $workflows.nodes) catch null) as $bad
+        | if $bad == null then result(2; "\($label) UNKNOWN malformed conclusions")
+          elif $bad != "" then result(1; "\($head) BREAKAGE \($bad)")
           elif $checks_seen != $checks.total then
             result(2; "\($label) UNKNOWN \(truncated("check_runs"; $checks_seen; $checks.total))")
           elif $runs_seen != $workflows.total then
@@ -235,27 +248,24 @@ probe() {
           elif $checks_seen == 0 then result(2; "\($label) UNKNOWN no-check-runs")
           elif $runs_seen == 0 then result(2; "\($label) UNKNOWN no-workflow-runs")
           else result(0; "\($head) OK") end
-      end' 2>/dev/null)" ||
-    {
-      # jq can fail before the filter runs if either slurped stream is invalid JSON.
-      if ! jq -s -e 'length > 0' <<<"${check_pages}" >/dev/null 2>&1; then
-        echo "RUNG0 ${repo} UNKNOWN malformed check_runs"
-      elif ! jq -s -e 'length > 0' <<<"${run_pages}" >/dev/null 2>&1; then
-        echo "RUNG0 ${repo} UNKNOWN malformed workflow_runs"
-      else
-        echo "RUNG0 ${repo} UNKNOWN malformed conclusions"
-      fi
-      return 2
-    }
+      end;
 
-  IFS=$'\t' read -r rc line <<<"${verdict}"
+    split("\u0000") as $fields
+    | if ($fields | length) != ($count * 5 + 1) or $fields[-1] != ""
+      then error("incomplete collection")
+      else range(0; $count * 5; 5) as $offset
+        | $fields[$offset:$offset+5] as [$repo, $status, $sha, $checks, $runs]
+        | "RUNG0 \($repo)" as $label
+        | if $status == "" then judge($label; $sha; $checks; $runs)
+          elif $status == "EMPTY" then result(0; "\($label) EMPTY")
+          else result(2; "\($label) \($status)") end
+      end' 2>/dev/null)"; then
+  echo "RUNG0 UNKNOWN could not judge repository evidence"
+  exit 2
+fi
+
+while IFS=$'\t' read -r rc line; do
   printf '%s\n' "${line}"
-  return "${rc}"
-}
-
-for entry in "${repos[@]}"; do
-  rc=0
-  probe "${entry% *}" "${entry##* }" || rc=$?
   note "${rc}"
-done
+done <<<"${verdicts}"
 exit "${worst}"
