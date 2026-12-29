@@ -26,9 +26,9 @@
 #
 # Usage: flow-scorecard.sh [--window-days N] [--section wip|throughput|starts|age|mix|all] [--instances FILE]
 #        flow-scorecard.sh --section delivery [--window-days N]
-# The opt-in delivery section measures time to first draft, draft work, checks
-# and review, queue time and the wait for a release (monorepo#5803). Time to
-# first draft includes any blocked time, which the PR cannot establish. Platform
+# The delivery section measures the wait to claim, time to first draft, draft
+# work, checks and review, queue time and the wait for a release (monorepo#5803).
+# The first two timings include blocked time, which they cannot establish. Platform
 # deploys inside its merge queue, so there the change is live before its release.
 # Only changes whose type starts a release count for that wait. Titles are read for
 # the type and never printed.
@@ -45,7 +45,7 @@
 #   FLOW_WIP_GUIDE         file read for the confirmed ceilings instead of the board guide
 #   FLOW_DELIVERY_JSON     file: GraphQL page arrays for the delivery section
 #   FLOW_RELEASES_JSON     file: {repository: {complete, nodes}} for the same section
-#   FLOW_CLAIMS_JSON       file: {pull request node ID: signed claim commit} for the same section
+#   FLOW_CLAIMS_JSON       file: {pull request node ID: signed claim commit with optional issue history}
 set -uo pipefail
 
 WINDOW_DAYS=7
@@ -197,10 +197,10 @@ fetch_releases() { # $1=pages file
 }
 
 # Look up signed receipts in small batches. A failed batch supplies no proof;
-# successful batches still contribute. Only the validated repository and OID
-# enter the query, as quoted GraphQL string values.
+# successful batches still contribute. Ask separately for board events so an
+# unavailable issue history does not erase the verified claim-to-draft evidence.
 fetch_claims() { # $1=pages file
-  local batches batch query answer
+  local batches batch query answer issues
   batches=$(jq -ces --arg now "$NOW_UTC" --argjson days "$WINDOW_DAYS" \
     --arg mode claim-batches --argjson claims '[]' --argjson found '[]' \
     -f "$script_dir/flow-delivery.jq" "$1") || return 1
@@ -211,11 +211,25 @@ fetch_claims() { # $1=pages file
       "object(oid:\(.value.oid | tojson)){... on Commit{oid committedDate messageHeadline signature{isValid}}}}"
       ) | "query{" + join(" ") + "}"' <<<"$batch") || continue
     answer=$(gh api graphql -f query="$query" 2>/dev/null) || continue
-    jq -ce --argjson batch "$batch" '
+    query=$(jq -r --argjson commits "$answer" 'to_entries | map(
+      select($commits.data["claim" + (.key | tostring)].object.signature.isValid == true) |
+      "claim\(.key): repository(owner:\"devantler-tech\",name:\(.value.repo | split("/") | .[1] | tojson)){" +
+      "issue(number:\(.value.issue | tonumber)){number timelineItems(last:50,itemTypes:" +
+      "[ADDED_TO_PROJECT_V2_EVENT,REMOVED_FROM_PROJECT_V2_EVENT,PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]){" +
+      "totalCount pageInfo{hasPreviousPage} nodes{__typename " +
+      "... on AddedToProjectV2Event{createdAt project{id}} ... on RemovedFromProjectV2Event{createdAt project{id}} " +
+      "... on ProjectV2ItemStatusChangedEvent{createdAt status project{id}}}}}}"
+      ) | if length == 0 then empty else "query{" + join(" ") + "}" end' <<<"$batch") || query=""
+    issues='{}'
+    if [ -n "$query" ]; then
+      issues=$(gh api graphql -f query="$query" 2>/dev/null) || issues='{}'
+    fi
+    jq -ce --argjson batch "$batch" --argjson issues "$issues" '
       .data as $data
-      | $batch | to_entries | map({
-        key: .value.pr, value: $data["claim" + (.key | tostring)].object
-      }) | from_entries' <<<"$answer" 2>/dev/null || continue
+      | $batch | to_entries | map(("claim" + (.key | tostring)) as $alias
+        | $data[$alias].object as $commit
+        | {key: .value.pr, value: ($commit + {issue: $issues.data[$alias].issue})})
+      | from_entries' <<<"$answer" 2>/dev/null || continue
   done <<<"$batches"
 }
 

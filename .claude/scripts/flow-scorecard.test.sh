@@ -722,12 +722,12 @@ jq -n --arg oid "$claim_oid" --arg date "$claim_date" '
 claim_stage() {
   FLOW_NOW_UTC=2026-07-15T00:00:00Z FLOW_DELIVERY_JSON="$1" FLOW_CLAIMS_JSON="$2" \
     bash "$tool" --section delivery >"$tmp/claim-stage-out" &&
-    jq -ce '.repositories[0].claim_to_first_draft |
+    jq -ce --arg stage "${3:-claim_to_first_draft}" '.repositories[0][$stage] |
       [.known, .unknown, .elapsed_seconds.p50, .blocked_seconds.p50]' "$tmp/claim-stage-out"
 }
-expect_claim() { # $1=description $2=expected $3=pull request fixture $4=proof fixture
+expect_claim() { # $1=description $2=expected $3=pull request fixture $4=proof fixture [$5=stage]
   local got
-  if got=$(claim_stage "$3" "$4") && [ "$got" = "$2" ]; then
+  if got=$(claim_stage "$3" "$4" "${5:-}") && [ "$got" = "$2" ]; then
     pass "$1"
   else
     fail "$1 (got $got, want $2)"
@@ -745,6 +745,36 @@ done
 jq '.[0].data.search.nodes[0].isCrossRepository = true' "$tmp/delivery-claims.json" >"$tmp/fork-claim.json"
 expect_claim "delivery ignores receipts on forks" \
   '[0,4,"UNKNOWN","UNKNOWN"]' "$tmp/fork-claim.json" "$tmp/claims.json"
+
+# The most recent Ready period on Project 5 starts the wait. An unrelated
+# board status between that entry and the claim has no effect.
+jq '
+  def status($at; $status; $project):
+    {__typename: "ProjectV2ItemStatusChangedEvent", createdAt: $at, status: $status, project: {id: $project}};
+  "PVT_kwDOCqQQO84AyVu7" as $board |
+  .pr1.issue = {number: 18, timelineItems: {totalCount: 4, pageInfo: {hasPreviousPage: false}, nodes: [
+    status("2026-07-13T21:00:00Z"; "🫴 Ready"; $board),
+    status("2026-07-13T21:20:00Z"; "🏃🏻‍♂️ In Progress"; $board),
+    status("2026-07-13T22:20:00Z"; "🫴 Ready"; $board),
+    status("2026-07-13T22:25:00Z"; "In Review"; "another-project")
+  ]}}' "$tmp/claims.json" >"$tmp/board-claim.json"
+expect_claim "delivery measures the current Ready period on Project 5" \
+  '[1,3,600,"UNKNOWN"]' "$tmp/delivery-claims.json" "$tmp/board-claim.json" ready_to_claim
+jq '.pr1.issue.timelineItems.nodes[3] = {
+  __typename: "RemovedFromProjectV2Event", createdAt: "2026-07-13T22:25:00Z",
+  project: .pr1.issue.timelineItems.nodes[2].project
+}' "$tmp/board-claim.json" >"$tmp/removed-board-claim.json"
+expect_claim "delivery does not count a Ready period after the item is removed" \
+  '[0,4,"UNKNOWN","UNKNOWN"]' "$tmp/delivery-claims.json" "$tmp/removed-board-claim.json" ready_to_claim
+for history_change in '.pr1.issue.number = 19' '.pr1.issue.timelineItems.pageInfo.hasPreviousPage = true' \
+  '.pr1.issue.timelineItems.totalCount = 5' '.pr1.issue.timelineItems.nodes[2].createdAt = "2026-07-13T22:30:00Z"' \
+  '.pr1.issue.timelineItems.nodes[2].status = "In Progress"' 'del(.pr1.issue)'; do
+  jq "$history_change" "$tmp/board-claim.json" >"$tmp/unverified-board-claim.json"
+  expect_claim "delivery leaves unverified Ready timing unknown ($history_change)" \
+    '[0,4,"UNKNOWN","UNKNOWN"]' "$tmp/delivery-claims.json" "$tmp/unverified-board-claim.json" ready_to_claim
+done
+expect_claim "delivery still measures time to draft when board history is unavailable" \
+  '[1,3,1800,"UNKNOWN"]' "$tmp/delivery-claims.json" "$tmp/unverified-board-claim.json"
 
 jq '.[0].data.search.nodes[2].timelineItems.nodes = [
   {__typename: "ReadyForReviewEvent", createdAt: "2026-07-14T00:30:00Z"}
