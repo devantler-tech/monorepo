@@ -309,14 +309,13 @@ grep -q '/contents/.*?ref=' "$tmp/log" || fail "the content reads must have been
     fail "a schedule with a run inside the window must not have its history walked"
   }
 
-# With every file's text in one reply, a file that names no schedule costs no read of its own, and the
-# verdict stays the same. A file whose text can't prove that is still read: one that names a schedule, also
-# through an escape, a truncated or empty text, and a symbolic link, whose text is only a path.
+# A complete pinned blob is reused for trigger parsing, including YAML escapes.
+# Unusable blobs or an unverified batch still need separate pinned reads.
 cp "$tmp/out" "$tmp/one-by-one"
-for kept in none plain escape truncated empty link failed; do
-  jq -n --arg daily "$daily" --arg kept "$kept" '
+for kept in none plain escape truncated empty link failed wrong-head duplicate extra-document; do
+  jq -n --arg daily "$daily" --arg kept "$kept" --arg pin "$pin" '
     def entry($name; $mode; $cut; $text): {path: ".github/workflows/\($name).yaml", mode: $mode, object: {isTruncated: $cut, text: $text}};
-    {data: {repository: {object: {file: {object: {entries: [
+    {data: {repository: {object: {oid: (if $kept == "wrong-head" then "0" * 40 else $pin end), file: {object: {entries: ([
       entry("daily"; 33188; false; $daily), entry("stale"; 33188; false; $daily),
       (if $kept == "plain" then entry("dispatch"; 33188; false; "on: push # no schedule yet")
        elif $kept == "escape" then entry("dispatch"; 33188; false; "on: {\"\\x73chedule\": []}")
@@ -324,17 +323,20 @@ for kept in none plain escape truncated empty link failed; do
        elif $kept == "empty" then entry("dispatch"; 33188; false; "")
        elif $kept == "link" then entry("dispatch"; 40960; false; "../daily.yaml")
        else entry("dispatch"; 33261; false; "on: push") end)
-    ]}}}}}} + (if $kept == "failed" then {errors: [{message: "timeout"}]} else {} end)' >"$fix/graphql_o_a_.json"
+    ] | if $kept == "duplicate" then . + [.[0]] else . end)}}}}}} + (if $kept == "failed" then {errors: [{message: "timeout"}]} else {} end)
+    | if $kept == "extra-document" then ., . else . end' >"$fix/graphql_o_a_.json"
   : >"$tmp/log"
   REQUEST_LOG="$tmp/log" run --repo o/a
   cmp -s "$tmp/out" "$tmp/one-by-one" || {
     cat "$tmp/out" "$tmp/err" >&2
     fail "reading all files at once must not change the verdict ($kept)"
   }
-  grep -q 'contents/.github/workflows/daily.yaml?' "$tmp/log" || fail "a file with a schedule must still be read ($kept)"
+  scheduled_reads="$(grep -cE 'contents/\.github/workflows/(daily|stale)\.yaml\?' "$tmp/log" || true)"
+  case "$kept" in failed | wrong-head | duplicate | extra-document) want=2 ;; *) want=0 ;; esac
+  [ "$scheduled_reads" = "$want" ] || fail "scheduled workflow reads: $scheduled_reads, want $want ($kept)"
   read=yes
   grep -q 'contents/.github/workflows/dispatch.yaml?' "$tmp/log" || read=no
-  case "$kept" in none) want=no ;; *) want=yes ;; esac
+  case "$kept" in none | plain | escape) want=no ;; *) want=yes ;; esac
   [ "$read" = "$want" ] || fail "dispatch.yaml read on its own: $read, want $want ($kept)"
 done
 rm "$fix/graphql_o_a_.json"
