@@ -17,6 +17,7 @@
 # Left out: a comment that is only a request to a review bot (`@codex review`), and one that ends with
 # the signature line of an interactive session, which wrote it on his behalf.
 #
+# The mark also covers a later edit of that comment.
 # Mark one as handled (the id is the number at the end of its link):
 #   …#issuecomment-<id>  gh api -X POST repos/<owner>/<repo>/issues/comments/<id>/reactions -f content=eyes
 #   …#discussion_r<id>   gh api -X POST repos/<owner>/<repo>/pulls/comments/<id>/reactions -f content=eyes
@@ -53,7 +54,7 @@ die() {
   exit 2
 }
 usage() {
-  sed -n '3,28p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+  sed -n '3,29p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -77,8 +78,8 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/maintainer-comments-open.XXXXXX")" || die "no
 : >"${work}/items"
 : >"${work}/inline"
 
-comment_fields="comments(last:${item_comments}){totalCount nodes{id createdAt author{login} body url}}"
-review_fields="reviews(last:${item_comments}){totalCount nodes{id createdAt submittedAt author{login} body url}}"
+comment_fields="comments(last:${item_comments}){totalCount nodes{id createdAt lastEditedAt author{login} body url}}"
+review_fields="reviews(last:${item_comments}){totalCount nodes{id createdAt submittedAt lastEditedAt author{login} body url}}"
 archive_field="repository{isArchived}"
 item_fields="__typename ... on PullRequest{url ${archive_field} ${comment_fields} ${review_fields}} ... on Issue{url ${archive_field} ${comment_fields}}"
 
@@ -147,11 +148,10 @@ if [ -z "${repo}" ]; then
   done <"${work}/repos"
 fi
 
-# An item with more comments than one page is complete only when the oldest one read is older
-# than the window. Reviews are listed by when they were begun, so an older one can still be sent
-# today. Everything else goes through REST, which can page.
-jq -r --arg since "${since}" 'def cut: .totalCount > (.nodes | length);
-  select((.reviews != null and (.reviews | cut)) or (.comments | cut and ((.nodes[0].createdAt // "") >= $since))) | .url' "${work}/items" >"${work}/long" || die "malformed items"
+# An item with more comments or reviews than one page goes through REST, which can page. How old
+# the oldest one read is proves nothing: an older one can be edited, and a review sent, today.
+jq -r 'def cut: . != null and .totalCount > (.nodes | length);
+  select((.comments | cut) or (.reviews | cut)) | .url' "${work}/items" >"${work}/long" || die "malformed items"
 : >"${work}/rest"
 while IFS= read -r url; do
   path="$(sed -E 's#^https://github.com/([^/]+/[^/]+)/(pull|issues)/([0-9]+)$#\1 \3#' <<<"${url}")"
@@ -165,14 +165,14 @@ while IFS= read -r url; do
   fi
 done <"${work}/long"
 
-# One list of his comments, each once, in the shape the classifier reads. A review and its comments
-# on lines count from when he sent them: they can wait as a draft for days.
+# One list of his comments, each once, in the shape the classifier reads. Each counts from when he
+# last wrote it: an old one can get a new wish, and a review can wait as a draft for days.
 jq -s --arg me "${maintainer}" --arg since "${since}" --slurpfile rest "${work}/rest" --slurpfile inline "${work}/inline" '
   ([.[] | (.comments, .reviews | values).nodes[]
-     | {id, body, html_url: .url, created_at: (.submittedAt // .createdAt), user: {login: (.author.login // "ghost")}}]
+     | {id, body, html_url: .url, created_at: ([.createdAt, .submittedAt, .lastEditedAt] | max), user: {login: (.author.login // "ghost")}}]
    + [$inline[][] | {id: .node_id, body, html_url, created_at: (.updated_at // .created_at), user: {login: (.user.login // "ghost")},
        review: (if .in_reply_to_id then null else .pull_request_review_id end)}]
-   + [$rest[][] | {id: .node_id, body, html_url, created_at: (.created_at // .submitted_at), user: {login: (.user.login // "ghost")}}])
+   + [$rest[][] | {id: .node_id, body, html_url, created_at: (.updated_at // .submitted_at), user: {login: (.user.login // "ghost")}}])
   | map(select(.user.login == $me and .created_at >= $since))
   | map(select((.body // "") | test("^\\s*@(codex|cursor|coderabbitai) ((full|security) )?review\\s*$") | not))
   | map(select((.body // "") | test("((^|\\n)🤖 Generated with|\\s_🤖 Addressed by) \\[Claude Code\\]\\([^)\\n]*\\)_?\\s*$") | not))
