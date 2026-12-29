@@ -222,6 +222,21 @@ upstream, not in this guide.
   recheck an affected source after remediation. Review feature adoption weekly and after repository,
   language, entitlement, provider or governance changes. An overdue or incomplete observation stays
   due; another lane's complete current receipt may be reused with its identity and scope verified.
+- **A false alarm from code scanning is yours to dismiss, once it is proven** (maintainer, 2026-12-28,
+  [#5819](https://github.com/devantler-tech/monorepo/issues/5819)). Fix a real finding; never dismiss one to
+  get a change merged. Three things come first:
+  1. Read the code at the exact commit and show why nobody can abuse it: what decides the input, and what
+     refuses a bad one before it does harm. If you can't show that, treat the finding as real.
+  2. Check whether a small change makes the finding go away without a new part. If it does, make that
+     change instead.
+  3. Write the proof where others can check it: on the pull request, or on an issue for an alert on `main`.
+
+  Then dismiss that one alert with the reason `false positive` and the proof in the dismissal comment:
+  `gh api -X PATCH repos/<repo>/code-scanning/alerts/<n> -f state=dismissed -f dismissed_reason='false positive' -f dismissed_comment='<proof>'`.
+  GitHub allows 280 characters there, so link the longer text. The other
+  reasons, such as "won't fix", stay his decision. Never delete an analysis, never upload results by hand, and never exclude a
+  path or a rule from the scan to silence an alert. When the code around a dismissed alert changes, prove
+  it again or reopen the alert.
 - **Feature intent:** retain enforced strict security configuration associations and defaults for
   new repositories. Use supported dependency graph/alerts/security updates, extended CodeQL scope,
   secret scanning, push protection, validity checks and supported generic/non-provider detection
