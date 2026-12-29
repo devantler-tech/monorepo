@@ -423,15 +423,15 @@ write_state() {
   state_tmp=""
 }
 
-# Every workflow file at the pinned head in one request, to leave out the ones that can't hold a schedule
-# before a request and several helper programs are spent on each. It only ever saves work: a file is left
-# out when its whole text was read and names no `schedule`, not even through a YAML escape. Any other
-# file, also after a failed or odd reply, is read and judged one at a time as before.
+# Reuse the pinned workflow text already fetched to screen for schedules (#5721).
+# A separate list marks text that cannot name a schedule, even through a YAML escape.
+# Missing or unusable entries still require their own pinned content read.
 # shellcheck disable=SC2016 # GraphQL variables, not shell expansions
 files_query='query($owner: String!, $name: String!, $oid: GitObjectID!) {
   repository(owner: $owner, name: $name) {
     object(oid: $oid) {
       ... on Commit {
+        oid
         file(path: ".github/workflows") {
           object { ... on Tree { entries { path mode object { ... on Blob { isTruncated text } } } } }
         }
@@ -440,13 +440,18 @@ files_query='query($owner: String!, $name: String!, $oid: GitObjectID!) {
   }
 }'
 # Mode 33188 or 33261 is a regular file. The text of a symbolic link is only the path it points to.
-files_jq='.data.repository.object.file.object.entries[]
-  | select((.mode == 33188 or .mode == 33261) and .object.isTruncated == false)
-  | select((.object.text | type) == "string" and .object.text != "" and (.object.text | test("schedule|\\\\[xuU]") | not))
-  | .path'
-without_schedule() { # <repo> <pinned head>
+read_workflow_texts() { # <repo> <pinned head>
   gh api graphql -f query="$files_query" -f owner="${1%%/*}" -f name="${1#*/}" -f oid="$2" \
-    --jq "$files_jq" 2>/dev/null
+    2>/dev/null | jq -ces --arg head "$2" '
+      select(length == 1) | .[0] | select((.errors // []) == [])
+      | .data.repository.object | select(.oid == $head)
+      | .file.object.entries
+      | select(type == "array" and all(.[]; (.path | type) == "string") and (map(.path) | unique | length) == length)
+      | map(select((.mode == 33188 or .mode == 33261) and .object.isTruncated == false)
+          | select((.object.text | type) == "string" and .object.text != "")
+          | {key: .path, value: (.object.text | if test("schedule|\\\\[xuU]") then . else "" end)})
+      | {unscheduled: map(select(.value == "") | .key), text: (map(select(.value != "")) | from_entries)}
+    ' 2>/dev/null
 }
 
 # Judges every workflow in `workflows` for one repository, with every content and history read pinned
@@ -455,7 +460,7 @@ without_schedule() { # <repo> <pinned head>
 scan_repo() { # <repo> <pinned head>
   local repo="$1" head="$2" wf_files wf_dir id state path created encoded_path content crons gap_days
   local window limit cutoff cutoff_iso continuity found verdict page rows oldest event at stamp recheck
-  local disabled_at unscheduled
+  local disabled_at files unscheduled workflow_texts
   scan_checked=0
   scan_silent=0
   scan_unknown=0
@@ -472,7 +477,9 @@ scan_repo() { # <repo> <pinned head>
   else
     wf_dir=unreadable
   fi
-  unscheduled="$(without_schedule "$repo" "$head")" || unscheduled=""
+  files="$(read_workflow_texts "$repo" "$head")" || files='{"unscheduled":[],"text":{}}'
+  unscheduled="$(jq -r '.unscheduled[]' <<<"$files")" || unscheduled=""
+  workflow_texts="$(jq -c '.text' <<<"$files")" || workflow_texts='{}'
   while IFS=$'\t' read -r id state path created; do
     [ -n "$id" ] || continue
     case "$path" in .github/workflows/*) ;; *) continue ;; esac # dynamic / GitHub-managed
@@ -498,18 +505,16 @@ scan_repo() { # <repo> <pinned head>
     fi
     # Both lists hold one path per line, and a listed path holds no newline.
     case $'\n'"$wf_files"$'\n' in *$'\n'"$path"$'\n'*) ;; *) continue ;; esac # removed from the default branch
-    case $'\n'"$unscheduled"$'\n' in *$'\n'"$path"$'\n'*) continue ;; esac    # no schedule in its text
-
-    # The path comes from the API and may hold URL metacharacters: each path segment is
-    # percent-encoded and the pinned commit travels as an encoded GET field. The raw media type
-    # returns the file itself, so no base64 decoder (whose flags differ between BSD and GNU) is
-    # involved.
-    encoded_path="$(jq -rn --arg p "$path" '$p | split("/") | map(@uri) | join("/")')"
-    if ! content="$(gh api --method GET -H 'Accept: application/vnd.github.raw' \
-      "repos/${repo}/contents/${encoded_path}" -f ref="${head}" 2>"$err")"; then
-      echo "QUERY-UNKNOWN ${repo} ${path} — workflow file read failed"
-      scan_unknown=1
-      continue
+    case $'\n'"$unscheduled"$'\n' in *$'\n'"$path"$'\n'*) continue ;; esac    # no schedule in the complete file
+    if ! content="$(jq -er --arg p "$path" '.[$p]' <<<"$workflow_texts" 2>/dev/null)"; then
+      # Encode each path segment and pass the pinned commit as a GET field.
+      encoded_path="$(jq -rn --arg p "$path" '$p | split("/") | map(@uri) | join("/")')"
+      if ! content="$(gh api --method GET -H 'Accept: application/vnd.github.raw' \
+        "repos/${repo}/contents/${encoded_path}" -f ref="${head}" 2>"$err")"; then
+        echo "QUERY-UNKNOWN ${repo} ${path} — workflow file read failed"
+        scan_unknown=1
+        continue
+      fi
     fi
     if [ -z "$content" ]; then
       echo "QUERY-UNKNOWN ${repo} ${path} — workflow file empty"
