@@ -28,7 +28,8 @@
 #        flow-scorecard.sh --section delivery [--window-days N]
 # The delivery section measures the wait to claim, time to first draft, draft
 # work, checks and review, queue time and the wait for a release (monorepo#5803).
-# The first two timings include blocked time, which they cannot establish. Platform
+# The first two elapsed timings include blocked time. The issue's blocked label
+# supplies a separate duration where a complete history supports it. Platform
 # deploys inside its merge queue, so there the change is live before its release.
 # Only changes whose type starts a release count for that wait. Titles are read for
 # the type and never printed.
@@ -45,7 +46,7 @@
 #   FLOW_WIP_GUIDE         file read for the confirmed ceilings instead of the board guide
 #   FLOW_DELIVERY_JSON     file: GraphQL page arrays for the delivery section
 #   FLOW_RELEASES_JSON     file: {repository: {complete, nodes}} for the same section
-#   FLOW_CLAIMS_JSON       file: {pull request node ID: signed claim commit with optional issue history}
+#   FLOW_CLAIMS_JSON       file: {pull request node ID: signed claim commit with optional issue and blocker history}
 set -uo pipefail
 
 WINDOW_DAYS=7
@@ -196,11 +197,24 @@ fetch_releases() { # $1=pages file
   done <<<"$repos"
 }
 
-# Look up signed receipts in small batches. A failed batch supplies no proof;
-# successful batches still contribute. Ask separately for board events so an
-# unavailable issue history does not erase the verified claim-to-draft evidence.
+fetch_claim_issue() { # $1=receipt batch, $2=commits envelope, $3=issue fields
+  local query
+  query=$(jq -r --argjson commits "$2" --arg fields "$3" 'to_entries | map(
+    select($commits.data["claim" + (.key | tostring)].object.signature.isValid == true) |
+    "claim\(.key): repository(owner:\"devantler-tech\",name:\(.value.repo | split("/") | .[1] | tojson)){" +
+    "issue(number:\(.value.issue | tonumber)){" + $fields + "}}"
+    ) | if length == 0 then empty else "query{" + join(" ") + "}" end' <<<"$1") || return 1
+  if [ -n "$query" ]; then
+    gh api graphql -f query="$query" 2>/dev/null
+  else
+    printf '{}\n'
+  fi
+}
+
+# Look up signed receipts in small batches. Board history, blocker history and
+# the signed commit are independent evidence. Each successful read contributes.
 fetch_claims() { # $1=pages file
-  local batches batch query answer issues
+  local batches batch query answer issues blocks
   batches=$(jq -ces --arg now "$NOW_UTC" --argjson days "$WINDOW_DAYS" \
     --arg mode claim-batches --argjson claims '[]' --argjson found '[]' \
     -f "$script_dir/flow-delivery.jq" "$1") || return 1
@@ -211,24 +225,33 @@ fetch_claims() { # $1=pages file
       "object(oid:\(.value.oid | tojson)){... on Commit{oid committedDate messageHeadline signature{isValid}}}}"
       ) | "query{" + join(" ") + "}"' <<<"$batch") || continue
     answer=$(gh api graphql -f query="$query" 2>/dev/null) || continue
-    query=$(jq -r --argjson commits "$answer" 'to_entries | map(
-      select($commits.data["claim" + (.key | tostring)].object.signature.isValid == true) |
-      "claim\(.key): repository(owner:\"devantler-tech\",name:\(.value.repo | split("/") | .[1] | tojson)){" +
-      "issue(number:\(.value.issue | tonumber)){number timelineItems(last:50,itemTypes:" +
-      "[ADDED_TO_PROJECT_V2_EVENT,REMOVED_FROM_PROJECT_V2_EVENT,PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]){" +
-      "totalCount pageInfo{hasPreviousPage} nodes{__typename " +
-      "... on AddedToProjectV2Event{createdAt project{id}} ... on RemovedFromProjectV2Event{createdAt project{id}} " +
-      "... on ProjectV2ItemStatusChangedEvent{createdAt status project{id}}}}}}"
-      ) | if length == 0 then empty else "query{" + join(" ") + "}" end' <<<"$batch") || query=""
-    issues='{}'
-    if [ -n "$query" ]; then
-      issues=$(gh api graphql -f query="$query" 2>/dev/null) || issues='{}'
-    fi
-    jq -ce --argjson batch "$batch" --argjson issues "$issues" '
+    issues=$(fetch_claim_issue "$batch" "$answer" '
+      number timelineItems(last:50,itemTypes:[ADDED_TO_PROJECT_V2_EVENT,REMOVED_FROM_PROJECT_V2_EVENT,
+        PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]) {
+        totalCount pageInfo{hasPreviousPage} nodes{__typename
+          ... on AddedToProjectV2Event{createdAt project{id}}
+          ... on RemovedFromProjectV2Event{createdAt project{id}}
+          ... on ProjectV2ItemStatusChangedEvent{createdAt status project{id}}
+        }
+      }') || issues='{}'
+    blocks=$(fetch_claim_issue "$batch" "$answer" '
+      number blockedBy(first:1){totalCount}
+      timelineItems(last:50,itemTypes:[LABELED_EVENT,UNLABELED_EVENT,BLOCKED_BY_ADDED_EVENT,BLOCKED_BY_REMOVED_EVENT]) {
+        totalCount pageInfo{hasPreviousPage} nodes{__typename
+          ... on LabeledEvent{createdAt label{name}}
+          ... on UnlabeledEvent{createdAt label{name}}
+          ... on BlockedByAddedEvent{createdAt blockingIssue{id}}
+          ... on BlockedByRemovedEvent{createdAt blockingIssue{id}}
+        }
+      }') || blocks='{}'
+    jq -ce --argjson batch "$batch" --slurpfile issues <(printf '%s' "$issues") \
+      --slurpfile blocks <(printf '%s' "$blocks") '
       .data as $data
       | $batch | to_entries | map(("claim" + (.key | tostring)) as $alias
         | $data[$alias].object as $commit
-        | {key: .value.pr, value: ($commit + {issue: $issues.data[$alias].issue})})
+        | {key: .value.pr, value: ($commit + {
+          issue: $issues[0].data[$alias].issue, blocks: $blocks[0].data[$alias].issue
+        })})
       | from_entries' <<<"$answer" 2>/dev/null || continue
   done <<<"$batches"
 }

@@ -776,6 +776,37 @@ done
 expect_claim "delivery still measures time to draft when board history is unavailable" \
   '[1,3,1800,"UNKNOWN"]' "$tmp/delivery-claims.json" "$tmp/unverified-board-claim.json"
 
+# The episode crosses the claim, so each stage gets just its overlap.
+jq '.pr1.blocks = {number: 18, blockedBy: {totalCount: 0}, timelineItems: {
+  totalCount: 2, pageInfo: {hasPreviousPage: false}, nodes: [
+    {__typename: "LabeledEvent", createdAt: "2026-07-13T22:23:00Z", label: {name: "blocked"}},
+    {__typename: "UnlabeledEvent", createdAt: "2026-07-13T22:40:00Z", label: {name: "blocked"}}
+  ]}}' "$tmp/board-claim.json" >"$tmp/blocked-claim.json"
+expect_claim "delivery splits blocked label time at the claim" \
+  '[1,3,600,420]' "$tmp/delivery-claims.json" "$tmp/blocked-claim.json" ready_to_claim
+jq -e '.repositories[0].ready_to_claim | .blocked_known == 1 and .blocked_unknown == 3' \
+  "$tmp/claim-stage-out" >/dev/null || fail "blocked duration coverage differs from elapsed coverage"
+expect_claim "delivery clips the rest of the blocked episode at the first draft" \
+  '[1,3,1800,600]' "$tmp/delivery-claims.json" "$tmp/blocked-claim.json"
+
+jq '.pr1.blocks.timelineItems |= (.totalCount += 2 | .nodes |= ([
+  {__typename: "BlockedByAddedEvent", createdAt: "2026-07-13T21:30:00Z", blockingIssue: {id: "I_blocker"}},
+  {__typename: "BlockedByRemovedEvent", createdAt: "2026-07-13T22:05:00Z", blockingIssue: {id: "I_blocker"}}
+] + .))' "$tmp/blocked-claim.json" >"$tmp/old-native-claim.json"
+expect_claim "delivery can measure label time after an earlier dependency was removed" \
+  '[1,3,600,420]' "$tmp/delivery-claims.json" "$tmp/old-native-claim.json" ready_to_claim
+jq '.pr1.blocks.timelineItems.nodes[1].createdAt = "2026-07-13T22:35:00Z"' \
+  "$tmp/old-native-claim.json" >"$tmp/overlapping-native-claim.json"
+expect_claim "delivery leaves blocked time unknown when native state overlaps the wait" \
+  '[1,3,600,"UNKNOWN"]' "$tmp/delivery-claims.json" "$tmp/overlapping-native-claim.json" ready_to_claim
+expect_claim "delivery also preserves elapsed work through that dependency" \
+  '[1,3,1800,"UNKNOWN"]' "$tmp/delivery-claims.json" "$tmp/overlapping-native-claim.json"
+
+jq '.pr1.blocks.timelineItems.pageInfo.hasPreviousPage = true' \
+  "$tmp/blocked-claim.json" >"$tmp/truncated-blocked-claim.json"
+expect_claim "delivery preserves elapsed draft time with a truncated blocker history" \
+  '[1,3,1800,"UNKNOWN"]' "$tmp/delivery-claims.json" "$tmp/truncated-blocked-claim.json"
+
 jq '.[0].data.search.nodes[2].timelineItems.nodes = [
   {__typename: "ReadyForReviewEvent", createdAt: "2026-07-14T00:30:00Z"}
 ]' "$tmp/delivery.json" >"$tmp/delivery-no-queue.json"
