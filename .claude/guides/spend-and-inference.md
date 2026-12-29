@@ -332,6 +332,21 @@ schedule offsets and in-session preflight do not enforce it. Reserve 20% of shor
 weekly allowance, accounting for all attempts and unsettled consumption. These are pilot parameters,
 not measured optima. A missing estimate or bucket never becomes zero.
 
+**Helpers in the OpenAI subscription's runs.** A scheduled run of an OpenAI Engineer on the subscription may give separate
+tasks to helpers of its own run (Codex's subagents). They belong to the run, on its model and effort. This is not automatic
+routing, which stays disabled. The maintainer allowed it on 29 December 2026. Asked whether OpenAI's agents may use helpers
+too, up to three each like Claude's, they answered "Yes, let the OpenAI agents use helpers too". It covers the subscription
+that already exists, never the API lanes or the Agent Improver. Anything beyond that is a new question.
+- **What the harness enforces** (`scripts/kagent-harness/cmd/lane-state/helpers.go` in the platform): how many work at once
+  (`LANE_HELPERS`, never more than three), none from a helper, and no new work for one three hours after the run began. It
+  refuses a helper's usual commands that reach GitHub or another server, push, or name the role's memory. A helper has a
+  shell, so this is no security boundary: it reaches nothing that its run does not reach.
+- **What the Engineer does:** it picks tasks that do not touch each other, claims each one itself and makes a worktree for
+  it. It reads the whole change, runs the checks and pushes. Only the Engineer claims, pushes, merges, comments and saves the
+  role's memory. The portfolio survey stays inline.
+- **More helpers than now** only after full runs with the present number showed a run's memory staying under two thirds of
+  its limit. Each step is a reviewed change of `LANE_HELPERS`.
+
 **The kagent subscription lanes keep no 15% weekly reserve.** The maintainer's direction of 26 December 2026 is to "ALWAYS
 pace themselves to use their full week/month limits before resets, so they never let tokens go to waste". The
 [cadence guide](cadence.md#the-kagent-lane-in-cluster) says how the Engineers spread the week instead. The
