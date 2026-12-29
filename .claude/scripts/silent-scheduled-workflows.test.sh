@@ -187,13 +187,23 @@ head_sequence() { # <repo> <sha | FAIL>...: what each successive resolution of `
     if [ "$s" = FAIL ]; then echo FAIL; else printf '{"ref":"refs/heads/main","object":{"type":"commit","sha":"%s"}}\n' "$s"; fi
   done >"$fix/$key.seq"
 }
-runs() { # <repo> <id> <page> <event:epoch>...
-  local repo="$1" id="$2" page="$3" rows="" e t
+runs() { # <repo> <id> <page> <event:epoch[:conclusion]>...
+  local repo="$1" id="$2" page="$3" rows="" r e t status conclusion
   shift 3
   for r in "$@"; do
     e="${r%%:*}"
     t="${r#*:}"
-    rows="${rows:+$rows,}{\"event\":\"$e\",\"created_at\":\"$(iso "$t")\"}"
+    status=completed
+    conclusion='"success"'
+    if [[ "$t" = *:* ]]; then
+      conclusion="\"${t#*:}\""
+      t="${t%%:*}"
+    fi
+    if [ "$conclusion" = '"pending"' ]; then
+      status=pending
+      conclusion=null
+    fi
+    rows="${rows:+$rows,}{\"event\":\"$e\",\"created_at\":\"$(iso "$t")\",\"status\":\"$status\",\"conclusion\":$conclusion}"
   done
   local total="${RUNS_TOTAL:-$(((page - 1) * 100 + $#))}" # every page of one listing reports the same total
   put "repos/$repo/actions/workflows/$id/runs?per_page=100&page=$page" "{\"total_count\":${total},\"workflow_runs\":[${rows}]}"
@@ -273,7 +283,7 @@ REQUEST_LOG="$tmp/log" run --repo o/a
   cat "$tmp/out" "$tmp/err" >&2
   fail "silent schedules must exit 1, got $rc"
 }
-has "SILENT-WORKFLOW o/a .github/workflows/stale.yaml — no scheduled run in the last 97h (its cron fires at least every 1d)" \
+has "SILENT-WORKFLOW o/a .github/workflows/stale.yaml — no completed scheduled run with success or failure in the last 97h (its cron fires at least every 1d)" \
   "a daily schedule silent for 40 days must be reported"
 lacks "dispatch.yaml" "a dispatch-only workflow's silence must never be reported"
 has "SILENT-WORKFLOW o/a .github/workflows/inactive.yaml — schedule disabled by GitHub for repository inactivity" \
@@ -447,7 +457,7 @@ put "repos/o/i/actions/workflows?per_page=100" "{\"total_count\":1,\"workflows\"
   {\"id\":1,\"state\":\"active\",\"path\":\".github/workflows/daily.yaml\",\"created_at\":\"$old\"}]}"
 workflow_file o/i .github/workflows/daily.yaml "$daily"
 put "repos/o/i/actions/workflows/1/runs?per_page=100&page=1" \
-  "{\"total_count\":5,\"workflow_runs\":[{\"event\":\"push\",\"created_at\":\"$(iso $((now - 40 * d)))\"}]}"
+  "{\"total_count\":5,\"workflow_runs\":[{\"event\":\"push\",\"created_at\":\"$(iso $((now - 40 * d)))\",\"status\":\"completed\",\"conclusion\":\"success\"}]}"
 run --repo o/i
 [ "$rc" -eq 2 ] || {
   cat "$tmp/out" "$tmp/err" >&2
@@ -554,16 +564,22 @@ run --repo o/n
   fail "an empty window-start body must exit 2, got $rc"
 }
 
-# A run record whose event is not a string is malformed data: UNKNOWN, never a silence verdict.
-put "repos/o/n/actions/workflows/1/runs?per_page=100&page=1" \
-  "{\"total_count\":1,\"workflow_runs\":[{\"event\":5,\"created_at\":\"$(iso $((now - 40 * d)))\"}]}"
+# A run must carry complete, consistent evidence, even when it falls inside the window.
 workflow_file o/n .github/workflows/daily.yaml "$daily"
-run --repo o/n
-[ "$rc" -eq 2 ] || {
-  cat "$tmp/out" "$tmp/err" >&2
-  fail "a malformed run record must exit 2, got $rc"
-}
-has "QUERY-UNKNOWN o/n .github/workflows/daily.yaml — run list read failed" "a malformed run record must be named"
+for fields in '{"event":5,"status":"completed","conclusion":"success"}' \
+  '{"status":null,"conclusion":"success"}' '{"status":"completed","conclusion":null}' \
+  '{"status":"completed","conclusion":42}' '{"status":"pending"}' '{"status":"pending","conclusion":"success"}'; do
+  put "repos/o/n/actions/workflows/1/runs?per_page=100&page=1" \
+    "$(jq -nc --arg at "$(iso $((now - 10 * h)))" --argjson fields "$fields" \
+      '{total_count:1, workflow_runs:[{event:"schedule", created_at:$at} + $fields]}')"
+  run --repo o/n
+  [ "$rc" -eq 2 ] || {
+    cat "$tmp/out" "$tmp/err" >&2
+    fail "a malformed run record ($fields) must exit 2, got $rc"
+  }
+  has "QUERY-UNKNOWN o/n .github/workflows/daily.yaml — run list read failed" "a malformed run record must be named"
+  lacks "SILENT-WORKFLOW" "a malformed run record cannot prove silence"
+done
 
 # Two annual lines (1 January + 1 July) fire every six months: 13 months of silence is a stop.
 put "repos/o/r" '{"default_branch":"main"}'
@@ -855,7 +871,7 @@ lacks "readded.yaml" "a schedule removed and re-added inside the window is not y
 lacks "recreated.yaml" "a workflow file deleted and re-created inside the window is not yet due"
 lacks "bounced.yaml" "a schedule changed and changed back inside the window is not yet due"
 lacks "restored.yaml" "a file absent at the window start is new, not silent"
-has "SILENT-WORKFLOW o/p .github/workflows/edited.yaml — no scheduled run in the last 97h (its cron fires at least every 1d)" \
+has "SILENT-WORKFLOW o/p .github/workflows/edited.yaml — no completed scheduled run with success or failure in the last 97h (its cron fires at least every 1d)" \
   "edits that keep the schedule must never extend the grace"
 has "CHECKED 5 scheduled workflow(s) across 1 repositor(ies)" "every scheduled workflow is examined"
 
@@ -864,7 +880,7 @@ has "CHECKED 5 scheduled workflow(s) across 1 repositor(ies)" "every scheduled w
 # workflow in o/p, with a 97-hour window.
 state="$tmp/state/seen.tsv" # its directory does not exist yet
 edited=".github/workflows/edited.yaml"
-silent_edited="SILENT-WORKFLOW o/p ${edited} — no scheduled run in the last 97h (its cron fires at least every 1d)"
+silent_edited="SILENT-WORKFLOW o/p ${edited} — no completed scheduled run with success or failure in the last 97h (its cron fires at least every 1d)"
 row() { printf '%s\t%s\t%s\n' "$1" "$2" "$3"; }
 # A sweep records every workflow it finds disabled, by hand or by GitHub, and nothing else.
 run --repo o/a --state-file "$state"
@@ -988,7 +1004,7 @@ for was in disabled_manually disabled_inactivity; do
   lacks "o/r .github/workflows/daily.yaml" "a workflow seen ${was} by the last sweep is not yet due once active"
   has "$silent_edited" "one repository's sighting must not grace another repository in the same sweep"
   run --repo o/r
-  has "SILENT-WORKFLOW o/r .github/workflows/daily.yaml — no scheduled run in the last 97h (its cron fires at least every 1d)" \
+  has "SILENT-WORKFLOW o/r .github/workflows/daily.yaml — no completed scheduled run with success or failure in the last 97h (its cron fires at least every 1d)" \
     "without the sighting the re-enabled workflow is reported"
 done
 # A state path that is not a file is the same.
@@ -1051,7 +1067,7 @@ run --repo o/q
   fail "a paged window must be walked to its end, got $rc"
 }
 lacks "early.yaml" "a removal on the second page of the window must be found"
-has "SILENT-WORKFLOW o/q .github/workflows/late.yaml — no scheduled run in the last 97h (its cron fires at least every 1d)" \
+has "SILENT-WORKFLOW o/q .github/workflows/late.yaml — no completed scheduled run with success or failure in the last 97h (its cron fires at least every 1d)" \
   "a schedule unchanged across a paged window must be judged"
 # A walk that never reaches the window start within its bound is UNKNOWN, never a verdict.
 put "graphql/o/q/.github/workflows/late.yaml" "$(history_json "$daily" 999 c "$daily")"
@@ -1208,7 +1224,7 @@ REQUEST_LOG="$tmp/log" run --repo o/z
   cat "$tmp/out" "$tmp/err" >&2
   fail "a silence that survives the move must be reported, got $rc"
 }
-has "SILENT-WORKFLOW o/z .github/workflows/daily.yaml — no scheduled run in the last 97h (its cron fires at least every 1d)" \
+has "SILENT-WORKFLOW o/z .github/workflows/daily.yaml — no completed scheduled run with success or failure in the last 97h (its cron fires at least every 1d)" \
   "a silence confirmed at the new head must be reported"
 # The re-judgement walks the history at the NEW head, not the one the first scan was pinned to.
 grep -qxF "graphql oid=$pin2 path=.github/workflows/daily.yaml" "$tmp/log" ||
@@ -1302,13 +1318,13 @@ run --repo o/empty
 }
 lacks "EMPTY-REPOSITORY" "a head that resolves on the second read is never an empty repository"
 
-# GitHub's list of scheduled runs can miss runs. A recent run in it settles that a schedule works, and
+# GitHub's list of scheduled runs can miss runs. A recent result in it settles that a schedule works, and
 # spares the full list; nothing it lacks, and nothing malformed in it, may settle anything (monorepo#5721).
 scheduled() { # <id> <workflow_runs JSON>
   put "repos/o/quick/actions/workflows/$1/runs?event=schedule&per_page=1" "{\"total_count\":1,\"workflow_runs\":$2}"
 }
 put "repos/o/quick" '{"default_branch":"main"}'
-names=(listed missed stopped other broken pair)
+names=(listed missed stopped other broken pair held finished)
 rows=""
 for i in "${!names[@]}"; do
   id=$((i + 1))
@@ -1317,25 +1333,47 @@ for i in "${!names[@]}"; do
   runs o/quick "$id" 1 "schedule:$((now - 40 * d))"
 done
 put "repos/o/quick/actions/workflows?per_page=100" "{\"total_count\":${#names[@]},\"workflows\":[$rows]}"
-recent="{\"event\":\"schedule\",\"created_at\":\"$(iso $((now - 10 * h)))\"}"
+recent_at="$(iso $((now - 10 * h)))"
+recent="{\"event\":\"schedule\",\"created_at\":\"$recent_at\",\"status\":\"completed\",\"conclusion\":\"success\"}"
 scheduled 1 "[$recent]"
-runs o/quick 2 1 "schedule:$((now - 10 * h))"
-scheduled 2 "[{\"event\":\"schedule\",\"created_at\":\"$(iso $((now - 40 * d)))\"}]"
+runs o/quick 2 1 "schedule:$((now - 10 * h)):cancelled" "schedule:$((now - 11 * h)):failure"
+scheduled 2 "[${recent/"$recent_at"/"$(iso $((now - 40 * d)))"}]"
 scheduled 3 '[]'
-scheduled 4 "[{\"event\":\"push\",\"created_at\":\"$(iso $((now - 10 * h)))\"}]"
-scheduled 5 '[{"event":"schedule","created_at":"yesterday"}]'
+scheduled 4 "[${recent/\"schedule\"/\"push\"}]"
+scheduled 5 "[${recent/"$recent_at"/yesterday}]"
 scheduled 6 "[$recent,$recent]"
+# A dispatch can succeed while the schedule has produced no result throughout its window (#5128).
+scheduled 7 "[${recent/\"success\"/\"cancelled\"}]"
+runs o/quick 7 1 "workflow_dispatch:$((now - 9 * h))" "schedule:$((now - 10 * h)):cancelled" \
+  "schedule:$((now - 11 * h)):skipped" "schedule:$((now - 12 * h)):pending" "schedule:$((now - 40 * d))"
+# A run can finish while the sweep is reading history. Count the result on the page-one re-read.
+finished="$fix/repos_o_quick_actions_workflows_8_runs_per_page_100_page_1"
+runs o/quick 8 1 "schedule:$((now - 10 * h)):pending" "schedule:$((now - 40 * d))"
+{
+  cat "$finished.json"
+  printf '\n'
+} >"$finished.seq"
+runs o/quick 8 1 "schedule:$((now - 10 * h)):failure" "schedule:$((now - 40 * d))"
+{
+  cat "$finished.json"
+  printf '\n'
+} >>"$finished.seq"
 : >"$tmp/log"
 REQUEST_LOG="$tmp/log" run --repo o/quick
 [ "$rc" -eq 1 ] || {
   cat "$tmp/out" "$tmp/err" >&2
   fail "a schedule missing from both lists must exit 1, got $rc"
 }
+has "SILENT-WORKFLOW o/quick .github/workflows/held.yaml — no completed scheduled run with success or failure in the last 97h (its cron fires at least every 1d)" \
+  "cancelled, skipped and pending runs must leave the schedule silent"
 lacks "listed.yaml" "a recent run in the list of scheduled runs shows that the schedule works"
 ! grep -q 'actions/workflows/1/runs?per_page=100' "$tmp/log" || fail "a settled schedule must not read the full run list"
-lacks "missed.yaml" "a run that only the full list holds must still count"
+lacks "missed.yaml" "a failure that only the full list holds must still count"
+lacks "finished.yaml" "a run that reaches failure before the re-read must still count"
+[ "$(grep -cF 'actions/workflows/8/runs?per_page=100&page=1' "$tmp/log")" -eq 2 ] ||
+  fail "a pending run must reach the page-one re-read before counting as a failure"
 for name in stopped other broken pair; do
-  has "SILENT-WORKFLOW o/quick .github/workflows/$name.yaml — no scheduled run in the last 97h (its cron fires at least every 1d)" \
+  has "SILENT-WORKFLOW o/quick .github/workflows/$name.yaml — no completed scheduled run with success or failure in the last 97h (its cron fires at least every 1d)" \
     "a filtered list that settles nothing must not hide a stopped schedule ($name)"
 done
 

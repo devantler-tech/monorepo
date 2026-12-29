@@ -13,10 +13,9 @@
 # decides: a `disabled_manually` workflow is a recorded decision and is skipped, while
 # `disabled_inactivity` is exactly the silent stop this exists to catch.
 #
-# A schedule is SILENT when it has had no `schedule`-event run for twice its longest gap between
-# firing DAYS plus one day, plus a grace hour. The granularity is deliberately a day: the sweep runs
-# about daily, so a sub-daily schedule (`*/5 * * * *`) is still reported within a few days, and a
-# coarser bound can only delay a report, never invent one.
+# A schedule is SILENT when no `schedule`-event run in its window completed with `success` or
+# `failure` (monorepo#5128). If the longest interval between firing days is d days, the window is
+# 2 * (d + 1) days plus one hour. A sub-daily schedule (`*/5 * * * *`) is reported within a few days.
 #
 # Repositories are judged a few at a time (monorepo#5721), each into files of its own, and reported in
 # the order they were given. One whose judging ended early has no closing totals and is UNKNOWN.
@@ -36,7 +35,7 @@
 # read can show it: the file and its crons never changed, and GitHub's workflow `updated_at` also moves
 # on any edit, so gracing from it would hide a stopped schedule on a busy file for good. The only
 # evidence is having seen it disabled. With `--state-file` each sweep records the workflows it finds
-# disabled, and a later sweep that finds one active with no scheduled run skips it while the last such
+# disabled, and a later sweep that finds one active with no scheduled result skips it while the last such
 # sighting is inside the window. Only a sighting grants that grace, never an edit. A disable and
 # re-enable that both fall between two sweeps leaves no sighting and is judged as before.
 #
@@ -55,7 +54,7 @@
 #     (always last, so a clean exit shows what it examined)
 #
 # Exit codes:
-#   0  every scheduled workflow ran within its window
+#   0  every scheduled workflow had a result within its window or is not yet due
 #   1  at least one SILENT-WORKFLOW
 #   2  UNKNOWN: a read failed (never read as clean), or usage error
 
@@ -172,26 +171,42 @@ crons_of() {
   yq -r '(.on // .true // {}) | select(tag == "!!map") | .schedule // [] | .[].cron' <<<"$1" 2>/dev/null
 }
 
-# Whether GitHub's list of scheduled runs names one since the cutoff. That list can miss runs, so only a
-# run that is in it proves anything: every other answer, a failed read included, leads to the full list.
+# Read the same evidence from both run listings. Pending runs explicitly have a null conclusion.
+# A completed run needs a conclusion, and only success or failure proves a scheduled result.
+jq_run='
+  def valid_run_state:
+    if .status == "completed" then (.conclusion | type == "string" and test("^[a-z_]+$"))
+    else (.status | IN("requested", "waiting", "pending", "queued", "in_progress")) and has("conclusion") and .conclusion == null
+    end;
+  def run_evidence:
+    if (.event | type == "string" and test("^[a-z_]+$")) and (.created_at | type == "string") and valid_run_state
+    then [(.created_at | epoch), (.event == "schedule" and .status == "completed" and (.conclusion == "success" or .conclusion == "failure"))]
+    else error("workflow run record")
+    end;'
+
+# Whether GitHub's list of scheduled runs shows a recent result. That list can miss runs.
+# Every answer without a result leads to the full list.
 # Asking this first spares most workflows a page of 100 complete run records (monorepo#5721).
 ran_since() { # <repo> <workflow id> <cutoff>
   local at
   at="$(gh api "repos/$1/actions/workflows/$2/runs?event=schedule&per_page=1" \
-    --jq "${jq_epoch} .workflow_runs | arrays | select(length == 1) | .[0] | objects | select(.event == \"schedule\") | .created_at | strings | epoch" 2>/dev/null)" ||
+    --jq "${jq_epoch} ${jq_run} .workflow_runs | arrays | select(length == 1) | .[0] | run_evidence | select(.[1]) | .[0]" 2>/dev/null)" ||
     return 1
   is_epoch "${at:-x}" && [ "$at" -ge "$3" ]
 }
 
-# One page of a workflow's runs, newest first, as `event<TAB>epoch<TAB>created_at` rows. Every read
+# One page of a workflow's runs, newest first, as `epoch<TAB>has-scheduled-result` rows. Every read
 # that can report a silence goes through here, so every one is validated the same way: the page must hold
 # exactly the rows its `total_count` implies for its offset (100, or the remainder on the last page),
-# and every record must carry a lowercase string event and a parseable time. Anything else — a
+# and every record must carry a valid event, time and run state. Anything else — a
 # failed read, a short page, a malformed record — returns 1, which callers treat as UNKNOWN.
 read_run_page() { # <repo> <workflow id> <page>
   local out total rows expected got
   out="$(gh api "repos/$1/actions/workflows/$2/runs?per_page=100&page=$3" \
-    --jq "${jq_epoch} if (.total_count | type) == \"number\" and (.total_count | floor) == .total_count and (.workflow_runs | type) == \"array\" then (\"TOTAL\t\(.total_count)\", (.workflow_runs[] | if (.event | type) == \"string\" and (.event | test(\"^[a-z_]+$\")) and (.created_at | type) == \"string\" then [.event, (.created_at | epoch), .created_at] | @tsv else \"BAD\" end)) else \"BAD\" end")" ||
+    --jq "${jq_epoch} ${jq_run}
+      if (.total_count | type) == \"number\" and (.total_count | floor) == .total_count and (.workflow_runs | type) == \"array\"
+      then (\"TOTAL\t\(.total_count)\", (.workflow_runs[] | run_evidence | @tsv))
+      else \"BAD\" end")" ||
     return 1
   total="$(awk -F'\t' '$1 == "TOTAL" { print $2; exit }' <<<"$out")"
   is_epoch "${total:-x}" || return 1
@@ -201,7 +216,7 @@ read_run_page() { # <repo> <workflow id> <page>
   [ "$expected" -lt 0 ] && expected=0
   got="$(grep -c . <<<"$rows" || true)"
   [ "$got" -eq "$expected" ] || return 1
-  if [ -n "$rows" ] && ! awk -F'\t' 'NF != 3 || $2 !~ /^[0-9]+$/ { bad = 1 } END { exit bad }' <<<"$rows"; then
+  if [ -n "$rows" ] && ! awk -F'\t' 'NF != 2 || $1 !~ /^[0-9]+$/ || $2 !~ /^(true|false)$/ { bad = 1 } END { exit bad }' <<<"$rows"; then
     return 1
   fi
   printf '%s' "$rows"
@@ -470,7 +485,7 @@ read_workflow_texts() { # <repo> <pinned head>
 # confirm the head before reporting.
 scan_repo() { # <repo> <pinned head>
   local repo="$1" head="$2" wf_files wf_dir id state path created encoded_path content crons gap_days
-  local window limit cutoff cutoff_iso continuity found verdict page rows oldest event at stamp recheck
+  local window limit cutoff cutoff_iso continuity found verdict page rows oldest at result recheck
   local disabled_at files unscheduled workflow_texts
   scan_checked=0
   scan_silent=0
@@ -583,10 +598,10 @@ scan_repo() { # <repo> <pinned head>
         break
       fi
       oldest=""
-      while IFS=$'\t' read -r event at stamp; do
+      while IFS=$'\t' read -r at result; do
         oldest="$at"
-        if [ "$event" = "schedule" ] && [ "$at" -ge "$cutoff" ]; then
-          found="$stamp"
+        if [ "$result" = true ] && [ "$at" -ge "$cutoff" ]; then
+          found=1
           break
         fi
       done <<<"$rows"
@@ -596,8 +611,8 @@ scan_repo() { # <repo> <pinned head>
         break
       }
     done
-    # A scheduled run inside the window proves the schedule fires, whenever it began, so only a
-    # missing or unproven run needs the schedule's history (and its up to 300 file versions).
+    # A scheduled result inside the window proves the schedule works, whenever it began, so only a
+    # missing result needs the schedule's history (and its up to 300 file versions).
     [ -n "$found" ] && continue
 
     # The creation time is not enough: an old dispatch-only workflow that GAINS a schedule was
@@ -643,15 +658,14 @@ scan_repo() { # <repo> <pinned head>
       # silence but never an incomplete read.
       :
     else
-      # Offset pagination shifts if a run is created mid-scan, so a scheduled run that landed after
-      # page 1 was read could be skipped. Re-read page 1 before reporting a stop.
+      # A run can arrive or finish after page 1 was read. Re-read page 1 before reporting a stop.
       # The re-read goes through the same validated reader as the scan.
       if ! recheck="$(read_run_page "$repo" "$id" 1)"; then
         echo "QUERY-UNKNOWN ${repo} ${path} — run list re-read failed"
         scan_unknown=1
-      elif ! awk -F'\t' -v c="$cutoff" '$1 == "schedule" && $2 >= c { hit = 1 } END { exit hit ? 0 : 1 }' \
+      elif ! awk -F'\t' -v c="$cutoff" '$1 >= c && $2 == "true" { hit = 1 } END { exit hit ? 0 : 1 }' \
         <<<"$recheck"; then
-        echo "SILENT-WORKFLOW ${repo} ${path} — no scheduled run in the last $((limit / hour))h (its cron fires at least every ${gap_days}d)"
+        echo "SILENT-WORKFLOW ${repo} ${path} — no completed scheduled run with success or failure in the last $((limit / hour))h (its cron fires at least every ${gap_days}d)"
         scan_silent=1
       fi
     fi
