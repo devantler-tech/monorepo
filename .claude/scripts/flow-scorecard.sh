@@ -136,7 +136,7 @@ fetch_delivery_pages() {
         issueCount pageInfo{hasNextPage endCursor}
         nodes{... on PullRequest{id title body author{login} isCrossRepository createdAt mergedAt
           repository{nameWithOwner isArchived}
-          mergeCommit{committedDate}
+          baseRefName mergeCommit{oid committedDate}
           commits(last:1){nodes{commit{committedDate}}}
           timelineItems(last:50,itemTypes:[
             ADDED_TO_MERGE_QUEUE_EVENT,LABELED_EVENT,UNLABELED_EVENT,CONVERT_TO_DRAFT_EVENT,READY_FOR_REVIEW_EVENT
@@ -197,6 +197,38 @@ fetch_releases() { # $1=pages file
   done <<<"$repos"
 }
 
+# KHoist's Pages environment publishes directly from main, including docs changes.
+# Read its newest deployments through the beginning of the reporting window.
+fetch_pages_deployments() {
+  local start cursor='' page
+  start=$(jq -rn --arg now "$NOW_UTC" --argjson days "$WINDOW_DAYS" \
+    '($now | fromdateiso8601) - $days * 86400') || return 1
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    # shellcheck disable=SC2016 # GraphQL variables are literal query text.
+    page=$(gh api graphql ${cursor:+-f cursor="$cursor"} -f query='
+      query($cursor:String){repository(owner:"devantler-tech",name:"khoist"){
+        environment(name:"github-pages"){name}
+        deployments(first:25,after:$cursor,environments:["github-pages"],
+          orderBy:{field:CREATED_AT,direction:DESC}){
+          pageInfo{hasNextPage endCursor}
+          nodes{commitOid createdAt environment ref{name}
+            statuses(first:15){pageInfo{hasNextPage} nodes{state createdAt}}}
+        }}}' 2>/dev/null | jq -ce '
+          select((.errors // []) == [] and .data.repository.environment.name == "github-pages")
+          | .data.repository.deployments | select((.nodes | type) == "array" and
+            (.pageInfo.hasNextPage | type) == "boolean" and
+            all(.nodes[]; (try (.createdAt | fromdateiso8601) catch null) != null))') || return 1
+    if jq -e --argjson start "$start" '.pageInfo.hasNextPage == false
+      or (.nodes[-1].createdAt | fromdateiso8601) < $start' <<<"$page" >/dev/null 2>&1; then
+      jq -c '.nodes[]' <<<"$page"
+      return
+    fi
+    jq -c '.nodes[]' <<<"$page" || return 1
+    cursor=$(jq -er '.pageInfo.endCursor | select(type == "string" and length > 0)' <<<"$page") || return 1
+  done
+  return 1
+}
+
 fetch_claim_issue() { # $1=receipt batch, $2=commits envelope, $3=issue fields
   local query
   query=$(jq -r --argjson commits "$2" --arg fields "$3" 'to_entries | map(
@@ -216,7 +248,7 @@ fetch_claim_issue() { # $1=receipt batch, $2=commits envelope, $3=issue fields
 fetch_claims() { # $1=pages file
   local batches batch query answer issues blocks
   batches=$(jq -ces --arg now "$NOW_UTC" --argjson days "$WINDOW_DAYS" \
-    --arg mode claim-batches --argjson claims '[]' --argjson found '[]' \
+    --arg mode claim-batches --argjson claims '[]' --argjson found '[]' --argjson deployments '[]' \
     -f "$script_dir/flow-delivery.jq" "$1") || return 1
   while IFS= read -r batch; do
     [ -n "$batch" ] || continue
@@ -277,9 +309,16 @@ if [ "$SECTION" = delivery ]; then
       fetch_claims "$delivery_tmp/pages.json"
     fi | jq -cs 'map(select(type == "object")) | add' >"$delivery_tmp/claims.json" 2>/dev/null ||
       echo null >"$delivery_tmp/claims.json"
+    if [ -n "${FLOW_DEPLOYMENTS_JSON:-}" ]; then
+      cat -- "$FLOW_DEPLOYMENTS_JSON" 2>/dev/null
+    elif [ -z "${FLOW_DELIVERY_JSON:-}" ] && jq -es \
+      'any(.[][].data.search.nodes[]; .repository.nameWithOwner == "devantler-tech/khoist")' \
+      "$delivery_tmp/pages.json" >/dev/null; then
+      fetch_pages_deployments
+    fi | jq -cs '.' >"$delivery_tmp/deployments.json" 2>/dev/null || echo '[]' >"$delivery_tmp/deployments.json"
     jq -ces --arg now "$NOW_UTC" --argjson days "$WINDOW_DAYS" \
       --arg mode report --slurpfile claims "$delivery_tmp/claims.json" \
-      --slurpfile found "$delivery_tmp/releases.json" \
+      --slurpfile found "$delivery_tmp/releases.json" --slurpfile deployments "$delivery_tmp/deployments.json" \
       -f "$script_dir/flow-delivery.jq" "$delivery_tmp/pages.json" 2>/dev/null
   ) || report=""
   if [ -z "$report" ]; then

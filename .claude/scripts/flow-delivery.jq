@@ -176,11 +176,32 @@ def going_live($repo; $landed; $merged):
 def releasable: (.title | type) == "string"
   and (.title | test("^((feat|fix|perf|revert)(\\([^)]*\\))?!?|[a-z]+(\\([^)]*\\))?!):"));
 
-def stages:
+# GitHub Pages supplies exact revision evidence independently of release tags.
+# Among deployments of the merged revision, use the first observed success.
+def pages_seconds($merged; $end):
+  .mergeCommit.oid as $oid
+  | if .baseRefName != "main" or ($oid | type) != "string" or ($oid | test("^[0-9a-f]{40}$") | not) then null
+    else [($deployments[0] // [])[]
+      | select(.commitOid == $oid and .environment == "github-pages" and .ref.name == "main")
+      | {created: (.createdAt | timestamp), statuses} ] as $matches
+      | if any($matches[]; .created == null) then null
+        else [$matches[] | select(.created >= $merged and .created <= $end)] as $eligible
+        | if any($eligible[]; .statuses.pageInfo.hasNextPage != false or (.statuses.nodes | type) != "array"
+              or any(.statuses.nodes[]; (.state | type) != "string" or (.createdAt | timestamp) == null)) then null
+          else ([$eligible[] | .created as $created | .statuses.nodes[]
+            | select(.state == "SUCCESS") | .createdAt | timestamp | select(. >= $created and . <= $end)]
+            | min) as $live
+          | if $live == null then null else $live - $merged end
+          end
+        end
+    end;
+
+def stages($end):
   .repository.nameWithOwner as $repo
   | releasable as $releasable
   | (.createdAt | timestamp) as $created
   | (.mergedAt | timestamp) as $merged
+  | (if $repo == "devantler-tech/khoist" then try (pages_seconds($merged; $end)) catch null else null end) as $pages
   | (.commits.nodes[0].commit.committedDate | timestamp) as $head
   | (.mergeCommit.committedDate | timestamp) as $landed
   | (.timelineItems | events) as $events
@@ -198,6 +219,7 @@ def stages:
   | .waiting = $claim.wait
   | .releasable = $releasable
   | .live = going_live($repo; $landed; $merged)
+  | .pages = $pages
   | .working = if $draft == null or $head == null or $head > $merged then null
     else stage($events; $draft.at; ([$draft.at, $head] | max))
     end;
@@ -235,7 +257,7 @@ def summarize_claims:
 | if $mode == "claim-batches" then
     [ .[] | claim_receipt ] | group_by([.repo, .oid]) | map(select(length == 1) | .[0])
     | range(0; length; 8) as $offset | .[$offset:$offset+8]
-  else map(stages) as $rows | {
+  else map(stages($end)) as $rows | {
     merged: ($rows | length),
     repositories: ($rows | group_by(.repo) | map({
       repository: .[0].repo,
@@ -244,6 +266,8 @@ def summarize_claims:
       working_and_correcting: (map(.working) | summarize),
       checks_and_review: (map(.review) | summarize),
       merge_queue: (map(.queue) | summarize),
-      waiting_for_release: (map(select(.releasable) | .live) | summarize)
+      waiting_for_release: (map(select(.releasable) | .live) | summarize),
+      merge_to_pages_deployment: (length as $total | map(.pages | select(. != null))
+        | {known: length, unknown: ($total - length), elapsed_seconds: percentiles})
     }))
   } end
