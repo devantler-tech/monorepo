@@ -178,17 +178,19 @@ shared role memory separately. Apply the following limits (monorepo#4867):
   don't repeat it. Name single packages; `./...` only fits small modules such as KTurbine and this
   repository's helpers. In KSail, leaf packages such as the one above fit, while
   `pkg/svc/provisioner/cluster/k3d` and `pkg/cli/cmd/cluster` don't.
+- **Leave building, linting and generating KSail's Go code to its CI** (devantler-tech/platform#8900), whatever
+  its `AGENTS.md` advises. `golangci-lint` takes about 3.9 GB for a single package, `go build .` and
+  `go generate ./docs/...` more than 5 GB. Its CI does all three and commits the regenerated files to the pull
+  request's branch.
 - **Work under `/data/work`, never under `/tmp`** (devantler-tech/platform#8900). `/data` is on the server's
   disk. `/tmp` is the run's own memory: what lies there counts towards its 4 GiB, and going over that ends the
   run at once, without its report. Put clones, worktrees, caches, renders and logs in `/data/work`, also where
-  another rule names the host's temp root. `mktemp` and Go builds use `/tmp` unless told otherwise, so start
-  with `mkdir -p /data/work/tmp`, and set `TMPDIR=/data/work/tmp` in every command that uses either.
+  another rule names the host's temp root. `TMPDIR` already points to `/data/work/tmp`; leave it so.
 - **Keep `/data` below 8 GB, and clear it before the run ends** (devantler-tech/platform#8966). Everything a
   run writes there lands on its server's disk, and the agent service copies it once more at the end. A server
   that runs low evicts other services. After each finished piece of work, read `Used` from `df -h /data`. At
   8 GB or more, remove the worktrees and clones you are done with, run `go clean -cache` and delete
-  `/data/.npm`. Before the final message, also remove every other worktree and clone whose work is pushed,
-  and run `go clean -modcache`. Keep the monorepo checkout and your notes.
+  `/data/.npm`. The harness clears the rest when the run ends, so push your work before that.
 - `worktree-lane-sweep.sh` has nothing to do here, since kagent creates a fresh workspace for every run.
 
 The lane writes as `botantler-1[bot]` or `botantler-2[bot]`. Its eligible drafts follow the
