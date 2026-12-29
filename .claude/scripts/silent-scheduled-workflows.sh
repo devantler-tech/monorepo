@@ -172,8 +172,19 @@ crons_of() {
   yq -r '(.on // .true // {}) | select(tag == "!!map") | .schedule // [] | .[].cron' <<<"$1" 2>/dev/null
 }
 
+# Whether GitHub's list of scheduled runs names one since the cutoff. That list can miss runs, so only a
+# run that is in it proves anything: every other answer, a failed read included, leads to the full list.
+# Asking this first spares most workflows a page of 100 complete run records (monorepo#5721).
+ran_since() { # <repo> <workflow id> <cutoff>
+  local at
+  at="$(gh api "repos/$1/actions/workflows/$2/runs?event=schedule&per_page=1" \
+    --jq "${jq_epoch} .workflow_runs | arrays | select(length == 1) | .[0] | objects | select(.event == \"schedule\") | .created_at | strings | epoch" 2>/dev/null)" ||
+    return 1
+  is_epoch "${at:-x}" && [ "$at" -ge "$3" ]
+}
+
 # One page of a workflow's runs, newest first, as `event<TAB>epoch<TAB>created_at` rows. Every read
-# of run history goes through here, so every one is validated the same way: the page must hold
+# that can report a silence goes through here, so every one is validated the same way: the page must hold
 # exactly the rows its `total_count` implies for its offset (100, or the remainder on the last page),
 # and every record must carry a lowercase string event and a parseable time. Anything else — a
 # failed read, a short page, a malformed record — returns 1, which callers treat as UNKNOWN.
@@ -555,7 +566,8 @@ scan_repo() { # <repo> <pinned head>
       continue
     fi
     [ "$created" -gt "$cutoff" ] && continue
-    # 🔴 Never filter the run list by `event=schedule`: that filtered listing is INCOMPLETE —
+    ran_since "$repo" "$id" "$cutoff" && continue
+    # 🔴 Never judge a silence by the run list filtered with `event=schedule`: that listing is INCOMPLETE —
     # measured 2026-09-29 on a monthly workflow, it returned 3 runs (newest July) while the
     # unfiltered listing held September's. Read the unfiltered, newest-first listing instead and
     # page back only until a page crosses the window edge.
