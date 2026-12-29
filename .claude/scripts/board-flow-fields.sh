@@ -35,6 +35,10 @@
 #               an issue without a type in business-site
 #     other     everything else
 #     refine    startable once it has a native Priority; listed last and not counted as startable
+#   When the list runs low, one more line comes before the issues, whatever --limit says:
+#     refill - startable=<n>/12 business=<n>/3 growth=<n>/1
+#   It says how many can start and how many should, business including growth. Filling the list is work a
+#   run can start, so the first line counts it as one startable item, and a run that would end is sent back.
 #   Growth and business count the same. The order is kind, Priority, then waiting time. It can't judge
 #   the effect on profit, so the first line is not a decision: the work selection guide says how to
 #   choose within a group. The list grants no ownership or trust, so read the issue and take the claim
@@ -70,6 +74,7 @@
 #                       "board" counts the unfiltered board, "loose" are the cards without a Status,
 #                       and "progress" holds the In Progress page as {totalCount, nodes}.
 #   BOARD_READY_NOW     the UTC time --ready compares claims and measurement dates with
+#   BOARD_READY_MIN     how many issues should be startable: 12 by default, 0 for no `refill` line
 set -euo pipefail
 
 unknown() {
@@ -110,6 +115,9 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ "$READY" -eq 1 ] || [ -z "$LIMIT" ] || unknown "--limit belongs to --ready"
+min=${BOARD_READY_MIN:-12}
+case "$min" in *[!0-9]* | ?????*) unknown "BOARD_READY_MIN needs a number below 10000" ;; esac
+min=$((10#$min))
 [ "$READY" -eq 0 ] || [ "$SUMMARY" -eq 0 ] || unknown "--summary does not belong to --ready"
 
 command -v jq >/dev/null 2>&1 || unknown "jq is not installed"
@@ -320,9 +328,13 @@ ready_list() {
                     (.p | priority_rank), (if .w == "-" then "9" else .w end), .c, .i])
          | map("\(.k) \(.p) \(.i) effort=\(.e) ready-since=\(.w)" + (if .m == [] then "" else " mentioned-by=" + (.m | join(",")) end)))}' 2>/dev/null) || unknown "the board read is not the expected shape"
 
-  printf '%s' "$result" | jq -r --argjson n "${LIMIT:-10}" '
-    "board-flow-fields: ready=\(.ready) startable=\([.lines[] | select(startswith("refine ") | not)] | length) growth=\([.lines[] | select(startswith("growth "))] | length) business=\([.lines[] | select(startswith("business "))] | length) blocked=\(.blocked) has-pull-request=\(.pr) claimed=\(.claimed) measuring=\(.measuring) without-priority=\(.refine) unreadable=\(.unreadable) continuing=\(.continuing | length)",
-    .continuing[], (.lines | if $n == 0 then .[] else .[:$n][] end),
+  printf '%s' "$result" | jq -r --argjson n "${LIMIT:-10}" --argjson min "$min" '
+    def count($k): [.lines[] | select(startswith($k + " "))] | length;
+    count("growth") as $growth | count("business") as $business | ((.lines | length) - count("refine")) as $startable
+    | ($min > 0 and ($startable < $min or $growth < 1 or $growth + $business < 3)) as $low
+    | "board-flow-fields: ready=\(.ready) startable=\($startable + if $low then 1 else 0 end) growth=\($growth) business=\($business) blocked=\(.blocked) has-pull-request=\(.pr) claimed=\(.claimed) measuring=\(.measuring) without-priority=\(.refine) unreadable=\(.unreadable) continuing=\(.continuing | length)",
+    .continuing[], (if $low then "refill - startable=\($startable)/\($min) business=\($growth + $business)/3 growth=\($growth)/1" else empty end),
+    (.lines | if $n == 0 then .[] else .[:$n][] end),
     (if .loose == [] and .cut == "" then empty else "without a column\(.cut)" + (if .loose == [] then "" else ": " + (.loose | join(" ")) end) end)'
 
   # The cards with dates to repair are named: putting the two lines first in the issue is the fix.

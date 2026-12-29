@@ -334,7 +334,9 @@ existing view over a new one** (maintainer direction 2026-07-18). See its
 Maintainer-confirmed ceilings: Icebox **94**, Backlog **48**, Ready **24**, In Progress **12**,
 In Review **12**, Ready to Merge **6**, Verifying **3**. Icebox overflow is temporarily accepted
 during the current backlog cleanup; this does not waive any other ceiling. Count open non-Epic
-issue cards for the Kanban view, including parked unfinished work. Reconcile active work absent
+issue cards for the Kanban view, including parked unfinished work. **Ready counts only what can start:**
+the `startable` count of `board-flow-fields.sh --ready`. Cards there that wait for a date or a blocker take
+no place, or a column full of waiting cards would leave every run without work. Reconcile active work absent
 from or misplaced on the board before permitting a start; board occupancy alone is not full WIP.
 Do not fill columns to their limits or hide WIP by moving started work upstream; the one
 exception is a post-merge check that can only wait, which returns from Verifying to Ready as described

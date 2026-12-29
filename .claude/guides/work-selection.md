@@ -92,7 +92,7 @@ the goal decides five things:
 - **What is ready.** Keep at least three startable business issues in Ready, one of them growth. Startable
   means open, unclaimed, without an open blocker, and not a delivered experiment that waits for its
   measurement. When there are fewer, refine the best ones from the Backlog, or write them, before you
-  start other work. The Ready ceiling doesn't stop you: move other work back to the Backlog for them.
+  start other work. Keep at least twelve startable issues in all, so that no run ends for lack of work.
 - **What you report.** The run report says in one line what the run did for the goal, or what stopped it.
 
 **The [weekly business review](cadence.md#weekly-business-review)** finds the step that loses most
@@ -109,9 +109,11 @@ Merging changes that were already finished doesn't complete a run. Before the cl
 1. **Look for the next item.** `.claude/scripts/board-flow-fields.sh --ready` lists the Ready work
    that can start now, business work first. Choose one item as [*Pick a single item*](#pick-a-single-item)
    says, claim it and bring it as far as it goes. Then look at started work and at this list again.
-2. **Keep business work ready.** The first line of its answer counts it. When `growth` and `business`
-   together are below three, or `growth` is 0, refine or write the missing issues now. An issue that only
-   waits for a date or for the maintainer doesn't count.
+2. **Keep the list filled.** A `refill` line says that fewer than twelve issues can start, fewer than three
+   of them are business work, or none is growth. Then move the best Backlog issues to Ready until about
+   twenty can start: business work first, then by Priority. Read each one with its newest comments before
+   you move it. It has to say what to build, and it must not wait for a blocker, a date or the maintainer.
+   Write the missing ones when the Backlog has none.
 3. **Report the goal first.** The report opens with `Goal:` and what the run did for a profitable
    business, or what stopped it.
 
