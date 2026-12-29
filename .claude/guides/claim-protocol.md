@@ -115,6 +115,12 @@ against each other. What differs:
    branch and no PR is **not** a claim. Before a PR exists there is no body to grep, so a bare
    `<lane>/<area>-<desc>` leaves a rival only the normalised-stem match that #96 proved fragile; the
    number is the one token that cannot be spelled two ways.
+   **Keep the start time for the delivery scorecard (#5803).** When opening the implementation draft,
+   append the exact `<!-- agent-claim-receipt: <sha> <unix-seconds> -->` line from the successful
+   `acquire`'s stderr to the PR body. It records the signed claim commit's time before any renewal.
+   Keep it when editing the body. If the receipt is missing, leave the time unknown and open the
+   draft normally. The renewed live tip still governs ownership and is the token used to retire
+   the claim.
    🔴 **`--repo-dir` is REQUIRED whenever the issue belongs to a submodule, and issue numbers are
    repository-scoped — so omitting it claims the WRONG issue rather than failing.** The run stands in
    the monorepo checkout when it selects, so a bare invocation pushes `agent-claim/<issue>` to the

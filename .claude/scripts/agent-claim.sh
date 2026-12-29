@@ -80,6 +80,8 @@
 # An exit 2 that prints a SHA means the claim may have been published: keep that
 # token and retry verify/retire with it. After a renew, keep the previous token
 # too, because the printed one may never have been published.
+# A successful acquire also prints a receipt on stderr for the opening draft
+# (monorepo#5803). Renewals do not replace the acquisition timestamp.
 #
 # Exit codes:
 #   0  success (acquired / renewed / tip matches / retired / is stale)
@@ -480,6 +482,15 @@ cmd_renew() {
   exit 1
 }
 
+report_acquired_claim() {
+  local branch="$1" sha="$2" committed_at="$3"
+  printf 'agent-claim: WON %s tip=%s\n' "$branch" "$sha" >&2
+  if [[ "$committed_at" =~ ^[0-9]+$ ]]; then
+    printf '<!-- agent-claim-receipt: %s %s -->\n' "$sha" "$committed_at" >&2
+  fi
+  printf '%s\n' "$sha"
+}
+
 cmd_acquire() {
   local issue="$1"
   require_issue "$issue"
@@ -518,7 +529,7 @@ cmd_acquire() {
     fi
   fi
 
-  local parent sha
+  local parent sha committed_at
   # Anchor on the remote default branch tip so two acquirers share a parent
   # (the condition that makes trap 3 reproducible). Never fall back to local
   # HEAD: it may carry unrelated committed bytes that a later push uploads.
@@ -575,8 +586,8 @@ cmd_acquire() {
   fi
   # Tip matches ours — we won, regardless of push_rc (defensive: a weird
   # transport that exits non-zero after a successful update still counts).
-  echo "agent-claim: WON ${branch} tip=${sha}" >&2
-  printf '%s\n' "$sha"
+  committed_at="$(git_c_no_replace show -s --format=%ct "$sha" 2>/dev/null)" || committed_at=""
+  report_acquired_claim "$branch" "$sha" "$committed_at"
 }
 
 # ---------------------------------------------------------------------------
@@ -869,8 +880,7 @@ api_cmd_acquire() {
 
   api_settle "$issue" "$sha" "$existing" "$moved"
   if [[ "$API_SETTLED" == "there" ]]; then
-    echo "agent-claim: WON ${branch} tip=${sha}" >&2
-    printf '%s\n' "$sha"
+    report_acquired_claim "$branch" "$sha" "$API_TIP_UNIX"
     return 0
   fi
   # A swap GitHub accepted is never reported lost, whatever was read after it.
