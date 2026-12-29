@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # main-head-rung0-probe.sh — is every live devantler-tech repository's default-branch head free of red CI?
-# (monorepo#3623, monorepo#4518, monorepo#5721)
+# (monorepo#3623, monorepo#4518, monorepo#5721, monorepo#5891)
 #
 # WHY THIS EXISTS
 #   A run that ends after rung 0 to save its weekly limit must never call a broken head clean. Reading
@@ -11,6 +11,8 @@
 #   treats missing evidence of either kind as UNKNOWN rather than clean. The rung-0 census is the
 #   live organization, not the Portfolio map (work-selection guide), so `--org` enumerates it and an
 #   incomplete enumeration is UNKNOWN too.
+#   A commit SHA can be on several branches. Read the full inventory at the SHA for check-suite
+#   ownership, but only workflow runs on the probed branch or its merge queue can decide its CI.
 #   Independent repository reads run four at a time so a portfolio scan fits the scheduled startup.
 #   Each worker writes one record, and records are read back in census order.
 #
@@ -32,7 +34,8 @@
 #   Only the latest run of each workflow and event counts, so a failure a later run of the same
 #   workflow superseded at the same head is not breakage; another workflow's run never supersedes
 #   it. A check run that a listed workflow run created (same check suite) is judged through that
-#   run, so superseding covers its job checks too; any other check run counts on its own. A
+#   run, so superseding covers its job checks too. A check suite linked exclusively to unrelated
+#   runs is excluded. Without proven suite ownership, a failed check counts on its own. A
 #   cancelled run has no verdict, so a later successful run of the same workflow at the head
 #   replaces it whatever that run's event (monorepo#4527: a dispatch cancelled the push run it
 #   re-ran, and the stale cancel kept weekly pacing off). The latest MEANINGFUL run decides: runs
@@ -42,7 +45,8 @@
 #   had passed, and no merge group re-runs at that SHA; failed (not cancelled) jobs in its suite still
 #   count. Without breakage, UNKNOWN reasons are: read-failed <what>, malformed <what>,
 #   truncated <what>, inconsistent page totals, duplicate or malformed IDs, no-check-runs and
-#   no-workflow-runs. An unfinished run is not a failure; the next run re-reads it.
+#   no-workflow-runs or unproven workflow-run branch. An unfinished run is not a failure; the next
+#   run re-reads it.
 #
 # EXIT CODES
 #   0  every repository read OK or EMPTY
@@ -152,7 +156,7 @@ if [ -n "${org}" ]; then
   [ "${#repos[@]}" -gt 0 ] || exit 0
 fi
 
-# Each collection record has five NUL-delimited fields. The shell's captured API responses
+# Each collection record has six NUL-delimited fields. The shell's captured API responses
 # cannot contain NULs, so malformed JSON stays inside its own record.
 collect() {
   local repo="$1" branch="$2" sha check_pages run_pages
@@ -160,28 +164,21 @@ collect() {
     # An empty repository has no head to be red; any other failed read stays UNKNOWN.
     if [ "$(gh api "repos/${repo}/branches?per_page=1" \
       --jq 'if type == "array" and length == 0 then "EMPTY" else "" end' 2>/dev/null)" = "EMPTY" ]; then
-      printf '%s\0' "${repo}" "EMPTY" "" "" ""
+      printf '%s\0' "${repo}" "${branch}" "EMPTY" "" "" ""
     else
-      printf '%s\0' "${repo}" "UNKNOWN read-failed head" "" "" ""
+      printf '%s\0' "${repo}" "${branch}" "UNKNOWN read-failed head" "" "" ""
     fi
     return
   fi
   [[ "${sha}" =~ ^[0-9a-f]{40}$ ]] || {
-    printf '%s\0' "${repo}" "UNKNOWN malformed head" "" "" ""
+    printf '%s\0' "${repo}" "${branch}" "UNKNOWN malformed head" "" "" ""
     return
   }
 
-  check_pages="$(read_json --paginate --slurp "repos/${repo}/commits/${sha}/check-runs?per_page=100")" ||
-    {
-      printf '%s\0' "${repo}" "UNKNOWN read-failed check-runs" "" "" ""
-      return
-    }
-  run_pages="$(read_json --paginate --slurp "repos/${repo}/actions/runs?head_sha=${sha}&per_page=100")" ||
-    {
-      printf '%s\0' "${repo}" "UNKNOWN read-failed workflow-runs" "" "" ""
-      return
-    }
-  printf '%s\0' "${repo}" "" "${sha}" "${check_pages}" "${run_pages}"
+  # A failed read leaves an empty field so the other inventory can still prove breakage.
+  check_pages="$(read_json --paginate --slurp "repos/${repo}/commits/${sha}/check-runs?per_page=100")" || check_pages=""
+  run_pages="$(read_json --paginate --slurp "repos/${repo}/actions/runs?head_sha=${sha}&per_page=100")" || run_pages=""
+  printf '%s\0' "${repo}" "${branch}" "" "${sha}" "${check_pages}" "${run_pages}"
 }
 
 collect_all() (
@@ -229,6 +226,7 @@ if ! verdicts="$(collect_all | jq -Rrs --argjson count "${#repos[@]}" --argjson 
              then {nodes: [$pages[][$key][]], totals: [$pages[].total_count]} else null end) catch null;
     def result($code; $line): [$code, $line] | @tsv;
     def whole_number: type == "number" and . == floor;
+    def positive_id: whole_number and . > 0;
     def inventory_problem($key):
       .totals[0] as $total
       | (.nodes | length) as $seen
@@ -238,26 +236,46 @@ if ! verdicts="$(collect_all | jq -Rrs --argjson count "${#repos[@]}" --argjson 
           "inconsistent \($key) page totals"
         elif $seen != $total then
           "truncated \($key) fetched=\($seen) total=\($total)"
-        elif (all(.nodes[]; type == "object" and (.id | whole_number and . > 0)) | not) then
+        elif (all(.nodes[]; type == "object" and (.id | positive_id)) | not) then
           "malformed \($key) IDs"
         elif ([.nodes[].id] | unique | length) != $seen then
           "duplicate \($key) IDs"
         else null end;
+    # true attributes a run to the head, false proves another branch, and null leaves it unproven.
+    def branch_scope($branch):
+      if type != "object" then null
+      elif (.head_branch | type) != "string" or .head_branch == "" then null
+      elif .head_branch == $branch then true
+      else "gh-readonly-queue/\($branch)/pr-" as $queue_prefix
+        # A slash after the prefix can belong to a nested target branch.
+        | if (.head_branch | startswith($queue_prefix) and
+              (ltrimstr($queue_prefix) | length > 0 and (contains("/") | not))) then
+            if (.event | type) == "string" and .event != "" then .event == "merge_group" else null end
+          else false end
+      end;
+    def groupable:
+      (.workflow_id | type) == "number" and (.event | type) == "string" and (.run_number | type) == "number";
+    # A suite is excluded only when every known owner is proven unrelated. A single groupable run
+    # on the branch can decide its job checks. A missing or ambiguous owner leaves them independent.
+    def suite_owners($scoped):
+      [$scoped[] | select((.run | objects | .check_suite_id) | positive_id)]
+      | group_by(.run.check_suite_id)
+      | map({key: (.[0].run.check_suite_id | floor | tostring),
+             value: (if all(.[]; .scope == false and (.run.id | positive_id)) then false
+                    elif length == 1 and .[0].scope == true and (.[0].run | groupable) then .[0].run
+                    else null end)})
+      | from_entries;
+    def check_owner($owners):
+      (.check_suite | if type == "object" then .id else null end) as $suite
+      | if ($suite | positive_id) then $owners[$suite | floor | tostring] else null end;
     # A cancelled merge-queue run at the head has no verdict and nothing can replace it (#4814): the
     # queue only lands a commit whose required checks passed, and a merge group never runs again at
     # that SHA. The failed jobs in its suite still count on their own; its cancelled jobs do not.
     def merge_group_cancel: .event == "merge_group" and .conclusion == "cancelled";
     def failures($checks; $runs):
-      # Without these grouping fields, a deciding failure might be hidden by another run.
-      if all($runs[]; (.workflow_id | type) == "number" and (.event | type) == "string"
-        and (.run_number | type) == "number") then . else error("shape") end
-    # A failed check run in the suite of a listed workflow run is judged through that run below only
-    # once the run has a deciding verdict, or a later green run of the same workflow and event has
-    # superseded it. Until then (the run is still in progress) the failed job counts on its own, as does
-    # a failed check run of any other suite (another app, an unlisted run).
-    | [ ($checks[] | select(.conclusion as $x | $f | index($x)) | . as $chk
-        | (if ($chk.check_suite.id | type) == "number"
-           then [$runs[] | select(.check_suite_id == $chk.check_suite.id)][0] else null end) as $own
+      # A failed job in an in-progress run counts independently unless a later run superseded it.
+      [ ($checks[] | .owner as $own | .check
+        | select(.conclusion as $x | $f | index($x)) | . as $chk
         | select(if $own != null and ($own | merge_group_cancel) then $chk.conclusion != "cancelled"
             else $own == null or ((($own.conclusion as $x | ["success"] + $f | index($x)) | not)
             and ([$runs[] | select(.workflow_id == $own.workflow_id and .event == $own.event
@@ -275,34 +293,44 @@ if ! verdicts="$(collect_all | jq -Rrs --argjson count "${#repos[@]}" --argjson 
           | "workflow:\(.path // .name)=\(.conclusion)") ]
       | map(gsub("[^A-Za-z0-9_./:=@+-]"; "_")) | join(",");
 
-    def judge($label; $sha; $check_pages; $run_pages):
+    def judge($label; $branch; $sha; $check_pages; $run_pages):
       inventory($check_pages; "check_runs") as $checks
     | inventory($run_pages; "workflow_runs") as $workflows
-    | if $checks == null then result(2; "\($label) UNKNOWN malformed check_runs")
+    | ($workflows.nodes // [] | map({run: ., scope: branch_scope($branch)})) as $scoped
+    | [$scoped[] | select(.scope == true) | .run] as $attributed
+    # An ungroupable run leaves the verdict unproven, but cannot hide an independent failed check.
+    | ($attributed | map(select(groupable))) as $runs
+    | suite_owners($scoped) as $owners
+    | [$checks.nodes[]? | objects | {check: ., owner: check_owner($owners)}
+       | select(.owner != false)] as $relevant_checks
+    | ($checks.nodes // [] | length) as $checks_seen
+    | ($scoped | length) as $runs_seen
+    | "\($label) sha=\($sha) checks=\($checks_seen) runs=\($runs_seen)" as $head
+    | (try failures($relevant_checks; $runs) catch null) as $bad
+    | if $bad == null then result(2; "\($label) UNKNOWN malformed conclusions")
+      elif $bad != "" then result(1; "\($head) BREAKAGE \($bad)")
+      elif $check_pages == "" then result(2; "\($label) UNKNOWN read-failed check-runs")
+      elif $run_pages == "" then result(2; "\($label) UNKNOWN read-failed workflow-runs")
+      elif $checks == null then result(2; "\($label) UNKNOWN malformed check_runs")
       elif $workflows == null then result(2; "\($label) UNKNOWN malformed workflow_runs")
       else
-        ($checks.nodes | length) as $checks_seen
-        | ($workflows.nodes | length) as $runs_seen
-        | "\($label) sha=\($sha) checks=\($checks_seen) runs=\($runs_seen)" as $head
-        | (try failures($checks.nodes; $workflows.nodes) catch null) as $bad
-        | if $bad == null then result(2; "\($label) UNKNOWN malformed conclusions")
-          elif $bad != "" then result(1; "\($head) BREAKAGE \($bad)")
-          else (($checks | inventory_problem("check_runs")) //
-                ($workflows | inventory_problem("workflow_runs"))) as $problem
-            | if $problem != null then result(2; "\($label) UNKNOWN \($problem)")
-              elif $checks_seen == 0 then result(2; "\($label) UNKNOWN no-check-runs")
-              elif $runs_seen == 0 then result(2; "\($label) UNKNOWN no-workflow-runs")
-              else result(0; "\($head) OK") end
-          end
+        (($checks | inventory_problem("check_runs")) //
+         ($workflows | inventory_problem("workflow_runs"))) as $problem
+        | if $problem != null then result(2; "\($label) UNKNOWN \($problem)")
+          elif ($runs | length) != ($attributed | length) then result(2; "\($label) UNKNOWN malformed conclusions")
+          elif ($relevant_checks | length) == 0 then result(2; "\($label) UNKNOWN no-check-runs")
+          elif ($attributed | length) == 0 then result(2; "\($label) UNKNOWN no-workflow-runs")
+          elif any($scoped[]; .scope == null) then result(2; "\($label) UNKNOWN unproven workflow-run branch")
+          else result(0; "\($head) OK") end
       end;
 
     split("\u0000") as $fields
-    | if ($fields | length) != ($count * 5 + 1) or $fields[-1] != ""
+    | if ($fields | length) != ($count * 6 + 1) or $fields[-1] != ""
       then error("incomplete collection")
-      else range(0; $count * 5; 5) as $offset
-        | $fields[$offset:$offset+5] as [$repo, $status, $sha, $checks, $runs]
+      else range(0; $count * 6; 6) as $offset
+        | $fields[$offset:$offset+6] as [$repo, $branch, $status, $sha, $checks, $runs]
         | "RUNG0 \($repo)" as $label
-        | if $status == "" then judge($label; $sha; $checks; $runs)
+        | if $status == "" then judge($label; $branch; $sha; $checks; $runs)
           elif $status == "EMPTY" then result(0; "\($label) EMPTY")
           else result(2; "\($label) \($status)") end
       end' 2>/dev/null)"; then

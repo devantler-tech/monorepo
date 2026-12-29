@@ -86,13 +86,13 @@ head_ok="{\"sha\":\"${sha}\"}"
 check_ok='{"id":62000000001,"name":"Lint","status":"completed","conclusion":"success"}'
 check_red='{"id":62000000002,"name":"Build","status":"completed","conclusion":"failure"}'
 check_skip='{"id":62000000003,"name":"Docs","status":"completed","conclusion":"skipped"}'
-# run <workflow_id> <path> <event> <run_number> <status> <conclusion|null> [<check_suite_id>]
+# run <workflow_id> <path> <event> <run_number> <status> <conclusion|null> [<check_suite_id>] [<head_branch>]
 run() {
-  local id=$((22000000000 + $1 * 100 + $4)) c="$6" s=""
+  local id=$((22000000000 + $1 * 100 + $4)) c="$6" s="" branch="${8:-main}"
   [ "${c}" = null ] || c="\"${c}\""
   [ -z "${7:-}" ] || s=",\"check_suite_id\":$7"
-  printf '{"id":%s,"workflow_id":%s,"name":"w%s","path":"%s","event":"%s","run_number":%s,"status":"%s","conclusion":%s%s}' \
-    "${id}" "$1" "$1" "$2" "$3" "$4" "$5" "${c}" "${s}"
+  printf '{"id":%s,"workflow_id":%s,"name":"w%s","path":"%s","event":"%s","head_branch":"%s","run_number":%s,"status":"%s","conclusion":%s%s}' \
+    "${id}" "$1" "$1" "$2" "$3" "${branch}" "$4" "$5" "${c}" "${s}"
 }
 # suite_check <id> <name> <conclusion> <check_suite_id> — a check run an Actions workflow run created
 suite_check() { printf '{"id":%s,"name":"%s","status":"completed","conclusion":"%s","check_suite":{"id":%s}}' "$1" "$2" "$3" "$4"; }
@@ -139,11 +139,13 @@ fixture unfinished "${head_ok}" "$(checks 1 "${check_ok}")" "$(runs 2 "${run_ok}
 fixture head-malformed '{"sha":"not-a-sha"}' "$(checks 1 "${check_ok}")" "$(runs 1 "${run_ok}")"
 fixture checks-unreadable "${head_ok}" - "$(runs 1 "${run_ok}")"
 fixture runs-unreadable "${head_ok}" "$(checks 1 "${check_ok}")" -
+fixture red-run-checks-unreadable "${head_ok}" - "$(runs 1 "${run_nojob_red}")"
+fixture red-check-runs-unreadable "${head_ok}" "$(checks 1 "${check_red}")" -
 fixture checks-invalid-json "${head_ok}" '{ broken' "$(runs 1 "${run_ok}")"
 fixture runs-invalid-json "${head_ok}" "$(checks 1 "${check_ok}")" '{ broken'
 fixture runs-wrong-shape "${head_ok}" "$(checks 1 "${check_ok}")" '{"total_count":1,"jobs":[]}'
 fixture runs-ungroupable "${head_ok}" "$(checks 1 "${check_ok}")" \
-  '{"total_count":1,"workflow_runs":[{"id":22000000107,"name":"CI","status":"completed","conclusion":"failure"}]}'
+  '{"total_count":1,"workflow_runs":[{"id":22000000107,"name":"CI","head_branch":"main","status":"completed","conclusion":"failure"}]}'
 # Each page reports the inventory total. All rows must count, and each ID must count once.
 fixture two-pages "${head_ok}" "$(checks 2 "${check_ok}")
 $(checks 2 "${check_skip}")" "$(runs 2 "${run_ok}")
@@ -237,6 +239,33 @@ fixture failed-job-run-in-progress "${head_ok}" \
 fixture red-check-other-suite "${head_ok}" \
   "$(checks 2 "$(suite_check 62000000009 Build failure 777)" "$(suite_check 62000000008 check success 502)")" \
   "$(runs 1 "$(run 4 probe.yaml workflow_dispatch 2 completed success 502)")"
+
+# Another branch can share the exact same SHA, workflow and event as main.
+managed=dynamic/dependency-graph/auto-submission
+main_dynamic="$(run 7 "${managed}" dynamic 1 completed success)"
+other_dynamic="$(run 7 "${managed}" dynamic 2 completed failure 607 "example/shop")"
+other_check="$(suite_check 62000000010 DependencyGraph failure 607)"
+fixture red-on-other-branch "${head_ok}" "$(checks 2 "${check_ok}" "${other_check}")" \
+  "$(runs 2 "${main_dynamic}" "${other_dynamic}")"
+fixture green-on-other-branch "${head_ok}" "$(checks 1 "${check_ok}")" \
+  "$(runs 2 "${red_push}" "$(run 1 "${ci}" push 10 completed success 608 "example/shop")")"
+fixture only-other-branch "${head_ok}" "$(checks 1 "${check_ok}")" "$(runs 1 "${other_dynamic}")"
+fixture only-other-branch-checks "${head_ok}" "$(checks 1 "${other_check}")" \
+  "$(runs 2 "${main_dynamic}" "${other_dynamic}")"
+fixture independent-red-with-other-branch "${head_ok}" "$(checks 2 "${check_red}" "${other_check}")" \
+  "$(runs 2 "${main_dynamic}" "${other_dynamic}")"
+fixture ambiguous-suite "${head_ok}" "$(checks 2 "${check_ok}" "${other_check}")" \
+  "$(runs 2 "$(run 7 "${managed}" dynamic 1 in_progress null 607)" "${other_dynamic}")"
+unattributed_run="$(jq -c '.head_branch = null' <<<"${other_dynamic}")"
+fixture unproven-branch "${head_ok}" "$(checks 1 "${check_ok}")" \
+  "$(runs 2 "${main_dynamic}" "${unattributed_run}")"
+fixture unproven-job-branch "${head_ok}" "$(checks 2 "${check_ok}" "${other_check}")" \
+  "$(runs 2 "${main_dynamic}" "${unattributed_run}")"
+fixture default-branch-queue "${head_ok}" "$(checks 1 "${check_ok}")" \
+  "$(runs 2 "${run_ok}" "$(run 1 "${ci}" merge_group 20 completed failure 609 "gh-readonly-queue/main/pr-51-${sha}")")"
+fixture other-branch-queue "${head_ok}" "$(checks 1 "${check_ok}")" \
+  "$(runs 2 "${run_ok}" "$(run 1 "${ci}" merge_group 20 completed failure 609 "gh-readonly-queue/release/pr-51-${sha}")")"
+
 # A failed head read is UNKNOWN unless the branch list proves the repository empty.
 fixture head-unreadable - "$(checks 1 "${check_ok}")" "$(runs 1 "${run_ok}")"
 fixture head-unreadable-branches-exist - "$(checks 1 "${check_ok}")" "$(runs 1 "${run_ok}")"
@@ -282,6 +311,8 @@ expect unfinished 0 'OK'
 expect head-malformed 2 'UNKNOWN malformed head'
 expect checks-unreadable 2 'UNKNOWN read-failed check-runs'
 expect runs-unreadable 2 'UNKNOWN read-failed workflow-runs'
+expect red-run-checks-unreadable 1 "BREAKAGE workflow:${rel}=failure"
+expect red-check-runs-unreadable 1 'BREAKAGE check:Build=failure'
 expect checks-invalid-json 2 'UNKNOWN malformed check_runs'
 expect runs-invalid-json 2 'UNKNOWN malformed workflow_runs'
 expect runs-wrong-shape 2 'UNKNOWN malformed workflow_runs'
@@ -323,6 +354,16 @@ expect superseded-failure-job-check 0 'checks=2 runs=2 OK'
 expect live-failure-job-check 1 'BREAKAGE workflow:probe.yaml=failure'
 expect failed-job-run-in-progress 1 'BREAKAGE check:check=failure'
 expect red-check-other-suite 1 'BREAKAGE check:Build=failure'
+expect red-on-other-branch 0 'checks=2 runs=2 OK'
+expect green-on-other-branch 1 "BREAKAGE workflow:${ci}=failure"
+expect only-other-branch 2 'UNKNOWN no-workflow-runs'
+expect only-other-branch-checks 2 'UNKNOWN no-check-runs'
+expect independent-red-with-other-branch 1 'BREAKAGE check:Build=failure'
+expect ambiguous-suite 1 'BREAKAGE check:DependencyGraph=failure'
+expect unproven-branch 2 'UNKNOWN unproven workflow-run branch'
+expect unproven-job-branch 1 'BREAKAGE check:DependencyGraph=failure'
+expect default-branch-queue 1 "BREAKAGE workflow:${ci}=failure"
+expect other-branch-queue 0 'checks=1 runs=2 OK'
 expect head-unreadable 2 'UNKNOWN read-failed head'
 expect head-unreadable-branches-exist 2 'UNKNOWN read-failed head'
 expect empty-repo 0 'RUNG0 devantler-tech/monorepo EMPTY'
@@ -370,6 +411,8 @@ census() { # census <name> <org|-> <repos|->
 }
 three="[$(repo_row alpha false main),$(repo_row beta false trunk),$(repo_row old true main)]"
 census org-complete "${org_ok}" "${three}"
+mkdir -p "${tmp}/fx/org-complete/beta"
+runs 1 "$(run 1 "${ci}" push 7 completed success 610 trunk)" >"${tmp}/fx/org-complete/beta/runs.json"
 census org-all-archived '{"public_repos":1,"total_private_repos":0}' "[$(repo_row old true main)]"
 census org-truncated '{"public_repos":3,"total_private_repos":1}' "${three}"
 census org-private-count-hidden '{"public_repos":3,"total_private_repos":null}' "${three}"
@@ -379,7 +422,7 @@ census org-repos-malformed "${org_ok}" '[{"name":"alpha"}]'
 census org-bad-name '{"public_repos":1,"total_private_repos":0}' "[$(repo_row 'a b' false main)]"
 census org-one-red "${org_ok}" "${three}"
 mkdir -p "${tmp}/fx/org-one-red/beta"
-runs 1 "${run_nojob_red}" >"${tmp}/fx/org-one-red/beta/runs.json"
+runs 1 "$(run 2 "${rel}" push 3 completed failure 611 trunk)" >"${tmp}/fx/org-one-red/beta/runs.json"
 census org-one-empty "${org_ok}" "${three}"
 mkdir -p "${tmp}/fx/org-one-empty/beta"
 : >"${tmp}/fx/org-one-empty/beta/head.json.missing"
