@@ -39,6 +39,7 @@ case "$*" in
   *'issue(number:'*)
     for arg in "$@"; do case "${arg}" in name=*) repo="${arg#name=}" ;; number=*) n="${arg#number=}" ;; esac; done
     f="${FAKE}/state-${repo}-${n}"
+    if [ -f "${f}.fail" ]; then echo 'HTTP 502' >&2; exit 1; fi
     if [ -f "${f}" ]; then cat "${f}"; else echo 'GraphQL: Could not resolve to an Issue with the number of 9.' >&2; exit 1; fi
     ;;
   *) echo "unexpected: $*" >&2; exit 1 ;;
@@ -66,6 +67,7 @@ has() { grep -Fqx -- "$1" "${tmp}/out" || {
   cat "${tmp}/out" "${tmp}/err" >&2
   fail "missing row: $1"
 }; }
+blocker_reads() { grep -Fc -- 'issue(number:' "${tmp}/calls" || true; }
 
 # Issues: open native blocker parks, all-closed strands, none is missing.
 page 3 "[$(issue r 1 1 1),$(issue r 2 0 2),$(issue r 3 0 0)]" >"${tmp}/issues.json"
@@ -82,7 +84,8 @@ if grep -q 'blockedBy(' "${tmp}/calls"; then fail "the check read blocker nodes,
 page 1 "[$(issue r 1 1 1)]" >"${tmp}/issues.json"
 printf 'OPEN\n' >"${tmp}/state-r-50"
 printf 'CLOSED\n' >"${tmp}/state-r-51"
-page 8 "[
+printf 'CLOSED\n' >"${tmp}/state-other-50"
+page 10 "[
   $(pr r 10 2 "[$(comment devantler "${D}"$'\n\nBlocked by o/r#50'),$(comment someone 'Blocked by o/r#51')]"),
   $(pr r 11 1 "[$(comment devantler "${D}"$'\n\nBlocked by o/r#51')]"),
   $(pr r 12 1 "[$(comment devantler 'Blocked by o/r#50')]"),
@@ -90,7 +93,9 @@ page 8 "[
   $(pr r 14 2 "[$(comment devantler "${D}"$'\n\nBlocked by o/r#50'),$(comment devantler "${D}"$'\n\nBlocked by o/r#50')]"),
   $(pr r 15 1 "[$(comment devantler "${D}"$'\n\nBlocked by o/r#9')]"),
   $(pr r 16 1 "[$(comment devantler "${D}"$'\r\n\r\nBlocked by o/r#50\r')]"),
-  $(pr r 17 1 "[$(comment botantler-1 "${D}"$'\n\nBlocked by o/r#50')]")
+  $(pr r 17 1 "[$(comment botantler-1 "${D}"$'\n\nBlocked by o/r#50')]"),
+  $(pr r 18 1 "[$(comment devantler "${D}"$'\n\nBlocked by o/other#50')]"),
+  $(pr r 19 1 "[$(comment devantler "${D}"$'\n\nBlocked by o/r#9')]")
 ]" >"${tmp}/prs.json"
 [ "$(run)" = 1 ] || fail "PR findings must exit 1"
 has 'PARKED      o/r#10  o/r#50'
@@ -101,6 +106,9 @@ has 'DUPLICATE   o/r#14'
 has 'MISSING     o/r#15  (record names o/r#9, which is not an issue)'
 has 'PARKED      o/r#16  o/r#50'
 has 'MISSING     o/r#17'
+has 'STRANDED    o/r#18  o/other#50'
+has 'MISSING     o/r#19  (record names o/r#9, which is not an issue)'
+[ "$(blocker_reads)" = 4 ] || fail "the four distinct blocker references must each be read once"
 
 # Dependency-bot PRs parked over 14 days need a current route: a Re-check date within 14 days.
 page 0 '[]' >"${tmp}/issues.json"
@@ -225,8 +233,7 @@ page 1 "[$(pr r 10 1 "[$(comment devantler "${D}"$'\n\nBlocked by o/r#50')]")]" 
 [ "$(run)" = 0 ] || fail "a clean sweep must exit 0"
 has 'CHECKED issues=1 prs=1 parked=2 actionable=0'
 
-# Parsing more parked PRs must not start more jq processes. The individual live
-# issue reads are separate, so every fixture here still needs a blocker lookup.
+# More parked PRs naming the same issue must share one live read and keep jq starts constant.
 mkdir "${tmp}/count-bin"
 real_jq="$(command -v jq)"
 cat >"${tmp}/count-bin/jq" <<'EOF'
@@ -244,17 +251,22 @@ count_jq() {
 }
 
 small="$(count_jq)"
+small_reads="$(blocker_reads)"
+[ "${small_reads}" = 1 ] || fail "one parked PR must read its blocker exactly once, got ${small_reads}"
 jq -c '.data.search.nodes[0] as $pr
   | .data.search.issueCount = 40
   | .data.search.nodes = [range(100; 140) as $n | $pr | .number = $n]' \
   "${tmp}/prs.json" >"${tmp}/many-prs.json"
 mv "${tmp}/many-prs.json" "${tmp}/prs.json"
 large="$(count_jq)"
+large_reads="$(blocker_reads)"
+[ "${large_reads}" = 1 ] || fail "forty parked PRs must share one blocker read, got ${large_reads}"
 [ "${small}" -gt 0 ] && [ "${small}" -eq "${large}" ] ||
   fail "jq starts increased with parked PR count: ${small} for one, ${large} for forty"
 has 'PARKED      o/r#139  o/r#50'
 has 'CHECKED issues=1 prs=40 parked=41 actionable=0'
 printf 'jq processes: %s for one parked PR, %s for forty\n' "${small//[[:space:]]/}" "${large//[[:space:]]/}"
+printf 'blocker lookups: %s for one parked PR, %s for forty\n' "${small_reads}" "${large_reads}"
 
 # Fail closed: a failed search, a short read, a missing summary, an unreadable state, a long thread.
 touch "${tmp}/issues.fail"
@@ -267,18 +279,19 @@ page 1 '[{"number":1,"repository":{"nameWithOwner":"o/r"},"issueDependenciesSumm
 page 1001 '[]' >"${tmp}/issues.json"
 [ "$(run)" = 2 ] || fail "over 1000 results must be UNKNOWN"
 page 1 "[$(issue r 1 1 1)]" >"${tmp}/issues.json"
-cat >"${tmp}/gh2" <<'EOF'
-#!/usr/bin/env bash
-case "$*" in
-  *'issue(number:'*) echo 'HTTP 502' >&2; exit 1 ;;
-  *) exec "${FAKE}/gh" "$@" ;;
-esac
-EOF
-chmod +x "${tmp}/gh2"
-BLOCKED_CHECK_GH="${tmp}/gh2" "${subject}" --org o >/dev/null 2>&1 && fail "an unreadable blocker state must not pass"
-status=0
-BLOCKED_CHECK_GH="${tmp}/gh2" "${subject}" --org o >/dev/null 2>&1 || status=$?
-[ "${status}" = 2 ] || fail "an unreadable blocker state must be UNKNOWN, got ${status}"
+touch "${tmp}/state-r-50.fail"
+[ "$(run)" = 2 ] || fail "an unreadable shared blocker state must be UNKNOWN"
+grep -Fq 'UNKNOWN — cannot read o/r#50 for o/r#100' "${tmp}/err" ||
+  fail "the unreadable shared blocker must be the reason for UNKNOWN"
+[ ! -s "${tmp}/out" ] || fail "an unreadable blocker state must leave verdicts unreported"
+[ "$(blocker_reads)" = 1 ] || fail "a failed blocker read must stop the sweep"
+rm "${tmp}/state-r-50.fail"
+printf 'UNRECOGNIZED\n' >"${tmp}/state-r-50"
+[ "$(run)" = 2 ] || fail "a malformed shared blocker state must be UNKNOWN"
+grep -Fq 'UNKNOWN — invalid state for o/r#50 on o/r#100' "${tmp}/err" ||
+  fail "the malformed shared blocker state must be the reason for UNKNOWN"
+[ ! -s "${tmp}/out" ] || fail "a malformed blocker state must leave verdicts unreported"
+printf 'OPEN\n' >"${tmp}/state-r-50"
 page 1 "[$(pr r 10 101 '[]')]" >"${tmp}/prs.json"
 [ "$(run)" = 2 ] || fail "a thread longer than one page must be UNKNOWN"
 page 1 "[$(pr r 10 2 "[$(comment devantler "${D}"$'\n\nBlocked by o/r#50')]")]" >"${tmp}/prs.json"
