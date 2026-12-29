@@ -13,9 +13,11 @@
 # decides: a `disabled_manually` workflow is a recorded decision and is skipped, while
 # `disabled_inactivity` is exactly the silent stop this exists to catch.
 #
-# A schedule is SILENT when no `schedule`-event run in its window completed with `success` or
-# `failure` (monorepo#5128). If the longest interval between firing days is d days, the window is
-# 2 * (d + 1) days plus one hour. A sub-daily schedule (`*/5 * * * *`) is reported within a few days.
+# A schedule is SILENT when no `schedule`-event run in its window completed with `success`, `failure`
+# or `skipped` (monorepo#5128). A run is skipped as a whole only when the workflow's own conditions
+# left out every job, such as a scan that stays off until a repository chooses it. That is a decision,
+# like a workflow without a schedule; a cancelled or waiting run is not. If the longest interval between
+# firing days is d days, the window is 2 * (d + 1) days plus one hour. A sub-daily schedule (`*/5 * * * *`) is reported within a few days.
 #
 # Repositories are judged a few at a time (monorepo#5721), each into files of its own, and reported in
 # the order they were given. One whose judging ended early has no closing totals and is UNKNOWN.
@@ -172,7 +174,7 @@ crons_of() {
 }
 
 # Read the same evidence from both run listings. Pending runs explicitly have a null conclusion.
-# A completed run needs a conclusion, and only success or failure proves a scheduled result.
+# A completed run needs a conclusion, and only success, failure or skipped proves a scheduled result.
 jq_run='
   def valid_run_state:
     if .status == "completed" then (.conclusion | type == "string" and test("^[a-z_]+$"))
@@ -180,7 +182,7 @@ jq_run='
     end;
   def run_evidence:
     if (.event | type == "string" and test("^[a-z_]+$")) and (.created_at | type == "string") and valid_run_state
-    then [(.created_at | epoch), (.event == "schedule" and .status == "completed" and (.conclusion == "success" or .conclusion == "failure"))]
+    then [(.created_at | epoch), (.event == "schedule" and .status == "completed" and (.conclusion | IN("success", "failure", "skipped")))]
     else error("workflow run record")
     end;'
 
@@ -665,7 +667,7 @@ scan_repo() { # <repo> <pinned head>
         scan_unknown=1
       elif ! awk -F'\t' -v c="$cutoff" '$1 >= c && $2 == "true" { hit = 1 } END { exit hit ? 0 : 1 }' \
         <<<"$recheck"; then
-        echo "SILENT-WORKFLOW ${repo} ${path} — no completed scheduled run with success or failure in the last $((limit / hour))h (its cron fires at least every ${gap_days}d)"
+        echo "SILENT-WORKFLOW ${repo} ${path} — no scheduled run succeeded, failed or was skipped in the last $((limit / hour))h (its cron fires at least every ${gap_days}d)"
         scan_silent=1
       fi
     fi
