@@ -1255,7 +1255,7 @@ esac
 
 if jq -e '.query | contains("assignees")' <<<"$body" >/dev/null; then
   jq -r '.variables | "\(.owner)/\(.name)#\(.number)"' <<<"$body" >"$FAKE_DIR/people-asked"
-  nobody='{"data":{"repository":{"issueOrPullRequest":{"assignees":{"nodes":[]},"comments":{"nodes":[]}}}}}'
+  nobody='{"data":{"repository":{"issueOrPullRequest":{"assignees":{"nodes":[]},"comments":{"pageInfo":{"hasPreviousPage":false},"nodes":[]}}}}}'
   answer "${FAKE_PEOPLE:-$nobody}" "${FAKE_PEOPLE_RC:-0}"
 fi
 
@@ -2170,16 +2170,17 @@ api acquire 7117
 silent_on "api: an issue without merged work gives no warning" "CHECK FIRST"
 silent_on "api: an issue nobody asked for gives no warning" "comments"
 
-# people <assignees> <commenters> — GitHub's answer; a login ending in [bot] is a Bot, "-" a deleted account.
+# people <assignees> <commenters> [cut] — GitHub's answer; a login ending in [bot] is a Bot, "-" a
+# deleted account. `true` for cut means that older comments were left out.
 people() {
-  jq -cn --arg assignees "$1" --arg commenters "$2" '
+  jq -cn --arg assignees "$1" --arg commenters "$2" --argjson cut "${3:-false}" '
     def account: if . == "-" then null
       elif endswith("[bot]") then {__typename: "Bot", login: rtrimstr("[bot]")}
       else {__typename: "User", login: .} end;
     def accounts: split(" ") | map(select(. != "") | account);
     {data: {repository: {issueOrPullRequest: {
       assignees: {nodes: ($assignees | accounts)},
-      comments: {nodes: ($commenters | accounts | map({author: ., body: "private words"}))}}}}}'
+      comments: {pageInfo: {hasPreviousPage: $cut}, nodes: ($commenters | accounts | map({author: ., body: "private words"}))}}}}}'
 }
 FAKE_PEOPLE="$(people "" "devantler newcomer botantler-1[bot] newcomer -")" api acquire 7118
 check "api: an issue that a contributor asked for is still won" "0 $(tip_of 7118)" "$rc $out"
@@ -2204,6 +2205,10 @@ for people_answer in '{"data":{"repository":null}}' '{"errors":[{"message":"no"}
 done
 FAKE_PEOPLE_RC=1 api acquire "$number"
 says "api: a failed read of the people is reported" "could not check whether a contributor asked"
+FAKE_PEOPLE="$(people "" "devantler" true)" api acquire 7125
+says "api: older comments that were not read are reported" "could not check whether a contributor asked"
+FAKE_PEOPLE="$(people "" "newcomer" true)" api acquire 7126
+says "api: a contributor in a cut list is still named" "COMMENTS FIRST — newcomer commented on"
 check_empty_capture "api: no call left the modelled endpoints or the github.com host" "$api_dir/unexpected"
 check_empty_capture "api: the API transport ran no git" "$api_dir/git-calls"
 

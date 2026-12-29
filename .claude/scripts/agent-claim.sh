@@ -1133,8 +1133,8 @@ advise_delivered() {
 API_PEOPLE_QUERY='query($owner:String!,$name:String!,$number:Int!){
   repository(owner:$owner,name:$name){
     issueOrPullRequest(number:$number){
-      ... on Issue{assignees(first:20){nodes{__typename login}} comments(last:100){nodes{author{__typename login}}}}
-      ... on PullRequest{assignees(first:20){nodes{__typename login}} comments(last:100){nodes{author{__typename login}}}}
+      ... on Issue{assignees(first:20){nodes{__typename login}} comments(last:100){pageInfo{hasPreviousPage} nodes{author{__typename login}}}}
+      ... on PullRequest{assignees(first:20){nodes{__typename login}} comments(last:100){pageInfo{hasPreviousPage} nodes{author{__typename login}}}}
     }
   }
 }'
@@ -1144,9 +1144,11 @@ advise_volunteer() {
     --argjson number "$issue" '{query: $query, variables: {owner: $owner, name: $name, number: $number}}' 2>/dev/null)" ||
     ! people="$(api_gh graphql --input - <<<"$body" 2>/dev/null)" ||
     ! people="$(jq -er 'if has("errors") then error("the answer carries errors") else . end
-      | .data.repository.issueOrPullRequest | [.assignees.nodes[], (.comments.nodes[] | .author)]
-      | map(select(.__typename? == "User") | .login | select(ascii_downcase != "devantler"))
-      | unique | join(", ")' <<<"$people" 2>/dev/null)"; then
+      | .data.repository.issueOrPullRequest | .comments.pageInfo.hasPreviousPage as $cut
+      | [.assignees.nodes[], (.comments.nodes[] | .author)]
+      | map(select(.__typename? == "User") | .login | select(ascii_downcase != "devantler")) | unique
+      | if . == [] and $cut != false then error("older comments were not read") else . end
+      | join(", ")' <<<"$people" 2>/dev/null)"; then
     echo "agent-claim: could not check whether a contributor asked for ${slug}#${issue}; read its comments before you build" >&2
     return 0
   fi
