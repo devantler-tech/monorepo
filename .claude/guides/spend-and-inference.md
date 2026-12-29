@@ -332,6 +332,27 @@ schedule offsets and in-session preflight do not enforce it. Reserve 20% of shor
 weekly allowance, accounting for all attempts and unsettled consumption. These are pilot parameters,
 not measured optima. A missing estimate or bucket never becomes zero.
 
+**Helpers in the Claude subscription's runs.** A scheduled run of `agentic-engineer-claude-subscription` may give
+separate tasks to `lane-helper` subagents of its own run ([definition](../agents/lane-helper.md)). They belong to
+the run, like the surveyor. This is not automatic routing, which stays disabled.
+The maintainer allowed this on 26 December 2026. Asked "May Claude's main agent in kagent use helpers that write code,
+starting with one and later up to three at the same time?", they answered "Yes that is totally fine". It covers this one
+lane, inside the subscription that already exists, and never a Fable model. OpenAI's subscription has its own rule
+below. Anything beyond that is a new question.
+- **What the harness enforces**, outside the run's reach (`scripts/kagent-harness/lane-helper-guard` in the platform):
+  which Agent may have them (`LANE_HELPERS_AGENT`, one Agent only); how many work at once (`LANE_HELPERS`, one to
+  begin with, never more than three); their model, which is the
+  lane's own and never a Fable model; no shell, network or GitHub tool, so a helper cannot push, merge or claim;
+  one work folder for each helper; no change after the time the Engineer set for the task; and no new helper, nor
+  more work for one, three hours after the run began.
+- **What the Engineer does:** it picks tasks that do not touch each other, claims each one itself, and makes the work
+  folder as a worktree at `$LANE_HELPER_ROOT/<name>`. It writes the end of its claim, in seconds since 1970, to
+  `$LANE_HELPER_ROOT/<name>.until`, and moves that time on only after it has renewed the claim. When the helper is
+  done, it checks that the claim still holds, reads the whole change, runs the checks and pushes at once: a run that is
+  cut off loses what was not pushed. Only the Engineer saves the role's memory.
+- **More than one helper** only after full runs with the present number showed the worker's memory staying under
+  two thirds of its limit. Each step is a reviewed change of `LANE_HELPERS`.
+
 **Helpers in the OpenAI subscription's runs.** A scheduled run of an OpenAI Engineer on the subscription may give separate
 tasks to helpers of its own run (Codex's subagents). They belong to the run, on its model and effort. This is not automatic
 routing, which stays disabled. The maintainer allowed it on 29 December 2026. Asked whether OpenAI's agents may use helpers
