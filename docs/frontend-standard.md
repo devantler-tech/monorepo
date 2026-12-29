@@ -7,11 +7,20 @@ product decisions in [ADR 0013](adr/0013-product-owned-frontend-decisions.md).
 
 ## Start a new application
 
-Create the application from the [application template](https://github.com/devantler-tech/application-template#readme)
-and run `scripts/scaffold.sh svelte` in the new checkout. Add `--tenancy` when the
-application will run on Platform. The template owns the toolchain, Node adapter,
-checks and deployment instructions. Follow the generated repository's instructions
-to build, test and publish.
+Create the application from the [application template](https://github.com/devantler-tech/application-template#readme).
+Choose a starter and run its command in the new checkout.
+
+- Run `scripts/scaffold.sh svelte-site` for public pages built to static files.
+- Run `scripts/scaffold.sh svelte-site-form` for a public website with a
+  server-rendered contact form.
+- Run `scripts/scaffold.sh svelte-entries` for a registration form with a
+  signed-in team view and CSV export.
+- Run `scripts/scaffold.sh svelte` for a general-purpose app with
+  request-specific server logic.
+
+Add `--tenancy` when the application will run on Platform. The template owns the
+toolchain, adapters, checks and deployment instructions. Follow the generated
+repository's instructions to build, test and publish.
 
 Choose rendering by route. Prerender stable public content. Render request-specific
 or authenticated pages on the server. Use browser code for interactions that need
