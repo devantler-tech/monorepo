@@ -1367,8 +1367,11 @@ runs o/quick 8 1 "schedule:$((now - 10 * h)):failure" "schedule:$((now - 40 * d)
 all_runs() { # <workflow_runs JSON>
   put "repos/o/quick/actions/runs?event=schedule&per_page=100" "{\"total_count\":4,\"workflow_runs\":$1}"
 }
-of() { printf '{"workflow_id":%s,%s' "$1" "${2#\{}"; } # <workflow id> <run JSON>
-all_runs "[$(of 10 "$recent"),$(of 3 "${recent/\"success\"/\"cancelled\"}"),$(of 4 "${recent/"$recent_at"/"$(iso $((now - 40 * d)))"}"),$(of 5 "${recent/\"schedule\"/\"push\"}")]"
+one_run() { # <workflow id> <event> <created_at> <conclusion>
+  printf '{"workflow_id":%s,"event":"%s","created_at":"%s","status":"completed","conclusion":"%s"}' "$@"
+}
+long_ago="$(iso $((now - 40 * d)))"
+all_runs "[$(one_run 10 schedule "$recent_at" success),$(one_run 3 schedule "$recent_at" cancelled),$(one_run 4 schedule "$long_ago" success),$(one_run 5 push "$recent_at" success)]"
 : >"$tmp/log"
 REQUEST_LOG="$tmp/log" run --repo o/quick
 [ "$rc" -eq 1 ] || {
@@ -1392,7 +1395,7 @@ done
 lacks "together.yaml" "a recent run in the repository's list shows that the schedule works"
 ! grep -q 'actions/workflows/10/' "$tmp/log" || fail "a schedule the repository's list settled must not be asked about alone"
 # A malformed record makes that list settle nothing, not even what stands before it.
-all_runs "[$(of 3 "$recent"),$(of 10 "${recent/"$recent_at"/yesterday}")]"
+all_runs "[$(one_run 3 schedule "$recent_at" success),$(one_run 10 schedule yesterday success)]"
 run --repo o/quick
 grep -qF "SILENT-WORKFLOW o/quick .github/workflows/stopped.yaml " "$tmp/out" || fail "a malformed list for the repository must settle nothing"
 
