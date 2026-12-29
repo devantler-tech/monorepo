@@ -278,6 +278,7 @@ comment-disclosure-drift.sh|--input -
 python-ban-guard.sh|$repo_root
 board-archive.sh|
 forge-read.sh|
+lane-draft-count.sh|--lane kagent|exit:2
 unsigned-commit-report.sh|
 board-add.sh|
 portal-view.sh|

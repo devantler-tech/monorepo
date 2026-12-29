@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # test-inputs: .claude/guides/** .claude/guides/durable-memory.md .claude/scripts/contract-text.sh
 # test-inputs: .claude/scripts/forge-read.sh .claude/scripts/hypothesis-id-reserve.sh
+# test-inputs: .claude/scripts/go-helper-build.sh
 # test-inputs: .claude/scripts/hypothesis-id-reserve.test.sh
 # test-inputs: .claude/scripts/submodule-pin-currency.sh
 # test-inputs: .claude/scripts/submodule-pin-currency.test.sh
@@ -10,8 +11,7 @@
 # The cases that matter most are the fail-closed ones: an unproven read must never print a number,
 # because a count below the cap reads exactly like permission to open another draft.
 #
-# Fixtures are synthetic and hermetic: every case uses the LANE_* seams and a registry file written
-# here, so gh is never invoked.
+# Fixtures are synthetic and hermetic. Live cases stub the forge reader and any gh calls.
 
 set -euo pipefail
 
@@ -218,11 +218,11 @@ pull() { printf '{"node_id":"%s","draft":%s,"head":{"ref":"%s","repo":{"full_nam
 STUB_ONE_DEFAULT="[[$(pull A true claude/a-1 devantler-tech/one devantler),$(pull B false claude/b-2 devantler-tech/one devantler)],[$(pull C true codex/c-3 devantler-tech/one devantler),$(pull D true claude/d-4 fork/one devantler),$(pull E true claude/e-5 devantler-tech/one someone-else)]]"
 export STUB_ONE_DEFAULT
 
-# live <name> <want-rc> <want-stdout-substring> — runs the live path against the stub
+# live <name> <want-rc> <want-stdout-substring> — uses the reader stub unless T_LIVE_READER is empty
 live() {
   local name=$1 want_rc=$2 want=$3 out rc=0
   rm -f "$FIX/calls"
-  out=$(STUB_CALLS="$FIX/calls" LANE_FORGE_READ="$FIX/reader" \
+  out=$(STUB_CALLS="$FIX/calls" LANE_FORGE_READ="${T_LIVE_READER-$FIX/reader}" \
     bash "$SCRIPT" --instances "${T_LIVE_REGISTRY:-$FIX/registry.json}" --lane claude 2>/dev/null) || rc=$?
   if [ "$rc" -eq "$want_rc" ] && grep -qF -- "$want" <<<"$out" && ! { [ "$want_rc" -eq 2 ] && grep -q "drafts=" <<<"$out"; }; then
     pass=$((pass + 1))
@@ -381,12 +381,38 @@ STUB_EXTRA_REPOS=40 graph 4 "two batches per scan for 42 active repositories" 0 
 for malformed in missing wrong short unread untyped duplicate errors late-failure; do
   STUB_GRAPHQL_MODE=$malformed graph 1 "GraphQL $malformed is UNKNOWN" 2 "verdict=UNKNOWN"
 done
-STUB_GRAPHQL_MODE=page graph 1 "pagination restarts with a full REST count" 0 \
+
+# The default reader must build once across the inventory before GraphQL pagination
+# and all five reads in the REST restart (monorepo#5721).
+mkdir "$FIX/reader-tmp"
+cat >"$FIX/graphql/go" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+[ "$#" -eq 6 ] && [ "$1" = -C ] && [[ "$2" == */forge-read-go ]] &&
+  [ "$3" = build ] && [ "$4" = -o ] && [ "$6" = . ] || exit 2
+printf '%s\n' "$5" >>"$STUB_READER_BUILDS"
+cp "$STUB_READER" "$5"
+chmod +x "$5"
+STUB
+chmod +x "$FIX/graphql/go"
+: >"$FIX/reader-builds"
+T_LIVE_READER='' TMPDIR="$FIX/reader-tmp" STUB_READER="$FIX/reader" STUB_READER_BUILDS="$FIX/reader-builds" \
+  STUB_GRAPHQL_MODE=page graph 1 "pagination restarts with a full REST count" 0 \
   "open_drafts: claude=1 codex=1 other=2 total=4"
-[ "$(cat "$FIX/calls")" = 6 ] || {
+[ "$(cat "$FIX/calls" 2>/dev/null)" = 6 ] || {
   fail=$((fail + 1))
   echo "FAIL: wanted all five REST reads after the first inventory"
 }
+builds=$(wc -l <"$FIX/reader-builds")
+if [ "$builds" -ne 1 ]; then
+  fail=$((fail + 1))
+  printf 'FAIL: expected one reader build across GraphQL and REST, got %s\n' "$builds"
+elif [ -e "$(cat "$FIX/reader-builds")" ]; then
+  fail=$((fail + 1))
+  echo "FAIL: the compiled reader was left behind"
+else
+  pass=$((pass + 1))
+fi
 STUB_GRAPHQL_MODE=settle graph 3 "GraphQL attribution must settle across two scans" 0 \
   "open_drafts: claude=2 codex=1 other=6 total=9"
 

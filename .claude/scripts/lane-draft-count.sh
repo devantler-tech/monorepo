@@ -21,7 +21,8 @@
 # COST: batch repository pull request connections in GraphQL. If a repository needs more than
 # one page, restart with the conditional REST reader for the whole census. Inventories and REST
 # pages are revalidated in each read. A page confirmed unchanged costs no hourly REST quota
-# (monorepo#4055).
+# (monorepo#4055). Build that reader once for the whole census, including any REST fallback
+# (monorepo#5721).
 #
 # FAILS CLOSED. A count is printed only when the read is provably complete; otherwise UNKNOWN:
 #   - any failed request;
@@ -120,7 +121,7 @@ printf '%s' "$lanes" | jq -e --arg l "$LANE" 'any(.[]; .ns == $l)' >/dev/null ||
 # call costs nothing against the hourly request budget, and nothing is ever served on age. One
 # count used to cost about 72 requests, almost all of them for lists that had not changed since
 # the previous run (monorepo#4055). LANE_FORGE_READ replaces the reader in tests.
-FORGE_READ="${LANE_FORGE_READ:-$HERE/forge-read.sh}"
+FORGE_READ="${LANE_FORGE_READ:-}"
 forge_read() { "$FORGE_READ" read "$@" 2>/dev/null; }
 
 # read_rest_drafts <repo-names> — every open draft across those repositories, sorted by id.
@@ -278,15 +279,32 @@ read_live() {
   printf '%s\t%s\t%s\t%s\t%s\n' "$inv" "$inv2" "$inv3" "$nodes" "$nodes2"
 }
 
-source_api=rest
-if [ -n "${LANE_DRAFTS_JSON:-}" ]; then
-  nodes=$(jq -ec 'select(type == "array") | sort_by(.id)' "$LANE_DRAFTS_JSON" 2>/dev/null) || unknown "fixture is not a JSON array"
-  nodes2=$(jq -ec 'select(type == "array") | sort_by(.id)' "${LANE_DRAFTS_JSON_2:-$LANE_DRAFTS_JSON}" 2>/dev/null) || unknown "second fixture is not a JSON array"
-  inv=$(jq -nc --arg e "${LANE_REPOS_EXPECTED:-}" --arg v "${LANE_REPOS_VISIBLE:-}" '{expected: $e, visible: $v}')
-  inv2=$(jq -nc --arg e "${LANE_REPOS_EXPECTED_2:-${LANE_REPOS_EXPECTED:-}}" --arg v "${LANE_REPOS_VISIBLE_2:-${LANE_REPOS_VISIBLE:-}}" '{expected: $e, visible: $v}')
-  inv3=$(jq -nc --arg e "${LANE_REPOS_EXPECTED_2:-${LANE_REPOS_EXPECTED:-}}" --arg v "${LANE_REPOS_VISIBLE_3:-${LANE_REPOS_VISIBLE_2:-${LANE_REPOS_VISIBLE:-}}}" '{expected: $e, visible: $v}')
-else
-  live_rc=3
+read_full_census() (
+  local source_api=rest live_rc=3 live
+  # Subshell variables remain available to cleanup if Bash unwinds the function on an abort.
+  reader_binary=''
+  reader_finished=0
+  # shellcheck disable=SC2329 # Invoked by the subshell's EXIT trap.
+  cleanup_draft_reader() {
+    local rc=$?
+    if [ -n "${reader_binary:-}" ]; then rm -f -- "$reader_binary" || rc=2; fi
+    if [ "${reader_finished:-0}" != 1 ] && [ "$rc" -eq 0 ]; then
+      echo 'lane-draft-count: reader stopped before completion — UNKNOWN' >&2
+      rc=2
+    fi
+    exit "$rc"
+  }
+  if [ -z "$FORGE_READ" ]; then
+    # shellcheck source=go-helper-build.sh
+    . "$HERE/go-helper-build.sh" || unknown "could not load the forge reader builder"
+    reader_binary=$(mktemp "${TMPDIR:-/tmp}/lane-draft-reader.XXXXXX") || unknown "could not allocate the forge reader"
+    trap cleanup_draft_reader EXIT
+    if ! go_helper_build "$HERE/forge-read-go" "$reader_binary" .; then
+      echo 'lane-draft-count: could not build the forge reader — UNKNOWN' >&2
+      return 2
+    fi
+    FORGE_READ=$reader_binary
+  fi
   if jq -e 'all(.[].graphql[].login; type == "string" and length > 0)' <<<"$lanes" >/dev/null; then
     source_api=graphql
     live_rc=0
@@ -297,11 +315,24 @@ else
     live_rc=0
     live=$(read_live read_rest_drafts) || live_rc=$?
   fi
-  [ "$live_rc" -eq 0 ] || {
+  [ "$live_rc" -eq 0 ] || return "$live_rc"
+  reader_finished=1
+  printf '%s\t%s\n' "$source_api" "$live"
+)
+
+source_api=rest
+if [ -n "${LANE_DRAFTS_JSON:-}" ]; then
+  nodes=$(jq -ec 'select(type == "array") | sort_by(.id)' "$LANE_DRAFTS_JSON" 2>/dev/null) || unknown "fixture is not a JSON array"
+  nodes2=$(jq -ec 'select(type == "array") | sort_by(.id)' "${LANE_DRAFTS_JSON_2:-$LANE_DRAFTS_JSON}" 2>/dev/null) || unknown "second fixture is not a JSON array"
+  inv=$(jq -nc --arg e "${LANE_REPOS_EXPECTED:-}" --arg v "${LANE_REPOS_VISIBLE:-}" '{expected: $e, visible: $v}')
+  inv2=$(jq -nc --arg e "${LANE_REPOS_EXPECTED_2:-${LANE_REPOS_EXPECTED:-}}" --arg v "${LANE_REPOS_VISIBLE_2:-${LANE_REPOS_VISIBLE:-}}" '{expected: $e, visible: $v}')
+  inv3=$(jq -nc --arg e "${LANE_REPOS_EXPECTED_2:-${LANE_REPOS_EXPECTED:-}}" --arg v "${LANE_REPOS_VISIBLE_3:-${LANE_REPOS_VISIBLE_2:-${LANE_REPOS_VISIBLE:-}}}" '{expected: $e, visible: $v}')
+else
+  live=$(read_full_census) || {
     echo "verdict=UNKNOWN"
     exit 2
   }
-  IFS=$'\t' read -r inv inv2 inv3 nodes nodes2 <<<"$live"
+  IFS=$'\t' read -r source_api inv inv2 inv3 nodes nodes2 <<<"$live"
 fi
 
 jq -e '.[0] == .[1] and .[1] == .[2]' <<<"[$inv,$inv2,${inv3:-$inv2}]" >/dev/null ||
