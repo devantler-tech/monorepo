@@ -232,18 +232,11 @@ fetch_pages_deployments() {
   return 1
 }
 
-fetch_platform_production() { # $1=merged search pages
-  local batches batch query answer
-  # Read exact commits in batches. The Actions app filter excludes check suites
-  # from integrations whose metadata may be unavailable to the scorecard.
-  batches=$(jq -cs '
-    [.[][].data.search.nodes[]
-      | select(.repository.nameWithOwner == "devantler-tech/platform" and .baseRefName == "main")
-      | .mergeCommit.oid | select(type == "string" and test("^[0-9a-f]{40}$"))]
-    | unique | range(0; length; 8) as $offset | .[$offset:$offset+8]' "$1") || return 1
-  while IFS= read -r batch; do
-    [ -n "$batch" ] || continue
-    query=$(jq -r '
+fetch_platform_production_batch() { # $1=exact merge commits to read
+  local batch="$1" query answer
+  # The Actions app filter excludes check suites from integrations whose
+  # metadata may be unavailable to the scorecard.
+  query=$(jq -r '
       map("rev" + . + ": object(expression: " + tojson + ") { ...CommitProduction }") | join("\n") |
       "{ repository(owner: \"devantler-tech\", name: \"platform\") {\n" + . + "\n} }
       fragment CommitProduction on Commit {
@@ -259,8 +252,8 @@ fetch_platform_production() { # $1=merged search pages
           }
         }
       }"' <<<"$batch") || return 1
-    answer=$(gh api graphql -f query="$query" 2>/dev/null) || continue
-    jq -ce --argjson batch "$batch" '
+  answer=$(gh api graphql -f query="$query" 2>/dev/null) || return 1
+  jq -ce --argjson batch "$batch" '
       def complete:
         .pageInfo.hasNextPage == false and (.nodes | type) == "array" and (.nodes | length) == .totalCount;
       def deploy_time($oid):
@@ -278,8 +271,34 @@ fetch_platform_production() { # $1=merged search pages
         | select(all($runs[]; complete))
         | (try [$runs[].nodes[] | deploy_time($oid)] catch null) as $times
         | select($times != null) | {key: $oid, value: $times}]
-      | from_entries' <<<"$answer" || continue
+      | from_entries' <<<"$answer"
+}
+
+fetch_platform_production() { # $1=merged search pages
+  local batches batch file index count=0 parallel=4
+  local pids=() files=()
+  batches=$(jq -cs '
+    [.[][].data.search.nodes[]
+      | select(.repository.nameWithOwner == "devantler-tech/platform" and .baseRefName == "main")
+      | .mergeCommit.oid | select(type == "string" and test("^[0-9a-f]{40}$"))]
+    | unique | range(0; length; 8) as $offset | .[$offset:$offset+8]' "$1") || return 1
+  # Overlap the bounded queries, keeping each result in its own file so a
+  # failed batch cannot hide a successful one or corrupt its output.
+  while IFS= read -r batch; do
+    [ -n "$batch" ] || continue
+    if [ "$count" -ge "$parallel" ]; then
+      wait "${pids[count - parallel]}" || : >"${files[count - parallel]}"
+    fi
+    file="$delivery_tmp/production-batch-$count.json"
+    { fetch_platform_production_batch "$batch" >"$file" || : >"$file"; } &
+    pids+=("$!")
+    files+=("$file")
+    count=$((count + 1))
   done <<<"$batches"
+  for ((index = count > parallel ? count - parallel : 0; index < count; index++)); do
+    wait "${pids[index]}" || : >"${files[index]}"
+  done
+  if [ "$count" -gt 0 ]; then cat -- "${files[@]}"; fi
 }
 
 fetch_claim_issue() { # $1=receipt batch, $2=commits envelope, $3=issue fields

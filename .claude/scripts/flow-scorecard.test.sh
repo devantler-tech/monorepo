@@ -772,13 +772,27 @@ fi
 mkdir -p "$tmp/production-bin"
 cat >"$tmp/production-bin/gh" <<'SHIM'
 #!/usr/bin/env bash
+set -euo pipefail
 case "$*" in
   *'merged:2026-07-14'*) cat "$PLATFORM_MERGES" ;;
   *'merged:2026-07-15'*'--jq .data.search.issueCount'*) echo 0 ;;
   *'merged:2026-07-15'*)
     echo '[{"data":{"search":{"issueCount":0,"pageInfo":{"hasNextPage":false},"nodes":[]}}}]'
     ;;
-  *'fragment CommitProduction'*) cat "$PLATFORM_CHECKS" ;;
+  *'fragment CommitProduction'*)
+    if [[ -n ${PLATFORM_FAILED_OID:-} ]]; then
+      # Each request must start before the other can return. Bound the wait
+      # so a regression to serialized queries fails instead of hanging.
+      if [[ $* == *"$PLATFORM_FAILED_OID"* ]]; then
+        IFS= read -r -t 20 <&8 || exit 64
+        printf 'started\n' >&9
+        exit 1
+      fi
+      printf 'started\n' >&8
+      IFS= read -r -t 20 <&9 || exit 64
+    fi
+    cat "$PLATFORM_CHECKS"
+    ;;
   *) exit 1 ;;
 esac
 SHIM
@@ -809,6 +823,40 @@ if PATH="$tmp/production-bin:$PATH" PLATFORM_MERGES="$tmp/platform-live-merges.j
   pass "delivery reads matching production checks and withholds incomplete and unrelated workflow results"
 else
   fail "delivery consumed an incomplete check or missed the matching production job"
+fi
+
+# Nine main commits require two production requests. The first eight have
+# deployment proof; the remaining commit's request fails at the transport.
+platform_failed_oid=ffffffffffffffffffffffffffffffffffffffff
+jq --arg failed "$platform_failed_oid" '
+  .[0].data.search |= (
+    .nodes[0] as $node
+    | .nodes = [
+        (range(0; 8) | . as $i | $node
+          | .id = "platform-pr-\($i)" | .mergeCommit.oid = (("a" * 39) + ($i | tostring))),
+        ($node | .id = "platform-pr-failed" | .mergeCommit.oid = $failed)
+      ]
+    | .issueCount = (.nodes | length)
+  )' "$tmp/platform-live-merges.json" >"$tmp/platform-batch-merges.json"
+jq --arg oid "$pages_oid" --arg failed "$platform_failed_oid" \
+  --slurpfile checks "$tmp/platform-checks.json" '
+  $checks[0].data.repository["rev" + $oid] as $proof
+  | [.[0].data.search.nodes[].mergeCommit.oid | select(. != $failed) as $sha
+     | {key: ("rev" + $sha), value: ($proof
+       | .oid = $sha | .checkSuites.nodes[0].checkRuns.nodes[0].deployment.commitOid = $sha)}]
+  | {data: {repository: from_entries}}
+' "$tmp/platform-batch-merges.json" >"$tmp/platform-batch-checks.json"
+mkfifo "$tmp/platform-success-started" "$tmp/platform-failure-started"
+if PATH="$tmp/production-bin:$PATH" PLATFORM_MERGES="$tmp/platform-batch-merges.json" \
+  PLATFORM_CHECKS="$tmp/platform-batch-checks.json" PLATFORM_FAILED_OID="$platform_failed_oid" \
+  FLOW_DELIVERY_JSON='' FLOW_PRODUCTION_JSON='' FLOW_NOW_UTC=2026-07-15T00:00:00Z \
+  bash "$tool" --section delivery --window-days 1 \
+    8<>"$tmp/platform-success-started" 9<>"$tmp/platform-failure-started" |
+  jq -e '.merged == 9 and (.repositories[0].merge_to_production_deployment ==
+    {known: 8, unknown: 1, elapsed_seconds: {p50: -64, p90: -64}})' >/dev/null; then
+  pass "delivery overlaps production batch reads and preserves timing after a failed batch"
+else
+  fail "production batches did not overlap or a failed batch hid successful delivery timing"
 fi
 
 # Claim receipts need both a signed matching commit and a PR opened as a draft.
