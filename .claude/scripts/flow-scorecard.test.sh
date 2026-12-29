@@ -851,7 +851,7 @@ if PATH="$tmp/production-bin:$PATH" PLATFORM_MERGES="$tmp/platform-batch-merges.
   PLATFORM_CHECKS="$tmp/platform-batch-checks.json" PLATFORM_FAILED_OID="$platform_failed_oid" \
   FLOW_DELIVERY_JSON='' FLOW_PRODUCTION_JSON='' FLOW_NOW_UTC=2026-07-15T00:00:00Z \
   bash "$tool" --section delivery --window-days 1 \
-    8<>"$tmp/platform-success-started" 9<>"$tmp/platform-failure-started" |
+  8<>"$tmp/platform-success-started" 9<>"$tmp/platform-failure-started" |
   jq -e '.merged == 9 and (.repositories[0].merge_to_production_deployment ==
     {known: 8, unknown: 1, elapsed_seconds: {p50: -64, p90: -64}})' >/dev/null; then
   pass "delivery overlaps production batch reads and preserves timing after a failed batch"
