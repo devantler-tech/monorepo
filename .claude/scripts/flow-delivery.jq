@@ -161,15 +161,16 @@ def claim_stages($draft):
 # The first release whose tag stands at the merge commit or after it on the default branch has the change.
 # A queue makes the merge commit before it merges, so the commits are compared and never the merge time.
 # Default branches are linear and we release only from them, so the later commit has the earlier one.
+# Publication must fall between the merge and the report cutoff, including in a historical replay.
 # Null also stands for a change that no release has yet, and for a list that was cut short.
-def going_live($repo; $landed; $merged):
+def going_live($repo; $landed; $merged; $end):
   (($found[0] // {})[$repo] // null) as $list
   | [$list.nodes[]?
       | select(.isDraft == false and .isPrerelease == false)
       | {tagged: (.tagCommit.committedDate | timestamp), published: (.publishedAt | timestamp)}] as $all
   | if $landed == null or $list.complete != true or any($all[]; .tagged == null or .published == null) then null
-    else ([$all[] | select(.tagged >= $landed) | .published] | min) as $live
-      | if $live == null then null else {active: ([0, $live - $merged] | max), blocked: 0} end
+    else ([$all[] | select(.tagged >= $landed and .published >= $merged and .published <= $end) | .published] | min) as $live
+      | if $live == null then null else {active: ($live - $merged), blocked: 0} end
     end;
 
 # Only these types start a release. Documentation, tests and chores ride along with the next one, however late.
@@ -228,7 +229,7 @@ def stages($end):
   | .claim = $claim.draft
   | .waiting = $claim.wait
   | .releasable = $releasable
-  | .live = going_live($repo; $landed; $merged)
+  | .live = going_live($repo; $landed; $merged; $end)
   | .pages = $pages
   | .production = $platform_production
   | .working = if $draft == null or $head == null or $head > $merged then null
