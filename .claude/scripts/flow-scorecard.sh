@@ -232,18 +232,11 @@ fetch_pages_deployments() {
   return 1
 }
 
-fetch_platform_production() { # $1=merged search pages
-  local batches batch query answer
-  # Read exact commits in batches. The Actions app filter excludes check suites
-  # from integrations whose metadata may be unavailable to the scorecard.
-  batches=$(jq -cs '
-    [.[][].data.search.nodes[]
-      | select(.repository.nameWithOwner == "devantler-tech/platform" and .baseRefName == "main")
-      | .mergeCommit.oid | select(type == "string" and test("^[0-9a-f]{40}$"))]
-    | unique | range(0; length; 8) as $offset | .[$offset:$offset+8]' "$1") || return 1
-  while IFS= read -r batch; do
-    [ -n "$batch" ] || continue
-    query=$(jq -r '
+fetch_platform_production_batch() { # $1=exact merge commits to read
+  local batch="$1" query answer
+  # The Actions app filter excludes check suites from integrations whose
+  # metadata may be unavailable to the scorecard.
+  query=$(jq -r '
       map("rev" + . + ": object(expression: " + tojson + ") { ...CommitProduction }") | join("\n") |
       "{ repository(owner: \"devantler-tech\", name: \"platform\") {\n" + . + "\n} }
       fragment CommitProduction on Commit {
@@ -259,8 +252,8 @@ fetch_platform_production() { # $1=merged search pages
           }
         }
       }"' <<<"$batch") || return 1
-    answer=$(gh api graphql -f query="$query" 2>/dev/null) || continue
-    jq -ce --argjson batch "$batch" '
+  answer=$(gh api graphql -f query="$query" 2>/dev/null) || return 1
+  jq -ce --argjson batch "$batch" '
       def complete:
         .pageInfo.hasNextPage == false and (.nodes | type) == "array" and (.nodes | length) == .totalCount;
       def deploy_time($oid):
@@ -278,8 +271,34 @@ fetch_platform_production() { # $1=merged search pages
         | select(all($runs[]; complete))
         | (try [$runs[].nodes[] | deploy_time($oid)] catch null) as $times
         | select($times != null) | {key: $oid, value: $times}]
-      | from_entries' <<<"$answer" || continue
+      | from_entries' <<<"$answer"
+}
+
+fetch_platform_production() { # $1=merged search pages
+  local batches batch file index count=0 parallel=4
+  local pids=() files=()
+  batches=$(jq -cs '
+    [.[][].data.search.nodes[]
+      | select(.repository.nameWithOwner == "devantler-tech/platform" and .baseRefName == "main")
+      | .mergeCommit.oid | select(type == "string" and test("^[0-9a-f]{40}$"))]
+    | unique | range(0; length; 8) as $offset | .[$offset:$offset+8]' "$1") || return 1
+  # Overlap the bounded queries, keeping each result in its own file so a
+  # failed batch cannot hide a successful one or corrupt its output.
+  while IFS= read -r batch; do
+    [ -n "$batch" ] || continue
+    if [ "$count" -ge "$parallel" ]; then
+      wait "${pids[count - parallel]}" || : >"${files[count - parallel]}"
+    fi
+    file="$delivery_tmp/production-batch-$count.json"
+    { fetch_platform_production_batch "$batch" >"$file" || : >"$file"; } &
+    pids+=("$!")
+    files+=("$file")
+    count=$((count + 1))
   done <<<"$batches"
+  for ((index = count > parallel ? count - parallel : 0; index < count; index++)); do
+    wait "${pids[index]}" || : >"${files[index]}"
+  done
+  if [ "$count" -gt 0 ]; then cat -- "${files[@]}"; fi
 }
 
 fetch_claim_issue() { # $1=receipt batch, $2=commits envelope, $3=issue fields
@@ -287,7 +306,7 @@ fetch_claim_issue() { # $1=receipt batch, $2=commits envelope, $3=issue fields
   query=$(jq -r --argjson commits "$2" --arg fields "$3" 'to_entries | map(
     select($commits.data["claim" + (.key | tostring)].object.signature.isValid == true) |
     "claim\(.key): repository(owner:\"devantler-tech\",name:\(.value.repo | split("/") | .[1] | tojson)){" +
-    "issue(number:\(.value.issue | tonumber)){" + $fields + "}}"
+    "issue(number:\(.value.issue | tonumber)){number " + $fields + "}}"
     ) | if length == 0 then empty else "query{" + join(" ") + "}" end' <<<"$1") || return 1
   if [ -n "$query" ]; then
     gh api graphql -f query="$query" 2>/dev/null
@@ -299,7 +318,25 @@ fetch_claim_issue() { # $1=receipt batch, $2=commits envelope, $3=issue fields
 # Look up signed receipts in small batches. Board history, blocker history and
 # the signed commit are independent evidence. Each successful read contributes.
 fetch_claims() { # $1=pages file
-  local batches batch query answer issues blocks
+  local batches batch query answer issues blocks board_fields blocker_fields
+  board_fields='boardTimeline: timelineItems(last:50,itemTypes:[ADDED_TO_PROJECT_V2_EVENT,
+      REMOVED_FROM_PROJECT_V2_EVENT,PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]) {
+      totalCount pageInfo{hasPreviousPage} nodes{__typename
+        ... on AddedToProjectV2Event{createdAt project{id}}
+        ... on RemovedFromProjectV2Event{createdAt project{id}}
+        ... on ProjectV2ItemStatusChangedEvent{createdAt status project{id}}
+      }
+    }'
+  blocker_fields='blockedBy(first:1){totalCount}
+    blockerTimeline: timelineItems(last:50,itemTypes:[LABELED_EVENT,UNLABELED_EVENT,
+      BLOCKED_BY_ADDED_EVENT,BLOCKED_BY_REMOVED_EVENT]) {
+      totalCount pageInfo{hasPreviousPage} nodes{__typename
+        ... on LabeledEvent{createdAt label{name}}
+        ... on UnlabeledEvent{createdAt label{name}}
+        ... on BlockedByAddedEvent{createdAt blockingIssue{id}}
+        ... on BlockedByRemovedEvent{createdAt blockingIssue{id}}
+      }
+    }'
   batches=$(jq -ces --arg now "$NOW_UTC" --argjson days "$WINDOW_DAYS" \
     --arg mode claim-batches --argjson claims '[]' --argjson found '[]' --argjson deployments '[]' \
     --argjson production '[]' \
@@ -311,32 +348,22 @@ fetch_claims() { # $1=pages file
       "object(oid:\(.value.oid | tojson)){... on Commit{oid committedDate messageHeadline signature{isValid}}}}"
       ) | "query{" + join(" ") + "}"' <<<"$batch") || continue
     answer=$(gh api graphql -f query="$query" 2>/dev/null) || continue
-    issues=$(fetch_claim_issue "$batch" "$answer" '
-      number timelineItems(last:50,itemTypes:[ADDED_TO_PROJECT_V2_EVENT,REMOVED_FROM_PROJECT_V2_EVENT,
-        PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]) {
-        totalCount pageInfo{hasPreviousPage} nodes{__typename
-          ... on AddedToProjectV2Event{createdAt project{id}}
-          ... on RemovedFromProjectV2Event{createdAt project{id}}
-          ... on ProjectV2ItemStatusChangedEvent{createdAt status project{id}}
-        }
-      }') || issues='{}'
-    blocks=$(fetch_claim_issue "$batch" "$answer" '
-      number blockedBy(first:1){totalCount}
-      timelineItems(last:50,itemTypes:[LABELED_EVENT,UNLABELED_EVENT,BLOCKED_BY_ADDED_EVENT,BLOCKED_BY_REMOVED_EVENT]) {
-        totalCount pageInfo{hasPreviousPage} nodes{__typename
-          ... on LabeledEvent{createdAt label{name}}
-          ... on UnlabeledEvent{createdAt label{name}}
-          ... on BlockedByAddedEvent{createdAt blockingIssue{id}}
-          ... on BlockedByRemovedEvent{createdAt blockingIssue{id}}
-        }
-      }') || blocks='{}'
+    # Read both timelines on the same issue. If GitHub rejects the combined
+    # request, keep each surface that can still be read on its own.
+    if issues=$(fetch_claim_issue "$batch" "$answer" "$board_fields $blocker_fields"); then
+      blocks=$issues
+    else
+      issues=$(fetch_claim_issue "$batch" "$answer" "$board_fields") || issues='{}'
+      blocks=$(fetch_claim_issue "$batch" "$answer" "$blocker_fields") || blocks='{}'
+    fi
     jq -ce --argjson batch "$batch" --slurpfile issues <(printf '%s' "$issues") \
       --slurpfile blocks <(printf '%s' "$blocks") '
       .data as $data
       | $batch | to_entries | map(("claim" + (.key | tostring)) as $alias
         | $data[$alias].object as $commit
         | {key: .value.pr, value: ($commit + {
-          issue: $issues[0].data[$alias].issue, blocks: $blocks[0].data[$alias].issue
+          issue: ($issues[0].data[$alias].issue | {number, timelineItems: .boardTimeline}),
+          blocks: ($blocks[0].data[$alias].issue | {number, blockedBy, timelineItems: .blockerTimeline})
         })})
       | from_entries' <<<"$answer" 2>/dev/null || continue
   done <<<"$batches"
@@ -351,30 +378,48 @@ if [ "$SECTION" = delivery ]; then
     if [ -n "${FLOW_DELIVERY_JSON:-}" ]; then
       cat -- "$FLOW_DELIVERY_JSON" 2>/dev/null
     else fetch_delivery_pages; fi >"$delivery_tmp/pages.json" || exit 1
-    # Without the releases the other stages still count, and this one is UNKNOWN.
-    if [ -n "${FLOW_RELEASES_JSON:-}" ]; then
-      cat -- "$FLOW_RELEASES_JSON" 2>/dev/null
-    elif [ -z "${FLOW_DELIVERY_JSON:-}" ]; then
-      fetch_releases "$delivery_tmp/pages.json"
-    fi | jq -cs add >"$delivery_tmp/releases.json" 2>/dev/null || echo null >"$delivery_tmp/releases.json"
-    if [ -n "${FLOW_CLAIMS_JSON:-}" ]; then
-      cat -- "$FLOW_CLAIMS_JSON" 2>/dev/null
-    elif [ -z "${FLOW_DELIVERY_JSON:-}" ]; then
-      fetch_claims "$delivery_tmp/pages.json"
-    fi | jq -cs 'map(select(type == "object")) | add' >"$delivery_tmp/claims.json" 2>/dev/null ||
-      echo null >"$delivery_tmp/claims.json"
-    if [ -n "${FLOW_DEPLOYMENTS_JSON:-}" ]; then
-      cat -- "$FLOW_DEPLOYMENTS_JSON" 2>/dev/null
-    elif [ -z "${FLOW_DELIVERY_JSON:-}" ] && jq -es \
-      'any(.[][].data.search.nodes[]; .repository.nameWithOwner == "devantler-tech/khoist")' \
-      "$delivery_tmp/pages.json" >/dev/null; then
-      fetch_pages_deployments
-    fi | jq -cs '.' >"$delivery_tmp/deployments.json" 2>/dev/null || echo '[]' >"$delivery_tmp/deployments.json"
-    if [ -n "${FLOW_PRODUCTION_JSON:-}" ]; then
-      cat -- "$FLOW_PRODUCTION_JSON" 2>/dev/null
-    elif [ -z "${FLOW_DELIVERY_JSON:-}" ]; then
-      fetch_platform_production "$delivery_tmp/pages.json"
-    fi | jq -cs add >"$delivery_tmp/production.json" 2>/dev/null || echo null >"$delivery_tmp/production.json"
+    # These four reads share only the completed discovery file. Overlap them
+    # so a slow surface does not delay the other ones, and keep each fallback.
+    {
+      if [ -n "${FLOW_RELEASES_JSON:-}" ]; then
+        cat -- "$FLOW_RELEASES_JSON" 2>/dev/null
+      elif [ -z "${FLOW_DELIVERY_JSON:-}" ]; then
+        fetch_releases "$delivery_tmp/pages.json"
+      fi | jq -cs add >"$delivery_tmp/releases.json" 2>/dev/null || echo null >"$delivery_tmp/releases.json"
+    } &
+    releases_pid=$!
+    {
+      if [ -n "${FLOW_CLAIMS_JSON:-}" ]; then
+        cat -- "$FLOW_CLAIMS_JSON" 2>/dev/null
+      elif [ -z "${FLOW_DELIVERY_JSON:-}" ]; then
+        fetch_claims "$delivery_tmp/pages.json"
+      fi | jq -cs 'map(select(type == "object")) | add' >"$delivery_tmp/claims.json" 2>/dev/null ||
+        echo null >"$delivery_tmp/claims.json"
+    } &
+    claims_pid=$!
+    {
+      if [ -n "${FLOW_DEPLOYMENTS_JSON:-}" ]; then
+        cat -- "$FLOW_DEPLOYMENTS_JSON" 2>/dev/null
+      elif [ -z "${FLOW_DELIVERY_JSON:-}" ] && jq -es \
+        'any(.[][].data.search.nodes[]; .repository.nameWithOwner == "devantler-tech/khoist")' \
+        "$delivery_tmp/pages.json" >/dev/null; then
+        fetch_pages_deployments
+      fi | jq -cs '.' >"$delivery_tmp/deployments.json" 2>/dev/null || echo '[]' >"$delivery_tmp/deployments.json"
+    } &
+    pages_pid=$!
+    {
+      if [ -n "${FLOW_PRODUCTION_JSON:-}" ]; then
+        cat -- "$FLOW_PRODUCTION_JSON" 2>/dev/null
+      elif [ -z "${FLOW_DELIVERY_JSON:-}" ]; then
+        fetch_platform_production "$delivery_tmp/pages.json"
+      fi | jq -cs add >"$delivery_tmp/production.json" 2>/dev/null || echo null >"$delivery_tmp/production.json"
+    } &
+    production_pid=$!
+    capture_status=0
+    for pid in "$releases_pid" "$claims_pid" "$pages_pid" "$production_pid"; do
+      wait "$pid" || capture_status=1
+    done
+    [ "$capture_status" = 0 ] || exit 1
     jq -ces --arg now "$NOW_UTC" --argjson days "$WINDOW_DAYS" \
       --arg mode report --slurpfile claims "$delivery_tmp/claims.json" \
       --slurpfile found "$delivery_tmp/releases.json" --slurpfile deployments "$delivery_tmp/deployments.json" \
