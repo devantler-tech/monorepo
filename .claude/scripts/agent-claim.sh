@@ -1126,6 +1126,34 @@ advise_delivered() {
   esac
 }
 
+# A contributor who asked for the issue comes first (monorepo#5873): khoist#911 was claimed 12 minutes
+# after a newcomer had asked for it, and provider-cloudflare#49 although it was promised. Like the
+# check above, this only advises. It names the account and never prints what a comment says.
+# shellcheck disable=SC2016 # GraphQL variables, never shell expansions
+API_PEOPLE_QUERY='query($owner:String!,$name:String!,$number:Int!){
+  repository(owner:$owner,name:$name){
+    issueOrPullRequest(number:$number){
+      ... on Issue{assignees(first:20){nodes{__typename login}} comments(last:100){nodes{author{__typename login}}}}
+      ... on PullRequest{assignees(first:20){nodes{__typename login}} comments(last:100){nodes{author{__typename login}}}}
+    }
+  }
+}'
+advise_volunteer() {
+  local slug="$1" issue="$2" body people
+  if ! body="$(jq -cn --arg query "$API_PEOPLE_QUERY" --arg owner "${slug%%/*}" --arg name "${slug#*/}" \
+    --argjson number "$issue" '{query: $query, variables: {owner: $owner, name: $name, number: $number}}' 2>/dev/null)" ||
+    ! people="$(api_gh graphql --input - <<<"$body" 2>/dev/null)" ||
+    ! people="$(jq -er 'if has("errors") then error("the answer carries errors") else . end
+      | .data.repository.issueOrPullRequest | [.assignees.nodes[], (.comments.nodes[] | .author)]
+      | map(select(.__typename? == "User") | .login | select(ascii_downcase != "devantler"))
+      | unique | join(", ")' <<<"$people" 2>/dev/null)"; then
+    echo "agent-claim: could not check whether a contributor asked for ${slug}#${issue}; read its comments before you build" >&2
+    return 0
+  fi
+  [[ -z "$people" ]] ||
+    echo "agent-claim: READ THE COMMENTS FIRST — ${people} commented on or is assigned to ${slug}#${issue}. If they asked for it, retire the claim, answer them and assign them." >&2
+}
+
 # claim_slug — prints the GitHub repository the git transport claims in, or nothing.
 claim_slug() {
   local url
@@ -1139,6 +1167,7 @@ if [[ "$TRANSPORT" == "api" ]]; then
   acquire)
     api_cmd_acquire "$ISSUE"
     advise_delivered "$REPO" "$ISSUE"
+    advise_volunteer "$REPO" "$ISSUE"
     ;;
   renew)
     [[ -n "$EXPECTED_SHA" ]] || fail "renew requires <acquired-sha>"
@@ -1163,7 +1192,10 @@ case "$COMMAND" in
 acquire)
   cmd_acquire "$ISSUE"
   slug="$(claim_slug)"
-  [[ -z "$slug" ]] || advise_delivered "$slug" "$ISSUE"
+  if [[ -n "$slug" ]]; then
+    advise_delivered "$slug" "$ISSUE"
+    advise_volunteer "$slug" "$ISSUE"
+  fi
   ;;
 renew)
   [[ -n "$EXPECTED_SHA" ]] || fail "renew requires <acquired-sha>"

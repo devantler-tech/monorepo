@@ -59,7 +59,9 @@ Use the existing `good first issue` and `help wanted` labels. Take labelled work
 and give a contributor time to start when they volunteer on the issue (monorepo#5690).
 
 **A run that sees a volunteer** answers them, assigns them the issue and prepares the next starter
-issue in the same run. On 28 and 29 December 2026, contributors took five within a day, so a weekly
+issue in the same run. A claim warns when a contributor commented on the issue or is assigned to it:
+read the comments, and give the claim back when they asked for it.
+On 28 and 29 December 2026, contributors took five within a day, so a weekly
 check alone leaves the list empty and a newcomer waiting.
 
 During the weekly issue review, also read the labelled inventory in both public repositories.
