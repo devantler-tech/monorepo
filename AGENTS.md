@@ -121,6 +121,7 @@ plugin role, this contract with its guides, and the declared overlays under `.cl
 role behaviour changes in its owning upstream first** (resolve a bundled skill's owner with
 `.claude/scripts/skill-owner.sh`); **deployment facts change here.** Never edit a plugin cache. Every run:
 
+- Read the [kagent sandbox guide](.claude/guides/kagent-sandbox.md) at startup on kagent.
 - **Before acting on a plugin-sourced role**, run `.claude/scripts/plugin-definition-currency.sh
   --runtime <claude|codex|git-ref>` with your registered adapter: kagent passes `--runtime claude
   --installed <mounted plugin>` on either harness. On `DRIFT` or `UNKNOWN` (exit `2` is never
@@ -133,9 +134,6 @@ role behaviour changes in its owning upstream first** (resolve a bundled skill's
 - Run `.claude/scripts/disk-preflight.sh`; on the maintainer's machine, sweep your worktrees first.
 - In every ordinary Engineer run, check the weekly [business review](.claude/guides/cadence.md#weekly-business-review) before
   fresh work, and the [stale issue review](.claude/guides/cadence.md#weekly-stale-issue-review) after the first delivery.
-- Claude waits with `Monitor` (via ToolSearch), never a foreground loop. Before its last message it stops
-  (`TaskStop`) each background command, also one the harness moved there.
-- Codex sets `yield_time_ms` to 30000 for a command and 300000 for an empty `write_stdin` or a `wait`.
 
 ### Agentic engineering plugin contract
 
@@ -347,6 +345,7 @@ Guides govern their topics; summaries must agree, and rule changes update both i
 - [tool-call-discipline](.claude/guides/tool-call-discipline.md) — a long wait or a large command.
 - [github-artifacts](.claude/guides/github-artifacts.md) — opening or editing a PR or issue, or creating or deleting a repository.
 - [cadence](.claude/guides/cadence.md) — planning a run.
+- [kagent-sandbox](.claude/guides/kagent-sandbox.md) — scheduled runtime rules.
 - [durable-memory](.claude/guides/durable-memory.md) — reading or writing memory.
 - [worktree-isolation](.claude/worktree-isolation.md) — repairing a submodule worktree.
 

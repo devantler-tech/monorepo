@@ -23,7 +23,8 @@
 #      orphaned and no indexed guide is missing;
 #   4. the sections other tools resolve by name stay in the root: the plugin contract sections, the
 #      Stack map the vibe-coding guardrail fails closed without, and the Review guidelines reviewers read;
-#   5. every relative link and anchor in the instruction files resolves.
+#   5. every relative link and anchor in the instruction files resolves;
+#   6. the scheduled startup guide and cadence guide fit their reading budgets (#5854).
 # Each property has a negative control that must fail for its own reason.
 
 set -euo pipefail
@@ -48,11 +49,22 @@ contract_text="${repo_root}/.claude/scripts/contract-text.sh"
 ROOT_BUDGET_BYTES=29696     # 29 KiB: leaves room under Codex's 32 KiB for a nested AGENTS.md
 CODEX_DOC_MAX_BYTES=32768   # Codex `project_doc_max_bytes` default
 REQUIRED_HEADROOM_BYTES=500 # Keep a usable editing margin below both limits (#3986).
+KAGENT_SANDBOX_BUDGET_BYTES=20000
+CADENCE_BUDGET_BYTES=40000
 CLAUDE_SHIM=$'# Claude Code instructions\n\n@AGENTS.md'
 
 fail() {
   echo "agent-instructions layout contract: FAIL — $*" >&2
   exit 1
+}
+
+check_guide_budget() {
+  local root="$1" guide="$2" limit="$3" bytes
+  bytes="$(wc -c <"${root}/.claude/guides/${guide}" | tr -d ' ')" || return 1
+  if [ "${bytes}" -gt "${limit}" ]; then
+    echo "${guide} is ${bytes} B, over its ${limit} B budget"
+    return 1
+  fi
 }
 
 # Discovery completeness governs every role, including workers that read only the core.
@@ -235,6 +247,8 @@ check_layout() {
     echo "${files}"
     return 1
   }
+  check_guide_budget "${root}" kagent-sandbox.md "${KAGENT_SANDBOX_BUDGET_BYTES}" || return 1
+  check_guide_budget "${root}" cadence.md "${CADENCE_BUDGET_BYTES}" || return 1
   # The assembled text is what the multi-guide contract tests read, so it must be exactly the root
   # followed by each indexed guide — a helper that silently dropped a guide would pass every presence
   # check that happens to be satisfied elsewhere.
@@ -448,6 +462,14 @@ expect_failure "guide missing from the index" "not in the AGENTS.md index"
 fixture
 rm "${scratch}/repo/.claude/guides/cadence.md"
 expect_failure "indexed guide missing" "indexed guide is missing"
+
+fixture
+pad_fixture_to "${scratch}/repo/.claude/guides/kagent-sandbox.md" "$((KAGENT_SANDBOX_BUDGET_BYTES + 1))"
+expect_failure "kagent sandbox guide over budget" "kagent-sandbox.md is $((KAGENT_SANDBOX_BUDGET_BYTES + 1)) B, over its ${KAGENT_SANDBOX_BUDGET_BYTES} B budget"
+
+fixture
+pad_fixture_to "${scratch}/repo/.claude/guides/cadence.md" "$((CADENCE_BUDGET_BYTES + 1))"
+expect_failure "cadence guide over budget" "cadence.md is $((CADENCE_BUDGET_BYTES + 1)) B, over its ${CADENCE_BUDGET_BYTES} B budget"
 
 fixture
 # A helper that lists every guide but prints only the root as text: the multi-guide contract tests
