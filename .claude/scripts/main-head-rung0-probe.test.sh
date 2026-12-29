@@ -44,6 +44,27 @@ case "${path}" in
   */commits/*) f=head.json ;;
   *) exit 1 ;;
 esac
+# The first head cannot finish until the second repository reaches its workflow read.
+wait_for_read() {
+  local deadline=$((SECONDS + 10))
+  until [ -f "$1" ]; do
+    [ "${SECONDS}" -lt "${deadline}" ] || return 1
+    sleep 0.1
+  done
+}
+barrier="${STUB_DIR}/read-barrier"
+if [ -d "${barrier}" ]; then
+  case "${repo}/${f}" in
+    zeta/head.json)
+      : >"${barrier}/zeta-started"
+      wait_for_read "${barrier}/alpha-runs" || exit 1
+      ;;
+    alpha/runs.json)
+      wait_for_read "${barrier}/zeta-started" || exit 1
+      : >"${barrier}/alpha-runs"
+      ;;
+  esac
+fi
 file="${STUB_DIR}/${f}"
 if [ -n "${repo}" ]; then
   [ ! -f "${STUB_DIR}/${repo}/${f}.missing" ] || exit 1
@@ -312,6 +333,19 @@ probe_in green --repo devantler-tech/a --repo devantler-tech/b
 if [ "${rc}" = 0 ] && [ "$(grep -c ' OK$' <<<"${got}")" = 2 ]; then
   pass "two repositories, one line each"
 else flunk "two repositories: rc=${rc} output: ${got}"; fi
+
+# The rendezvous requires overlapping reads. The timeout only bounds a failed rendezvous.
+cases=$((cases + 1))
+fixture overlapping-reads "${head_ok}" "$(checks 2 "${check_ok}" "${check_skip}")" "$(runs 1 "${run_ok}")"
+mkdir "${tmp}/fx/overlapping-reads/read-barrier"
+probe_in overlapping-reads --repo devantler-tech/zeta --repo devantler-tech/alpha
+want="RUNG0 devantler-tech/zeta sha=${sha} checks=2 runs=1 OK
+RUNG0 devantler-tech/alpha sha=${sha} checks=2 runs=1 OK"
+if [ "${rc}" = 0 ] && [ "${got}" = "${want}" ]; then
+  pass "overlapping repository reads retain report order and completeness"
+else
+  flunk "overlapping repository reads: rc=${rc}, output: ${got}"
+fi
 
 # The workflow-run read is the one that catches a failed zero-job workflow: prove it is made at the head.
 cases=$((cases + 1))
