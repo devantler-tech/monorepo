@@ -233,53 +233,53 @@ fetch_pages_deployments() {
 }
 
 fetch_platform_production() { # $1=merged search pages
-  local revisions range runs sha run_ids run jobs
-  local -a ids times
-  revisions=$(jq -ces '
+  local batches batch query answer
+  # Read exact commits in batches. The Actions app filter excludes check suites
+  # from integrations whose metadata may be unavailable to the scorecard.
+  batches=$(jq -cs '
     [.[][].data.search.nodes[]
       | select(.repository.nameWithOwner == "devantler-tech/platform" and .baseRefName == "main")
-      | .mergeCommit
-      | select((.oid // "") | test("^[0-9a-f]{40}$"))
-      | select((try (.committedDate | fromdateiso8601) catch null) != null)]
-    | unique_by(.oid)' "$1") || return 1
-  [ "$revisions" != '[]' ] || return 0
-  range=$(jq -er --arg end "$NOW_UTC" '(map(.committedDate) | min) + ".." + $end' <<<"$revisions") || return 1
-  runs=$(gh api --paginate --slurp -X GET repos/devantler-tech/platform/actions/workflows/ci.yaml/runs \
-    -f event=merge_group -f created="$range" -f per_page=100 2>/dev/null | jq -re --argjson revisions "$revisions" '
-      select(length > 0 and all(.[]; (.workflow_runs | type) == "array"))
-      | .[0].total_count as $total
-      | [.[].workflow_runs[]] as $runs
-      | select(($total | type) == "number" and $total < 1000 and ($runs | length) == $total
-          and ($runs | map(.id) | unique | length) == $total
-          and all($runs[]; (.id | type) == "number" and .id > 0 and (.id | floor) == .id
-            and (.head_sha // "" | test("^[0-9a-f]{40}$"))
-            and .event == "merge_group" and (.head_branch | type) == "string"))
-      | INDEX($revisions[]; .oid) as $merged
-      | [$runs[] | select($merged[.head_sha] != null)
-          | select(.head_branch | test("^gh-readonly-queue/main/pr-[1-9][0-9]*-[0-9a-f]{40}$"))
-          | {sha: .head_sha, id: .id}]
-      | group_by(.sha) | map([.[0].sha, (map(.id | tostring) | join(" "))] | @tsv) | join("\n")') || return 1
-  [ -n "$runs" ] || return 0
-  # A failed job read affects only that revision. Every matching run must be
-  # complete before the earliest successful deployment can be established.
-  while IFS=$'\t' read -r sha run_ids; do
-    read -r -a ids <<<"$run_ids"
-    times=()
-    for run in "${ids[@]}"; do
-      jobs=$(gh api --paginate --slurp "repos/devantler-tech/platform/actions/runs/$run/jobs?filter=all&per_page=100" 2>/dev/null |
-        jq -ce --arg sha "$sha" --argjson run "$run" '
-          select(length > 0 and all(.[]; (.jobs | type) == "array"))
-          | .[0].total_count as $total
-          | [.[].jobs[]] as $jobs
-          | select(($total | type) == "number" and ($jobs | length) == $total
-              and ($jobs | map(.id) | unique | length) == $total
-              and all($jobs[]; .run_id == $run and .head_sha == $sha and (.name | type) == "string"))
-          | [$jobs[] | select(.name == "🚀 Deploy to Prod" and .conclusion == "success")
-              | .completed_at | fromdateiso8601]') || continue 2
-      times+=("$jobs")
-    done
-    printf '%s\n' "${times[@]}" | jq -cs --arg sha "$sha" '{($sha): add}' || return 1
-  done <<<"$runs"
+      | .mergeCommit.oid | select(type == "string" and test("^[0-9a-f]{40}$"))]
+    | unique | range(0; length; 8) as $offset | .[$offset:$offset+8]' "$1") || return 1
+  while IFS= read -r batch; do
+    [ -n "$batch" ] || continue
+    query=$(jq -r '
+      map("rev" + . + ": object(expression: " + tojson + ") { ...CommitProduction }") | join("\n") |
+      "{ repository(owner: \"devantler-tech\", name: \"platform\") {\n" + . + "\n} }
+      fragment CommitProduction on Commit {
+        oid
+        checkSuites(first:50,filterBy:{appId:15368}) {
+          totalCount pageInfo{hasNextPage}
+          nodes {
+            workflowRun{event file{path}}
+            checkRuns(first:10,filterBy:{checkType:ALL,checkName:\"🚀 Deploy to Prod\"}){
+              totalCount pageInfo{hasNextPage}
+              nodes{name status conclusion completedAt deployment{environment commitOid}}
+            }
+          }
+        }
+      }"' <<<"$batch") || return 1
+    answer=$(gh api graphql -f query="$query" 2>/dev/null) || continue
+    jq -ce --argjson batch "$batch" '
+      def complete:
+        .pageInfo.hasNextPage == false and (.nodes | type) == "array" and (.nodes | length) == .totalCount;
+      def deploy_time($oid):
+        select(.name == "🚀 Deploy to Prod" and .status == "COMPLETED" and .conclusion == "SUCCESS")
+        | if .deployment.environment == "prod" and .deployment.commitOid == $oid
+          then .completedAt | fromdateiso8601 else error("unverified deployment") end;
+      select((.errors // []) == [] and (.data.repository | type) == "object")
+      | .data.repository as $commits
+      | [$batch[] as $oid
+        | $commits["rev" + $oid] | select(.oid == $oid and (.checkSuites | complete))
+        | select(all(.checkSuites.nodes[]; (.workflowRun.event | type) == "string"))
+        | [.checkSuites.nodes[]
+          | select(.workflowRun.event == "merge_group" and .workflowRun.file.path == ".github/workflows/ci.yaml")
+          | .checkRuns] as $runs
+        | select(all($runs[]; complete))
+        | (try [$runs[].nodes[] | deploy_time($oid)] catch null) as $times
+        | select($times != null) | {key: $oid, value: $times}]
+      | from_entries' <<<"$answer" || continue
+  done <<<"$batches"
 }
 
 fetch_claim_issue() { # $1=receipt batch, $2=commits envelope, $3=issue fields

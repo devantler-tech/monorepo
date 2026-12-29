@@ -769,6 +769,48 @@ else
   fail "delivery lost the deployment or attributed an unrelated production job"
 fi
 
+mkdir -p "$tmp/production-bin"
+cat >"$tmp/production-bin/gh" <<'SHIM'
+#!/usr/bin/env bash
+case "$*" in
+  *'merged:2026-07-14'*) cat "$PLATFORM_MERGES" ;;
+  *'merged:2026-07-15'*'--jq .data.search.issueCount'*) echo 0 ;;
+  *'merged:2026-07-15'*)
+    echo '[{"data":{"search":{"issueCount":0,"pageInfo":{"hasNextPage":false},"nodes":[]}}}]'
+    ;;
+  *'fragment CommitProduction'*) cat "$PLATFORM_CHECKS" ;;
+  *) exit 1 ;;
+esac
+SHIM
+chmod +x "$tmp/production-bin/gh"
+jq -n --arg oid "$pages_oid" '
+  def connection($nodes):
+    {totalCount: ($nodes | length), pageInfo: {hasNextPage: false}, nodes: $nodes};
+  def revision($sha; $path):
+    {oid: $sha, checkSuites: connection([{
+      workflowRun: {event: "merge_group", file: {path: $path}},
+      checkRuns: connection([{name: "🚀 Deploy to Prod", status: "COMPLETED", conclusion: "SUCCESS",
+        completedAt: "2026-07-14T01:58:56Z", deployment: {environment: "prod", commitOid: $sha}}])
+    }])};
+  {data: {repository: {
+    ("rev" + $oid): (revision($oid; ".github/workflows/ci.yaml")
+      | .checkSuites.nodes[0].checkRuns.nodes[0].completedAt = "2026-07-14T03:58:56Z"),
+    ("rev" + ("a" * 40)): (revision(("a" * 40); ".github/workflows/ci.yaml")
+      | .checkSuites.nodes[0].checkRuns.pageInfo.hasNextPage = true),
+    ("rev" + ("b" * 40)): revision(("b" * 40); ".github/workflows/deploy-preview.yaml")
+  }}}
+' >"$tmp/platform-checks.json"
+jq '.[0].data.search.nodes[2].baseRefName = "main"' "$tmp/platform-merges.json" >"$tmp/platform-live-merges.json"
+if PATH="$tmp/production-bin:$PATH" PLATFORM_MERGES="$tmp/platform-live-merges.json" \
+  PLATFORM_CHECKS="$tmp/platform-checks.json" FLOW_NOW_UTC=2026-07-15T00:00:00Z \
+  bash "$tool" --section delivery --window-days 1 |
+  jq -e '.repositories[0].merge_to_production_deployment ==
+    {known: 1, unknown: 3, elapsed_seconds: {p50: -64, p90: -64}}' >/dev/null; then
+  pass "delivery reads matching production checks and withholds incomplete and unrelated workflow results"
+else
+  fail "delivery consumed an incomplete check or missed the matching production job"
+fi
+
 # Claim receipts need both a signed matching commit and a PR opened as a draft.
 # The fixture uses one proof in different PR shapes to isolate the negative cases.
 claim_oid=1234567890123456789012345678901234567890
