@@ -704,6 +704,48 @@ else
   fail "delivery timings or coverage are wrong"
 fi
 not_contains "delivery omits PR titles" "$tmp/delivery-out" "private fixture title"
+
+# Claim receipts need both a signed matching commit and a PR opened as a draft.
+# The fixture uses one proof in different PR shapes to isolate the negative cases.
+claim_oid=1234567890123456789012345678901234567890
+claim_date=2026-07-13T22:30:00Z
+jq --arg oid "$claim_oid" --arg date "$claim_date" '
+  .[0].data.search.nodes |= map(. + {
+    author: {login: "botantler-1"}, isCrossRepository: false,
+    body: ("Part of #18\n\nprivate receipt fixture\n<!-- agent-claim-receipt: " + $oid + " " +
+      ($date | fromdateiso8601 | tostring) + " -->")
+  })' "$tmp/delivery.json" >"$tmp/delivery-claims.json"
+jq -n --arg oid "$claim_oid" --arg date "$claim_date" '
+  {oid: $oid, committedDate: $date, signature: {isValid: true},
+    messageHeadline: "chore: agent-claim #18 nonce=00112233445566778899001122334455"} as $proof
+  | {pr1: $proof, pr2: $proof, pr3: $proof, pr4: $proof}' >"$tmp/claims.json"
+claim_stage() {
+  FLOW_NOW_UTC=2026-07-15T00:00:00Z FLOW_DELIVERY_JSON="$1" FLOW_CLAIMS_JSON="$2" \
+    bash "$tool" --section delivery >"$tmp/claim-stage-out" &&
+    jq -ce '.repositories[0].claim_to_first_draft |
+      [.known, .unknown, .elapsed_seconds.p50, .blocked_seconds.p50]' "$tmp/claim-stage-out"
+}
+expect_claim() { # $1=description $2=expected $3=pull request fixture $4=proof fixture
+  local got
+  if got=$(claim_stage "$3" "$4") && [ "$got" = "$2" ]; then
+    pass "$1"
+  else
+    fail "$1 (got $got, want $2)"
+  fi
+}
+expect_claim "delivery measures only the verified original draft, with blocked time unknown" \
+  '[1,3,1800,"UNKNOWN"]' "$tmp/delivery-claims.json" "$tmp/claims.json"
+not_contains "delivery omits PR body text" "$tmp/claim-stage-out" "private receipt fixture"
+for proof_change in '.pr1.signature.isValid = false' '.pr1.committedDate = "2026-07-13T22:20:00Z"' \
+    '.pr1.messageHeadline |= sub("#18"; "#19")' 'del(.pr1)'; do
+  jq "$proof_change" "$tmp/claims.json" >"$tmp/unverified-claim.json"
+  expect_claim "delivery leaves unverified claim proof unknown ($proof_change)" \
+    '[0,4,"UNKNOWN","UNKNOWN"]' "$tmp/delivery-claims.json" "$tmp/unverified-claim.json"
+done
+jq '.[0].data.search.nodes[0].isCrossRepository = true' "$tmp/delivery-claims.json" >"$tmp/fork-claim.json"
+expect_claim "delivery ignores receipts on forks" \
+  '[0,4,"UNKNOWN","UNKNOWN"]' "$tmp/fork-claim.json" "$tmp/claims.json"
+
 jq '.[0].data.search.nodes[2].timelineItems.nodes = [
   {__typename: "ReadyForReviewEvent", createdAt: "2026-07-14T00:30:00Z"}
 ]' "$tmp/delivery.json" >"$tmp/delivery-no-queue.json"

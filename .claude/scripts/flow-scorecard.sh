@@ -26,8 +26,9 @@
 #
 # Usage: flow-scorecard.sh [--window-days N] [--section wip|throughput|starts|age|mix|all] [--instances FILE]
 #        flow-scorecard.sh --section delivery [--window-days N]
-# The opt-in delivery section measures draft work, checks and review, queue time
-# and the wait for a release from merged pull requests (monorepo#5803). Platform
+# The opt-in delivery section measures time to first draft, draft work, checks
+# and review, queue time and the wait for a release (monorepo#5803). Time to
+# first draft includes any blocked time, which the PR cannot establish. Platform
 # deploys inside its merge queue, so there the change is live before its release.
 # Only changes whose type starts a release count for that wait. Titles are read for
 # the type and never printed.
@@ -44,6 +45,7 @@
 #   FLOW_WIP_GUIDE         file read for the confirmed ceilings instead of the board guide
 #   FLOW_DELIVERY_JSON     file: GraphQL page arrays for the delivery section
 #   FLOW_RELEASES_JSON     file: {repository: {complete, nodes}} for the same section
+#   FLOW_CLAIMS_JSON       file: {pull request node ID: signed claim commit} for the same section
 set -uo pipefail
 
 WINDOW_DAYS=7
@@ -131,7 +133,7 @@ fetch_delivery_pages() {
     pages=$(gh api graphql --paginate --slurp -f q="$query archived:false" -f query='
       query($q:String!,$endCursor:String){search(query:$q,type:ISSUE,first:100,after:$endCursor){
         issueCount pageInfo{hasNextPage endCursor}
-        nodes{... on PullRequest{id title createdAt mergedAt repository{nameWithOwner isArchived}
+        nodes{... on PullRequest{id title body author{login} isCrossRepository createdAt mergedAt repository{nameWithOwner isArchived}
           mergeCommit{committedDate}
           commits(last:1){nodes{commit{committedDate}}}
           timelineItems(last:50,itemTypes:[
@@ -193,6 +195,29 @@ fetch_releases() { # $1=pages file
   done <<<"$repos"
 }
 
+# Look up signed receipts in small batches. A failed batch supplies no proof;
+# successful batches still contribute. Only the validated repository and OID
+# enter the query, as quoted GraphQL string values.
+fetch_claims() { # $1=pages file
+  local batches batch query answer
+  batches=$(jq -ces --arg now "$NOW_UTC" --argjson days "$WINDOW_DAYS" \
+    --arg mode claim-batches --argjson claims '[]' --argjson found '[]' \
+    -f "$script_dir/flow-delivery.jq" "$1") || return 1
+  while IFS= read -r batch; do
+    [ -n "$batch" ] || continue
+    query=$(jq -r 'to_entries | map(
+      "claim\(.key): repository(owner:\"devantler-tech\",name:\(.value.repo | split("/") | .[1] | tojson)){" +
+      "object(oid:\(.value.oid | tojson)){... on Commit{oid committedDate messageHeadline signature{isValid}}}}"
+      ) | "query{" + join(" ") + "}"' <<<"$batch") || continue
+    answer=$(gh api graphql -f query="$query" 2>/dev/null) || continue
+    jq -ce --argjson batch "$batch" '
+      .data as $data
+      | $batch | to_entries | map({
+        key: .value.pr, value: $data["claim" + (.key | tostring)].object
+      }) | from_entries' <<<"$answer" 2>/dev/null || continue
+  done <<<"$batches"
+}
+
 if [ "$SECTION" = delivery ]; then
   script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
   delivery_tmp=$(mktemp -d) || exit 2
@@ -208,7 +233,14 @@ if [ "$SECTION" = delivery ]; then
     elif [ -z "${FLOW_DELIVERY_JSON:-}" ]; then
       fetch_releases "$delivery_tmp/pages.json"
     fi | jq -cs add >"$delivery_tmp/releases.json" 2>/dev/null || echo null >"$delivery_tmp/releases.json"
+    if [ -n "${FLOW_CLAIMS_JSON:-}" ]; then
+      cat -- "$FLOW_CLAIMS_JSON" 2>/dev/null
+    elif [ -z "${FLOW_DELIVERY_JSON:-}" ]; then
+      fetch_claims "$delivery_tmp/pages.json"
+    fi | jq -cs 'map(select(type == "object")) | add' >"$delivery_tmp/claims.json" 2>/dev/null ||
+      echo null >"$delivery_tmp/claims.json"
     jq -ces --arg now "$NOW_UTC" --argjson days "$WINDOW_DAYS" \
+      --arg mode report --slurpfile claims "$delivery_tmp/claims.json" \
       --slurpfile found "$delivery_tmp/releases.json" \
       -f "$script_dir/flow-delivery.jq" "$delivery_tmp/pages.json" 2>/dev/null
   ) || report=""
