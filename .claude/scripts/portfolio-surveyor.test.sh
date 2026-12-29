@@ -544,7 +544,7 @@ done
 # arming — and the rider was withdrawn, so pinning the sentence would have held the contract to a
 # claim it no longer makes. The PROPERTY worth guarding is unchanged and is what this now asserts:
 # that arming widens the evaluated-head gap to however long CI takes.
-grep -Fq "\`--auto\` has the WIDEST exposure window" "${constitution}" ||
+grep -Fq "\`--auto\` has the widest exposure window" "${constitution}" ||
   fail "constitution does not explain why arming auto-merge widens the evaluated-head gap"
 grep -Fq 'Promotion is never gated on who opened the PR' "${constitution}" ||
   fail "self-promotion incorrectly depends on an author's provider"
@@ -2680,7 +2680,7 @@ grep -Fq 'first line only, never merely' "${surveyor}" ||
   fail "surveyor matches the disclosure anywhere in the body, so quoted agent text misclassifies a human review"
 grep -Fq 'anywhere later is quoted material and classifies nothing' "${surveyor}" ||
   fail "surveyor does not state that a non-leading disclosure classifies nothing"
-grep -Fq 'BEGINS WITH** the structural' "${constitution}" ||
+grep -Fq 'begins with** the structural' "${constitution}" ||
   fail "constitution matches the disclosure anywhere in the body rather than at the start"
 grep -Fq 'a disclosure merely appearing somewhere inside it classifies' "${constitution}" ||
   fail "constitution does not anchor both agent-authorship branches at the start of the body"
@@ -2738,7 +2738,7 @@ grep -Fq 'never emit a set-level claim that the maintainer-interactive class is 
 # "no random slug therefore routine-owned" from the hint itself.
 grep -Fq 'the absence of a random slug is **not** evidence the PR is the routine' "${surveyor}" ||
   fail "surveyor still lets a missing random slug read as evidence of routine ownership"
-grep -Fq 'The dismissal itself is ALWAYS the' "${constitution}" ||
+grep -Fq 'The dismissal itself is always the' "${constitution}" ||
   fail "constitution lets the engineer dismiss a review autonomously"
 # The motivating case is a `devantler`-authored PR, which reports on the OWNERSHIP-UNVERIFIED row —
 # so the classification must exist THERE, or the orchestrator never receives it for its own PRs.
@@ -3879,7 +3879,7 @@ case "${constitution_flat}" in
 *) fail "the post-arm confirmation does not compare headRefOid" ;;
 esac
 case "${constitution_flat}" in
-*"Compare \`headRefOid\`, NOT \`mergeCommit\`"*) ;;
+*"Compare \`headRefOid\`, not \`mergeCommit\`"*) ;;
 *) fail "the contract does not warn that mergeCommit is not a source-head identity field" ;;
 esac
 
@@ -3890,7 +3890,7 @@ esac
 #     land after the run ends, and a merged PR leaves the open-PR enumeration, so an unconfirmed
 #     arming is never revisited unless it is carried forward explicitly.
 case "${constitution_flat}" in
-*"The comparison counts ONLY once \`state\` reads \`MERGED\`"*) ;;
+*"The comparison counts only once \`state\` reads \`MERGED\`"*) ;;
 *) fail "the post-arm confirmation can be satisfied by a read taken while the PR is still OPEN" ;;
 esac
 case "${constitution_flat}" in
@@ -3915,7 +3915,7 @@ esac
 #      overlay went on authorising the arming. The exclusion is the property; the merge command is
 #      its consequence and is pinned separately below.
 case "${constitution_flat}" in
-*"A review-waived (exit-0) programmed PR is NEVER merged with \`--auto\`"*) ;;
+*"A review-waived (exit-0) programmed PR is never merged with \`--auto\`"*) ;;
 *) fail "a conditional classifier exemption may still be armed with --auto and inherited by an unevaluated head" ;;
 esac
 case "${constitution_flat}" in
@@ -3927,7 +3927,7 @@ esac
 # `--squash` because the queue picks the strategy — and would have left the check looking optional
 # wherever the claim visibly did not hold.
 case "${constitution_flat}" in
-*'not a source-head identity field under ANY merge strategy'*) ;;
+*'not a source-head identity field under any merge strategy'*) ;;
 *) fail "the mergeCommit warning is scoped to one merge strategy, so it does not cover merge-queue repos" ;;
 esac
 case "${constitution_flat}" in
@@ -3995,7 +3995,7 @@ esac
 
 # A merge queue changes the strategy, never the closed three-author `--auto` list.
 case "${constitution_flat}" in
-*"A merge queue does NOT widen who may use \`--auto\`"*) ;;
+*"A merge queue does not widen who may use \`--auto\`"*) ;;
 *) fail "the merge-queue path can still push a non-App author through auto-merge" ;;
 esac
 
@@ -4042,7 +4042,7 @@ esac
 
 # A title edit changes no commit, so the head pin cannot catch it — and the squash subject is the title.
 case "${constitution_flat}" in
-*"\`title\` is in that list because the head pin does NOT cover it"*) ;;
+*"\`title\` is in that list because the head pin does not cover it"*) ;;
 *) fail "the merge preflight does not re-validate the title, so a late edit can corrupt the changelog" ;;
 esac
 
