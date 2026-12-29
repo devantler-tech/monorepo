@@ -473,7 +473,8 @@ on and says so.
 workflow its tag starts fails, and that failure leaves the default branch's head with the next commit.
 Two bookkeeper releases in a row had no image or chart, and no run noticed (bookkeeper#143). So every
 run also runs [`.claude/scripts/release-publish-probe.sh`](../scripts/release-publish-probe.sh), which
-costs one GraphQL request. `1` names each failed workflow: read it, and when it publishes the product,
+reads the newest version tags, because KSail makes its release only after every build worked
+(monorepo#5878). `1` names each failed workflow: read it, and when it publishes the product,
 fix it on rung 0. `2` is UNKNOWN.
 
 The [silent-schedule check](../scripts/silent-scheduled-workflows.sh) looks for a scheduled run

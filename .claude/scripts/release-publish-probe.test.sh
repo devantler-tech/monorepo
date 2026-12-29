@@ -29,14 +29,28 @@ suite() {
   jq -nc --arg b "$1" --arg w "$2" --argjson c "$3" --arg m "$4" \
     '{conclusion:$c, createdAt:"2026-12-24T11:\($m):00Z", branch:{name:$b}, workflowRun:{workflow:{name:$w}}}'
 }
+# tag <name> <suite…> — a version tag with these runs
+tag() {
+  local name="$1"
+  shift
+  printf '%s\n' "$@" | jq -sc --arg name "${name}" '{name:$name, target:{checkSuites:{totalCount:length, nodes:.}}}'
+}
+# tags <name> <tag…> — a repository with these tags, newest first, and no release for the newest
+tags() {
+  local file="${tmp}/$1.json"
+  shift
+  printf '%s\n' "$@" | jq -s '{data:{organization:{repositories:{totalCount:1, nodes:[
+    {name:"cli", latestRelease:{tagName:"v0.9.0", tagCommit:{checkSuites:{totalCount:0, nodes:[]}}}, refs:{nodes:.}}]}}}}' >"${file}"
+  printf '%s\n' "${file}"
+}
 # answer <name> <repository total> <suite total> <suite…> — one released repository and one without
 answer() {
   local file="${tmp}/$1.json" repos="$2" total="$3"
   shift 3
   printf '%s\n' "$@" | jq -s --argjson repos "${repos}" --argjson total "${total}" \
     '{data:{organization:{repositories:{totalCount:$repos, nodes:[
-      {name:"tool", latestRelease:{tagName:"v1.2.0", tagCommit:{checkSuites:{totalCount:$total, nodes:.}}}},
-      {name:"docs", latestRelease:null}]}}}}' >"${file}"
+      {name:"tool", refs:{nodes:[]}, latestRelease:{tagName:"v1.2.0", tagCommit:{checkSuites:{totalCount:$total, nodes:.}}}},
+      {name:"docs", refs:{nodes:[{name:"nightly", target:{}}]}, latestRelease:null}]}}}}' >"${file}"
   printf '%s\n' "${file}"
 }
 
@@ -65,6 +79,22 @@ expect "a cut list of repositories is unknown" 2 "UNKNOWN malformed-read" \
 expect "a missing run entry is unknown" 2 "RELEASE tool v1.2.0 UNKNOWN incomplete-runs" \
   "$(answer nullrun 2 2 "${ok}" null)"
 expect "a release without runs is counted" 0 "without-runs=1" "$(answer without 2 1 "${app}")"
+expect "a failed tag without a release is found" 1 "RELEASE cli v1.3.0 FAILED CD=FAILURE" \
+  "$(tags tag-red "$(tag v1.3.0 "$(suite v1.3.0 CD '"FAILURE"' 30)")" "$(tag v1.2.0 "${ok}")")"
+expect "an unfinished tag leaves the verdict to the one before it" 1 "RELEASE cli v1.2.0 FAILED CD=FAILURE" \
+  "$(tags tag-busy "$(tag v1.3.0 "$(suite v1.3.0 CD null 30)")" "$(tag v1.2.0 "$(suite v1.2.0 CD '"FAILURE"' 20)")")"
+expect "a failure at an unfinished tag counts at once" 1 "RELEASE cli v1.3.0 FAILED CD=FAILURE" \
+  "$(tags tag-both "$(tag v1.3.0 "$(suite v1.3.0 CD '"FAILURE"' 30)" "$(suite v1.3.0 Publish null 30)")")"
+expect "a newer tag that worked clears an older failure" 0 "released=1 without-runs=0 failed=0 unknown=0" \
+  "$(tags tag-fixed "$(tag v1.3.0 "$(suite v1.3.0 CD '"SUCCESS"' 30)")" "$(tag v1.2.0 "$(suite v1.2.0 CD '"FAILURE"' 20)")")"
+expect "tags that are all unfinished are no failure" 0 "released=1 without-runs=0 failed=0 unknown=0" \
+  "$(tags tag-allbusy "$(tag v1.3.0 "$(suite v1.3.0 CD null 30)")")"
+expect "an annotated tag is read through its commit" 1 "RELEASE cli v1.3.0 FAILED CD=FAILURE" \
+  "$(tags tag-annotated "$(tag v1.3.0 "$(suite v1.3.0 CD '"FAILURE"' 30)" | jq -c '.target = {target: .target}')")"
+expect "a tag whose runs are missing is unknown" 2 "RELEASE cli v1.3.0 UNKNOWN incomplete-runs" \
+  "$(tags tag-empty '{"name":"v1.3.0","target":{}}')"
+printf '{"data":{"organization":{"repositories":{"totalCount":1,"nodes":[{"name":"tool","latestRelease":null}]}}}}' >"${tmp}/norefs.json"
+expect "a repository without its tags field is unknown" 2 "UNKNOWN malformed-read" "${tmp}/norefs.json"
 printf '{"data":{"organization":{"repositories":{"totalCount":1,"nodes":[null]}}}}' >"${tmp}/nullrepo.json"
 expect "a missing repository entry is unknown" 2 "UNKNOWN malformed-read" "${tmp}/nullrepo.json"
 printf '{"data":{"organization":{"repositories":{"totalCount":1,"nodes":[{"name":"tool"}]}}}}' >"${tmp}/nokey.json"
