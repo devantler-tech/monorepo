@@ -81,9 +81,12 @@ comment_fields="comments(last:${item_comments}){totalCount nodes{id createdAt au
 review_fields="reviews(last:${item_comments}){totalCount nodes{id createdAt author{login} body url}}"
 item_fields="__typename ... on PullRequest{url ${comment_fields} ${review_fields}} ... on Issue{url ${comment_fields}}"
 
-# iso_day <days ago>: a UTC date, with GNU or BSD date.
+# iso_day <days ago>: a UTC date, with GNU or BSD date. Counted from the start, so a sweep that
+# passes midnight still covers every day.
+now="$(date -u +%s)"
 iso_day() {
-  date -u -d "$1 days ago" +%F 2>/dev/null || date -u -v "-${1}d" +%F
+  local at=$((now - $1 * 86400))
+  date -u -d "@${at}" +%F 2>/dev/null || date -u -r "${at}" +%F
 }
 
 since="0000"
@@ -100,13 +103,15 @@ if [ -n "${repo}" ]; then
   fi
 else
   since="$(iso_day "${days}")" || die "no usable date command"
-  # One search per day and kind keeps each below the 1000 results that GitHub serves.
+  # One search per day and kind keeps each below the 1000 results that GitHub serves. A review
+  # without a comment is found only by its reviewer.
   for ((back = days; back >= 0; back--)); do
     day="$(iso_day "${back}")"
-    for kind in pr issue; do
+    [ "${back}" -gt 0 ] || day=">=${day}"
+    for kind in "pr commenter" "issue commenter" "pr reviewed-by"; do
       cursor="" seen=0
       while :; do
-        args=(-f "q=org:${owner} is:${kind} commenter:${maintainer} updated:${day}")
+        args=(-f "q=org:${owner} archived:false is:${kind}:${maintainer} updated:${day}")
         [ -z "${cursor}" ] || args+=(-f "after=${cursor}")
         # shellcheck disable=SC2016 # GraphQL variables, not shell expansions
         gh api graphql "${args[@]}" \
@@ -129,6 +134,8 @@ fi
 
 # Comments on a line of code are listed per repository, so none depends on the search above.
 if [ -z "${repo}" ]; then
+  jq -sc 'unique_by(.url)[]' "${work}/items" >"${work}/page" || die "malformed items"
+  mv "${work}/page" "${work}/items"
   gh api --paginate "orgs/${owner}/repos?type=all&per_page=100" >"${work}/page" 2>/dev/null || die "read-failed repositories"
   jq -r '.[] | select(.archived | not) | .full_name' "${work}/page" >"${work}/repos" || die "malformed repositories"
   [ -s "${work}/repos" ] || die "no repositories"

@@ -41,7 +41,7 @@ case "${all}" in
 *'issueOrPullRequest('*) file=item ;;
 *'search(query:'*)
   file=search-none
-  case "${all}" in *'is:pr '*"updated:$(cat "${dir}/day" 2>/dev/null)"*) file=search ;; esac
+  case "${all}" in *" is:$(cat "${dir}/kind"):devantler updated:>=$(cat "${dir}/day" 2>/dev/null)"*) file=search ;; esac
   ;;
 *'orgs/devantler-tech/repos?'*) file=repositories ;;
 *'/pulls/7/reviews/'*) file="review-${all##*/}" ;;
@@ -205,9 +205,10 @@ expect "a failed read of the marks is UNKNOWN" no-reactions 2 "UNKNOWN read-fail
 
 # The sweep over every repository.
 today="$(date -u +%F)"
-sweep() { # sweep <scenario> <issueCount> — the item's pull request changed today
+sweep() { # sweep <scenario> <issueCount> [<kind of search that finds it>] — the pull request changed today
   mkdir -p "${tmp}/$1"
   printf '%s' "${today}" >"${tmp}/$1/day"
+  printf '%s' "${3:-pr commenter}" >"${tmp}/$1/kind"
   echo '{"data":{"search":{"issueCount":0,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}}}' >"${tmp}/$1/search-none"
   pull 1 | jq -c --argjson count "$2" '{data: {search: {issueCount: $count, pageInfo: {hasNextPage: false, endCursor: null}, nodes: [.]}}}' \
     >"${tmp}/$1/search"
@@ -218,8 +219,8 @@ comment 1 devantler "${today}T00:00:01Z" "${wish}" | sweep all 1
 mark all 1
 expect "the sweep finds it wherever it is" all 1 "MAINTAINER-COMMENTS open=1 handled=0 items=1"
 checks=$((checks + 1))
-if [ "$(grep -c 'search(query:' "${tmp}/all/calls")" = 6 ] && ! grep -q 'is:open' "${tmp}/all/calls"; then
-  echo "ok   the sweep covers three days, both kinds and every state"
+if [ "$(grep 'search(query:' "${tmp}/all/calls" | grep -c 'archived:false')" = 9 ] && ! grep -q 'is:open' "${tmp}/all/calls"; then
+  echo "ok   the sweep covers three days, comments and reviews, every state and no archived repository"
 else
   echo "FAIL the sweep asked: $(cat "${tmp}/all/calls")" >&2
   failures=$((failures + 1))
@@ -236,6 +237,24 @@ mark all 8
 expect "the sweep finds a comment on a line" all 1 "MAINTAINER-COMMENTS open=2 handled=0 items=1"
 rm "${tmp}/all/inline-all"
 expect "a repository that can't be read is UNKNOWN" all 2 "UNKNOWN read-failed*inline"
+comment 1 devantler "${today}T00:00:01Z" "${wish}" | sweep reviewed 1 "pr reviewed-by"
+mark reviewed 1
+expect "a pull request that he only reviewed is found" reviewed 1 "MAINTAINER-COMMENTS open=1 handled=0 items=1"
+# Midnight passes during the sweep: every later question for the time gets the next day.
+mkdir -p "${tmp}/clock"
+cat >"${tmp}/clock/date" <<'CLOCK'
+#!/usr/bin/env bash
+real=/bin/date
+case "$*" in *@* | *' -r '*) exec "${real}" "$@" ;; esac
+[ "$*" = "-u +%s" ] || exit 1
+[ ! -e "${STUB_DIR}/late" ] || exit 1
+: >"${STUB_DIR}/late"
+exec "${real}" "$@"
+CLOCK
+chmod +x "${tmp}/clock/date"
+comment 1 devantler "${today}T00:00:01Z" "${wish}" | sweep midnight 1
+mark midnight 1
+PATH="${tmp}/clock:${PATH}" expect "the time is read once" midnight 1 "MAINTAINER-COMMENTS open=1 handled=0 items=1"
 comment 1 devantler 2020-01-01T00:00:00Z "${wish}" | sweep old 1
 expect "an old comment on a changed item is not listed again" old 0 "MAINTAINER-COMMENTS open=0 handled=0 items=1"
 comment 1 devantler "${today}T00:00:01Z" "${wish}" | sweep many 1001
