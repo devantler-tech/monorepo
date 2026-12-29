@@ -655,7 +655,7 @@ grep -Fq 'Bugbot run failed' "${constitution}" ||
   fail "constitution does not name the marker that identifies a Bugbot run which never happened"
 grep -Fq 'usage limit reached' "${constitution}" ||
   fail "constitution does not name the comment that identifies an exhausted Bugbot spend limit"
-grep -Fq 'NOT retryable' "${constitution}" ||
+grep -Fq 'not retryable' "${constitution}" ||
   fail "constitution may send a run retrying a Bugbot usage limit that only the maintainer can lift"
 grep -Fq 'AUTOMATION-OWNED (SELF-PROGRESSING)' "${surveyor}" ||
   fail "surveyor cannot represent a dependency-bot PR that is positively self-progressing"
