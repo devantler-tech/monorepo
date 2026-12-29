@@ -6,7 +6,8 @@
 # inactivity disable, offset timestamps, and every failed read reported as UNKNOWN. Every content and
 # history read is pinned to one resolved head, and a head that moves mid-scan is re-judged
 # (monorepo#3672); a schedule removed and re-added inside the window is not yet due, and neither is a
-# workflow that an earlier sweep saw disabled inside it (monorepo#3671).
+# workflow that an earlier sweep saw disabled inside it (monorepo#3671). An unusable GraphQL
+# default branch head falls back to REST (monorepo#5721).
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 checker="$root/.claude/scripts/silent-scheduled-workflows.sh"
@@ -44,9 +45,9 @@ cat >"$bin/gh" <<'STUB'
 #!/usr/bin/env bash
 # Serve fixtures keyed by the request path; honour --jq by running it through jq, as gh does.
 # `-f k=v` fields become the query string in the order given, as `--method GET` sends them. For
-# `graphql` they are the query's variables instead, and the fixture is keyed by repository, path and
-# page cursor.
-args=("$@"); jqexpr=""; url=""; query=""; owner=""; repo_name=""; oid=""; path=""; after=""
+# `graphql` they are the query's variables instead, and pinned-read fixtures include the repository,
+# path and page cursor. The default-head lookup has its own fixture per repository.
+args=("$@"); jqexpr=""; url=""; query=""; document=""; owner=""; repo_name=""; oid=""; path=""; after=""
 for ((i = 0; i < ${#args[@]}; i++)); do
   case "${args[i]}" in
     --jq) jqexpr="${args[i + 1]}"; i=$((i + 1)) ;;
@@ -54,7 +55,7 @@ for ((i = 0; i < ${#args[@]}; i++)); do
     -f)
       field="${args[i + 1]}"; i=$((i + 1))
       case "$field" in
-        query=*) continue ;; # the GraphQL document itself
+        query=*) document="${field#query=}"; continue ;;
         owner=*) owner="${field#owner=}" ;;
         name=*) repo_name="${field#name=}" ;;
         oid=*) oid="${field#oid=}" ;;
@@ -70,7 +71,13 @@ done
 # A branch name comes from the API and may hold URL metacharacters: it must travel as an encoded
 # field, never spliced into the URL.
 case "$url" in *"ref="* | *"sha="*) echo "gh stub: branch spliced into the URL: $url" >&2; exit 1 ;; esac
-if [ "$url" = graphql ]; then
+if [ "$url" = graphql ] && [[ "$document" == *defaultBranchRef* ]]; then
+  [[ "$document" == *nameWithOwner* && "$document" == *__typename* && "$document" == *oid* ]] ||
+    { echo "gh stub: incomplete default-head query" >&2; exit 1; }
+  url="graphql/default-head/$owner/$repo_name"
+  logline="$url"
+  key="$(printf '%s' "$url" | tr '/?&=' '____')"
+elif [ "$url" = graphql ]; then
   # Every history read must be pinned to a full commit SHA, never a branch name.
   [[ "$oid" =~ ^[0-9a-f]{40}$ ]] || { echo "gh stub: unpinned history read: oid '$oid'" >&2; exit 1; }
   logline="graphql oid=$oid path=$path${after:+ after=$after}"
@@ -134,7 +141,12 @@ if [[ "$url" == graphql* ]] && { [ -n "${GRAPHQL_EXIT1:-}" ] || jq -e '(.errors 
   echo "gh: $(jq -r '.errors[0].message // "error"' "$f")" >&2
   exit 1
 fi
-if [ -n "$jqexpr" ]; then jq -r "$jqexpr" "$f"; else cat "$f"; fi
+if [ -n "$jqexpr" ]; then jq -r "$jqexpr" "$f" || exit $?; else cat "$f" || exit $?; fi
+# A failure after the default-head request has written a valid row must still trigger the fallback.
+if [[ "$url" == graphql/default-head/* ]] && [ -n "${DEFAULT_HEAD_EXIT1:-}" ]; then
+  echo 'gh: default-head request failed' >&2
+  exit 1
+fi
 STUB
 chmod +x "$bin/gh"
 
@@ -1151,6 +1163,85 @@ put "repos/o/r2/actions/workflows?per_page=100" "{\"total_count\":1,\"workflows\
   {\"id\":1,\"state\":\"active\",\"path\":\".github/workflows/daily.yaml\",\"created_at\":\"$old\"}]}"
 workflow_file o/r2 .github/workflows/daily.yaml "$daily"
 runs o/r2 1 1 "schedule:$((now - 3 * h))"
+
+# The GraphQL branch and OID are both used. A healthy scan needs neither initial REST lookup.
+head_query="graphql/default-head/o/r2"
+fast_branch='release/v1#candidate'
+fast_ref='repos/o/r2/git/ref/heads/release/v1%23candidate'
+fast_oid="$(printf 'beef%035d1' 0)"
+fast_reply="$(jq -nc --arg branch "$fast_branch" --arg oid "$fast_oid" '
+  {data: {repository: {nameWithOwner: "o/r2", defaultBranchRef: {name: $branch, target: {__typename: "Commit", oid: $oid}}}}}')"
+put "$head_query" "$fast_reply"
+put "repos/o/r2/contents/.github/workflows/daily.yaml?ref=$fast_oid" "$daily"
+: >"$tmp/log"
+REQUEST_LOG="$tmp/log" run --repo o/r2
+[ "$rc" -eq 0 ] || fail "a healthy scan with a GraphQL head must exit 0, got $rc"
+has "CHECKED 1 scheduled workflow(s) across 1 repositor(ies)" "the workflow at the GraphQL OID must be checked"
+grep -qxF "$head_query" "$tmp/log" || fail "the GraphQL default head must be requested"
+grep -qxF "repos/o/r2/contents/.github/workflows/daily.yaml?ref=$fast_oid" "$tmp/log" ||
+  fail "the workflow file must be read at the GraphQL OID"
+! grep -qE '^repos/o/r2($|/git/ref/)' "$tmp/log" || fail "a proven GraphQL head must skip both initial REST reads"
+
+# Silence still requires checking the exact branch via REST, including its percent-encoded name.
+put "$fast_ref" "$(jq -nc --arg ref "refs/heads/$fast_branch" --arg sha "$fast_oid" '{ref: $ref, object: {type: "commit", sha: $sha}}')"
+runs o/r2 1 1 "schedule:$((now - 40 * d))"
+: >"$tmp/log"
+REQUEST_LOG="$tmp/log" run --repo o/r2
+[ "$rc" -eq 1 ] || fail "a silence confirmed at the GraphQL head must exit 1, got $rc"
+has "SILENT-WORKFLOW o/r2 .github/workflows/daily.yaml — no scheduled run succeeded, failed or was skipped in the last 97h (its cron fires at least every 1d)" \
+  "a silence confirmed through REST must be reported"
+grep -qxF "graphql oid=$fast_oid path=.github/workflows/daily.yaml" "$tmp/log" ||
+  fail "the history must also use the GraphQL OID"
+[ "$(grep -cxF "$fast_ref" "$tmp/log")" -eq 1 ] || fail "the reported silence must have one REST ref confirmation"
+! grep -qxF 'repos/o/r2' "$tmp/log" || fail "confirming a silence must reuse the branch name from GraphQL"
+runs o/r2 1 1 "schedule:$((now - 3 * h))"
+
+# Neither malformed responses nor failed requests can pin a scan. The REST head has a different OID.
+for invalid in malformed missing-ref non-commit short-oid numeric-oid wrong-repo branch-with-tab branch-with-backslash partial failed; do
+  graph_exit=""
+  case "$invalid" in
+  malformed) reply='<html>Bad Gateway</html>' ;;
+  missing-ref) reply="$(jq -c '.data.repository.defaultBranchRef = null' <<<"$fast_reply")" ;;
+  non-commit) reply="$(jq -c '.data.repository.defaultBranchRef.target.__typename = "Tag"' <<<"$fast_reply")" ;;
+  short-oid) reply="$(jq -c '.data.repository.defaultBranchRef.target.oid = "abcd"' <<<"$fast_reply")" ;;
+  numeric-oid) reply="$(jq -c '.data.repository.defaultBranchRef.target.oid = 1234567890123456789012345678901234567890' <<<"$fast_reply")" ;;
+  wrong-repo) reply="$(jq -c '.data.repository.nameWithOwner = "other/r2"' <<<"$fast_reply")" ;;
+  branch-with-tab) reply="$(jq -c '.data.repository.defaultBranchRef.name = "main\tother"' <<<"$fast_reply")" ;;
+  branch-with-backslash) reply="$(jq -c '.data.repository.defaultBranchRef.name = "main\\other"' <<<"$fast_reply")" ;;
+  partial) reply="$(jq -c '.errors = [{message: "timeout"}]' <<<"$fast_reply")" ;;
+  failed)
+    reply="$fast_reply"
+    graph_exit=1
+    ;;
+  esac
+  put "$head_query" "$reply"
+  : >"$tmp/log"
+  DEFAULT_HEAD_EXIT1="$graph_exit" REQUEST_LOG="$tmp/log" run --repo o/r2
+  [ "$rc" -eq 0 ] || fail "an unusable GraphQL head must fall back to a healthy REST scan ($invalid), got $rc"
+  has "CHECKED 1 scheduled workflow(s) across 1 repositor(ies)" "the workflow must still be checked ($invalid)"
+  for request in "$head_query" 'repos/o/r2' 'repos/o/r2/git/ref/heads/main' "repos/o/r2/contents/.github/workflows/daily.yaml?ref=$pin"; do
+    grep -qxF "$request" "$tmp/log" || fail "expected request $request while falling back ($invalid)"
+  done
+done
+
+# Missing REST fixtures are scoped to this repository. A failed fallback leaves its scan UNKNOWN.
+put "$head_query" '{"data":{"repository":{"nameWithOwner":"o/r2","defaultBranchRef":null}}}'
+rm "$fix/repos_o_r2.json"
+: >"$tmp/log"
+REQUEST_LOG="$tmp/log" run --repo o/r2
+[ "$rc" -eq 2 ] || fail "missing REST branch metadata must leave the repository UNKNOWN, got $rc"
+has "QUERY-UNKNOWN o/r2 — default branch read failed" "missing fallback branch metadata must be named"
+has "CHECKED 0 scheduled workflow(s) across 0 repositor(ies)" "a repository with no branch cannot be counted as read"
+grep -qxF 'repos/o/r2' "$tmp/log" || fail "the missing REST branch metadata must be requested"
+put 'repos/o/r2' '{"default_branch":"release/gone"}'
+: >"$tmp/log"
+REQUEST_LOG="$tmp/log" run --repo o/r2
+[ "$rc" -eq 2 ] || fail "a missing REST branch ref must leave the repository UNKNOWN, got $rc"
+has "QUERY-UNKNOWN o/r2 — default branch head unresolvable" "the missing fallback branch ref must be named"
+has "CHECKED 0 scheduled workflow(s) across 0 repositor(ies)" "a repository with no head cannot be counted as read"
+grep -qxF 'repos/o/r2/git/ref/heads/release/gone' "$tmp/log" || fail "the missing REST branch ref must be requested"
+put 'repos/o/r2' '{"default_branch":"main"}'
+
 FAIL_ON="git/ref/heads/main" run --repo o/r2
 [ "$rc" -eq 2 ] || {
   cat "$tmp/out" "$tmp/err" >&2

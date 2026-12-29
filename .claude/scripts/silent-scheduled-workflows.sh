@@ -232,6 +232,31 @@ read_run_page() { # <repo> <workflow id> <page>
   printf '%s' "$rows"
 }
 
+# Read the default branch and its commit together on the ordinary path (monorepo#5721).
+# An absent or unusable result needs the independent REST reads, including empty-repository proof.
+# shellcheck disable=SC2016 # GraphQL variables, not shell expansions
+default_head() { # <repo>
+  local row repo branch kind sha
+  row="$(gh api graphql -f owner="${1%%/*}" -f name="${1#*/}" \
+    -f query='query($owner: String!, $name: String!) {
+      repository(owner: $owner, name: $name) {
+        nameWithOwner defaultBranchRef { name target { __typename oid } }
+      }
+    }' --jq '
+      select((.errors // []) == []) | .data.repository
+      | select((.nameWithOwner | type) == "string" and
+          (.defaultBranchRef.target.oid | type) == "string" and
+          (.defaultBranchRef.name | type == "string" and length > 0 and
+            ((contains("\\") or test("[[:space:][:cntrl:]]")) | not)))
+      | [.nameWithOwner, .defaultBranchRef.name, .defaultBranchRef.target.__typename, .defaultBranchRef.target.oid]
+      | @tsv
+    ' 2>/dev/null)" || return 1
+  [[ "$row" != *$'\n'* ]] || return 1
+  IFS=$'\t' read -r repo branch kind sha <<<"$row"
+  [ "$repo" = "$1" ] && [ -n "$branch" ] && [ "$kind" = Commit ] && [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || return 1
+  printf '%s\t%s' "$branch" "$sha"
+}
+
 # The default branch's head commit, which every content and history read of one repository is pinned
 # to. The branch name comes from the API, so each segment is percent-encoded; the single-ref endpoint
 # matches exactly, never a prefix, and the reply must name that same branch and a full commit SHA.
@@ -730,13 +755,15 @@ fi
 # <files>.totals: read, empty, checked, silent and unknown.
 totals() { printf '%s %s %s %s %s\n' "$@" >"${files}.totals"; }
 judge_repo() { # <repo> <files>
-  local repo="$1" files="$2" branch listing total workflows listed head attempt latest
+  local repo="$1" files="$2" branch listing total workflows listed head="" branch_head attempt latest
   local err="${2}.err" buf="${2}.buf" seen_disabled="${2}.disabled"
   : >"$err"
   : >"$seen_disabled"
   # A null or missing default_branch reads as the string "null" through a bare filter; require a
   # non-empty string, or every content read 404s and is skipped as though the file were gone.
-  if ! branch="$(gh api "repos/${repo}" --jq 'if (.default_branch | type) == "string" and .default_branch != "" then .default_branch else "" end')" || [ -z "$branch" ]; then
+  if branch_head="$(default_head "$repo")"; then
+    IFS=$'\t' read -r branch head <<<"$branch_head"
+  elif ! branch="$(gh api "repos/${repo}" --jq 'if (.default_branch | type) == "string" and .default_branch != "" then .default_branch else "" end')" || [ -z "$branch" ]; then
     echo "QUERY-UNKNOWN ${repo} — default branch read failed"
     totals 0 0 0 0 1
     return 0
@@ -764,7 +791,7 @@ judge_repo() { # <repo> <files>
     totals 0 0 0 0 1
     return 0
   fi
-  if ! head="$(resolve_head "$repo" "$branch")"; then
+  if [ -z "$head" ] && ! head="$(resolve_head "$repo" "$branch")"; then
     # A repository that lists no workflow and that GitHub reports as having no commits has nothing
     # to judge. It is named and counted apart, so the closing line still shows what was examined.
     if [ "$total" -eq 0 ] && repo_is_empty "$repo" "$branch"; then
