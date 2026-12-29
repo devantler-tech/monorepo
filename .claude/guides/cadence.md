@@ -159,6 +159,14 @@ open pull request, your lane's own included ([claim protocol](claim-protocol.md)
 take the next item. None sees another's memory, so what the others must know goes on the issue or
 pull request.
 
+**Use the helper you have.** In a Claude run, `LANE_HELPERS` says how many `lane-helper` agents may work beside
+you; when it is unset, you have none. A Codex run that may have helpers reads so in its own instructions. When you
+hold two pieces of work that touch different files, claim both, give one to a helper and do the other yourself.
+Good work for a helper is a change with its tests, or the cause of a failing check from a log you saved. Its
+limits, its work folder and what stays yours are in the [spend guide](spend-and-inference.md#inference-routing),
+under "Helpers". You read, test and push its change. Say in the run report what a helper did, or in one line why
+none worked.
+
 **Pre-flight checks in the kagent sandbox.** Each run starts with a fresh workspace and restores
 shared role memory separately. Apply the following limits (monorepo#4867):
 
