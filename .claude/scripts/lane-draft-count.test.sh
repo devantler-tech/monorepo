@@ -223,7 +223,7 @@ live() {
   local name=$1 want_rc=$2 want=$3 out rc=0
   rm -f "$FIX/calls"
   out=$(STUB_CALLS="$FIX/calls" LANE_FORGE_READ="$FIX/reader" \
-    bash "$SCRIPT" --instances "$FIX/registry.json" --lane claude 2>/dev/null) || rc=$?
+    bash "$SCRIPT" --instances "${T_LIVE_REGISTRY:-$FIX/registry.json}" --lane claude 2>/dev/null) || rc=$?
   if [ "$rc" -eq "$want_rc" ] && grep -qF -- "$want" <<<"$out" && ! { [ "$want_rc" -eq 2 ] && grep -q "drafts=" <<<"$out"; }; then
     pass=$((pass + 1))
   else
@@ -302,6 +302,87 @@ for extra in 0 30; do
     printf 'FAIL: %s extra repositories took %s jq launches, expected at most 19\n' "$extra" "$launches"
   fi
 done
+
+# Echo the requested aliases even for empty repositories. The GraphQL and REST
+# spellings differ for the test lane so a reader cannot silently mix sources.
+mkdir "$FIX/graphql"
+jq '.instances["claude-local"].authors.graphql = "worker"
+    | .instances["codex-local"].authors.graphql = "devantler"' \
+  "$FIX/registry.json" >"$FIX/graphql-registry.json"
+cat >"$FIX/graphql/gh" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+[ "$#" -eq 4 ] && [ "$1 $2 $3" = "api graphql -f" ] || exit 2
+printf 'gh\n' >> "$STUB_GRAPHQL_CALLS"
+calls=$(wc -l < "$STUB_GRAPHQL_CALLS")
+jq -nc --arg query "${4#query=}" --arg mode "${STUB_GRAPHQL_MODE:-}" --argjson calls "$calls" '
+  def pr($id; $branch; $author; $head; $draft):
+    {id:$id, headRefName:$branch, isDraft:$draft, author:$author, headRepository:$head};
+  {nameWithOwner:"devantler-tech/one"} as $same
+  | {login:"worker"} as $worker
+  | [
+      pr("A"; "claude/a-1"; $worker; $same; true),
+      pr("B"; "claude/b-2"; $worker; $same; false),
+      pr("C"; "codex/c-3"; {login:"devantler"}; $same; true),
+      pr("D"; "claude/d-4"; $worker; {nameWithOwner:"fork/one"}; true),
+      pr("E"; "claude/e-5"; {login:"devantler"}; $same; true),
+      pr("F"; "claude/f-6"; null; $same; true),
+      pr("G"; "claude/g-7"; $worker; null; true)
+    ] as $one
+  | {data: ([
+      $query | scan("(r[0-9]+):repository\\(owner:\"devantler-tech\",name:\"([A-Za-z0-9._-]+)\"\\)")
+      | .[0] as $alias | .[1] as $repo | (if $repo == "one" then $one else [] end) as $nodes
+      | {key:$alias, value:{nameWithOwner:("devantler-tech/"+$repo),isArchived:false,
+          pullRequests:{totalCount:($nodes|length),pageInfo:{hasNextPage:false},nodes:$nodes}}}
+    ] | from_entries)}
+  | if $mode == "missing" then del(.data.r1)
+    elif $mode == "wrong" then .data.r0.nameWithOwner = "devantler-tech/wrong"
+    elif $mode == "short" then .data.r0.pullRequests.totalCount += 1
+    elif $mode == "unread" then del(.data.r0.pullRequests.nodes[0].author)
+    elif $mode == "duplicate" then .data.r0.pullRequests.nodes[1].id = .data.r0.pullRequests.nodes[0].id
+    elif $mode == "errors" then .errors = [{message:"partial response"}]
+    elif $mode == "page" then .data.r0.pullRequests |= (.totalCount += 1 | .pageInfo.hasNextPage = true)
+    elif $mode == "settle" and $calls == 1 then .data.r0.pullRequests.nodes[0].id = "prior"
+    else . end'
+[ "${STUB_GRAPHQL_MODE:-}" != "late-failure" ] || exit 2
+STUB
+chmod +x "$FIX/graphql/gh"
+
+graph() {
+  local expected_calls=$1
+  shift
+  : >"$FIX/graphql.calls"
+  STUB_GRAPHQL_CALLS="$FIX/graphql.calls" PATH="$FIX/graphql:$PATH" \
+    T_LIVE_REGISTRY="$FIX/graphql-registry.json" live "$@"
+  if [ "$(wc -l <"$FIX/graphql.calls")" -eq "$expected_calls" ]; then
+    pass=$((pass + 1))
+  else
+    fail=$((fail + 1))
+    echo "FAIL: $1 took $(wc -l <"$FIX/graphql.calls") GraphQL reads, want $expected_calls"
+  fi
+}
+
+for extra in 0 30; do
+  STUB_EXTRA_REPOS=$extra graph 2 "two stable reads for $extra extra repositories" 0 \
+    "open_drafts: claude=1 codex=1 other=4 total=6"
+  [ "$(cat "$FIX/calls")" = 3 ] || {
+    fail=$((fail + 1))
+    echo "FAIL: wanted three inventory reads"
+  }
+done
+STUB_EXTRA_REPOS=40 graph 4 "two batches per scan for 42 active repositories" 0 \
+  "open_drafts: claude=1 codex=1 other=4 total=6"
+for malformed in missing wrong short unread duplicate errors late-failure; do
+  STUB_GRAPHQL_MODE=$malformed graph 1 "GraphQL $malformed is UNKNOWN" 2 "verdict=UNKNOWN"
+done
+STUB_GRAPHQL_MODE=page graph 1 "pagination restarts with a full REST count" 0 \
+  "open_drafts: claude=1 codex=1 other=2 total=4"
+[ "$(cat "$FIX/calls")" = 6 ] || {
+  fail=$((fail + 1))
+  echo "FAIL: wanted all five REST reads after the first inventory"
+}
+STUB_GRAPHQL_MODE=settle graph 3 "GraphQL attribution must settle across two scans" 0 \
+  "open_drafts: claude=1 codex=1 other=4 total=6"
 
 # The run loop must consult this helper before opening a draft, and fail closed on it. The count is
 # the orchestrator's to read: the survey subagent's read-only guard declares no route to this

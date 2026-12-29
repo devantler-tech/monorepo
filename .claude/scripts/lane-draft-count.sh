@@ -18,10 +18,10 @@
 # complete. The repository list is verified first, then every non-archived repository's open PRs
 # are read in full.
 #
-# COST: the reads are conditional. A list the forge confirms unchanged in this call is taken from
-# the copy kept by the previous call and is not charged to the hourly request budget; nothing is
-# reused on age, so a count is still only what the forge confirmed while it was being read
-# (monorepo#4055). The kept pages live in forge-read.sh's cache.
+# COST: batch repository pull request connections in GraphQL. If a repository needs more than
+# one page, restart with the conditional REST reader for the whole census. Inventories and REST
+# pages are revalidated in each read. A page confirmed unchanged costs no hourly REST quota
+# (monorepo#4055).
 #
 # FAILS CLOSED. A count is printed only when the read is provably complete; otherwise UNKNOWN:
 #   - any failed request;
@@ -98,15 +98,17 @@ done
 [ -n "$LANE" ] || unknown "--lane is required"
 is_count "$CAP" || unknown "--cap must be a non-negative integer"
 
-# [{ns, authors}] for every registered instance; namespaces unique, authors non-empty. The REST
-# identities are used because the drafts are read from the REST pulls endpoint.
+# Use the registered spelling for the source that proves the count. Older custom registries
+# with REST identities have a complete REST path.
 lanes=$(jq -ec '
   .instances | select(type == "object" and length > 0)
   | select(all(.[]; .furtherAuthors | . == null or (type == "array" and all(.[]; type == "object"
       and ([.cli, .rest, .graphql, .search] | all(type == "string" and length > 0))))))
-  | [.[] | {ns: .namespace, authors: [.authors.rest, (.furtherAuthors // [])[].rest]}]
+  | [.[] | {ns: .namespace, rest: [.authors.rest, (.furtherAuthors // [])[].rest],
+      graphql: [.authors.graphql, (.furtherAuthors // [])[].graphql]}]
   | select(all(.ns | type == "string" and test("^[a-z][a-z0-9-]*$")))
-  | select(all(.[].authors[]; type == "string" and length > 0))
+  | select(all(.[].rest[]; type == "string" and length > 0))
+  | select(all(.[].graphql[]; . == null or (type == "string" and length > 0)))
   | select(([.[].ns] | length) == ([.[].ns] | unique | length))
 ' "$INSTANCES" 2>/dev/null) || unknown "instance registry is unreadable or malformed"
 printf '%s' "$lanes" | jq -e --arg l "$LANE" 'any(.[]; .ns == $l)' >/dev/null || unknown "lane '$LANE' is not a registered namespace"
@@ -119,8 +121,8 @@ printf '%s' "$lanes" | jq -e --arg l "$LANE" 'any(.[]; .ns == $l)' >/dev/null ||
 FORGE_READ="${LANE_FORGE_READ:-$HERE/forge-read.sh}"
 forge_read() { "$FORGE_READ" read "$@" 2>/dev/null; }
 
-# read_drafts <repo-names> — every open draft across those repositories, sorted by id.
-read_drafts() {
+# read_rest_drafts <repo-names> — every open draft across those repositories, sorted by id.
+read_rest_drafts() {
   local repo pages result rc=0 endpoints=()
   for repo in $1; do endpoints+=("repos/$ORG/$repo/pulls?state=open&per_page=100"); done
   if [ "${#endpoints[@]}" -eq 0 ]; then
@@ -146,6 +148,75 @@ read_drafts() {
   esac
 }
 
+# Exit 3 asks the caller to restart with REST after a validated connection needs pagination.
+read_draft_batch() {
+  local repo query='query {' i=0 expected response result rc=0
+  for repo; do
+    query+=" r$i:repository(owner:\"$ORG\",name:\"$repo\"){
+      nameWithOwner isArchived pullRequests(first:100,states:OPEN){
+        totalCount pageInfo{hasNextPage}
+        nodes{id isDraft headRefName headRepository{nameWithOwner} author{login}}
+      }
+    }"
+    i=$((i + 1))
+  done
+  query+=' }'
+  expected=$(jq -nc --args '$ARGS.positional' -- "$@") || unknown "could not encode the repository batch"
+  response=$(gh api graphql -f query="$query" 2>/dev/null) || unknown "open pull request batch is unreadable"
+  result=$(jq -cse --argjson expected "$expected" --arg org "$ORG" '
+    def named: type == "string" and length > 0;
+    def valid_nodes:
+      type == "array" and all(.[];
+        type == "object" and (.id | named) and (.headRefName | named)
+        and (.isDraft | type == "boolean")
+        and has("author") and (.author == null or (.author.login | named))
+        and has("headRepository") and (.headRepository == null or (.headRepository.nameWithOwner | named)));
+    def connection:
+      type == "object" and (.nodes | valid_nodes and (map(.id) | unique | length) == length)
+      and (.totalCount | type == "number" and . >= 0 and floor == .)
+      and (.pageInfo.hasNextPage | type == "boolean")
+      and (if .pageInfo.hasNextPage then .totalCount > (.nodes | length)
+           else .totalCount == (.nodes | length) end);
+    select(length == 1) | .[0] | select((.errors // []) == []) | .data
+    | select(type == "object" and length == ($expected | length))
+    | [range(0; $expected | length) as $i
+       | .["r\($i)"] | select(.nameWithOwner == ($org + "/" + $expected[$i])
+          and .isArchived == false and (.pullRequests | connection))]
+    | select(length == ($expected | length))
+    | if any(.[]; .pullRequests.pageInfo.hasNextPage) then "" | halt_error(33)
+      else [.[] | .nameWithOwner as $repo | .pullRequests.nodes[] | select(.isDraft)
+          | {id, headRefName, isCrossRepository: (.headRepository.nameWithOwner != $repo),
+             author: {login: .author.login}}] end
+  ' <<<"$response" 2>/dev/null) || rc=$?
+  case "$rc" in
+  0) printf '%s\n' "$result" ;;
+  33) return 3 ;;
+  *) unknown "open pull request batch is incomplete or malformed" ;;
+  esac
+}
+
+read_graphql_drafts() {
+  local repo result batch=() results=()
+  while IFS= read -r repo; do
+    [ -n "$repo" ] || continue
+    batch+=("$repo")
+    if [ "${#batch[@]}" -ge 40 ]; then
+      result=$(read_draft_batch "${batch[@]}") || return "$?"
+      results+=("$result")
+      batch=()
+    fi
+  done <<<"$1"
+  if [ "${#batch[@]}" -gt 0 ]; then
+    result=$(read_draft_batch "${batch[@]}") || return "$?"
+    results+=("$result")
+  fi
+  if [ "${#results[@]}" -eq 0 ]; then
+    printf '[]\n'
+    return 0
+  fi
+  printf '%s\n' "${results[@]}" | jq -cs 'add | sort_by(.id)' || unknown "could not assemble open pull request batches"
+}
+
 # read_inventory — {expected, visible, repos:[{name, archived}]} for the organisation right now.
 read_inventory() {
   local pages result status payload
@@ -154,6 +225,9 @@ read_inventory() {
   result=$(jq -rse '
     def incomplete($reason): "UNKNOWN\t" + $reason;
     def count: tostring | test("^[0-9]+$");
+    def valid_repo:
+      (.name | type == "string" and test("^[A-Za-z0-9._-]+$") and . != "." and . != "..")
+      and (.archived | type == "boolean");
     if length != 2 then incomplete("organisation read is short")
     elif (.[0] | type != "array" or length != 1 or (.[0] | type != "object")) then
       incomplete("organisation repository totals are malformed")
@@ -164,17 +238,45 @@ read_inventory() {
       incomplete("organisation repository listing is malformed")
     else
       (.[0][0] | (.public_repos | tonumber) + (.total_private_repos | tonumber)) as $expected
-      | (.[1] | [.[][] | {name, archived: (.archived == true)}] | sort_by(.name)) as $repos
-      | "OK\t\({expected: $expected, visible: ($repos | length), repos: $repos} | tojson)"
+      | (.[1] | [.[][] | {name, archived}] | sort_by(.name)) as $repos
+      | if any($repos[]; valid_repo | not)
+           or ($repos | length != (map(.name | ascii_downcase) | unique | length)) then
+          incomplete("organisation repository listing is malformed")
+        else "OK\t\({expected: $expected, visible: ($repos | length), repos: $repos} | tojson)" end
     end' <<<"$pages" 2>/dev/null) || unknown "organisation repository listing is malformed"
   IFS=$'\t' read -r status payload <<<"$result"
   if [ "$status" != OK ]; then unknown "$payload"; fi
   printf '%s\n' "$payload"
 }
 
-# Each pass reads its own repository inventory and then the drafts of that inventory's active
-# repositories, so a repository created or transferred in during the read changes the second
-# inventory and fails the comparison below instead of being silently omitted from both passes.
+read_pass() {
+  local repos
+  repos=$(jq -er '[.repos[] | select(.archived | not) | .name] | join("\n")' <<<"$2") ||
+    unknown "could not select active repositories"
+  "$1" "$repos"
+}
+
+# Retain a separate inventory before, between and after the two draft reads. This catches a
+# repository created, transferred in or unarchived during either scan.
+read_live() {
+  local drafts=$1 inv inv2 inv3 nodes nodes2 scans
+  inv=$(read_inventory) || return "$?"
+  nodes=$(read_pass "$drafts" "$inv") || return "$?"
+  inv2=$(read_inventory) || return "$?"
+  scans=1
+  while :; do
+    nodes2=$(read_pass "$drafts" "$inv2") || return "$?"
+    inv3=$(read_inventory) || return "$?"
+    scans=$((scans + 1))
+    if [ "$inv$inv2$nodes" = "$inv2$inv3$nodes2" ] || [ "$scans" -ge 5 ]; then break; fi
+    inv=$inv2
+    nodes=$nodes2
+    inv2=$inv3
+  done
+  printf '%s\t%s\t%s\t%s\t%s\n' "$inv" "$inv2" "$inv3" "$nodes" "$nodes2"
+}
+
+source_api=rest
 if [ -n "${LANE_DRAFTS_JSON:-}" ]; then
   nodes=$(jq -ec 'select(type == "array") | sort_by(.id)' "$LANE_DRAFTS_JSON" 2>/dev/null) || unknown "fixture is not a JSON array"
   nodes2=$(jq -ec 'select(type == "array") | sort_by(.id)' "${LANE_DRAFTS_JSON_2:-$LANE_DRAFTS_JSON}" 2>/dev/null) || unknown "second fixture is not a JSON array"
@@ -182,61 +284,48 @@ if [ -n "${LANE_DRAFTS_JSON:-}" ]; then
   inv2=$(jq -nc --arg e "${LANE_REPOS_EXPECTED_2:-${LANE_REPOS_EXPECTED:-}}" --arg v "${LANE_REPOS_VISIBLE_2:-${LANE_REPOS_VISIBLE:-}}" '{expected: $e, visible: $v}')
   inv3=$(jq -nc --arg e "${LANE_REPOS_EXPECTED_2:-${LANE_REPOS_EXPECTED:-}}" --arg v "${LANE_REPOS_VISIBLE_3:-${LANE_REPOS_VISIBLE_2:-${LANE_REPOS_VISIBLE:-}}}" '{expected: $e, visible: $v}')
 else
-  inv=$(read_inventory) || {
+  live_rc=3
+  if jq -e 'all(.[].graphql[]; type == "string" and length > 0)' <<<"$lanes" >/dev/null; then
+    source_api=graphql
+    live_rc=0
+    live=$(read_live read_graphql_drafts) || live_rc=$?
+  fi
+  if [ "$live_rc" -eq 3 ]; then
+    source_api=rest
+    live_rc=0
+    live=$(read_live read_rest_drafts) || live_rc=$?
+  fi
+  [ "$live_rc" -eq 0 ] || {
     echo "verdict=UNKNOWN"
     exit 2
   }
-  nodes=$(read_drafts "$(printf '%s' "$inv" | jq -r '.repos[] | select(.archived | not) | .name')") || {
-    echo "verdict=UNKNOWN"
-    exit 2
-  }
-  inv2=$(read_inventory) || {
-    echo "verdict=UNKNOWN"
-    exit 2
-  }
-  scans=1
-  while :; do
-    nodes2=$(read_drafts "$(printf '%s' "$inv2" | jq -r '.repos[] | select(.archived | not) | .name')") || {
-      echo "verdict=UNKNOWN"
-      exit 2
-    }
-    # A third inventory AFTER the last scan closes the remaining window: a repository created,
-    # transferred in or unarchived during that scan would otherwise be missing from both draft
-    # reads while both inventories still described the old set.
-    inv3=$(read_inventory) || {
-      echo "verdict=UNKNOWN"
-      exit 2
-    }
-    scans=$((scans + 1))
-    # Stop on agreement or at the bound; the checks below judge the last two scans either way.
-    if [ "$inv$inv2$nodes" = "$inv2$inv3$nodes2" ] || [ "$scans" -ge 5 ]; then break; fi
-    inv=$inv2
-    nodes=$nodes2
-    inv2=$inv3
-  done
+  IFS=$'\t' read -r inv inv2 inv3 nodes nodes2 <<<"$live"
 fi
 
-jq -en --argjson a "$inv" --argjson b "$inv2" --argjson c "${inv3:-$inv2}" '$a == $b and $b == $c' >/dev/null ||
+jq -e '.[0] == .[1] and .[1] == .[2]' <<<"[$inv,$inv2,${inv3:-$inv2}]" >/dev/null ||
   unknown "the organisation's repositories changed while the drafts were being read"
-repos_expected=$(printf '%s' "$inv" | jq -r '.expected')
-repos_visible=$(printf '%s' "$inv" | jq -r '.visible')
+coverage=$(jq -er '[.expected, .visible] | @tsv' <<<"$inv") || unknown "could not read repository coverage"
+IFS=$'\t' read -r repos_expected repos_visible <<<"$coverage"
 if ! is_count "$repos_expected" || ! is_count "$repos_visible"; then
   unknown "repository coverage is not a number"
 fi
 [ "$repos_visible" -eq "$repos_expected" ] || unknown "the credential sees $repos_visible of $repos_expected organisation repositories"
 
-total=$(printf '%s' "$nodes" | jq 'length')
-[ "$(printf '%s' "$nodes" | jq '[.[].id] | unique | length')" -eq "$total" ] || unknown "a draft appears twice in one read"
-jq -en --argjson a "$nodes" --argjson b "$nodes2" '$a == $b' >/dev/null ||
+jq -e 'length == ([.[].id] | unique | length)' <<<"$nodes" >/dev/null ||
+  unknown "could not prove each draft was read once"
+jq -e '.[0] == .[1]' <<<"[$nodes,$nodes2]" >/dev/null ||
   unknown "two full reads disagree on the open drafts — one opened, closed, converted or was renamed while being read"
 
-counted=$(jq -nc --argjson n "$nodes" --argjson l "$lanes" '
-  [$l[] as $lane | {ns: $lane.ns, n: ([$n[] | select(.isCrossRepository != true
-     and ((.headRefName // "") | startswith($lane.ns + "/"))
-     and ((.author.login? // "") as $login | any($lane.authors[]; . == $login)))] | length)}]')
-counts=$(printf '%s' "$counted" | jq -r 'map(" \(.ns)=\(.n)") | join("")')
-mine=$(printf '%s' "$counted" | jq --arg l "$LANE" '.[] | select(.ns == $l) | .n')
-other=$((total - $(printf '%s' "$counted" | jq '[.[].n] | add')))
+summary=$(jq -er --arg api "$source_api" --arg lane "$LANE" '
+  .[0] as $nodes | ($nodes | length) as $total
+  | [.[1][] as $instance | {ns: $instance.ns, n: ([$nodes[] | select(.isCrossRepository != true
+      and ((.headRefName // "") | startswith($instance.ns + "/"))
+      and ((.author.login? // "") as $login | any($instance[$api][]; . == $login)))] | length)}]
+  | [(map(" \(.ns)=\(.n)") | join("")),
+     (.[] | select(.ns == $lane) | .n), ($total - (map(.n) | add)), $total]
+  | @tsv' <<<"[$nodes,$lanes]") || unknown "could not attribute the open drafts"
+IFS=$'\t' read -r counts mine other total <<<"$summary"
+if ! is_count "$mine" || ! is_count "$other" || ! is_count "$total"; then unknown "draft totals are malformed"; fi
 
 echo "open_drafts:${counts} other=${other} total=${total}"
 if [ "$mine" -gt "$CAP" ]; then
