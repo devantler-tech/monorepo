@@ -72,7 +72,7 @@ def claim_receipt:
   | [.body | split("\n")[] | sub("\r$"; "")] as $lines
   | [$lines[] | capture("^(?:Fixes|Part of) #(?<issue>[1-9][0-9]*)$") | .issue] as $issues
   | [$lines[] | select(startswith("<!-- agent-claim-receipt:"))] as $receipts
-  | select(($issues | length) == 1 and ($receipts | length) == 1)
+  | select(($issues | length) == 1 and ($receipts | length) == 1 and ($issues[0] | tonumber) <= 2147483647)
   | ($receipts[0] | capture("^<!-- agent-claim-receipt: (?<oid>[0-9a-f]{40}) (?<epoch>[0-9]{1,12}) -->$"))
     + {repo: .repository.nameWithOwner, pr: .id, issue: $issues[0]};
 
@@ -87,11 +87,34 @@ def original_claim($proof; $receipt):
     end
   end;
 
-def claim_elapsed($draft):
+# Use the board's status immediately before the claim. Adding or removing an
+# item starts or ends a board membership, so an earlier Ready period cannot
+# supply the start. Timestamps at the same second as the claim are ambiguous.
+def ready_elapsed($issue; $receipt; $claim):
+  $issue.timelineItems as $timeline
+  | if $issue.number != ($receipt.issue | tonumber)
+      or $timeline.pageInfo.hasPreviousPage != false
+      or ($timeline.nodes | type) != "array"
+      or ($timeline.nodes | length) != $timeline.totalCount
+      or any($timeline.nodes[]; (.project.id | type) != "string" or (.createdAt | timestamp) == null)
+    then null
+    else [ $timeline.nodes[] | select(.project.id == "PVT_kwDOCqQQO84AyVu7")
+           | {kind: .__typename, status: .status, at: (.createdAt | timestamp)}
+           | select(.at <= $claim) ] as $history
+    | ($history | last) as $last
+    | if $last.kind == "ProjectV2ItemStatusChangedEvent" and $last.at < $claim
+        and (($last.status // "") | test("(^| )Ready$"))
+      then $claim - $last.at else null end
+    end;
+
+def claim_stages($draft):
   (claim_receipt // null) as $receipt
-  | if $draft.initial != true or $receipt == null then null
-    else original_claim(($claims[0] // {})[.id]; $receipt) as $start
-      | if $start == null or $start > $draft.at then null else $draft.at - $start end
+  | if $draft.initial != true or $receipt == null then {}
+    else (($claims[0] // {})[.id]) as $proof
+      | original_claim($proof; $receipt) as $start
+      | if $start == null or $start > $draft.at then {}
+        else {draft: ($draft.at - $start), wait: (try ready_elapsed($proof.issue; $receipt; $start) catch null)}
+        end
     end;
 
 # The first release whose tag stands at the merge commit or after it on the default branch has the change.
@@ -121,7 +144,7 @@ def stages:
   | (.mergeCommit.committedDate | timestamp) as $landed
   | (.timelineItems | events) as $events
   | draft_opened($events; $created; $merged) as $draft
-  | claim_elapsed($draft) as $claim
+  | claim_stages($draft) as $claim
   | ([$events[]?
       | select(.kind == "AddedToMergeQueueEvent" and .time >= $head and .time <= $merged)
       | .time] | min) as $ready
@@ -130,7 +153,8 @@ def stages:
     else {repo: $repo, review: stage($events; $head; $ready), queue: stage($events; $ready; $merged)}
     end
   # When the final commit predates opening the draft, there were no post-draft commits.
-  | .claim = $claim
+  | .claim = $claim.draft
+  | .waiting = $claim.wait
   | .releasable = $releasable
   | .live = going_live($repo; $landed; $merged)
   | .working = if $draft == null or $head == null or $head > $merged then null
@@ -157,8 +181,7 @@ def summarize:
 def summarize_claims:
   length as $total
   | map(select(. != null)) as $known
-  # A PR timeline starts when the draft opens. It cannot say which part of
-  # the preceding interval the linked issue spent blocked.
+  # Status and receipt timestamps do not establish when the issue was blocked.
   | {known: ($known | length), unknown: ($total - ($known | length)),
      elapsed_seconds: ($known | percentiles), blocked_seconds: ([] | percentiles)};
 
@@ -173,6 +196,7 @@ def summarize_claims:
     merged: ($rows | length),
     repositories: ($rows | group_by(.repo) | map({
       repository: .[0].repo,
+      ready_to_claim: (map(.waiting) | summarize_claims),
       claim_to_first_draft: (map(.claim) | summarize_claims),
       working_and_correcting: (map(.working) | summarize),
       checks_and_review: (map(.review) | summarize),
