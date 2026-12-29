@@ -58,8 +58,13 @@ before the fix and the command to run it. Pick tasks that need no cluster, accou
 Use the existing `good first issue` and `help wanted` labels. Take labelled work in the usual order,
 and give a contributor time to start when they volunteer on the issue (monorepo#5690).
 
-During the weekly issue review, read the labelled inventory in both public repositories. Exclude
-assigned issues, blocked issues and pull requests before checking which candidates are available.
+**A run that sees a volunteer** answers them, assigns them the issue and prepares the next starter
+issue in the same run. On 28 and 29 December 2026, contributors took five within a day, so a weekly
+check alone leaves the list empty and a newcomer waiting.
+
+During the weekly issue review, also read the labelled inventory in both public repositories.
+Exclude assigned issues, blocked issues and pull requests before checking which candidates are
+available.
 
 ```bash
 set -o pipefail
