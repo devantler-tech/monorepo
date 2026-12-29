@@ -91,6 +91,38 @@ iso_day() {
   date -u -d "@${at}" +%F 2>/dev/null || date -u -r "${at}" +%F
 }
 
+# Reads that don't need each other run side by side. One after another they took over three minutes
+# in a kagent run, where a command is cut off after two (monorepo#5721).
+readers=()
+all_read() { # waits for every reader; one that failed makes the whole sweep UNKNOWN
+  local pid failed=0
+  for pid in ${readers[@]+"${readers[@]}"}; do wait "${pid}" || failed=1; done
+  readers=()
+  [ "${failed}" = 0 ] || exit 2
+}
+
+# search_items <kind> <day> <file>: every page of one search, into a file of its own
+search_items() {
+  local kind="$1" day="$2" out="$3" cursor="" seen=0 total count more read args
+  while :; do
+    args=(-f "q=org:${owner} is:${kind}:${maintainer} updated:${day}")
+    [ -z "${cursor}" ] || args+=(-f "after=${cursor}")
+    # shellcheck disable=SC2016 # GraphQL variables, not shell expansions
+    gh api graphql "${args[@]}" \
+      -f query='query($q:String!,$after:String){search(query:$q,type:ISSUE,first:'"${page_items}"',after:$after){issueCount pageInfo{hasNextPage endCursor} nodes{'"${item_fields}"'}}}' \
+      >"${out}.page" 2>/dev/null || die "read-failed ${kind} ${day}"
+    jq -c '.data.search.nodes[]' "${out}.page" >>"${out}" 2>/dev/null || die "malformed ${kind} ${day}"
+    read="$(jq -er '.data.search | "\(.issueCount | numbers) \(.nodes | if all then length else error("missing") end) \(.pageInfo.hasNextPage) \(.pageInfo.endCursor)"' "${out}.page" 2>/dev/null)" ||
+      die "malformed ${kind} ${day}"
+    read -r total count more cursor <<<"${read}"
+    seen=$((seen + count))
+    [ "${more}" = true ] || break
+  done
+  # The count moves while people write, so only a clearly short read is a failure.
+  [ "${total}" -le 1000 ] && [ "$((seen + page_items))" -gt "${total}" ] ||
+    die "truncated ${kind} ${day} read=${seen} total=${total}; use fewer --days"
+}
+
 since="0000"
 if [ -n "${repo}" ]; then
   # shellcheck disable=SC2016 # GraphQL variables, not shell expansions
@@ -112,27 +144,12 @@ else
     day="$(iso_day "${back}")"
     [ "${back}" -gt 0 ] || day=">=${day}"
     for kind in "pr commenter" "issue commenter" "pr reviewed-by"; do
-      cursor="" seen=0
-      while :; do
-        args=(-f "q=org:${owner} is:${kind}:${maintainer} updated:${day}")
-        [ -z "${cursor}" ] || args+=(-f "after=${cursor}")
-        # shellcheck disable=SC2016 # GraphQL variables, not shell expansions
-        gh api graphql "${args[@]}" \
-          -f query='query($q:String!,$after:String){search(query:$q,type:ISSUE,first:'"${page_items}"',after:$after){issueCount pageInfo{hasNextPage endCursor} nodes{'"${item_fields}"'}}}' \
-          >"${work}/page" 2>/dev/null || die "read-failed ${kind} ${day}"
-        jq -ce '.data.search.nodes[]' "${work}/page" >"${work}/nodes" 2>/dev/null || [ "$(jq -r '.data.search.issueCount // "x"' "${work}/page")" = 0 ] ||
-          die "malformed ${kind} ${day}"
-        cat "${work}/nodes" >>"${work}/items"
-        seen=$((seen + $(wc -l <"${work}/nodes")))
-        total="$(jq -r '.data.search.issueCount' "${work}/page")"
-        [ "$(jq -r '.data.search.pageInfo.hasNextPage' "${work}/page")" = true ] || break
-        cursor="$(jq -r '.data.search.pageInfo.endCursor' "${work}/page")"
-      done
-      # The count moves while people write, so only a clearly short read is a failure.
-      [ "${total}" -le 1000 ] && [ "$((seen + page_items))" -gt "${total}" ] ||
-        die "truncated ${kind} ${day} read=${seen} total=${total}; use fewer --days"
+      search_items "${kind}" "${day}" "${work}/search.${#readers[@]}" &
+      readers+=("$!")
     done
   done
+  all_read
+  cat "${work}"/search.*[0-9] >"${work}/items"
 fi
 
 # Comments on a line of code are listed per repository, so none depends on the search above.
@@ -142,10 +159,16 @@ if [ -z "${repo}" ]; then
   gh api --paginate "orgs/${owner}/repos?type=all&per_page=100" >"${work}/page" 2>/dev/null || die "read-failed repositories"
   jq -r '.[] | select(.archived | not) | .full_name' "${work}/page" >"${work}/repos" || die "malformed repositories"
   [ -s "${work}/repos" ] || die "no repositories"
+  number=0
   while IFS= read -r name; do
-    gh api --paginate "repos/${name}/pulls/comments?since=${since}T00:00:00Z&per_page=100" >>"${work}/inline" 2>/dev/null ||
-      die "read-failed ${name} inline"
+    number=$((number + 1))
+    { gh api --paginate "repos/${name}/pulls/comments?since=${since}T00:00:00Z&per_page=100" >"${work}/lines.${number}" 2>/dev/null ||
+      die "read-failed ${name} inline"; } &
+    readers+=("$!")
+    [ "${#readers[@]}" -lt 8 ] || all_read
   done <"${work}/repos"
+  all_read
+  cat "${work}"/lines.* >"${work}/inline"
 fi
 
 # An item with more comments or reviews than one page goes through REST, which can page. How old
