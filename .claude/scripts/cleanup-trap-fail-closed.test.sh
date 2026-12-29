@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-inputs: .claude/scripts/** .github/workflows/ci.yaml
+# test-inputs: .claude/scripts/** .claude/plugin-consumption/agent-instances.json .github/workflows/ci.yaml
 # Proves the canonical cleanup-trap shape fails CLOSED when a script aborts on a
 # parameter-expansion error under `set -u`, and records what the naive shape does
 # on whatever bash is running.
@@ -231,7 +231,9 @@ echo
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$script_dir/../.." && pwd)"
 mkdir -p "$tmp/converted/projects" "$tmp/converted/backups" \
-  "$tmp/converted/plugins/marketplaces/devantler-plugins"
+  "$tmp/converted/plugins/marketplaces/devantler-plugins" "$tmp/converted/plugin-consumption"
+ln -s "$repo_root/.claude/plugin-consumption/agent-instances.json" \
+  "$tmp/converted/plugin-consumption/agent-instances.json"
 git init -q "$tmp/converted/lock-repo"
 printf 'memory line\n' >"$tmp/converted/memory.md"
 printf 'replacement line\n' >"$tmp/converted/replacement.md"
