@@ -73,6 +73,10 @@ after 48 hours (monorepo#4718).
   often starts everybody's week over early: from 8 September to 28 December 2026, 16 of 25 weeks were cut
   short, most of them after one to four days ([public history](https://codex-resets.com/), monorepo#5687).
   What is unused then is lost, while a week used up early loses nothing.
+- **Since 29 December 2026 an OpenAI run may use the week in about one day** (maintainer direction: speed up a lot while
+  the early resets come this often). `plan-pace.sh` still asks for four days: that is the least, not the goal. While this
+  holds, a week that is used up early is no reason to slow anything down. Go back to four days in the platform's manifests
+  once an OpenAI week has lasted three days again.
 - **When OpenAI announces an early reset,** the week's rest is worth using before it. Whoever sees the
   announcement first says so on monorepo#5687 and prepares the change of `LANE_PACE_SLACK` and
   `LANE_PACE_FAST`, with the change back.
@@ -82,7 +86,7 @@ skip or speed up by itself, but it can't see that all runs together are too few.
 `.claude/scripts/plan-pace.sh` and act on what it says about each plan:
 
 - `ON_PACE` and `USED_UP` need nothing. A plan that is used up more than a day before its week was
-  planned to end, two weeks in a row, goes one step back.
+  planned to end, two weeks in a row, goes one step back (not while the one-day line above holds).
 - `TOO_SLOW` in two runs in a row, or a `WEEK` that ended with less than 95 % used, needs one step more. First find
   out why starts did no work: a store that was held, a run that ended early although work was ready, a run
   that was cut off. If that isn't it, take the smallest step that is enough: fewer hours without starts, the
