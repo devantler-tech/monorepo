@@ -10,6 +10,11 @@
 #   min_free_gb  whole GB (GiB) that must be free; default $DISK_PREFLIGHT_MIN_FREE_GB, else 20
 #   path         a directory on the volume to measure; default the checkout holding this script
 #
+# In the kagent sandbox, df has no real figure for the free space of /data. What a run may use there
+# is fixed instead: 8 GB, or its server runs low and evicts other services (platform#8966). So a
+# kagent run (LANE_MEMORY_DIR is set) is measured against those 8 GB, by default with 2 GB to spare
+# (#5394). Its memory is a limit of its own, which this check does not see.
+#
 # Exit codes: 0 enough space · 1 below the threshold · 2 UNKNOWN (usage error, or the free
 # space could not be measured). 2 is never "enough": a failed or unparseable read is not a
 # disk with room on it.
@@ -39,7 +44,9 @@ unknown() {
 }
 
 [ "$#" -le 2 ] || unknown "usage: disk-preflight.sh [min_free_gb] [path]"
-threshold=${1:-${DISK_PREFLIGHT_MIN_FREE_GB:-20}}
+run_limit_gb=8
+threshold_given=${1:-${DISK_PREFLIGHT_MIN_FREE_GB:-}}
+threshold=${threshold_given:-20}
 case "$threshold" in
 '' | *[!0-9]*) unknown "min_free_gb must be a whole number of GB, got '$threshold'" ;;
 esac
@@ -73,19 +80,27 @@ numeric='[[:space:]]([0-9]+)[[:space:]]+([0-9]+)[[:space:]]+([0-9]+)[[:space:]]+
 runs=$(printf '%s\n' "$data" | grep -oE "$numeric" | grep -c .) || runs=0
 [ "$runs" -le 1 ] || unknown "ambiguous df output for $target ($runs column runs): $data"
 [[ "$data" =~ $numeric ]] || unknown "cannot parse df output for $target: $data"
-avail_kb=${BASH_REMATCH[3]}
+used_kb=${BASH_REMATCH[2]} avail_kb=${BASH_REMATCH[3]} mounted_on=/${data#*"${BASH_REMATCH[0]}"}
+kb_per_gb=1048576
+where="on the volume holding $target"
+if [ -n "${LANE_MEMORY_DIR:-}" ] && [ "$mounted_on" = /data ]; then
+  [ "${#used_kb}" -le 15 ] || unknown "implausible used space reported for $target"
+  avail_kb=$((run_limit_gb * kb_per_gb - 10#$used_kb))
+  [ "$avail_kb" -ge 0 ] || avail_kb=0
+  where="of the $run_limit_gb GB a kagent run may use, for $target"
+  [ -n "$threshold_given" ] || threshold=2
+fi
 # Same digit bound as the threshold: a wrapped value must not read as plenty of room.
 [ "${#avail_kb}" -le 15 ] || unknown "implausible free space reported for $target"
 avail_kb=$((10#$avail_kb))
 
-kb_per_gb=1048576
 free_gb=$((avail_kb / kb_per_gb))
 if [ "$avail_kb" -ge $((threshold * kb_per_gb)) ]; then
   verdict=OK rc=0
 else
   verdict=LOW rc=1
 fi
-printf '%s: %s — %s GB free on the volume holding %s (threshold %s GB)\n' \
-  "$prog" "$verdict" "$free_gb" "$target" "$threshold"
+printf '%s: %s — %s GB free %s (threshold %s GB)\n' \
+  "$prog" "$verdict" "$free_gb" "$where" "$threshold"
 disk_preflight_finished=1
 exit "$rc"

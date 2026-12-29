@@ -5,7 +5,9 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -85,7 +87,9 @@ func TestNothingKeepsRunning(t *testing.T) {
 		id = id*10 + int(digit-'0')
 	}
 	for range 50 {
-		if errors.Is(syscall.Kill(id, 0), syscall.ESRCH) {
+		// The kagent sandbox leaves an ended process in its table as a zombie.
+		state, _ := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(id)).Output()
+		if errors.Is(syscall.Kill(id, 0), syscall.ESRCH) || strings.HasPrefix(string(state), "Z") {
 			return
 		}
 		time.Sleep(100 * time.Millisecond)

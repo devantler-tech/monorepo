@@ -158,29 +158,22 @@ pull request.
 **Pre-flight checks in the kagent sandbox.** Each run starts with a fresh workspace and restores
 shared role memory separately. Apply the following limits (monorepo#4867):
 
-- `disk-preflight.sh` can report `UNKNOWN` with exit `2` when the sandbox's workspace reports an
-  implausible free-space value. Follow the [GitHub-only fallback](git-and-worktrees.md#git-safety)
-  and use CI to run changed code, except for the small checks below.
-- **Small checks allowed after that `UNKNOWN`** (monorepo#5394): shell tests that start neither Docker
-  nor Go, `kubectl kustomize` renders, and the small Go tests below. Run one at a time, and only on your
-  own work. The ones measured stay well within the workspace's memory. `run-affected-tests.sh` runs Go modules too, so use
-  only its `--list` and run a listed shell test by its own path. First check that neither the test nor
-  any script it runs, directly or through another script, calls `go`, `go-helper-build.sh` or `docker`.
-  If you cannot tell, or the test declares a `test-timeout-seconds` of 180 or more, leave it to CI. Stop
-  a check after 300 seconds, the runner's default, and leave it to CI. The verdict is still `UNKNOWN`,
-  never a pass: record it as before, and leave other Go builds and tests, image builds, Docker, clusters
-  and full validation to CI. After a `LOW`, run none of them. The
-  [trust gate](../../AGENTS.md#trust-gate--who-may-be-auto-driven--pushed-to--have-branch-code-run) is
-  unchanged: never run or render an untrusted author's branch.
-- **Small Go tests** (monorepo#5394) run through `small-go-test-go`, with `TMPDIR` in the workspace:
+- **Checks a run may do itself** (monorepo#5394). `disk-preflight.sh` measures the 8 GB that a run may use on
+  `/data`. After `OK`: shell tests, `kubectl kustomize` renders, linters, npm checks and Go tests, one at a
+  time, and only on your own work. After `LOW`, clear `/data` as described below and check again. After
+  `UNKNOWN` or a second `LOW`, run none of them and follow the
+  [GitHub-only fallback](git-and-worktrees.md#git-safety). Leave Docker, clusters, image builds, full
+  validation and any check that runs longer than ten minutes to CI. `run-affected-tests.sh` also runs Go
+  modules directly, so use only its `--list`, run a listed shell test by its own path and a Go module as
+  below. The [trust gate](../../AGENTS.md#trust-gate--who-may-be-auto-driven--pushed-to--have-branch-code-run)
+  is unchanged: never run or render an untrusted author's branch.
+- **Go tests run through `small-go-test-go`**, because going over the run's 4 GiB of memory ends the whole run:
   `go run -C <checkout>/.claude/scripts/small-go-test-go . <module directory> ./pkg/client/kustomize`.
-  Downloads, build cache and processes share the worker's memory, and going over it ends the whole run,
-  so never call `go test` directly. The program stops a test at 2 GiB. Its last line is the verdict:
+  Never call `go test` directly. The program stops a test at 2 GiB. Its last line is the verdict:
   `PASS` and `FAIL` are about the code; `STOPPED` and `UNKNOWN` are not, so leave that test to CI and
   don't repeat it. Name single packages; `./...` only fits small modules such as KTurbine and this
   repository's helpers. In KSail, leaf packages such as the one above fit, while
-  `pkg/svc/provisioner/cluster/k3d` and `pkg/cli/cmd/cluster` don't. Packages with dependencies also
-  need the module servers to be reachable (devantler-tech/platform#8752).
+  `pkg/svc/provisioner/cluster/k3d` and `pkg/cli/cmd/cluster` don't.
 - **Work under `/data/work`, never under `/tmp`** (devantler-tech/platform#8900). `/data` is on the server's
   disk. `/tmp` is the run's own memory: what lies there counts towards its 4 GiB, and going over that ends the
   run at once, without its report. Put clones, worktrees, caches, renders and logs in `/data/work`, also where

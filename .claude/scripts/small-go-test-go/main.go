@@ -1,10 +1,11 @@
-// Command small-go-test runs a small `go test` where files and processes share one memory limit
+// Command small-go-test runs a small `go test` where the memory of the whole run is limited
 // (monorepo#5394).
 //
-// In the kagent sandbox the workspace is held in memory. A Go test's downloads, its build cache and its
-// processes all count against the worker's limit, and going over it ends the whole run, not only the
-// test. One KSail package needs more than a worker has, another needs a fifth of it, and nothing says
-// so beforehand. So this program starts the test, adds up what it uses, and stops it at a budget.
+// Going over the kagent sandbox's memory limit ends the whole run, not only the test. One KSail package
+// needs more than a sandbox has, another needs a fifth of it, and nothing says so beforehand. So this
+// program starts the test, adds up what it uses, and stops it at a budget. Go's downloads and build
+// cache lie on the server's disk there, so they don't count, and the next test finds them again. The
+// test's own temporary files do count, because they are in memory when TMPDIR is not set.
 //
 //	go run -C <checkout>/.claude/scripts/small-go-test-go . <module directory> <arguments of go test>
 //
@@ -53,25 +54,20 @@ func run(ctx context.Context, args []string, budget int64, memory func(group int
 	if len(args) < 2 {
 		return "UNKNOWN: name the module's directory and at least one package", 2
 	}
-	// Everything the test writes lies in one folder, which goes away with the test.
+	// The test's temporary files lie in one folder, which goes away with the test.
 	work, err := os.MkdirTemp("", "small-go-test-")
 	if err != nil {
-		return "UNKNOWN: no folder for the caches: " + err.Error(), 2
+		return "UNKNOWN: no folder for temporary files: " + err.Error(), 2
 	}
 	defer func() {
 		if err := remove(work); err != nil {
 			verdict, code = "UNKNOWN: "+work+" is left behind: "+err.Error(), 2
 		}
 	}()
-	temporary := filepath.Join(work, "tmp")
-	if err := os.Mkdir(temporary, 0o700); err != nil {
-		return "UNKNOWN: " + err.Error(), 2
-	}
 
 	test := exec.Command("go", append([]string{"test", "-p", "2"}, args[1:]...)...)
 	test.Dir, test.Stdout, test.Stderr = args[0], out, out
-	test.Env = append(os.Environ(), "PWD="+args[0], "GOCACHE="+filepath.Join(work, "cache"), "GOMODCACHE="+filepath.Join(work, "mod"),
-		"GOTMPDIR="+temporary, "TMPDIR="+temporary, "CGO_ENABLED=0")
+	test.Env = append(os.Environ(), "PWD="+args[0], "GOTMPDIR="+work, "TMPDIR="+work, "CGO_ENABLED=0")
 	// A process group of its own, so that all of the test can be stopped.
 	test.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	test.WaitDelay = 5 * time.Second
@@ -173,7 +169,7 @@ func sizeOf(dir string) int64 {
 	return size
 }
 
-// remove deletes dir with Go's module cache in it, whose folders are read-only.
+// remove deletes dir, also when a test left folders in it that are read-only.
 func remove(dir string) error {
 	_ = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, _ error) error {
 		if entry != nil && entry.IsDir() {

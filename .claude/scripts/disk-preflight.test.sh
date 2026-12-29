@@ -46,6 +46,7 @@ trap on_exit EXIT
 mkdir -p "$fixture/bin" "$fixture/vol"
 
 GB=1048576 # KB per GB
+lane=''    # LANE_MEMORY_DIR for run(); only a kagent run has one
 
 # fake_df <available-kb> — a POSIX df report whose data line has a space in the filesystem
 # name, so a parser reading columns by position would take the wrong one.
@@ -65,7 +66,7 @@ fake_df_raw() {
 }
 
 run() { # [args...] -> sets out, rc
-  out=$(PATH="$fixture/bin:$PATH" bash "$impl" "$@" 2>&1)
+  out=$(LANE_MEMORY_DIR="$lane" PATH="$fixture/bin:$PATH" bash "$impl" "$@" 2>&1)
   rc=$?
 }
 
@@ -194,11 +195,64 @@ if [ "$rc" -eq 2 ]; then
   ok "an extra argument exits 2"
 else bad "an extra argument exits 2" "rc=$rc $out"; fi
 
+# --- the kagent sandbox: 8 GB per run on /data, where df knows no free space (#5394) ---
+sandbox_df() { # <used-kb> [mounted-on]
+  fake_df_raw "printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\nnone 9007199254740988 $1 9007199253133916 1%% ${2:-/data}\\n'"
+}
+lane=/lane/memory
+
+sandbox_df $((3 * GB))
+run "" "$fixture/vol"
+if [ "$rc" -eq 0 ] && grep -q 'OK — 5 GB free of the 8 GB' <<<"$out" && grep -q '(threshold 2 GB)' <<<"$out"; then
+  ok "a kagent run is measured against its 8 GB"
+else bad "a kagent run is measured against its 8 GB" "rc=$rc $out"; fi
+
+sandbox_df $((6 * GB + 1))
+run "" "$fixture/vol"
+if [ "$rc" -eq 1 ] && grep -q 'LOW — 1 GB free' <<<"$out"; then
+  ok "less than 2 of the 8 GB left exits 1"
+else bad "less than 2 of the 8 GB left exits 1" "rc=$rc $out"; fi
+
+sandbox_df $((11 * GB))
+run "" "$fixture/vol"
+if [ "$rc" -eq 1 ] && grep -q 'LOW — 0 GB free' <<<"$out"; then
+  ok "a run over its 8 GB exits 1"
+else bad "a run over its 8 GB exits 1" "rc=$rc $out"; fi
+
+sandbox_df $((3 * GB))
+run 20 "$fixture/vol"
+if [ "$rc" -eq 1 ] && grep -q '(threshold 20 GB)' <<<"$out"; then
+  ok "a threshold that is asked for also holds in a kagent run"
+else bad "a threshold that is asked for also holds in a kagent run" "rc=$rc $out"; fi
+
+for used in 99999999999999999999 -; do
+  sandbox_df "$used"
+  run "" "$fixture/vol"
+  if [ "$rc" -eq 2 ]; then
+    ok "an unreadable used figure ($used) exits 2"
+  else bad "an unreadable used figure ($used) exits 2" "rc=$rc $out"; fi
+done
+
+for mount in / /database /data/other; do
+  sandbox_df $((3 * GB)) "$mount"
+  run "" "$fixture/vol"
+  if [ "$rc" -eq 2 ]; then
+    ok "the 8 GB say nothing about $mount"
+  else bad "the 8 GB say nothing about $mount" "rc=$rc $out"; fi
+done
+
+lane=''
+sandbox_df $((3 * GB))
+run "" "$fixture/vol"
+if [ "$rc" -eq 2 ]; then
+  ok "outside a kagent run, /data gets no 8 GB"
+else bad "outside a kagent run, /data gets no 8 GB" "rc=$rc $out"; fi
+
 # --- the real df: the default path is this checkout's volume -----------------------
 out=$(bash "$impl" 0 2>&1)
 rc=$?
 repo_root=$(cd "$script_dir/../.." && pwd -P)
-if [ "$rc" -eq 0 ] && grep -qF "volume holding $repo_root (threshold 0 GB)" <<<"$out"; then
+if [ "$rc" -eq 0 ] && grep -qF "$repo_root (threshold 0 GB)" <<<"$out"; then
   ok "with the real df, the default path is the checkout and a 0 GB threshold passes"
 else
   bad "with the real df, the default path is the checkout and a 0 GB threshold passes" "rc=$rc $out"
