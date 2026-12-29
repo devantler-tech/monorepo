@@ -114,7 +114,11 @@ Merging changes that were already finished doesn't complete a run. Before the cl
    twenty can start: business work first, then by Priority. Read each one with its newest comments before
    you move it. It has to say what to build, and it must not wait for a blocker, a date or the maintainer.
    Write the missing ones when the Backlog has none.
-3. **Report the goal first.** The report opens with `Goal:` and what the run did for a profitable
+3. **See that the next email to the maintainer is complete,** when an open `maintainer-ask` issue has no reply
+   yet. The dry run in [*The run that files an ask prepares its changelog*](maintainer-channels.md) says
+   `FALLBACK` when the summary is missing and `private-content` when a question would be held back. Repair
+   it, whoever filed the ask: the runs that filed or changed one often forgot.
+4. **Report the goal first.** The report opens with `Goal:` and what the run did for a profitable
    business, or what stopped it.
 
 **A kagent run ends in time.** kagent cancels a run after four hours. A cancelled run saves no report and

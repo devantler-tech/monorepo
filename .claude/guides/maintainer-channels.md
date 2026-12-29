@@ -147,7 +147,7 @@ on the original work, close the ask and work the item. An ask's age never makes 
 escalate it, answered or not: only the reviewed digest delivers an open ask. Never manufacture
 another notification.
 
-**Preview a filed ask before the next send.** Run
+**Preview a filed ask before the next send.** After filing it, and again after every edit, run
 `.claude/scripts/maintainer-digest.sh needs-you --repo devantler-tech/monorepo` and find your ask by
 its number. A `Held back` heading on it means the digest will show him neither its question nor its
 options. The check is deliberately broad: when an ordinary word such as "cost" tripped it, reword the
