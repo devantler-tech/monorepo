@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test-inputs: AGENTS.md .claude/guides/cadence.md .github/workflows/ci.yaml
-# Tests for main-head-rung0-probe.sh (monorepo#3623, monorepo#4518).
+# Tests for main-head-rung0-probe.sh (monorepo#3623, monorepo#4518, monorepo#5721).
 #
 # A stub `gh` on PATH serves one fixture directory per case: head.json for `commits/<branch>`,
 # checks.json for the head's check runs, runs.json for its workflow runs, branches.json for a
@@ -62,19 +62,19 @@ chmod +x "${tmp}/bin/gh"
 
 sha="0123456789abcdef0123456789abcdef01234567"
 head_ok="{\"sha\":\"${sha}\"}"
-check_ok='{"name":"Lint","status":"completed","conclusion":"success"}'
-check_red='{"name":"Build","status":"completed","conclusion":"failure"}'
-check_skip='{"name":"Docs","status":"completed","conclusion":"skipped"}'
+check_ok='{"id":62000000001,"name":"Lint","status":"completed","conclusion":"success"}'
+check_red='{"id":62000000002,"name":"Build","status":"completed","conclusion":"failure"}'
+check_skip='{"id":62000000003,"name":"Docs","status":"completed","conclusion":"skipped"}'
 # run <workflow_id> <path> <event> <run_number> <status> <conclusion|null> [<check_suite_id>]
 run() {
-  local c="$6" s=""
+  local id=$((22000000000 + $1 * 100 + $4)) c="$6" s=""
   [ "${c}" = null ] || c="\"${c}\""
   [ -z "${7:-}" ] || s=",\"check_suite_id\":$7"
-  printf '{"workflow_id":%s,"name":"w%s","path":"%s","event":"%s","run_number":%s,"status":"%s","conclusion":%s%s}' \
-    "$1" "$1" "$2" "$3" "$4" "$5" "${c}" "${s}"
+  printf '{"id":%s,"workflow_id":%s,"name":"w%s","path":"%s","event":"%s","run_number":%s,"status":"%s","conclusion":%s%s}' \
+    "${id}" "$1" "$1" "$2" "$3" "$4" "$5" "${c}" "${s}"
 }
-# suite_check <name> <conclusion> <check_suite_id> — a check run an Actions workflow run created
-suite_check() { printf '{"name":"%s","status":"completed","conclusion":"%s","check_suite":{"id":%s}}' "$1" "$2" "$3"; }
+# suite_check <id> <name> <conclusion> <check_suite_id> — a check run an Actions workflow run created
+suite_check() { printf '{"id":%s,"name":"%s","status":"completed","conclusion":"%s","check_suite":{"id":%s}}' "$1" "$2" "$3" "$4"; }
 ci=.github/workflows/ci.yaml
 rel=.github/workflows/release.yaml
 run_ok="$(run 1 "${ci}" push 7 completed success)"
@@ -122,10 +122,30 @@ fixture checks-invalid-json "${head_ok}" '{ broken' "$(runs 1 "${run_ok}")"
 fixture runs-invalid-json "${head_ok}" "$(checks 1 "${check_ok}")" '{ broken'
 fixture runs-wrong-shape "${head_ok}" "$(checks 1 "${check_ok}")" '{"total_count":1,"jobs":[]}'
 fixture runs-ungroupable "${head_ok}" "$(checks 1 "${check_ok}")" \
-  '{"total_count":1,"workflow_runs":[{"name":"CI","status":"completed","conclusion":"failure"}]}'
-# --paginate prints one object per page; the counts must sum across pages.
+  '{"total_count":1,"workflow_runs":[{"id":22000000107,"name":"CI","status":"completed","conclusion":"failure"}]}'
+# Each page reports the inventory total. All rows must count, and each ID must count once.
 fixture two-pages "${head_ok}" "$(checks 2 "${check_ok}")
+$(checks 2 "${check_skip}")" "$(runs 2 "${run_ok}")
+$(runs 2 "${run_busy}")"
+fixture excess-checks "${head_ok}" "$(checks 1 "${check_ok}")
+$(checks 1 "${check_skip}")" "$(runs 1 "${run_ok}")"
+# A repeated row can mask an omitted row even when the fetched count matches every page total.
+fixture duplicate-checks "${head_ok}" "$(checks 2 "${check_ok}")
 $(checks 2 "${check_ok}")" "$(runs 1 "${run_ok}")"
+fixture duplicate-runs "${head_ok}" "$(checks 1 "${check_ok}")" "$(runs 2 "${run_ok}")
+$(runs 2 "${run_ok}")"
+fixture changed-check-total "${head_ok}" "$(checks 2 "${check_ok}")
+$(checks 3 "${check_skip}")" "$(runs 1 "${run_ok}")"
+fixture changed-run-total "${head_ok}" "$(checks 1 "${check_ok}")" "$(runs 2 "${run_ok}")
+$(runs 1 "${run_busy}")"
+fixture missing-check-id "${head_ok}" "$(checks 1 "$(jq -c 'del(.id)' <<<"${check_ok}")")" "$(runs 1 "${run_ok}")"
+fixture malformed-check-id "${head_ok}" "$(checks 1 "$(jq -c '.id |= tostring' <<<"${check_ok}")")" "$(runs 1 "${run_ok}")"
+fixture missing-run-id "${head_ok}" "$(checks 1 "${check_ok}")" "$(runs 1 "$(jq -c 'del(.id)' <<<"${run_ok}")")"
+fixture malformed-run-id "${head_ok}" "$(checks 1 "${check_ok}")" "$(runs 1 "$(jq -c '.id = 0' <<<"${run_ok}")")"
+fixture red-run-duplicate-checks "${head_ok}" "$(checks 2 "${check_ok}")
+$(checks 2 "${check_ok}")" "$(runs 1 "${run_nojob_red}")"
+fixture red-check-changed-run-total "${head_ok}" "$(checks 1 "${check_red}")" "$(runs 2 "${run_ok}")
+$(runs 1 "${run_busy}")"
 # Superseding (Codex on #4518): only a later run of the SAME workflow and event clears a failure.
 fixture superseded-failure "${head_ok}" "$(checks 1 "${check_ok}")" \
   "$(runs 2 "$(run 4 digest.yaml schedule 10 completed failure)" "$(run 4 digest.yaml schedule 11 completed success)")"
@@ -154,12 +174,12 @@ fixture cancelled-then-green-other-workflow "${head_ok}" "$(checks 1 "${check_ok
 # run, a cancelled run of any other event, and a FAILED job inside the cancelled run still count.
 mg_cancel="$(run 1 "${ci}" merge_group 20 completed cancelled 77)"
 fixture merge-group-cancelled "${head_ok}" \
-  "$(checks 3 "${check_ok}" "$(suite_check Deploy success 77)" "$(suite_check Watch cancelled 77)")" \
+  "$(checks 3 "${check_ok}" "$(suite_check 62000000004 Deploy success 77)" "$(suite_check 62000000005 Watch cancelled 77)")" \
   "$(runs 2 "${mg_cancel}" "$(run 6 validate-main.yaml push 4 completed success)")"
 fixture merge-group-failed "${head_ok}" "$(checks 1 "${check_ok}")" \
   "$(runs 1 "$(run 1 "${ci}" merge_group 20 completed failure)")"
 fixture merge-group-cancelled-failed-job "${head_ok}" \
-  "$(checks 2 "${check_ok}" "$(suite_check Heal failure 77)")" "$(runs 1 "${mg_cancel}")"
+  "$(checks 2 "${check_ok}" "$(suite_check 62000000006 Heal failure 77)")" "$(runs 1 "${mg_cancel}")"
 fixture merge-group-cancelled-beside-red-push "${head_ok}" "$(checks 1 "${check_ok}")" \
   "$(runs 2 "${mg_cancel}" "$(run 1 "${ci}" push 21 completed failure)")"
 # monorepo#4529: an earlier genuine failure survives anything that is not a later qualifying
@@ -184,17 +204,17 @@ fixture green-then-skipped "${head_ok}" "$(checks 1 "${check_ok}")" \
 # too (the cloudflare head, 2026-10-25: a failed dispatch re-run green kept weekly pacing off through
 # the failed run's job check). A check run of any other suite still counts on its own.
 fixture superseded-failure-job-check "${head_ok}" \
-  "$(checks 2 "$(suite_check check failure 501)" "$(suite_check check success 502)")" \
+  "$(checks 2 "$(suite_check 62000000007 check failure 501)" "$(suite_check 62000000008 check success 502)")" \
   "$(runs 2 "$(run 4 probe.yaml workflow_dispatch 1 completed failure 501)" "$(run 4 probe.yaml workflow_dispatch 2 completed success 502)")"
 fixture live-failure-job-check "${head_ok}" \
-  "$(checks 1 "$(suite_check check failure 501)")" \
+  "$(checks 1 "$(suite_check 62000000007 check failure 501)")" \
   "$(runs 1 "$(run 4 probe.yaml workflow_dispatch 1 completed failure 501)")"
 # A failed job in a run that is still in progress has no workflow verdict yet, so it stays breakage.
 fixture failed-job-run-in-progress "${head_ok}" \
-  "$(checks 1 "$(suite_check check failure 501)")" \
+  "$(checks 1 "$(suite_check 62000000007 check failure 501)")" \
   "$(runs 1 "$(run 4 probe.yaml workflow_dispatch 1 in_progress null 501)")"
 fixture red-check-other-suite "${head_ok}" \
-  "$(checks 2 "$(suite_check Build failure 777)" "$(suite_check check success 502)")" \
+  "$(checks 2 "$(suite_check 62000000009 Build failure 777)" "$(suite_check 62000000008 check success 502)")" \
   "$(runs 1 "$(run 4 probe.yaml workflow_dispatch 2 completed success 502)")"
 # A failed head read is UNKNOWN unless the branch list proves the repository empty.
 fixture head-unreadable - "$(checks 1 "${check_ok}")" "$(runs 1 "${run_ok}")"
@@ -245,7 +265,18 @@ expect checks-invalid-json 2 'UNKNOWN malformed check_runs'
 expect runs-invalid-json 2 'UNKNOWN malformed workflow_runs'
 expect runs-wrong-shape 2 'UNKNOWN malformed workflow_runs'
 expect runs-ungroupable 2 'UNKNOWN malformed conclusions'
-expect two-pages 0 'checks=2 runs=1 OK'
+expect two-pages 0 'checks=2 runs=2 OK'
+expect excess-checks 2 'UNKNOWN truncated check_runs fetched=2 total=1'
+expect duplicate-checks 2 'UNKNOWN duplicate check_runs IDs'
+expect duplicate-runs 2 'UNKNOWN duplicate workflow_runs IDs'
+expect changed-check-total 2 'UNKNOWN inconsistent check_runs page totals'
+expect changed-run-total 2 'UNKNOWN inconsistent workflow_runs page totals'
+expect missing-check-id 2 'UNKNOWN malformed check_runs IDs'
+expect malformed-check-id 2 'UNKNOWN malformed check_runs IDs'
+expect missing-run-id 2 'UNKNOWN malformed workflow_runs IDs'
+expect malformed-run-id 2 'UNKNOWN malformed workflow_runs IDs'
+expect red-run-duplicate-checks 1 "BREAKAGE workflow:${rel}=failure"
+expect red-check-changed-run-total 1 'BREAKAGE check:Build=failure'
 expect superseded-failure 0 'OK'
 expect later-failure 1 'BREAKAGE workflow:digest.yaml=failure'
 expect other-event-does-not-supersede 1 'BREAKAGE workflow:digest.yaml=failure'

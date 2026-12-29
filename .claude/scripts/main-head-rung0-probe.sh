@@ -39,8 +39,8 @@
 #   `merge_group` run is dropped too (monorepo#4814): the queue landed the head, so its required checks
 #   had passed, and no merge group re-runs at that SHA; failed (not cancelled) jobs in its suite still
 #   count. Without breakage, UNKNOWN reasons are: read-failed <what>, malformed <what>,
-#   truncated <what>, no-check-runs and no-workflow-runs. An unfinished run is not a failure; the
-#   next run re-reads it.
+#   truncated <what>, inconsistent page totals, duplicate or malformed IDs, no-check-runs and
+#   no-workflow-runs. An unfinished run is not a failure; the next run re-reads it.
 #
 # EXIT CODES
 #   0  every repository read OK or EMPTY
@@ -196,9 +196,23 @@ if ! verdicts="$(collect_all | jq -Rrs --argjson count "${#repos[@]}" --argjson 
            | if type == "array" and length > 0
                 and all($pages[]; (.[$key] | type) == "array")
                 and (($pages[0].total_count | type) == "number")
-             then {nodes: [$pages[][$key][]], total: $pages[0].total_count} else null end) catch null;
+             then {nodes: [$pages[][$key][]], totals: [$pages[].total_count]} else null end) catch null;
     def result($code; $line): [$code, $line] | @tsv;
-    def truncated($key; $seen; $total): "truncated \($key) fetched=\($seen) total=\($total)";
+    def whole_number: type == "number" and . == floor;
+    def inventory_problem($key):
+      .totals[0] as $total
+      | (.nodes | length) as $seen
+      # New records can shift across page boundaries during a read. Equal row counts alone can
+      # hide a repeated record and a missing record, so require stable totals and unique IDs.
+      | if (all(.totals[]; whole_number and . >= 0 and . == $total) | not) then
+          "inconsistent \($key) page totals"
+        elif $seen != $total then
+          "truncated \($key) fetched=\($seen) total=\($total)"
+        elif (all(.nodes[]; type == "object" and (.id | whole_number and . > 0)) | not) then
+          "malformed \($key) IDs"
+        elif ([.nodes[].id] | unique | length) != $seen then
+          "duplicate \($key) IDs"
+        else null end;
     # A cancelled merge-queue run at the head has no verdict and nothing can replace it (#4814): the
     # queue only lands a commit whose required checks passed, and a merge group never runs again at
     # that SHA. The failed jobs in its suite still count on their own; its cancelled jobs do not.
@@ -243,13 +257,13 @@ if ! verdicts="$(collect_all | jq -Rrs --argjson count "${#repos[@]}" --argjson 
         | (try failures($checks.nodes; $workflows.nodes) catch null) as $bad
         | if $bad == null then result(2; "\($label) UNKNOWN malformed conclusions")
           elif $bad != "" then result(1; "\($head) BREAKAGE \($bad)")
-          elif $checks_seen != $checks.total then
-            result(2; "\($label) UNKNOWN \(truncated("check_runs"; $checks_seen; $checks.total))")
-          elif $runs_seen != $workflows.total then
-            result(2; "\($label) UNKNOWN \(truncated("workflow_runs"; $runs_seen; $workflows.total))")
-          elif $checks_seen == 0 then result(2; "\($label) UNKNOWN no-check-runs")
-          elif $runs_seen == 0 then result(2; "\($label) UNKNOWN no-workflow-runs")
-          else result(0; "\($head) OK") end
+          else (($checks | inventory_problem("check_runs")) //
+                ($workflows | inventory_problem("workflow_runs"))) as $problem
+            | if $problem != null then result(2; "\($label) UNKNOWN \($problem)")
+              elif $checks_seen == 0 then result(2; "\($label) UNKNOWN no-check-runs")
+              elif $runs_seen == 0 then result(2; "\($label) UNKNOWN no-workflow-runs")
+              else result(0; "\($head) OK") end
+          end
       end;
 
     split("\u0000") as $fields
