@@ -45,7 +45,7 @@ case "${all}" in
   ;;
 *'orgs/devantler-tech/repos?'*) file=repositories ;;
 *'/pulls/7/reviews/'*) file="review-${all##*/}" ;;
-*'/reviews?'*) file=rest-reviews ;;
+*'resource(url:'*) file=all-reviews ;;
 *'/pulls/7/comments?'*) file=inline ;;
 *'/pulls/comments?since='*) file=inline-all ;;
 *'/issues/7/comments?'*) file=rest-comments ;;
@@ -193,7 +193,7 @@ jq -cn --arg url "${url}" --arg body "${wish}" '[{node_id: "N1", body: $body, ht
   created_at: "2026-12-29T11:00:00Z", updated_at: "2026-12-29T11:00:00Z", user: {login: "devantler"}}]' >"${tmp}/long/rest-comments"
 mark long 1
 expect "a page that is missing makes the read incomplete" long 2 "UNKNOWN read-failed*" "${one[@]}"
-echo '[]' >"${tmp}/long/rest-reviews"
+echo '{"data":{"resource":{"reviews":{"nodes":[]}}}}' >"${tmp}/long/all-reviews"
 expect "a comment before the last page is found" long 1 "MAINTAINER-COMMENTS open=1 handled=0 items=1" "${one[@]}"
 
 # An issue has no reviews at all.
@@ -283,9 +283,18 @@ jq -c '.data.search.nodes[0].comments.totalCount = 2' "${tmp}/before/search" >"$
 mv "${tmp}/before/next" "${tmp}/before/search"
 jq -c --arg at "${today}T00:00:01Z" '.[0] |= (.created_at = "2020-01-01T00:00:00Z" | .updated_at = $at)' \
   "${tmp}/long/rest-comments" >"${tmp}/before/rest-comments"
-echo '[]' >"${tmp}/before/rest-reviews"
+cp "${tmp}/long/all-reviews" "${tmp}/before/all-reviews"
 mark before 1
 expect "an edited comment before the last page is found" before 1 "MAINTAINER-COMMENTS open=1 handled=0 items=1"
+# Two pages of reviews: the first one he edited today.
+jq -cn --arg at "${today}T00:00:02Z" --arg url "${url}" '{data: {resource: {reviews: {nodes: [{id: "R1", createdAt: "2020-01-01T00:00:00Z",
+  submittedAt: "2020-01-01T00:00:00Z", lastEditedAt: $at, author: {login: "devantler"}, body: "Please wait.",
+  url: "\($url)#pullrequestreview-1"}]}}}}' >"${tmp}/before/first"
+cat "${tmp}/before/first" "${tmp}/long/all-reviews" >"${tmp}/before/all-reviews"
+echo '{"data":{"node":{"reactionGroups":[]}}}' >"${tmp}/before/reactions-review"
+expect "and so is an edited review" before 1 "MAINTAINER-COMMENTS open=2 handled=0 items=1"
+echo '{"data":{"resource":null}}' >"${tmp}/before/all-reviews"
+expect "reviews that can't be read are UNKNOWN" before 2 "UNKNOWN malformed reviews*"
 # Midnight passes during the sweep: every later question for the time gets the next day.
 mkdir -p "${tmp}/clock"
 cat >"${tmp}/clock/date" <<'CLOCK'

@@ -171,11 +171,13 @@ if [ -z "${repo}" ]; then
   cat "${work}"/lines.* >"${work}/inline"
 fi
 
-# An item with more comments or reviews than one page goes through REST, which can page. How old
-# the oldest one read is proves nothing: an older one can be edited, and a review sent, today.
+# An item with more comments or reviews than one page is read in full. How old the oldest one read
+# is proves nothing: an older one can be edited, and a review sent, today. REST doesn't say when a
+# review was edited, so reviews come through GraphQL.
 jq -r 'def cut: . != null and .totalCount > (.nodes | length);
   select((.comments | cut) or (.reviews | cut)) | .url' "${work}/items" >"${work}/long" || die "malformed items"
 : >"${work}/rest"
+: >"${work}/reviews"
 while IFS= read -r url; do
   path="$(sed -E 's#^https://github.com/([^/]+/[^/]+)/(pull|issues)/([0-9]+)$#\1 \3#' <<<"${url}")"
   query="per_page=100"
@@ -183,8 +185,13 @@ while IFS= read -r url; do
   gh api --paginate "repos/${path% *}/issues/${path#* }/comments?${query}" >>"${work}/rest" 2>/dev/null ||
     die "read-failed ${url}"
   if [[ "${url}" == */pull/* ]]; then
-    gh api --paginate "repos/${path% *}/pulls/${path#* }/reviews?per_page=100" >>"${work}/rest" 2>/dev/null ||
-      die "read-failed ${url}"
+    # shellcheck disable=SC2016 # GraphQL variables, not shell expansions
+    gh api graphql --paginate -f "url=${url}" \
+      -f query='query($url:URI!,$endCursor:String){resource(url:$url){... on PullRequest{reviews(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{id body url createdAt submittedAt lastEditedAt author{login}}}}}}' \
+      >"${work}/page" 2>/dev/null || die "read-failed ${url}"
+    jq -c '{reviews: {nodes: (.data.resource.reviews.nodes | arrays)}}' "${work}/page" >"${work}/nodes" && [ -s "${work}/nodes" ] ||
+      die "malformed reviews ${url}"
+    cat "${work}/nodes" >>"${work}/reviews"
   fi
 done <"${work}/long"
 
@@ -195,11 +202,11 @@ jq -s --arg me "${maintainer}" --arg since "${since}" --slurpfile rest "${work}/
      | {id, body, html_url: .url, created_at: ([.createdAt, .submittedAt, .lastEditedAt] | max), user: {login: (.author.login // "ghost")}}]
    + [$inline[][] | {id: .node_id, body, html_url, created_at: (.updated_at // .created_at), user: {login: (.user.login // "ghost")},
        review: (if .in_reply_to_id then null else .pull_request_review_id end)}]
-   + [$rest[][] | {id: .node_id, body, html_url, created_at: (.updated_at // .submitted_at), user: {login: (.user.login // "ghost")}}])
+   + [$rest[][] | {id: .node_id, body, html_url, created_at: .updated_at, user: {login: (.user.login // "ghost")}}])
   | map(select(.user.login == $me and .created_at >= $since))
   | map(select((.body // "") | test("^\\s*@(codex|cursor|coderabbitai) ((full|security) )?review\\s*$") | not))
   | map(select((.body // "") | test("((^|\\n)🤖 Generated with|\\s_🤖 Addressed by) \\[Claude Code\\]\\([^)\\n]*\\)_?\\s*$") | not))
-  | unique_by(.html_url) | sort_by(.created_at)' "${work}/items" >"${work}/comments" || die "malformed comments"
+  | unique_by(.html_url) | sort_by(.created_at)' "${work}/items" "${work}/reviews" >"${work}/comments" || die "malformed comments"
 
 # An agent's review round discloses itself in the text of the review, not in each comment on a line.
 jq -r '.[] | select(.review) | "\(.html_url) \(.review)"' "${work}/comments" >"${work}/parents" || die "malformed comments"
