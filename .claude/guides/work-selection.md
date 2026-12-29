@@ -765,7 +765,7 @@ writing a note isn't a start:
 - **Part of the item has to wait** for an access, a date or another change: build the part that doesn't, in
   this run. If you file it as an issue of its own, claim that issue and go on with it at once.
 - **The disk check says `UNKNOWN`:** write the change anyway. Run only the
-  [small checks](cadence.md#the-kagent-lane-in-cluster) here, and let the pull request's own checks build and test it.
+  [small checks](kagent-sandbox.md#run-limits-and-ownership) here, and let the pull request's own checks build and test it.
 - **Nothing of it can be built now:** say on the issue what it waits for, and take the next item from the list.
 
 Take the item as far as it goes, then take the three looks

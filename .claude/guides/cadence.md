@@ -140,66 +140,7 @@ measure on the 20th, start more when credit would be left over, and fewer when i
 Its grant can change with the ChatGPT plan, so also measure a week after such a change. A changed pace changes the manifest and its test
 in the platform, and here the AGENTS.md row and this section's table.
 
-**Every kagent run is a whole run of its role**, with no focus runs. The harness restores the role's memory
-into the folder `LANE_MEMORY_DIR` names before the run and saves it once the run's turn has succeeded
-([durable memory](durable-memory.md)). So a run takes no
-lease and uploads no memory itself. A run whose turn does not succeed saves no memory: what it learned is
-lost with its sandbox, and the next run starts from the last saved memory. A run whose turn succeeded can
-still end in an error after the save, such as a failed lease release; its memory stays saved.
-
-**End the run before kagent does.** A run that reaches the deadline is stopped within seconds. Its pull
-requests stay, but its report, its transcript and what it learned are lost. So note the time when the run
-starts. After three hours, start no new item: bring open work to a safe state on GitHub, write your memory
-and end the turn before three and a half hours are over.
-
-**Two Claude Engineers and two OpenAI Engineers often work at the same time.** They write to the same `kagent/*`
-namespace and share one draft limit, so an own draft can be another Engineer's current work. Hold the claim
-before you change anything: `agent-claim/<issue>` for an issue, `agent-claim/<pr-number>` for fixes on an
-open pull request, your lane's own included ([claim protocol](claim-protocol.md)). When the claim is held,
-take the next item. None sees another's memory, so what the others must know goes on the issue or
-pull request.
-
-**Use the helper you have.** In a Claude run, `LANE_HELPERS` says how many `lane-helper` agents may work beside
-you; when it is unset, you have none. A Codex run that may have helpers reads so in its own instructions. When you
-hold two pieces of work that touch different files, claim both, give one to a helper and do the other yourself.
-Good work for a helper is a change with its tests, or the cause of a failing check from a log you saved. Its
-limits, its work folder and what stays yours are in the [spend guide](spend-and-inference.md#inference-routing),
-under "Helpers". You read, test and push its change. Say in the run report what a helper did, or in one line why
-none worked.
-
-**Pre-flight checks in the kagent sandbox.** Each run starts with a fresh workspace and restores
-shared role memory separately. Apply the following limits (monorepo#4867):
-
-- **Checks a run may do itself** (monorepo#5394). `disk-preflight.sh` measures the 8 GB that a run may use on
-  `/data`. After `OK`: shell tests, `kubectl kustomize` renders, linters, npm checks and Go tests, one at a
-  time, and only on your own work. After `LOW`, clear `/data` as described below and check again. After
-  `UNKNOWN` or a second `LOW`, run none of them and follow the
-  [GitHub-only fallback](git-and-worktrees.md#git-safety). Leave Docker, clusters, image builds, full
-  validation and any check that runs longer than ten minutes to CI. `run-affected-tests.sh` also runs Go
-  modules directly, so use only its `--list`, run a listed shell test by its own path and a Go module as
-  below. The [trust gate](../../AGENTS.md#trust-gate--who-may-be-auto-driven--pushed-to--have-branch-code-run)
-  is unchanged: never run or render an untrusted author's branch.
-- **Go tests run through `small-go-test-go`**, because going over the run's 4 GiB of memory ends the whole run:
-  `go run -C <checkout>/.claude/scripts/small-go-test-go . <module directory> ./pkg/client/kustomize`.
-  Never call `go test` directly. The program stops a test at 2 GiB. Its last line is the verdict:
-  `PASS` and `FAIL` are about the code; `STOPPED` and `UNKNOWN` are not, so leave that test to CI and
-  don't repeat it. Name single packages; `./...` only fits small modules such as KTurbine and this
-  repository's helpers. In KSail, leaf packages such as the one above fit, while
-  `pkg/svc/provisioner/cluster/k3d` and `pkg/cli/cmd/cluster` don't.
-- **Leave building, linting and generating KSail's Go code to its CI** (devantler-tech/platform#8900), whatever
-  its `AGENTS.md` advises. `golangci-lint` takes about 3.9 GB for a single package, `go build .` and
-  `go generate ./docs/...` more than 5 GB. Its CI does all three and commits the regenerated files to the pull
-  request's branch.
-- **Work under `/data/work`, never under `/tmp`** (devantler-tech/platform#8900). `/data` is on the server's
-  disk. `/tmp` is the run's own memory: what lies there counts towards its 4 GiB, and going over that ends the
-  run at once, without its report. Put clones, worktrees, caches, renders and logs in `/data/work`, also where
-  another rule names the host's temp root. `TMPDIR` already points to `/data/work/tmp`; leave it so.
-- **Keep `/data` below 8 GB, and clear it before the run ends** (devantler-tech/platform#8966). Everything a
-  run writes there lands on its server's disk, and the agent service copies it once more at the end. A server
-  that runs low evicts other services. After each finished piece of work, read `Used` from `df -h /data`. At
-  8 GB or more, remove the worktrees and clones you are done with, run `go clean -cache` and delete
-  `/data/.npm`. The harness clears the rest when the run ends, so push your work before that.
-- `worktree-lane-sweep.sh` has nothing to do here, since kagent creates a fresh workspace for every run.
+Read the [kagent sandbox guide](kagent-sandbox.md) at startup for time, memory, disk and helper rules.
 
 The lane writes as `botantler-1[bot]` or `botantler-2[bot]`. Its eligible drafts follow the
 [review request rules](review-lanes.md#requesting-reviews--lane-order-and-request-discipline).

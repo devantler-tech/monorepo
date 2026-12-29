@@ -399,7 +399,7 @@ If it still exits `1`, or exits
 work such as reviews, triage and merges can go on — record it in `needs_attention`, and escalate per
 *Maintainer channels* when it persists after you have tried to resolve it. A kagent run is
 measured against the 8 GB it may use, and after `0` it does only
-[the checks its sandbox has room for](cadence.md#the-kagent-lane-in-cluster).
+[the checks its sandbox has room for](kagent-sandbox.md#run-limits-and-ownership).
 
 **Then check that the shared checkout is not frozen behind `main`** (#3331). Project hooks run from
 the shared checkout (`$CLAUDE_PROJECT_DIR`), and older dispatch paths start from its local `HEAD`,
