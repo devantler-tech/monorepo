@@ -737,7 +737,7 @@ expect_claim "delivery measures only the verified original draft, with blocked t
   '[1,3,1800,"UNKNOWN"]' "$tmp/delivery-claims.json" "$tmp/claims.json"
 not_contains "delivery omits PR body text" "$tmp/claim-stage-out" "private receipt fixture"
 for proof_change in '.pr1.signature.isValid = false' '.pr1.committedDate = "2026-07-13T22:20:00Z"' \
-    '.pr1.messageHeadline |= sub("#18"; "#19")' 'del(.pr1)'; do
+  '.pr1.messageHeadline |= sub("#18"; "#19")' 'del(.pr1)'; do
   jq "$proof_change" "$tmp/claims.json" >"$tmp/unverified-claim.json"
   expect_claim "delivery leaves unverified claim proof unknown ($proof_change)" \
     '[0,4,"UNKNOWN","UNKNOWN"]' "$tmp/delivery-claims.json" "$tmp/unverified-claim.json"
