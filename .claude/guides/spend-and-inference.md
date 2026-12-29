@@ -199,12 +199,9 @@ ADR 0014 (`docs/adr/0014-kagent-claude-api-credit-lane.md`)). The `kagent-cluste
 scheduled Agentic Engineer and Agent Improver run on the maintainer's **monthly Claude API credit
 grant**, under these controls:
 
-- **One model and one fallback:** `claude-fable-5-2` at medium effort, fixed in the lane's kagent
-  `ModelConfig` and harness, with `claude-opus-5-5` at the same effort as the model Anthropic serves
-  a call with when Fable declines it (maintainer decision 2026-12-19, which replaced
-  `claude-opus-5-5` alone; see *No-Fable* below). No other fallback model, child, advisor, model
-  switch or automatic routing. Fable costs about twice as much a token as Opus 5.5, so the same
-  credit pays for fewer runs; the workspace spend limit is unchanged.
+- **One model, no fallback:** `claude-opus-5-6` at medium effort since 22 December 2026, fixed in the
+  lane's kagent `ModelConfig` and harness. From 19 to 22 December the model was `claude-fable-5-2`
+  (see *No-Fable* below). No fallback model, child, advisor, model switch or automatic routing.
   A child here is a routed run with its own model or credential. The subagents the run loop
   dispatches, such as the portfolio surveyor (definition and plugin guide), run inside the parent
   run on its model and credential, as on the host Claude lane. They are part of the run and its
@@ -228,7 +225,7 @@ grant**, under these controls:
   ([durable memory guide](durable-memory.md)). Nothing buys, tops up or reloads credit, raises the
   limit, or adds or switches a credential.
 - **In the run, a backstop:** the run stops on what it observes: a model ID other than
-  `claude-fable-5-2` or its fallback `claude-opus-5-5`, or a billing route other than the credit.
+  `claude-opus-5-6`, or a billing route other than the credit.
 
 The lane used up its credit on 2026-12-04: from then on every run stopped at the provider with a
 credit or spend limit error, so the provider's stop has been seen to hold. No pace may
@@ -266,14 +263,14 @@ before a route is enabled. Prompt wording and a successful evaluator result are 
 boundary. A forbidden request must be intercepted before inference, never executed as a probe.
 
 **The kagent Claude lanes are the one exception** (maintainer decision 2026-12-19, in an interactive
-session). The `kagent-cluster` instance's Claude API and Claude subscription Agents, the Engineer
-and the Improver, run `claude-fable-5-2` at medium effort, with `claude-opus-5-5` at the same effort
-as their one fallback. On the subscription, a turn runs on the fallback while the plan's allowance
-for Fable is used up, or while Fable is overloaded or unavailable; on the API, Anthropic serves a
-call with it when Fable declines the call. Both are fixed in the Platform's manifests
+session). It lets the `kagent-cluster` instance's Claude API and Claude subscription Agents, the
+Engineer and the Improver, run `claude-fable-5-2`. **They do not use it now:** since 22 December they
+run `claude-opus-5-6` at medium effort. The subscription's Agents have `claude-opus-5-5` at the same
+effort as their one fallback: a turn runs on it while the model's allowance is used up, or while the
+model is overloaded or unavailable. The API's Agents have none. All of it is fixed in the Platform's manifests
 (`k8s/providers/hetzner/infrastructure/agents/claude-api/` and `claude-subscription/`), never chosen
-by a run. A kagent Claude run that observes either model ID is on its permitted route and does not
-stop for it. The exception names these two model IDs on these lanes only: every host lane, every
+by a run. A kagent Claude run that observes one of these model IDs is on its permitted route and does
+not stop for it. The exception covers `claude-fable-5-2` on these lanes only: every host lane, every
 other kagent lane, every routed child and advisor, and the routing policy's `deniedModelTerms` stay
 under No-Fable.
 
@@ -331,6 +328,27 @@ scheduled execution chain per account across engineer and improver. Admission is
 schedule offsets and in-session preflight do not enforce it. Reserve 20% of short-window and 15% of
 weekly allowance, accounting for all attempts and unsettled consumption. These are pilot parameters,
 not measured optima. A missing estimate or bucket never becomes zero.
+
+**Helpers in the Claude subscription's runs.** A scheduled run of `agentic-engineer-claude-subscription` may give
+separate tasks to `lane-helper` subagents of its own run ([definition](../agents/lane-helper.md)). They belong to
+the run, like the surveyor. This is not automatic routing, which stays disabled.
+The maintainer allowed this on 26 December 2026. Asked "May Claude's main agent in kagent use helpers that write code,
+starting with one and later up to three at the same time?", they answered "Yes that is totally fine". It covers this one
+lane, inside the subscription that already exists, and never a Fable model. OpenAI's subscription has its own rule
+below. Anything beyond that is a new question.
+- **What the harness enforces**, outside the run's reach (`scripts/kagent-harness/lane-helper-guard` in the platform):
+  which Agent may have them (`LANE_HELPERS_AGENT`, one Agent only); how many work at once (`LANE_HELPERS`, one to
+  begin with, never more than three); their model, which is the
+  run's own, or its fallback while the run's own is a Fable model, and with neither there is no helper; no shell, network or GitHub tool, so a helper cannot push, merge or claim;
+  one work folder for each helper; no change after the time the Engineer set for the task; and no new helper, nor
+  more work for one, three hours after the run began.
+- **What the Engineer does:** it picks tasks that do not touch each other, claims each one itself, and makes the work
+  folder as a worktree at `$LANE_HELPER_ROOT/<name>`. It writes the end of its claim, in seconds since 1970, to
+  `$LANE_HELPER_ROOT/<name>.until`, and moves that time on only after it has renewed the claim. When the helper is
+  done, it checks that the claim still holds, reads the whole change, runs the checks and pushes at once: a run that is
+  cut off loses what was not pushed. Only the Engineer saves the role's memory.
+- **More than one helper** only after full runs with the present number showed the worker's memory staying under
+  two thirds of its limit. Each step is a reviewed change of `LANE_HELPERS`.
 
 **Helpers in the OpenAI subscription's runs.** A scheduled run of an OpenAI Engineer on the subscription may give separate
 tasks to helpers of its own run (Codex's subagents). They belong to the run, on its model and effort. This is not automatic
