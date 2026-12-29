@@ -75,6 +75,8 @@ helpers='
   def closes($number; $events; $pulls): .closingIssuesReferences.nodes += [{number: $number, repository: {name: "ksail"},
     closedByPullRequestsReferences: {nodes: $pulls}, timelineItems: {pageInfo: {hasPreviousPage: false}, nodes: $events}}];
   def reopened($days): {__typename: "ReopenedEvent", createdAt: (.mergedAt | later($days))};
+  def unmarked: .commits.nodes[0].commit.message = "fix: change";
+  def shared_openai: unmarked | .commits.nodes[0].commit.committedDate = "2026-12-21T00:00:00Z";
 '
 changes() { # <how many> [<filter>]
   rm -f "$FIX/down" "$FIX/more" "$FIX/hidden" "$FIX/unchecked"
@@ -82,7 +84,13 @@ changes() { # <how many> [<filter>]
     [range(1; $count + 1) | {number: ., title: "fix: change \(.)", headRefName: "kagent/change-\(.)", state: "MERGED",
       createdAt: (1796083200 + . * 10800 | todate), repository: {name: "ksail"},
       timelineItems: {pageInfo: {hasPreviousPage: false}, nodes: []}, closingIssuesReferences: {pageInfo: {hasNextPage: false}, nodes: []}} |
-      .mergedAt = .createdAt | .closedAt = .createdAt] | '"${2:-.}" >"$FIX/changes.json"
+      .mergedAt = .createdAt | .closedAt = .createdAt |
+      .headRefOid = "change-\(.number)" |
+      .commits = {totalCount: 1, pageInfo: {hasNextPage: false}, nodes: [{commit: {
+        oid: .headRefOid, message: "fix: change\n\nCo-Authored-By: Claude <noreply@anthropic.com>", committedDate: .createdAt,
+        parents: {totalCount: 1}, author: {user: {login: "botantler-1[bot]"}},
+        signature: {isValid: true, wasSignedByGitHub: true}
+      }}]}] | '"${2:-.}" >"$FIX/changes.json"
 }
 
 failures=0
@@ -90,7 +98,7 @@ failures=0
 expect() {
   local name=$1 want=$2 text=$3 got=0 out
   shift 3
-  out=$(AGENT_RESULTS_GH="$FIX/gh" bash "$SCRIPT" --now 2026-12-28T00:00:00Z "$@" 2>&1) || got=$?
+  out=$(AGENT_RESULTS_GH="$FIX/gh" bash "$SCRIPT" --since 2026-12-01 --now 2026-12-28T00:00:00Z "$@" 2>&1) || got=$?
   if [ "$got" = "$want" ] && [[ "$out" == *"$text"* ]]; then
     echo "PASS: $name"
   else
@@ -145,10 +153,29 @@ expect 'a change closed without a merge is not accepted' 1 'accepted=23 failed=0
 
 changes 29
 expect 'less than 30 results prove nothing' 2 'RESULTS claude all TOO_FEW last=29 accepted=29'
-changes 60 'map(if .number > 30 then .headRefName = "kagent/openai/change" | .title = "feat: change" else . end)'
+changes 60 'map(if .number > 30 then shared_openai | .title = "feat: change" else . end)'
 expect 'each agent is judged by its own changes' 0 'RESULTS openai all PROVEN last=30 accepted=30 failed=0 closed=0 of=30'
 expect 'each kind is judged by its own changes' 0 'RESULTS openai feat PROVEN last=30'
 expect 'results from before a new model or level do not count' 2 'RESULTS claude all TOO_FEW last=15' --since 2026-12-03
+
+changes 2 'change(1; unmarked | .headRefName = "kagent/openai/legacy")'
+expect 'complete historical provider branches identify unmarked commits' 0 'RESULTS openai all PROVEN last=1' --last 1
+changes 2 'change(1; unmarked)'
+expect 'an old unmarked shared branch is unknown without an explicit provider' 0 'ATTRIBUTION unknown=1' --last 1
+changes 1 'change(1; .headRefName = "kagent/openai/legacy")'
+expect 'a signed trailer that conflicts with the historical branch is unknown' 2 'ATTRIBUTION unknown=1'
+changes 2 'change(2; .commits.nodes[0] as $original |
+  .headRefOid = "repair" | .commits.totalCount = 2 |
+  .commits.nodes += [$original | .commit.oid = "repair" |
+    .commit.message = "fix: repair" | .commit.committedDate = "2026-12-21T00:00:00Z"])'
+expect 'a newer draft with mixed authorship prevents a proven sample' 2 'RESULTS claude all UNKNOWN last=1' --last 1
+changes 1 'change(1; .commits.pageInfo.hasNextPage = true)'
+expect 'truncated commit provenance is unknown' 2 'ATTRIBUTION unknown=1'
+changes 1 'change(1; .commits.nodes[0].commit.signature = null)'
+expect 'unsigned provenance is unknown' 2 'ATTRIBUTION unknown=1'
+changes 1 'change(1; .headRefOid = "unread-head")'
+expect 'commit provenance for a different head is unknown' 2 'ATTRIBUTION unknown=1'
+
 changes 30 'map(.mergedAt = "2026-12-27T00:00:00Z")'
 expect 'a change that is too young is not judged' 2 'CHANGES merged=0 failed=0 rate=0 reverted=0 repaired=0 bug=0 reopened=0 too_young=30'
 changes 0
