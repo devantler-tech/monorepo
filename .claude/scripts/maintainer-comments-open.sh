@@ -78,8 +78,9 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/maintainer-comments-open.XXXXXX")" || die "no
 : >"${work}/inline"
 
 comment_fields="comments(last:${item_comments}){totalCount nodes{id createdAt author{login} body url}}"
-review_fields="reviews(last:${item_comments}){totalCount nodes{id createdAt author{login} body url}}"
-item_fields="__typename ... on PullRequest{url ${comment_fields} ${review_fields}} ... on Issue{url ${comment_fields}}"
+review_fields="reviews(last:${item_comments}){totalCount nodes{id createdAt submittedAt author{login} body url}}"
+archive_field="repository{isArchived}"
+item_fields="__typename ... on PullRequest{url ${archive_field} ${comment_fields} ${review_fields}} ... on Issue{url ${archive_field} ${comment_fields}}"
 
 # iso_day <days ago>: a UTC date, with GNU or BSD date. Counted from the start, so a sweep that
 # passes midnight still covers every day.
@@ -104,14 +105,15 @@ if [ -n "${repo}" ]; then
 else
   since="$(iso_day "${days}")" || die "no usable date command"
   # One search per day and kind keeps each below the 1000 results that GitHub serves. A review
-  # without a comment is found only by its reviewer.
+  # without a comment is found only by its reviewer. Archived repositories are left out below, not
+  # by the search: an empty answer with that filter would need a second search to be believed.
   for ((back = days; back >= 0; back--)); do
     day="$(iso_day "${back}")"
     [ "${back}" -gt 0 ] || day=">=${day}"
     for kind in "pr commenter" "issue commenter" "pr reviewed-by"; do
       cursor="" seen=0
       while :; do
-        args=(-f "q=org:${owner} archived:false is:${kind}:${maintainer} updated:${day}")
+        args=(-f "q=org:${owner} is:${kind}:${maintainer} updated:${day}")
         [ -z "${cursor}" ] || args+=(-f "after=${cursor}")
         # shellcheck disable=SC2016 # GraphQL variables, not shell expansions
         gh api graphql "${args[@]}" \
@@ -134,7 +136,7 @@ fi
 
 # Comments on a line of code are listed per repository, so none depends on the search above.
 if [ -z "${repo}" ]; then
-  jq -sc 'unique_by(.url)[]' "${work}/items" >"${work}/page" || die "malformed items"
+  jq -sc 'unique_by(.url)[] | select(.repository.isArchived | not)' "${work}/items" >"${work}/page" || die "malformed items"
   mv "${work}/page" "${work}/items"
   gh api --paginate "orgs/${owner}/repos?type=all&per_page=100" >"${work}/page" 2>/dev/null || die "read-failed repositories"
   jq -r '.[] | select(.archived | not) | .full_name' "${work}/page" >"${work}/repos" || die "malformed repositories"
@@ -146,9 +148,10 @@ if [ -z "${repo}" ]; then
 fi
 
 # An item with more comments than one page is complete only when the oldest one read is older
-# than the window. Everything else goes through REST, which can page.
-jq -r --arg since "${since}" 'select(any(.comments, .reviews | values; .totalCount > (.nodes | length)
-  and ((.nodes[0].createdAt // "") >= $since))) | .url' "${work}/items" >"${work}/long" || die "malformed items"
+# than the window. Reviews are listed by when they were begun, so an older one can still be sent
+# today. Everything else goes through REST, which can page.
+jq -r --arg since "${since}" 'select((.reviews | values | .totalCount > (.nodes | length)) or
+  (.comments | .totalCount > (.nodes | length) and ((.nodes[0].createdAt // "") >= $since))) | .url' "${work}/items" >"${work}/long" || die "malformed items"
 : >"${work}/rest"
 while IFS= read -r url; do
   path="$(sed -E 's#^https://github.com/([^/]+/[^/]+)/(pull|issues)/([0-9]+)$#\1 \3#' <<<"${url}")"
@@ -162,11 +165,12 @@ while IFS= read -r url; do
   fi
 done <"${work}/long"
 
-# One list of his comments, each once, in the shape the classifier reads.
+# One list of his comments, each once, in the shape the classifier reads. A review and its comments
+# on lines count from when he sent them: they can wait as a draft for days.
 jq -s --arg me "${maintainer}" --arg since "${since}" --slurpfile rest "${work}/rest" --slurpfile inline "${work}/inline" '
   ([.[] | (.comments, .reviews | values).nodes[]
-     | {id, body, html_url: .url, created_at: .createdAt, user: {login: (.author.login // "ghost")}}]
-   + [$inline[][] | {id: .node_id, body, html_url, created_at, user: {login: (.user.login // "ghost")},
+     | {id, body, html_url: .url, created_at: (.submittedAt // .createdAt), user: {login: (.author.login // "ghost")}}]
+   + [$inline[][] | {id: .node_id, body, html_url, created_at: (.updated_at // .created_at), user: {login: (.user.login // "ghost")},
        review: (if .in_reply_to_id then null else .pull_request_review_id end)}]
    + [$rest[][] | {id: .node_id, body, html_url, created_at: (.created_at // .submitted_at), user: {login: (.user.login // "ghost")}}])
   | map(select(.user.login == $me and .created_at >= $since))

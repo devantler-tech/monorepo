@@ -219,8 +219,8 @@ comment 1 devantler "${today}T00:00:01Z" "${wish}" | sweep all 1
 mark all 1
 expect "the sweep finds it wherever it is" all 1 "MAINTAINER-COMMENTS open=1 handled=0 items=1"
 checks=$((checks + 1))
-if [ "$(grep 'search(query:' "${tmp}/all/calls" | grep -c 'archived:false')" = 9 ] && ! grep -q 'is:open' "${tmp}/all/calls"; then
-  echo "ok   the sweep covers three days, comments and reviews, every state and no archived repository"
+if [ "$(grep -c 'search(query:' "${tmp}/all/calls")" = 9 ] && ! grep -Eq 'is:open|archived:' "${tmp}/all/calls"; then
+  echo "ok   the sweep covers three days, comments and reviews, every state, with no archive filter"
 else
   echo "FAIL the sweep asked: $(cat "${tmp}/all/calls")" >&2
   failures=$((failures + 1))
@@ -240,6 +240,26 @@ expect "a repository that can't be read is UNKNOWN" all 2 "UNKNOWN read-failed*i
 comment 1 devantler "${today}T00:00:01Z" "${wish}" | sweep reviewed 1 "pr reviewed-by"
 mark reviewed 1
 expect "a pull request that he only reviewed is found" reviewed 1 "MAINTAINER-COMMENTS open=1 handled=0 items=1"
+comment 1 devantler "${today}T00:00:01Z" "${wish}" | sweep archived 1
+jq -c '.data.search.nodes[0].repository.isArchived = true' "${tmp}/archived/search" >"${tmp}/archived/next"
+mv "${tmp}/archived/next" "${tmp}/archived/search"
+expect "a comment in an archived repository is not work" archived 0 "MAINTAINER-COMMENTS open=0 handled=0 items=0"
+# A review and its comments on lines, begun long ago and sent today.
+comment 1 passer-by "${today}T00:00:01Z" "Fine." | sweep draft 1
+jq -c --arg at "${today}T00:00:02Z" --arg url "${url}" '.data.search.nodes[0].reviews = {totalCount: 1, nodes: [{id: "R1",
+  createdAt: "2020-01-01T00:00:00Z", submittedAt: $at, author: {login: "devantler"}, body: "Please wait.",
+  url: "\($url)#pullrequestreview-1"}]}' "${tmp}/draft/search" >"${tmp}/draft/next"
+mv "${tmp}/draft/next" "${tmp}/draft/search"
+echo '{"data":{"node":{"reactionGroups":[]}}}' >"${tmp}/draft/reactions-review"
+expect "a review counts from when he sent it" draft 1 "MAINTAINER-COMMENTS open=1 handled=0 items=1"
+line_comment 9 devantler 74 null "Not here." |
+  jq -c '.[0].updated_at = .[0].created_at | .[0].created_at = "2020-01-01T00:00:00Z"' >"${tmp}/draft/inline-all"
+echo '{"body":""}' >"${tmp}/draft/review-74"
+mark draft 9
+expect "and so does its comment on a line" draft 1 "MAINTAINER-COMMENTS open=2 handled=0 items=1"
+jq -c '.data.search.nodes[0].reviews |= (.totalCount = 2 | .nodes[0].submittedAt = "2020-01-01T00:00:00Z")' "${tmp}/draft/search" >"${tmp}/draft/next"
+mv "${tmp}/draft/next" "${tmp}/draft/search"
+expect "reviews beyond one page are always read" draft 2 "UNKNOWN read-failed*"
 # Midnight passes during the sweep: every later question for the time gets the next day.
 mkdir -p "${tmp}/clock"
 cat >"${tmp}/clock/date" <<'CLOCK'
