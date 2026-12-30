@@ -477,8 +477,9 @@ reads the newest version tags, because KSail makes its release only after every 
 (monorepo#5878). `1` names each failed workflow: read it, and when it publishes the product,
 fix it on rung 0. `2` is UNKNOWN.
 
-The [silent-schedule check](../scripts/silent-scheduled-workflows.sh) looks for a scheduled run
-that ended as `success`, `failure` or `skipped` in its window. When it reports `SILENT-WORKFLOW`, read the
+Run [the silent-schedule check](../scripts/silent-scheduled-workflows.sh) with `--org devantler-tech`
+for the live portfolio. It verifies the repository census before looking for a scheduled run that
+ended as `success`, `failure` or `skipped` in its window. When it reports `SILENT-WORKFLOW`, read the
 run history for runner delays, cancellations and approval holds. Diagnose the hold before deciding
 whether to retry under the repository's ordinary dispatch rules.
 
