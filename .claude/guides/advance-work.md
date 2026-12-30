@@ -243,6 +243,12 @@ upstream, not in this guide.
   within existing entitlement. Use Code Quality on supported languages within verified existing
   capacity, with standard runners and optional AI findings disabled. A missing language, failed or
   detached association, unsupported feature or unreadable setting is a distinct gap, never adoption.
+- **Dependabot reachability is on for every repository** (maintainer, 2026-12-30). In the daily sweep, read
+  `reachability.verdict` with each open alert and let it order the dependency work: `reachable` and
+  `potentially_reachable` first within a severity, `unreachable` last, `unavailable` says nothing. It never
+  dismisses an alert. It covers npm, pnpm and Yarn only, so Go alerts always read `unavailable`. It is declared in
+  `.github`, [`organization-security-configurations/`](https://github.com/devantler-tech/.github/blob/main/organization-security-configurations/README.md).
+  It is on because GitHub's preview is free: if it gets a price, set it to `disabled` there the same day.
 - **Cost boundary:** verify the applicable existing entitlement, unique active committers, analysis
   runner usage and metered AI usage. Preserve hard zero-overage AI-credit and Actions stops. An
   alert-only budget or a GHAS budget does not prove charges cannot grow inside an enabled private
