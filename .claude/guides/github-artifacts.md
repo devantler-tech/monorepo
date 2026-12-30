@@ -54,7 +54,9 @@
   **The shape above is guidance the template and review carry; three safety rules are an executable
   write gate for the two routine roles** (monorepo#5049): the leading disclosure line for the acting
   role (the Agentic Engineer leaves it out on a registered App), exactly one issue relationship, and
-  no non-public hostname or private address anywhere in the body, including link targets and comments. Before every Agentic Engineer or Agent Improver PR
+  no non-public hostname or private address anywhere in the body, including link targets and comments.
+  When the issue is in another portfolio repository, write `Fixes devantler-tech/<repo>#N` or
+  `Part of devantler-tech/<repo>#N`. Before every Agentic Engineer or Agent Improver PR
   creation or body edit, run `.claude/scripts/pr-body-contract.sh seed --repo <owner/repo> --output
   <body-file> --role <agentic-engineer|agent-improver>` from the consumer checkout. It loads the
   repository's effective GitHub template (repository-local first, then the owner's `.github` default)

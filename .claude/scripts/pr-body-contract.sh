@@ -303,16 +303,30 @@ check_disclosure() {
 
 # Rule 2: exactly one issue relationship. A delivery may pair one Fixes with one distinct
 # Part of (an experiment); any other closing keyword anywhere would close a second issue.
+qualify_issue_reference() {
+  local reference="$1"
+  case "${reference}" in
+  \#*) reference="${repo}${reference}" ;;
+  esac
+  printf '%s\n' "${reference}" | LC_ALL=C tr '[:upper:]' '[:lower:]'
+}
+
 check_relationship() {
   local visible="$1"
-  local issue_count fixes_count part_of_count marker_count no_issue_count
+  local issue_reference fixes_pattern part_of_pattern relationship_error
+  local issue_count fixes_count part_of_count marker_count no_issue_count fixes_issue part_of_issue
+
+  issue_reference='(devantler-tech/[A-Za-z0-9._-]*[A-Za-z0-9_-][A-Za-z0-9._-]*)?#[1-9][0-9]*'
+  fixes_pattern="^Fixes ${issue_reference}$"
+  part_of_pattern="^Part of ${issue_reference}$"
+  relationship_error='body must contain exactly one issue relationship: Fixes or Part of followed by #N or devantler-tech/<repo>#N; one Fixes and one Part of experiment relationship may appear together'
 
   if grep -Eq '^(Fixes|Part of) #[[:space:]]*$' "${visible}"; then
     fail "body contains an unresolved issue placeholder"
   fi
-  issue_count="$(grep -Ec '^(Fixes|Part of) #[1-9][0-9]*$' "${visible}" || true)"
-  fixes_count="$(grep -Ec '^Fixes #[1-9][0-9]*$' "${visible}" || true)"
-  part_of_count="$(grep -Ec '^Part of #[1-9][0-9]*$' "${visible}" || true)"
+  fixes_count="$(grep -Ec "${fixes_pattern}" "${visible}" || true)"
+  part_of_count="$(grep -Ec "${part_of_pattern}" "${visible}" || true)"
+  issue_count=$((fixes_count + part_of_count))
   marker_count="$({ grep -Eio '(^|[^[:alnum:]_])(close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved)[[:space:]]*:?[[:space:]]*(#|[[:alnum:]_.-]+/[[:alnum:]_.-]+#|https?://github[.]com/[[:alnum:]_.-]+/[[:alnum:]_.-]+/issues/)|(^|[^[:alnum:]_])part[[:space:]]+of[[:space:]]*:?[[:space:]]*(#|[[:alnum:]_.-]+/[[:alnum:]_.-]+#|https?://github[.]com/[[:alnum:]_.-]+/[[:alnum:]_.-]+/issues/)' \
     "${visible}" || [ "$?" -eq 1 ]; } | wc -l | tr -d '[:space:]')"
   no_issue_count="$(grep -Fxc 'No issue: trivial fix.' "${visible}" || true)"
@@ -322,20 +336,22 @@ check_relationship() {
       fail "every issue relationship marker must use the permitted shape"
     [ "${no_issue_count}" -eq 0 ] ||
       fail "the trivial-fix marker cannot accompany an issue relationship"
-    if [ "${issue_count}" -eq 2 ] &&
-      [ "$(sed -n 's/^Fixes #//p' "${visible}")" = "$(sed -n 's/^Part of #//p' "${visible}")" ]; then
-      fail "delivery and experiment issue numbers must be distinct"
+    if [ "${issue_count}" -eq 2 ]; then
+      fixes_issue="$(grep -E "${fixes_pattern}" "${visible}")"
+      part_of_issue="$(grep -E "${part_of_pattern}" "${visible}")"
+      if [ "$(qualify_issue_reference "${fixes_issue#Fixes }")" = "$(qualify_issue_reference "${part_of_issue#Part of }")" ]; then
+        fail "delivery and experiment issues must be distinct"
+      fi
     fi
     ;;
   0:0:0)
-    [ "${allow_no_issue}" -eq 1 ] ||
-      fail "body must contain exactly one issue relationship: Fixes #N or Part of #N; one Fixes and one Part of experiment relationship may appear together"
+    [ "${allow_no_issue}" -eq 1 ] || fail "${relationship_error}"
     [ "${marker_count}" -eq 0 ] || fail "no-issue mode forbids relationship markers"
     [ "${no_issue_count}" -eq 1 ] ||
       fail "no-issue mode requires the explicit trivial-fix marker: No issue: trivial fix."
     ;;
   *)
-    fail "body must contain exactly one issue relationship: Fixes #N or Part of #N; one Fixes and one Part of experiment relationship may appear together"
+    fail "${relationship_error}"
     ;;
   esac
 }
