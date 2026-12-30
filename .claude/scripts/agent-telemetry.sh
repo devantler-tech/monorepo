@@ -551,12 +551,14 @@ kagent_resolve_context() {
 # ending its UNKNOWN line), so none of kubectl's own text, which can name the API server, reaches
 # the report.
 kagent_read() {
-  local out="$1" class
+  local out="$1" class err="$1.err"
   shift
-  if bash "$SCRIPT_DIR/kagent-lane-runs.sh" "$@" --context "$KAGENT_CONTEXT" >"$out" 2>"$KAGENT_TMP/err" </dev/null; then
+  if bash "$SCRIPT_DIR/kagent-lane-runs.sh" "$@" --context "$KAGENT_CONTEXT" >"$out" 2>"$err" </dev/null; then
+    rm -f "$err"
     return 0
   fi
-  class=$(LC_ALL=C sed -n 's/^kagent-lane-runs: UNKNOWN: .*(\([a-z0-9-]*\))$/\1/p' "$KAGENT_TMP/err" 2>/dev/null | tail -n 1)
+  class=$(LC_ALL=C sed -n 's/^kagent-lane-runs: UNKNOWN: .*(\([a-z0-9-]*\))$/\1/p' "$err" 2>/dev/null | tail -n 1)
+  rm -f "$err"
   KAGENT_REASON=${class:-reader-failed}
   return 1
 }
@@ -594,9 +596,62 @@ kagent_list_store() {
   done <"$KAGENT_TMP/dates"
 }
 
-# kagent_fetch_runs — the listed runs of both stores, newest first, while they fit the file cap.
-# Returns 1 with KAGENT_REASON set on any failed read.
+# kagent_read_later <label> <out> <reader arguments...> — kagent_read in the background, for the
+# transcripts. They are most of what a fetch reads, and one after another they left the safety scan
+# too little of its time limit (monorepo#5721). At most four run at once. Whether a run is read at
+# all is still decided in order, before its transcript is asked for.
+# kagent_reads_done — waits for all of them. Returns 1 with KAGENT_REASON set unless each one left
+# its own proof of success, so a read that died without a word is never taken for a transcript.
+KAGENT_LATER=0
+KAGENT_LATER_PIDS=()
+kagent_read_later() {
+  local label="$1" n
+  shift
+  KAGENT_LATER=$((KAGENT_LATER + 1))
+  n=$KAGENT_LATER
+  if [ "$n" -gt 4 ]; then wait "${KAGENT_LATER_PIDS[$((n - 5))]}" 2>/dev/null || true; fi
+  (
+    trap - EXIT HUP INT TERM
+    if kagent_read "$@"; then
+      : >"$KAGENT_TMP/later.$n.ok"
+    else printf '%s\n' "$label-$KAGENT_REASON" >"$KAGENT_TMP/later.$n.failed"; fi
+  ) &
+  KAGENT_LATER_PIDS[$((n - 1))]=$!
+}
+
+kagent_reads_done() {
+  local n reason=''
+  for ((n = 1; n <= KAGENT_LATER; n++)); do
+    wait "${KAGENT_LATER_PIDS[$((n - 1))]}" 2>/dev/null || true
+    [ -z "$reason" ] || continue
+    if [ ! -f "$KAGENT_TMP/later.$n.ok" ]; then
+      IFS= read -r reason 2>/dev/null <"$KAGENT_TMP/later.$n.failed" || reason=${reason:-transcript-reader-failed}
+    fi
+  done
+  rm -f "$KAGENT_TMP"/later.*
+  [ -z "$reason" ] || {
+    KAGENT_REASON=$reason
+    return 1
+  }
+}
+
+# kagent_fetch_runs — the runs' transcripts, all of them or none: 1 with KAGENT_REASON set otherwise.
 kagent_fetch_runs() {
+  local rc=0
+  kagent_fetch_listed || rc=1
+  # After a failure the reads still under way end first, and the first reason stands.
+  if [ "$rc" = 1 ]; then
+    local reason=$KAGENT_REASON
+    kagent_reads_done || true
+    KAGENT_REASON=$reason
+    return 1
+  fi
+  kagent_reads_done
+}
+
+# kagent_fetch_listed — the listed runs of both stores, newest first, while they fit the file cap.
+# Returns 1 with KAGENT_REASON set on any failed read.
+kagent_fetch_listed() {
   local sel store harness agent transcript subcount fields ended want provider base dest kind sub listed need
   LC_ALL=C sort -r "$KAGENT_TMP/runs" >"$KAGENT_TMP/runs.newest" || {
     KAGENT_REASON=scratch-unwritable
@@ -746,10 +801,7 @@ kagent_fetch_runs() {
       KAGENT_NO_TRANSCRIPT=$((KAGENT_NO_TRANSCRIPT + 1))
     else
       if [ "$kind" = C ]; then dest="$KAGENT_TMP/claude/$base.jsonl"; else dest="$KAGENT_TMP/codex/$base.jsonl"; fi
-      if ! kagent_read "$dest" transcript "$sel" --store "$store"; then
-        KAGENT_REASON="$store store, transcript-$KAGENT_REASON"
-        return 1
-      fi
+      kagent_read_later "$store store, transcript" "$dest" transcript "$sel" --store "$store"
       printf '%s %s\n' "$kind" "$dest" >>"$KAGENT_TMP/files" || {
         KAGENT_REASON=scratch-unwritable
         return 1
@@ -767,10 +819,7 @@ kagent_fetch_runs() {
       else
         dest="$KAGENT_TMP/codex/$base-${sub%.gz}"
       fi
-      if ! kagent_read "$dest" transcript "$sel" --subagent "$sub" --store "$store"; then
-        KAGENT_REASON="$store store, subagent-transcript-$KAGENT_REASON"
-        return 1
-      fi
+      kagent_read_later "$store store, subagent-transcript" "$dest" transcript "$sel" --subagent "$sub" --store "$store"
       printf '%s %s\n' "$kind" "$dest" >>"$KAGENT_TMP/files" || {
         KAGENT_REASON=scratch-unwritable
         return 1
