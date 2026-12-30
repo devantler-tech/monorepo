@@ -25,13 +25,9 @@ evidence and a reviewed policy revision, not extending a date automatically.
 These are separate surfaces, not a fleet-wide verification result. Presence in a policy is neither
 entitlement nor activation. The primary model strings
 are candidates to resolve against the deployed harness; benchmark availability cannot resolve them.
-The inspecting process exposed no OpenAI or Anthropic inference API-key environment
-variables. This is a scoped process observation, not proof about other applications or devices.
-
-A local evaluator probe on 2026-09-12 used a fresh native Codex weekly observation while retaining
-the absent short window and unknown chain reservations. It returned `HOLD` with `QUOTA_UNKNOWN`,
-`CONTROLS_UNVERIFIED`, `POLICY_DISABLED` and `RUNTIME_DISABLED`, and `executionAdmitted: false`.
-No model was launched by that probe and no quota reservation was made.
+An empty environment does not establish how other applications or devices authenticate.
+Missing quota windows, unknown reservations and unverified controls must block admission.
+A test of the evaluator must neither launch a model nor reserve quota.
 
 Claude's native exact-model allowlist with `enforceAvailableModels` covers startup, resume and
 fallback, but an empty list or an entirely unavailable list permits the account default. The
@@ -64,21 +60,9 @@ The `kagent-cluster` instance uses the Claude API credit grant according to the
 [spend and inference guide](../guides/spend-and-inference.md#inference-routing) and monorepo#4866.
 Kagent compiles the model fixed in the lane's `ModelConfig` into the runtime before any turn.
 
-The canary runs (monorepo#4869) record:
-
-- **Effective model:** `claude-opus-5-5` on every assistant message in the main-session transcripts
-  of the 2026-11-14 and 2026-11-15 runs and in the 2026-11-15 run's survey-subagent transcript. The
-  subagent ran inside the parent run on its model and credential, so it is not a routed child (the
-  spend and inference guide's *kagent credit lane*).
-- **Per-run cost:** $2.41 to $4.25, about $3 on average, for the seven runs of 2026-11-23 to
-  2026-11-29, subagents included. About $3.80 for the 2026-11-15 run, the first whose subagent transcript reached
-  the lane store. The main session cost about $2.13 and the portfolio-surveyor subagent about
-  $1.67. Each is counted from its transcript's token usage at Opus 5.5 prices, taking each
-  message's largest count, because the first streamed line of a message carries only part of its
-  output tokens.
-- **Spend limit:** the workspace's monthly limit equal to the credit. It has not been reached, so
-  the provider's enforcement of it is not yet observed. The maintainer turned the daily schedule on
-  2026-11-15 for a trial of about half a month (ADR 0014, amendment of 2026-11-15).
+A survey subagent running inside the parent on the same model and credential is not a
+separately routed child. The workspace limit must equal the credit. Do not infer enforcement
+from a run that did not reach the limit.
 
 For the OpenAI API credit lane, record the effective Responses API ModelConfig, the binding to the
 existing Default project and its live billing controls, and terminal scheduler and usage evidence
@@ -140,12 +124,11 @@ failed attempts and model evidence travel with it. Never bounce work between mod
 
 The registry's `policyPublisher` is the single routing-policy publisher. It uses the existing issue
 claim, owned worktree and current-head PR review protocol, including collisions with its own runs.
-Other registered instances contribute evidence/review and do not mutate this policy concurrently. Model
-evidence is reviewed weekly during an existing improvement run; no additional recurring model
-session is needed. Candidate discovery also runs after a documented model release or regression.
+Other registered instances contribute evidence and review. They may not mutate this policy
+concurrently. Before a review or an experiment, read
+`money/spending-2.md` in the private handbook, as the root instructions say. If unavailable, do not start a review cycle or experiment.
 
-The first effort experiment compares Sol medium with the existing Sol xhigh baseline in matched
-workhorse tasks. Retain a verified permitted baseline until the experiment is admitted; do not
+Retain a verified permitted baseline until the experiment is admitted. Do not
 grandfather an unverified native default or replace the baseline before collecting it. Use at most 10% of eligible tasks in the
 canary, one changed variable, and a predeclared baseline/holdout. Admission requires verified native
 controls, complete coverage and both quota reserves. The 20-minute/two-hypothesis rules and 20%/15%

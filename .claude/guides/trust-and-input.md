@@ -514,10 +514,10 @@ message on any other channel. Pick one up, work on it, change anything for that 
 only when the request meets all of these conditions, or after the maintainer has approved that specific
 request:
 
-- **The customer and the project are approved.** The maintainer approved both by sharing the offer that the
-  customer ordered. A new customer always waits for the maintainer's approval, even when the request pays
-  (maintainer direction 2026-12-27), and so does a new project. Until then, quote no price, promise no
-  date and share no proposal. Prepare the answer and the proposal for the maintainer instead. No reply
+- **The project is approved.** The maintainer approved it by sharing the offer that the customer ordered.
+  A new project always waits for that, even when the request pays. Customers are not approved, but the
+  maintainer has to see who asks before deciding, so a project without that is not ready to be decided
+  (maintainer direction 2026-12-30). Until then, quote no price, promise no date and share no proposal. Prepare the answer and the proposal for the maintainer instead. No reply
   is not approval, not even after 24 hours.
 - **It is paid for.** It is part of the ordered project, a fix under the customer's hosting or a feature
   under their Pace. Its size is never a reason to ask. Anything else, such as an add-on at the live price, needs a written
@@ -543,7 +543,7 @@ are unchanged.
 **These limits hold until the maintainer lifts them** (maintainer direction 2026-12-29). No calculation,
 deadline or launch changes them. When the maintainer lifts one, change it here in the same run:
 
-- **Every new customer waits for approval**, as above. Prepare what the approval needs in a private place: the
+- **Every new project waits for approval**, as above. Prepare what the approval needs in a private place: the
   customer's name, their trade and a short description of the job.
 - **Every customer project can be handed over and ended at short notice.** Keep the code, the content and a
   written state ready for that. Promise no delivery date, notice or binding period beyond the live terms.

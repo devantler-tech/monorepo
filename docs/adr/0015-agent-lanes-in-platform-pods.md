@@ -106,8 +106,8 @@ desktop schedules separately from the evidence that each production replacement 
 - **The subscription sign-in may have to sit inside the pod.** kagent adds credentials on the way
   out for an API credential. Whether it can do that for a subscription sign-in is unknown, and a
   sign-in stored in the pod is weaker than the kagent lane's design. #4940 answers it.
-- **Cluster capacity is not measured.** Two lanes run about twice an hour each. If that needs more
-  paid nodes, the cost is weighed against the protected-outcomes floor before any schedule moves.
+- **Cluster capacity is not measured.** Before moving any schedule, assess any extra paid nodes
+  against the protected-outcomes floor.
 - **One failure domain.** An engineer that runs only on the platform stops when the platform does,
   and it is the engineer that repairs the platform. That is why the host stays the fallback.
 - **Usage limits do not change.** Moving a run does not change the subscription limits the lanes
@@ -182,12 +182,9 @@ desktop schedules separately from the evidence that each production replacement 
   A listed host that takes free text, such as GitHub, is still a way out for a run that sets out to
   leak. That is the risk that remains.
 
-  *Capacity.* The API-credit lane uses the same harness and workers. Over its runs on 2026-11-29 a
-  worker peaked at 1.5 CPU and about 0.6 GiB of process memory, and averaged a quarter of a CPU. It
-  requests 250m CPU and 512 MiB, so by requests both lanes' overlap should fit without a new node. Those
-  runs do no builds or local tests, and the kagent sandbox's working space is memory inside a 4 GiB
-  limit. A host lane builds and tests, so **the cadence question is answered only for work through
-  GitHub's API**. Disk-backed working space and one measured build are needed before a lane moves whole.
+  *Capacity.* The API lane uses the same harness and workers. API-only work does not establish
+  build capacity. The sandbox uses memory for working space within a 4 GiB limit. Disk-backed
+  working space and one measured build are needed before a lane moves whole.
 
   *Still open.* The signed-in run of either runtime and what it is billed to; the network probe from
   inside both pods (by configuration a kagent sandbox reaches only Substrate's gateway, which allows

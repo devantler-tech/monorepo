@@ -9,15 +9,10 @@
 
 ## Context
 
-The direct maintainer channel is a DM to the maintainer's own Slack user: the last resort for a
-genuine blocker. Slack never pushes a user's own message, so an ask waits until he happens to open
-Slack. On 2026-10-06, ten answers had sat unread in reply threads for up to three weeks
-([#3888](https://github.com/devantler-tech/monorepo/issues/3888)).
+A Slack message sent to the same user does not trigger a push notification. The original
+requirements for the replacement were as follows.
 
-Two-way SMS was considered as the replacement, and the maintainer rejected it on cost. His
-directions of 2026-10-17 set five requirements:
-
-1. **Email, weekly, that he can reply to**: cheap, and easy for him to manage.
+1. **A weekly email that accepts replies.**
 2. **Asks that cannot be missed** among the very large volume of agent notifications.
 3. **A weekly summary of the agents' work** in plain, easy English, grouped by category, with a
    clickable link for every item. It covers both the Agentic Engineer and the Agent Improver, and is
@@ -78,7 +73,7 @@ is the private channel for spend findings. It can later serve the sites' contact
 - Its credentials are generated in the cluster and kept in OpenBao, never in a repository, an issue
   or a log.
 
-The server, the outbound route and their cost are chosen in the platform issue.
+The platform issue covers the server and outbound route.
 
 ### What may be public
 
@@ -103,13 +98,6 @@ until Phase 2 exists it reaches him through the existing last-resort Slack self-
   Anything else is carried into the next digest as not understood. It fails closed, never with a
   guess. Any other text in a reply is feedback on the digest itself.
 
-### Continuous improvement
-
-The digest is a product with one user. The Agent Improver reviews it every week, from his feedback,
-broken links, items he asked about because they were unclear, its length and whether it went out on
-time, and improves it through ordinary reviewed pull requests. The next digest says in one line what
-changed and why.
-
 ### Making it unmistakable
 
 In Phase 1 a digest is a GitHub notification email about an issue that `github-actions[bot]` opened
@@ -117,12 +105,6 @@ and assigned, so its sender is GitHub's notification address; in Phase 2 it come
 own mail address. Either way its subject begins with `🙋`, so the rule matches the subject, not the
 sender. One mail rule separates it, for example: *subject
 contains "🙋 Maintainer" → move to a "Maintainer" mailbox*.
-
-## Cost
-
-Phase 1 costs nothing: Actions minutes are free on this public repository, and GitHub sends the
-email. Phase 2 runs on the existing cluster. Its cost, including any outbound relay, is measured by a
-cost pass once that choice is made, not assumed here.
 
 ## Options considered
 
@@ -132,7 +114,7 @@ cost pass once that choice is made, not assumed here.
 | A private repository just for the digest                                   | Rejected by the maintainer: a repository is reserved for a product.                                                                        |
 | Everything in this public repository                                       | Rejected. It could not carry spend findings or other private detail, so it fails requirement 4.                                            |
 | Slack DM (today)                                                           | Retired. Slack never pushes his own messages, so asks sat unread for weeks.                                                                |
-| Two-way SMS                                                                | Rejected by the maintainer on cost.                                                                                                        |
+| Two-way SMS                                                                | Rejected by the maintainer.                                                                                                                |
 | A paid email-sending provider                                              | Not chosen. It is a new account and a new third party that would see private content. It stays an option only as Phase 2's outbound relay. |
 
 ## Consequences

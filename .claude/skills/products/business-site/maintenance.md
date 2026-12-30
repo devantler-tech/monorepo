@@ -57,74 +57,15 @@ are the recurring slice of that). Validate with the Node 24 root application bui
 
 ## Posting safeguards
 
-Read the private rules in `growth/posts.md` via the [site card](SKILL.md). The [egress rules](../../../guides/egress-and-privacy.md) apply.
+Read `growth/posts.md` and `growth/publishing.md` through the [product card](SKILL.md) before you write, publish or share a
+post. A run that can't read them does none of the three.
 
-Inspect privacy-safe aggregate Umami,
-  referral, and CTA signals when access exists (the
-  [weekly business review](../../../guides/cadence.md) shows how to read them);
-  advance `last_metrics_review` only after an actual aggregate inspection. If access or instrumentation is unavailable, file or update one deduplicated
-  issue, record `needs_attention`, and **Do not advance `last_metrics_review`**.
-
-Before opening a blog experiment, check for any open blog experiment issue and any open
-  publish/refresh PR. Maintain that existing lane (CI, review, deployment, or due measurement) and
-  **start no new post while a publish/refresh PR is open**. A published post that is still being measured
-  doesn't stop the next one; give each its own window and signal.
-
-For a post or refresh, the deployment checks control what can be recorded. Update
-  `last_blog_publish` only after a new-post PR has merged and deployed, and `last_blog_refresh` only
-  after a material-refresh PR has merged and deployed; **`last_blog_stewardship` is the later of actual
-  publish/refresh dates** and never advances for a draft, open PR, failed deployment, or review-only
-  work.
-
-**Share each new post once, when it is first deployed, channel by channel** (maintainer direction
-  2026-12-16). Refreshes, and posts deployed before this rule, get no share.
-
-**Every step
-  that writes a post's share records** (adding them, filing its share ask, posting, recording a
-  reply, and expiry) **holds the shared claim on its experiment issue** under the claim protocol
-  (`.claude/guides/claim-protocol.md`): acquire it, re-read the issue and any ask, act, and retire it
-  when done, including when the step fails. Renew it before each post and after any pause, and stand
-  down if renewal fails.
-  - **Channels with a posting route this deployment holds and can use:** one of the kinds the egress
-    guide lists, namely the channel's own official API, an MCP server or connector the channel itself
-    publishes for that API, or Devantler Tech's own hosted posting server on it (monorepo#5492), each
-    free and only where the channel's API terms allow automated posting. Post only to the
-    maintainer's or Devantler Tech's own profile on that channel, never into a group, community,
-    thread or reply, and never through a browser or computer-use session. At deployment, record
-    `share pending: <channel>` on the experiment issue. Post only inside the maintainer's sharing
-    window, which is in `growth/publishing.md` in the private handbook (the egress guide says how to
-    read it), at the time inside it that should reach the most readers; a run that cannot read the
-    window does not post. For each channel still pending, first check that
-    profile for the post's link, since an earlier run may have posted and stopped before recording
-    it; post only when the link is absent. Record `shared: <channel>, <link>` at once, which ends
-    it. A channel still pending 7 days after deployment gets the same profile check: it is recorded
-    as `shared` if the link is there, otherwise as `not shared: <channel>`; it never becomes a
-    share ask.
-  - **Channels without such a route (today: LinkedIn and X):** the maintainer posts these himself.
-    At deployment, file one public-safe `maintainer-ask` titled `Share: <post title>`.
-    Use the private template, with every social handle written without
-      its `@`, so no GitHub user or bot is notified (he adds it back when posting), and a suggested
-      day and time inside his sharing window that should reach the most readers. Never state the
-      window itself; a runtime that cannot read it suggests no time.
-
-    The close date is in the private rules. Each channel in the ask ends with one outcome on the experiment issue: `shared: <channel>,
-    <link>` when he says he posted it, or `not shared: <channel>` when he skips it. Close the ask
-    once every channel has an outcome; a reply about only some channels, or that he will post
-    later, keeps it open for a further reply, though the digest does not deliver it again once he
-    has replied. On or after the close date, record `not shared` for each channel still without an
-    outcome, then close the ask, so an interrupted run leaves the ask open rather than a channel
-    without an outcome. Because recording a reply and expiring the ask both hold the claim and
-    re-read the ask's replies and recorded outcomes first, a channel never gets two outcomes. A
-    reply after the ask closed saying he did post a channel corrects it. The digest reads only open
-    asks, so the experiment's follow-up re-reads the closed ask before it reads the reception, and
-    for each such reply, under the same claim, edits that channel's `not shared` record to
-    `shared: <channel>, <link>`; the ask stays closed.
-
-Link the ask from the experiment issue, never as a blocker. Reddit and Hacker News stay off until
-  monorepo#5483 finds an official integration.
-
-For a current initiative, clearly separate shipped from
-  planned work, state unknowns/trade-offs, and give the next step without claiming an outcome. Define
-  jargon and portfolio context, avoid internal run diaries and fabricated experience/metrics. Verify frontmatter, title/description/excerpt, tags, cover/alt, commands,
-  versions, licenses, claims, examples, links, RSS inclusion, social/OG presentation, a measurable CTA,
-  the production build, and a multi-device preview.
+- **Where a post may be shared, and how,** is in the [egress rules](../../../guides/egress-and-privacy.md): our own
+  profiles only, through a channel's own official route, and never through a browser or a computer-use session.
+- **Never state the sharing window in public.** A run that can't read it suggests no time.
+- **Start no new post** while a pull request that publishes or refreshes one is open.
+- **Never invent experience, users or numbers.** Use only aggregate visitor figures, and don't advance
+  `last_metrics_review` without an actual inspection.
+- **Check before publishing:** claims, links, versions, licenses, alternative text, the production build and a preview
+  on several screen sizes.
+- Reddit and Hacker News stay off until monorepo#5483 finds an official integration.
