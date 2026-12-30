@@ -609,20 +609,20 @@ kagent_read_later() {
   shift
   KAGENT_LATER=$((KAGENT_LATER + 1))
   n=$KAGENT_LATER
-  if [ "$n" -gt 4 ]; then wait "${KAGENT_LATER_PIDS[$((n - 5))]}" 2>/dev/null || true; fi
+  if [ "$n" -gt 4 ]; then wait "${KAGENT_LATER_PIDS[n - 5]}" 2>/dev/null || true; fi
   (
     trap - EXIT HUP INT TERM
     if kagent_read "$@"; then
       : >"$KAGENT_TMP/later.$n.ok"
     else printf '%s\n' "$label-$KAGENT_REASON" >"$KAGENT_TMP/later.$n.failed"; fi
   ) &
-  KAGENT_LATER_PIDS[$((n - 1))]=$!
+  KAGENT_LATER_PIDS[n - 1]=$!
 }
 
 kagent_reads_done() {
   local n reason=''
   for ((n = 1; n <= KAGENT_LATER; n++)); do
-    wait "${KAGENT_LATER_PIDS[$((n - 1))]}" 2>/dev/null || true
+    wait "${KAGENT_LATER_PIDS[n - 1]}" 2>/dev/null || true
     [ -z "$reason" ] || continue
     if [ ! -f "$KAGENT_TMP/later.$n.ok" ]; then
       IFS= read -r reason 2>/dev/null <"$KAGENT_TMP/later.$n.failed" || reason=${reason:-transcript-reader-failed}
