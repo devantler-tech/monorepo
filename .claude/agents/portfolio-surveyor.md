@@ -1577,7 +1577,7 @@ too. Reconcile each run with one bounded call —
 disagrees with **the list below**, survey the live set and flag the drift in the digest rather than
 dropping any repo. (A live repo absent from the portfolio map is *not* drift — the map intentionally
 names only products; flag map drift only when a product row's repo is missing or renamed in the live
-set, and a product row the map itself marks **archived** is an
+set, and a product row the map itself marks **archived** is a
 tombstone, never drift.) The list:
 `ksail`, `khoist`, `platform`, `monorepo`, `.github`,
 `application-template`, `platform-template`, `homebrew-tap`,
@@ -1587,7 +1587,7 @@ tombstone, never drift.) The list:
 `ksail-cluster-action`,
 `bookkeeper`, `kturbine`, `handbook`.
 Skip archived repos (read `.archived` live):
-no CI-red pass, no actionable signal (their stale bot PRs are unmergeable by design).
+no CI-red pass, no actionable signal (their bot PRs are unmergeable by design).
 
 Keep your *own* footprint small: prefer `--jq` to project just the fields you need, never echo raw
 JSON blobs — summarise as you go. **No silent truncation:** the `--limit` on the org-wide searches is
