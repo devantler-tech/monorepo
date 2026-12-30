@@ -736,7 +736,8 @@ j_text=""
 # ` long_run=unknown` when a report of that date could not be read, and otherwise to nothing. The
 # limit is half of kagent's run deadline, EXECUTION_TIMEOUT (four hours) in the platform's
 # job-schedule-agents.yaml. kagent cancels a run at that deadline (devantler-tech/platform#7977),
-# but a healthy run passes this limit too, so the warning says to read how the run ended first. A report without both lines is skipped.
+# but a healthy run passes this limit too, so the warning says to read how the run ended first. A
+# report without both lines is skipped.
 # Only the newest date is read: a long run that started on an earlier date is not seen.
 long_run_limit_minutes=120
 long_runs() {
