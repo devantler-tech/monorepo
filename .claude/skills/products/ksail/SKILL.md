@@ -18,6 +18,9 @@ Shared cross-repo rules are in the monorepo [`AGENTS.md`](../../../../AGENTS.md)
 pointer by design — the menu is maintained once, in the product's own `AGENTS.md`, so it stays
 correct for every compatible agent harness.
 
+This card also covers `devantler-tech/ksail-cluster-action`, the GitHub Action that calls the cluster action in KSail.
+It has no folder here; read its own `AGENTS.md`.
+
 ## Roadmap & enhancement
 KSail's roadmap lives in **GitHub Issues** on `devantler-tech/ksail` (`roadmap`-labelled epics +
 milestones) — the portfolio's most active tracker. To **advance** it (strategy review, decompose &

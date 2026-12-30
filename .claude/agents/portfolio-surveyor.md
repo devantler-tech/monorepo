@@ -1584,6 +1584,7 @@ tombstone, never drift.) The list:
 `agent-plugins`, `provider-upjet-unifi`, `provider-umami`, `provider-healthchecks`, `provider-anthropic`, `provider-cloudflare`, `provider-kagent`, `provider-stalwart`, `kyverno-policies`, `fleetdm`, `aws`,
 `cloudflare`, `world-at-ruin`, `wedding-app`, `ascoachingogvaner`, `unifi`, `healthchecks`, `anthropic`, `business-site`,
 `setup-agent-skills-action`, `update-agent-skills-action`, `guard-installed-skill-edits-action`,
+`ksail-cluster-action`,
 `bookkeeper`, `kturbine`, `handbook`.
 Archived repos (read `.archived` live) are
 read-only: skip them:
