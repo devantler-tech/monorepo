@@ -40,7 +40,7 @@ Populate a submodule with `.claude/scripts/submodule-init.sh <path>` — never a
 | Kyverno policies      | `devantler-tech/kyverno-policies`                   | `libraries/kyverno-policies`                          | `AGENTS.md`  |
 | World at Ruin (game)  | `devantler-tech/world-at-ruin`                      | `applications/world-at-ruin`                          | `AGENTS.md`  |
 | Wedding app           | `devantler-tech/wedding-app`                        | `applications/wedding-app`                            | `AGENTS.md`  |
-| AS Coaching           | `devantler-tech/ascoachingogvaner`                  | `applications/ascoachingogvaner`                      | `AGENTS.md`  |
+| AS - Coaching         | `devantler-tech/ascoachingogvaner`                  | `applications/ascoachingogvaner`                      | `AGENTS.md`  |
 | UniFi network         | `devantler-tech/unifi`                              | `infrastructure/unifi`                                | `AGENTS.md`  |
 | Healthchecks          | `devantler-tech/healthchecks`                       | `infrastructure/healthchecks`                         | `AGENTS.md`  |
 | Anthropic             | `devantler-tech/anthropic`                          | `infrastructure/anthropic`                            | `AGENTS.md`  |
@@ -77,7 +77,7 @@ sessions. Unmatched needs go to the default intake repo.
 | devantler.tech site   | Public docs, guides and news          | `devantler-tech/business-site`         |
 | World at Ruin         | World, dungeons, combat and loot      | `devantler-tech/world-at-ruin`         |
 | Wedding app           | Guest pages, RSVPs, plans and photos  | `devantler-tech/wedding-app`           |
-| AS Coaching og Vaner  | Pages, prices and booking             | `devantler-tech/ascoachingogvaner`     |
+| AS - Coaching website | Pages, prices and booking             | `devantler-tech/ascoachingogvaner`     |
 | App hosting           | Deploys, dashboards, alerts, backups  | `devantler-tech/platform`              |
 | AWS infrastructure    | EKS CI and tenant AWS resources       | `devantler-tech/aws`                   |
 | KSail                 | Kubernetes clusters and workloads     | `devantler-tech/ksail`                 |
