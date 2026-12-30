@@ -21,6 +21,7 @@
 #
 # Repositories are judged a few at a time (monorepo#5721), each into files of its own, and reported in
 # the order they were given. One whose judging ended early has no closing totals and is UNKNOWN.
+# In organization mode, a complete live repository census replaces the caller's repository list.
 #
 # Every content and history read for one repository is pinned to ONE commit: the default branch's
 # head, resolved once (monorepo#3672). A branch that moves mid-scan would otherwise let the directory,
@@ -43,6 +44,7 @@
 #
 # Usage:
 #   silent-scheduled-workflows.sh --repo <owner/repo> [--repo …] [--state-file <path>] [--now <epoch>]
+#   silent-scheduled-workflows.sh --org devantler-tech [--state-file <path>] [--now <epoch>]
 #
 # The state file holds one `<owner/repo><TAB><path><TAB><epoch>` row per workflow last seen disabled. It
 # is created when missing; one that cannot be read, validated or written is UNKNOWN, and the scan
@@ -87,6 +89,7 @@ usage() {
 }
 
 repos=()
+org=""
 state_file=""
 now="$(date -u +%s)"
 while [ "$#" -gt 0 ]; do
@@ -94,6 +97,11 @@ while [ "$#" -gt 0 ]; do
   --repo)
     [ "$#" -ge 2 ] || usage
     repos+=("$2")
+    shift 2
+    ;;
+  --org)
+    [ "$#" -ge 2 ] && [ "$2" = devantler-tech ] && [ -z "$org" ] || usage
+    org="$2"
     shift 2
     ;;
   --now)
@@ -109,8 +117,48 @@ while [ "$#" -gt 0 ]; do
   *) usage ;;
   esac
 done
-[ "${#repos[@]}" -gt 0 ] || usage
 [[ "$now" =~ ^[0-9]+$ ]] || usage
+
+discover_repositories() {
+  # Include archived repositories in the pagination control, then leave them out of the scan.
+  # shellcheck disable=SC2016 # GraphQL and jq variables are literal query text.
+  gh api graphql --paginate --slurp -f query='
+    query($endCursor:String){organization(login:"devantler-tech"){
+      login repositories(first:100,after:$endCursor){totalCount pageInfo{hasNextPage endCursor}
+        nodes{name isArchived}}
+    }}' 2>/dev/null | jq -er '
+    select(type == "array" and length > 0 and all(.[];
+      (.errors // []) == [] and .data.organization.login == "devantler-tech"))
+    | map(.data.organization.repositories) as $pages
+    | $pages[0].totalCount as $count
+    | select(all(range(0; $pages | length); . as $i | $pages[$i]
+      | .totalCount == $count and (.nodes | type) == "array"
+      and .pageInfo.hasNextPage == ($i < (($pages | length) - 1))
+      and (if .pageInfo.hasNextPage then
+        (.nodes | length) > 0 and (.pageInfo.endCursor | type == "string" and length > 0)
+        else true end)))
+    | select([$pages[] | select(.pageInfo.hasNextPage) | .pageInfo.endCursor]
+      | length == (unique | length))
+    | [$pages[].nodes[]]
+    | select(length == $count and all(.[];
+      (.name | type == "string" and test("\\A[A-Za-z0-9._-]+\\z") and . != "." and . != "..")
+      and (.isArchived | type) == "boolean")
+      and ([.[].name | ascii_downcase] | unique | length) == $count)
+    | [ .[] | select(.isArchived | not) | "devantler-tech/" + .name ] | sort | join("\n")' 2>/dev/null
+}
+
+if [ -n "$org" ]; then
+  [ "${#repos[@]}" -eq 0 ] || usage
+  if ! discovered="$(discover_repositories)"; then
+    echo "QUERY-UNKNOWN ${org} — repository census failed or was incomplete"
+    exit 2
+  fi
+  while IFS= read -r repo; do
+    if [ -n "$repo" ]; then repos+=("$repo"); fi
+  done <<<"$discovered"
+else
+  [ "${#repos[@]}" -gt 0 ] || usage
+fi
 
 hour=3600
 day=$((24 * hour))

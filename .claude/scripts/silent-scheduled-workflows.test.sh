@@ -7,7 +7,8 @@
 # history read is pinned to one resolved head, and a head that moves mid-scan is re-judged
 # (monorepo#3672); a schedule removed and re-added inside the window is not yet due, and neither is a
 # workflow that an earlier sweep saw disabled inside it (monorepo#3671). An unusable GraphQL
-# default branch head falls back to REST (monorepo#5721).
+# default branch head falls back to REST. Organization discovery must prove the census complete
+# before scanning active repositories (monorepo#5721).
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 checker="$root/.claude/scripts/silent-scheduled-workflows.sh"
@@ -46,8 +47,9 @@ cat >"$bin/gh" <<'STUB'
 # Serve fixtures keyed by the request path; honour --jq by running it through jq, as gh does.
 # `-f k=v` fields become the query string in the order given, as `--method GET` sends them. For
 # `graphql` they are the query's variables instead, and pinned-read fixtures include the repository,
-# path and page cursor. The default-head lookup has its own fixture per repository.
+# path and page cursor. Organization discovery and the default-head lookup have their own fixtures.
 args=("$@"); jqexpr=""; url=""; query=""; document=""; owner=""; repo_name=""; oid=""; path=""; after=""
+paginate=0; slurp=0
 for ((i = 0; i < ${#args[@]}; i++)); do
   case "${args[i]}" in
     --jq) jqexpr="${args[i + 1]}"; i=$((i + 1)) ;;
@@ -64,14 +66,28 @@ for ((i = 0; i < ${#args[@]}; i++)); do
       esac
       query="${query:+$query&}${field}"
       ;;
-    api | --paginate) ;;
+    api) ;;
+    --paginate) paginate=1 ;;
+    --slurp) slurp=1 ;;
     *) url="${args[i]}" ;;
   esac
 done
 # A branch name comes from the API and may hold URL metacharacters: it must travel as an encoded
 # field, never spliced into the URL.
 case "$url" in *"ref="* | *"sha="*) echo "gh stub: branch spliced into the URL: $url" >&2; exit 1 ;; esac
-if [ "$url" = graphql ] && [[ "$document" == *defaultBranchRef* ]]; then
+if [ "$url" = graphql ] && [[ "$document" == *organization* ]]; then
+  document="$(tr -d '[:space:]' <<<"$document")"
+  if [ "$paginate" -ne 1 ] || [ "$slurp" -ne 1 ] ||
+    [[ "$document" != *'organization(login:"devantler-tech")'* || "$document" != *'($endCursor:String)'* ||
+      "$document" != *'after:$endCursor'* || "$document" != *totalCount* || "$document" != *pageInfo* ||
+      "$document" != *hasNextPage* || "$document" != *endCursor* || "$document" != *isArchived* ]]; then
+    echo "gh stub: incomplete organization census query" >&2
+    exit 1
+  fi
+  url="graphql/org-census"
+  logline="$url"
+  key="graphql_org-census"
+elif [ "$url" = graphql ] && [[ "$document" == *defaultBranchRef* ]]; then
   [[ "$document" == *nameWithOwner* && "$document" == *__typename* && "$document" == *oid* ]] ||
     { echo "gh stub: incomplete default-head query" >&2; exit 1; }
   url="graphql/default-head/$owner/$repo_name"
@@ -145,6 +161,10 @@ if [ -n "$jqexpr" ]; then jq -r "$jqexpr" "$f" || exit $?; else cat "$f" || exit
 # A failure after the default-head request has written a valid row must still trigger the fallback.
 if [[ "$url" == graphql/default-head/* ]] && [ -n "${DEFAULT_HEAD_EXIT1:-}" ]; then
   echo 'gh: default-head request failed' >&2
+  exit 1
+fi
+if [ "$url" = graphql/org-census ] && [ -n "${ORG_CENSUS_EXIT1:-}" ]; then
+  echo 'gh: organization census request failed' >&2
   exit 1
 fi
 STUB
@@ -289,6 +309,73 @@ lacks() { ! grep -qF -- "$1" "$tmp/out" || {
   cat "$tmp/out" >&2
   fail "$2"
 }; }
+
+# Organization discovery reads every page before passing active repositories to the checker.
+org_log="$tmp/org-log"
+org_census="$(jq -nc '
+  def repo($name; $archived): {name: $name, isArchived: $archived};
+  def page($nodes; $has_next; $cursor):
+    {data: {organization: {login: "devantler-tech", repositories: {totalCount: 101, nodes: $nodes,
+      pageInfo: {hasNextPage: $has_next, endCursor: $cursor}}}}};
+  [page([repo("first-page-active"; false), (range(99) | repo("archived-\(.)"; true))]; true; "page-one"),
+   page([repo(".github"; false)]; false; "page-two")]')"
+put graphql/org-census "$org_census"
+for org_repo in devantler-tech/first-page-active devantler-tech/.github; do
+  put "repos/$org_repo" '{"default_branch":"main"}'
+done
+put 'repos/devantler-tech/first-page-active/actions/workflows?per_page=100' '{"total_count":0,"workflows":[]}'
+put 'repos/devantler-tech/.github/actions/workflows?per_page=100' "{\"total_count\":1,\"workflows\":[
+  {\"id\":1,\"state\":\"active\",\"path\":\".github/workflows/daily.yaml\",\"created_at\":\"$old\"}]}"
+workflow_file devantler-tech/.github .github/workflows/daily.yaml "$daily"
+runs devantler-tech/.github 1 1 "schedule:$((now - 3 * h))"
+REQUEST_LOG="$org_log" run --org devantler-tech
+[ "$rc" -eq 0 ] || {
+  cat "$tmp/out" "$tmp/err" >&2
+  fail "a complete paginated census with healthy active repositories must exit 0, got $rc"
+}
+has "CHECKED 1 scheduled workflow(s) across 2 repositor(ies)" "the organization sweep must count active repositories from both pages"
+for org_repo in devantler-tech/first-page-active devantler-tech/.github; do
+  grep -qxF "repos/$org_repo/actions/workflows?per_page=100" "$org_log" || fail "the sweep must scan $org_repo"
+done
+! grep -qF 'devantler-tech/archived-' "$org_log" || fail "the sweep must skip archived repositories"
+
+put graphql/org-census "$(jq -c '[.[0] | .data.organization.repositories |=
+  (.totalCount = 99 | .nodes |= .[1:] | .pageInfo.hasNextPage = false)]' <<<"$org_census")"
+: >"$org_log"
+REQUEST_LOG="$org_log" run --org devantler-tech
+[ "$rc" -eq 0 ] || fail "an all-archived census must exit 0, got $rc"
+has "CHECKED 0 scheduled workflow(s) across 0 repositor(ies)" "an all-archived organization has nothing to scan"
+[ "$(cat "$org_log")" = graphql/org-census ] || fail "an all-archived census must make no repository reads"
+
+# Even when the first page is usable, invalid data or a transport failure must abort the census.
+for invalid in truncated wrong-owner wrong-count duplicate unsafe-name graphql-errors transport-error; do
+  census_exit=""
+  case "$invalid" in
+  truncated) filter='.[0:1]' ;;
+  wrong-owner) filter='.[1].data.organization.login = "other"' ;;
+  wrong-count) filter='.[].data.organization.repositories.totalCount = 102' ;;
+  duplicate) filter='.[1].data.organization.repositories.nodes[0].name = "first-page-active"' ;;
+  unsafe-name) filter='.[1].data.organization.repositories.nodes[0].name = "other/escape"' ;;
+  graphql-errors) filter='.[1].errors = [{message: "partial response"}]' ;;
+  transport-error)
+    filter='.'
+    census_exit=1
+    ;;
+  esac
+  put graphql/org-census "$(jq -c "$filter" <<<"$org_census")"
+  : >"$org_log"
+  ORG_CENSUS_EXIT1="$census_exit" REQUEST_LOG="$org_log" run --org devantler-tech
+  [ "$rc" -eq 2 ] || fail "an unproven organization census ($invalid) must exit 2, got $rc"
+  grep -qF 'QUERY-UNKNOWN devantler-tech —' "$tmp/out" || fail "an unproven census must be reported for the organization ($invalid)"
+  [ "$(cat "$org_log")" = graphql/org-census ] || fail "an unproven census must make no repository reads ($invalid)"
+done
+
+: >"$org_log"
+REQUEST_LOG="$org_log" run --org other
+[ "$rc" -eq 2 ] || fail "an unsupported organization must exit 2, got $rc"
+REQUEST_LOG="$org_log" run --org devantler-tech --repo devantler-tech/.github
+[ "$rc" -eq 2 ] || fail "--org and --repo together must exit 2, got $rc"
+[ ! -s "$org_log" ] || fail "organization usage errors must be rejected before API requests"
 
 REQUEST_LOG="$tmp/log" run --repo o/a
 [ "$rc" -eq 1 ] || {
@@ -1492,7 +1579,7 @@ grep -qF "SILENT-WORKFLOW o/quick .github/workflows/stopped.yaml " "$tmp/out" ||
 
 # Usage errors are UNKNOWN.
 run
-[ "$rc" -eq 2 ] || fail "no --repo must exit 2, got $rc"
+[ "$rc" -eq 2 ] || fail "omitting both --repo and --org must exit 2, got $rc"
 
 echo "silent-scheduled-workflows: all assertions passed"
 completed=1
