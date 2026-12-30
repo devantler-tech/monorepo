@@ -200,8 +200,8 @@ scheduled Agentic Engineer and Agent Improver run on the maintainer's **monthly 
 grant**, under these controls:
 
 - **One model, no fallback:** `claude-opus-5-6` at medium effort since 22 December 2026, fixed in the
-  lane's kagent `ModelConfig` and harness. From 19 to 22 December the model was `claude-fable-5-2`
-  (see *No-Fable* below). No fallback model, child, advisor, model switch or automatic routing.
+  lane's kagent `ModelConfig` and harness. From 19 to 22 December the model was `claude-fable-5-2`.
+  No fallback model, child, advisor, model switch or automatic routing.
   A child here is a routed run with its own model or credential. The subagents the run loop
   dispatches, such as the portfolio surveyor (definition and plugin guide), run inside the parent
   run on its model and credential, as on the host Claude lane. They are part of the run and its
@@ -255,24 +255,20 @@ OpenAI API Engineer and Improver do their normal scheduled work. Their scheduled
 production evidence: tie each role's usage to the grant, and stop the lane on a credit or
 spend-limit error.
 
-**No-Fable is a protected limit:** the entire Fable model family is prohibited in recurring parent
-runs, children, advisors, fallback, retries and experiments, even if a provider describes it as
-included. No automatic alias or default may resolve to it. The policy rejects visible model IDs
-containing `fable`, case-insensitively; native controls must prove opaque resolution and fallback
-before a route is enabled. Prompt wording and a successful evaluator result are not proof of that
-boundary. A forbidden request must be intercepted before inference, never executed as a probe.
+**No model family is barred** (maintainer decision 2026-12-30, which replaced the No-Fable rule). KTurbine's
+evidence decides whether a model is worth it, the Fable family included, by the same
+[measure](https://github.com/devantler-tech/kturbine/blob/main/docs/design.md#what-value-means) as every other
+model. Until it is proven there, no daily agent moves to it. The billing rules above apply to every model:
+one that would need usage credits or a purchase stays out, however good it is.
 
-**The kagent Claude lanes are the one exception** (maintainer decision 2026-12-19, in an interactive
-session). It lets the `kagent-cluster` instance's Claude API and Claude subscription Agents, the
-Engineer and the Improver, run `claude-fable-5-2`. **They do not use it now:** since 22 December they
-run `claude-opus-5-6` at medium effort. The subscription's Agents have `claude-opus-5-5` at the same
-effort as their one fallback: a turn runs on it while the model's allowance is used up, or while the
-model is overloaded or unavailable. The API's Agents have none. All of it is fixed in the Platform's manifests
-(`k8s/providers/hetzner/infrastructure/agents/claude-api/` and `claude-subscription/`), never chosen
-by a run. A kagent Claude run that observes one of these model IDs is on its permitted route and does
-not stop for it. The exception covers `claude-fable-5-2` on these lanes only: every host lane, every
-other kagent lane, every routed child and advisor, and the routing policy's `deniedModelTerms` stay
-under No-Fable.
+An automatic alias, a default or a fallback must still resolve to a known model: native controls must prove
+that before a route is enabled. Prompt wording and a successful evaluator result are not proof of it.
+
+**The kagent Claude lanes** run `claude-opus-5-6` at medium effort since 22 December. The subscription's Agents
+have `claude-opus-5-5` at the same effort as their one fallback: a turn runs on it while the model's allowance is
+used up, or while the model is overloaded or unavailable. The API's Agents have none. All of it is fixed in the
+Platform's manifests (`k8s/providers/hetzner/infrastructure/agents/claude-api/` and `claude-subscription/`), never
+chosen by a run.
 
 | Task class     | Scope and escalation                                                                                                                                      |
 |----------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -310,12 +306,12 @@ only the maintainer adds one. For a listed instance:
   the runtime's sign-in. Nothing checks them at dispatch. That is the gap this acceptance takes on,
   and it stays open on monorepo#3314 until the runtime enforces both before inference.
 - **In the run, a backstop.** The run stops at this step only on what it **observes** in its own
-  runtime: a visible model ID containing `fable`, an inference API key, or a sign-in or billing
+  runtime: an inference API key, or a sign-in or billing
   route other than the included subscription. The stop limits a violation to the turns already
   spent and reports it; it cannot prevent the first one.
 - Nothing else is accepted. Children, advisors, model switches, fallback and automatic routing stay
-  disabled and gated exactly as below. No-Fable and subscription-only inference still bind the
-  accepted route; what the acceptance gives up is the proof that the runtime enforces them.
+  disabled and gated exactly as below. Subscription-only inference still binds the
+  accepted route; what the acceptance gives up is the proof that the runtime enforces it.
 
 Resolve
 this contract before any new delegated/model-switched execution. Do not enable a route until native billing, exact model,
@@ -334,12 +330,12 @@ separate tasks to `lane-helper` subagents of its own run ([definition](../agents
 the run, like the surveyor. This is not automatic routing, which stays disabled.
 The maintainer allowed this on 26 December 2026. Asked "May Claude's main agent in kagent use helpers that write code,
 starting with one and later up to three at the same time?", they answered "Yes that is totally fine". It covers this one
-lane, inside the subscription that already exists, and never a Fable model. OpenAI's subscription has its own rule
+lane, inside the subscription that already exists. OpenAI's subscription has its own rule
 below. Anything beyond that is a new question.
 - **What the harness enforces**, outside the run's reach (`scripts/kagent-harness/lane-helper-guard` in the platform):
   which Agent may have them (`LANE_HELPERS_AGENT`, one Agent only); how many work at once (`LANE_HELPERS`, one to
   begin with, never more than three); their model, which is the
-  run's own, or its fallback while the run's own is a Fable model, and with neither there is no helper; no shell, network or GitHub tool, so a helper cannot push, merge or claim;
+  run's own; no shell, network or GitHub tool, so a helper cannot push, merge or claim;
   one work folder for each helper; no change after the time the Engineer set for the task; and no new helper, nor
   more work for one, three hours after the run began.
 - **What the Engineer does:** it picks tasks that do not touch each other, claims each one itself, and makes the work
@@ -382,6 +378,6 @@ only after runtime admission is verified. Keep the Sol xhigh baseline until that
 admitted. Use the [routing telemetry procedure](../plugin-consumption/inference-routing-telemetry.md)
 and its scorecard to count complete attempt chains and accepted outcomes; never attribute a mixed
 model PR to its final model. Two weeks and 30 completed tasks per arm/class are minimum floors,
-not proof of statistical significance. Billing, No-Fable, ownership and quality floors are vetoes.
+not proof of statistical significance. Billing, ownership and quality floors are vetoes.
 Changes to protected spend/model/runtime limits require explicit maintainer direction; benchmarks
 may nominate aliases but cannot authorize activation or automatically select `latest`.
