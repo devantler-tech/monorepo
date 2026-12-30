@@ -64,6 +64,12 @@ shared role memory separately. Apply the following limits (monorepo#4867):
   that runs low evicts other services. After each finished piece of work, read `Used` from `df -h /data`. At
   8 GB or more, remove the worktrees and clones you are done with, run `go clean -cache` and delete
   `/data/.npm`. The harness clears the rest when the run ends, so push your work before that.
+- **Commit with [`signed-commit.sh`](../scripts/signed-commit.sh), never with a script of your own**
+  (monorepo#5621). It makes the commit through GitHub, which signs it, in any repository:
+  `signed-commit.sh --repo <owner/repo> --branch <name> --expected-head <sha> --dir <checkout> --headline <text>
+  [--body-file <file>] [--create] [--delete <path>]... -- <path>...`. It stops when a file is missing, deletes
+  only what `--delete` names, and sets the mode of a new executable file. It prints the new head, which is the
+  next `--expected-head`.
 - `worktree-lane-sweep.sh` has nothing to do here, since kagent creates a fresh workspace for every run.
 
 ## Waiting for tools

@@ -314,6 +314,8 @@ python-ban-guard.test.sh|
 review-lane-health.test.sh|
 safe-clone.test.sh|
 unsigned-push-guard.test.sh|
+signed-commit.sh|
+signed-commit.test.sh|
 inference-routing-contract.test.sh|
 prod-kube-context.test.sh|
 submodule-agents-drift.test.sh|
