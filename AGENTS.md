@@ -63,7 +63,7 @@ Also read:
 - Project 5 [product card](.claude/skills/products/project-board/SKILL.md)
 
 `AGENTS.md` means `<Path>/AGENTS.md`, else its `main` copy on GitHub.
-Read visibility (`.private`) and `.archived` live from the GitHub API, never from this
+Read `.private` and `.archived` live from the GitHub API, never from this
 table: archived repositories are outside every census. Details:
 [work selection guide](.claude/guides/work-selection.md#portfolio-scope--visibility-and-archived-repositories).
 
