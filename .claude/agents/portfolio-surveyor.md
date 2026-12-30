@@ -1586,8 +1586,8 @@ tombstone, never drift.) The list:
 `setup-agent-skills-action`, `update-agent-skills-action`, `guard-installed-skill-edits-action`,
 `ksail-cluster-action`,
 `bookkeeper`, `kturbine`, `handbook`.
-Skip archived repos (read `.archived` live):
-no CI-red pass, no actionable signal (their bot PRs are unmergeable by design).
+Archived repos (read `.archived` live): skip.
+No CI-red pass, no actionable signal (their bot PRs are unmergeable by design).
 
 Keep your *own* footprint small: prefer `--jq` to project just the fields you need, never echo raw
 JSON blobs — summarise as you go. **No silent truncation:** the `--limit` on the org-wide searches is
