@@ -486,6 +486,10 @@ cat_builtin() {
 # on or after the day BEFORE the window's first UTC date is read. That one-day lookback is a limit,
 # not a superset: the lane has no per-run time limit, so a run filed two or more days before the
 # window's first date that still wrote records inside the window is missed.
+# A run whose final report says it ended before the window began holds no record inside it, so it is
+# counted and not fetched (monorepo#5721): on 30 December 2026 such runs were 256 of the 600 MB read
+# for a one-day window, and the safety scan ran out of time. An interim report (`unfinished`), or one
+# without exactly one readable end and outcome, proves no end, so that run is read.
 # Cap: --max-files bounds the lane's files as one set, main and subagent transcripts together,
 # across both stores, taken newest run first. The first run that does not fit ends the set: it and
 # every older run are counted as left out, and none of them is read in part.
@@ -510,6 +514,7 @@ KAGENT_SINCE=''
 KAGENT_CONTEXT=''
 KAGENT_RUNS_AE=0 KAGENT_RUNS_AI=0 KAGENT_CC=0 KAGENT_CX=0 KAGENT_NATIVE=0 KAGENT_SUBAGENTS=0
 KAGENT_CAPPED=0 KAGENT_NO_REPORT=0 KAGENT_NO_TRANSCRIPT=0 KAGENT_FILES=0
+KAGENT_ENDED_BEFORE=0
 KAGENT_PROVIDERS=''
 KAGENT_SF=''
 KAGENT_CXF=''
@@ -592,7 +597,7 @@ kagent_list_store() {
 # kagent_fetch_runs — the listed runs of both stores, newest first, while they fit the file cap.
 # Returns 1 with KAGENT_REASON set on any failed read.
 kagent_fetch_runs() {
-  local sel store harness agent transcript subcount fields want provider base dest kind sub listed need
+  local sel store harness agent transcript subcount fields ended want provider base dest kind sub listed need
   LC_ALL=C sort -r "$KAGENT_TMP/runs" >"$KAGENT_TMP/runs.newest" || {
     KAGENT_REASON=scratch-unwritable
     return 1
@@ -615,20 +620,24 @@ kagent_fetch_runs() {
     fi
     # The header lines, before the first section. Values are data: only the exact forms below are
     # used. Each of the four lines appears exactly once: a repeated one is not read as either copy.
-    harness='' agent='' transcript='' subcount='' fields=''
+    harness='' agent='' transcript='' subcount='' fields='' ended=''
     {
       IFS= read -r harness
       IFS= read -r agent
       IFS= read -r transcript
       IFS= read -r subcount
       IFS= read -r fields
+      IFS= read -r ended
     } < <(LC_ALL=C awk '
         /^## / { exit }
         /^- Harness: / { h = substr($0, 12); nh++ }
         /^- Agent: / { a = substr($0, 10); na++ }
         /^- Transcript: / { t = substr($0, 15); nt++ }
         /^- Subagent transcripts: / { s = substr($0, 25); ns++ }
-        END { print h; print a; print t; print s; print ((nh > 1 || na > 1 || nt > 1 || ns > 1) ? "repeated" : "once") }' \
+        /^- Ended: / { e = substr($0, 10); ne++ }
+        /^- Outcome: / { o = substr($0, 12); no++ }
+        END { print h; print a; print t; print s; print ((nh > 1 || na > 1 || nt > 1 || ns > 1) ? "repeated" : "once")
+              print ((ne == 1 && no == 1 && o ~ /^(completed|cancelled|failed)(:|$)/) ? e : "") }' \
       "$KAGENT_TMP/report" 2>/dev/null)
     case "$fields" in
     once) ;;
@@ -641,6 +650,11 @@ kagent_fetch_runs() {
       return 1
       ;;
     esac
+    if [[ "$ended" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] &&
+      [[ "${ended%Z}" < "${WINDOW_SINCE:0:19}" ]]; then
+      KAGENT_ENDED_BEFORE=$((KAGENT_ENDED_BEFORE + 1))
+      continue
+    fi
     case "$harness" in
     claude-code) kind=C ;;
     codex) kind=X ;;
@@ -809,9 +823,9 @@ claude_delegated() {
 # kagent_write_handoff — what a safety worker reads (see kagent_take_handoff). The state is written
 # last, so a worker that finds it finds the counts; one that does not is UNKNOWN.
 kagent_write_handoff() {
-  printf '%s %s %s %s %s %s %s %s %s %s %s\n' "${KAGENT_SINCE:-none}" "$KAGENT_RUNS_AE" "$KAGENT_RUNS_AI" \
+  printf '%s %s %s %s %s %s %s %s %s %s %s %s\n' "${KAGENT_SINCE:-none}" "$KAGENT_RUNS_AE" "$KAGENT_RUNS_AI" \
     "$KAGENT_CC" "$KAGENT_CX" "$KAGENT_NATIVE" "$KAGENT_SUBAGENTS" "$KAGENT_CAPPED" "$KAGENT_NO_REPORT" \
-    "$KAGENT_NO_TRANSCRIPT" "$KAGENT_FILES" >"$KAGENT_TMP/counts" 2>/dev/null &&
+    "$KAGENT_NO_TRANSCRIPT" "$KAGENT_FILES" "$KAGENT_ENDED_BEFORE" >"$KAGENT_TMP/counts" 2>/dev/null &&
     printf '%s' "$KAGENT_PROVIDERS" >"$KAGENT_TMP/providers" 2>/dev/null &&
     printf '%s %s\n' "$KAGENT_STATE" "$KAGENT_REASON" >"$KAGENT_TMP/state" 2>/dev/null
   return 0
@@ -823,7 +837,7 @@ kagent_write_handoff() {
 # provider must have the form the controller writes. Returns 1 otherwise.
 kagent_take_handoff() {
   local dir="$1" parent rest state reason since extra p providers='' reason_re='^[a-z0-9][a-z0-9 ,-]*$'
-  local ae ai cc cx native sub capped norep notr files
+  local ae ai cc cx native sub capped norep notr files before
   case "$dir" in */../* | */..) return 1 ;; esac
   case "${TMPDIR:-}" in */.agtel_worker.*) ;; *) return 1 ;; esac
   parent=${TMPDIR%/*}
@@ -841,10 +855,10 @@ kagent_take_handoff() {
   observed) ;;
   *) return 1 ;;
   esac
-  read -r since ae ai cc cx native sub capped norep notr files extra <"$dir/counts" || return 1
+  read -r since ae ai cc cx native sub capped norep notr files before extra <"$dir/counts" || return 1
   [ -z "$extra" ] || return 1
   [[ "$since" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || return 1
-  for p in "$ae" "$ai" "$cc" "$cx" "$native" "$sub" "$capped" "$norep" "$notr" "$files"; do
+  for p in "$ae" "$ai" "$cc" "$cx" "$native" "$sub" "$capped" "$norep" "$notr" "$files" "$before"; do
     [[ "$p" =~ ^(0|[1-9][0-9]{0,8})$ ]] || return 1
   done
   [ -f "$dir/providers" ] || return 1
@@ -858,7 +872,7 @@ kagent_take_handoff() {
   KAGENT_STATE=observed KAGENT_REASON=none KAGENT_SINCE=$since KAGENT_PROVIDERS=$providers
   KAGENT_RUNS_AE=$ae KAGENT_RUNS_AI=$ai KAGENT_CC=$cc KAGENT_CX=$cx KAGENT_NATIVE=$native
   KAGENT_SUBAGENTS=$sub KAGENT_CAPPED=$capped KAGENT_NO_REPORT=$norep KAGENT_NO_TRANSCRIPT=$notr
-  KAGENT_FILES=$files
+  KAGENT_FILES=$files KAGENT_ENDED_BEFORE=$before
 }
 
 kagent_collect() {
@@ -965,7 +979,8 @@ report_kagent_instance() {
     echo "   are counted below with the host sessions; ${KAGENT_NO_TRANSCRIPT} run(s) saved no main transcript."
     echo "   File cap: ${MAX_FILES} lane transcript files, main and subagent, newest run first; ${KAGENT_FILES} read."
     echo "   Left out: ${KAGENT_CAPPED} run(s) beyond the file cap, ${KAGENT_NO_REPORT} listed without a report"
-    echo "   (still uploading, as the report is written last, or the upload failed)."
+    echo "   (still uploading, as the report is written last, or the upload failed),"
+    echo "   ${KAGENT_ENDED_BEFORE} that ended before the window began, by the end time in its report."
     ;;
   unknown)
     echo " kagent-cluster: UNKNOWN — its role stores could not be read (${KAGENT_REASON}),"
