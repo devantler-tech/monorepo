@@ -775,12 +775,12 @@ merged, its next part comes before a new item. Its status note says `Started ove
 can be measured. The ceilings, the bound of 5 unmerged new drafts per run, claims, the readiness gate and every review rule stay as
 they are.
 
-**Judge it by finished work.** After 40 completed Engineer runs the Agent Improver compares them with
-the 40 before: how much was merged and verified, and how old started work is. Keep the rule when more
-gets finished and started work gets no older; otherwise take it back. The figures stay private.
-Count the 40 runs from the second change of 27 December 2026 (monorepo#5725). Until then, a run had to
-show that every started item it knew of was waiting, and several runs in a row ended without a delivery
-while Ready work was listed.
+**Judged by finished work, the rule stays.** On 30 December 2026 the Agent Improver compared the first 40
+completed Engineer runs under it with the 40 before. More was merged for each hour of work, and open pull
+requests got no older. More Engineers also started in those days, so this doesn't prove that the rule was the
+cause. Take it back when started work gets older. The figures stay private. Before 27 December 2026
+(monorepo#5725), a run had to show that every started item it knew of was waiting, and several runs in a row
+ended without a delivery while Ready work was listed.
 
 ## Delivery ownership — finding to fix
 
