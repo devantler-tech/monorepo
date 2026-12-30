@@ -54,9 +54,10 @@ step:
    subscription and one for the Improver of every provider: it takes
    that store's single-writer lease, waiting up to ten minutes while another run holds it, restores the
    memory into the folder, and starts no run when either fails. When the run's turn succeeds, it saves
-   the folder back if the run changed it; a run whose turn does not succeed saves none of it, so a half-written memory never replaces the
-   store's: what that run learned is lost with its sandbox, and the next run starts from the last saved
-   memory. A run whose turn succeeded can still end in an error after the save, such as a failed lease
+   the folder back if the run changed it; a run whose turn does not succeed leaves the store's memory as it was. While a run works, the
+   harness looks at the folder every ten minutes and keeps a copy beside the store's memory, unless the
+   folder changed since the last look. The next run starts from that copy when the run before it did not
+   end well, so only the newest notes are lost: usually at most the last twenty minutes. A run whose turn succeeded can still end in an error after the save, such as a failed lease
    release; its memory stays saved, even when the run's error says it could not be saved. A save that fails once it has started leaves the role's store locked: the harness
    makes the lease endless before it saves, so that no run takes a half-saved memory for whole, and
    every later run that uses that store waits four hours for it and fails. Restarting the

@@ -36,7 +36,7 @@ as runs a day, then ` + ` and the runs a week of the schedules that run on one w
 
 Times are Europe/Copenhagen. The next scheduled start does not end a running turn. The agent can
 finish its turn earlier, but kagent cancels it at the configured execution deadline (currently four
-hours), and a cancelled run saves no memory. So a run starts nothing new after three hours
+hours), and a cancelled run loses its report and its newest notes. So a run starts nothing new after three hours
 ([Before a run ends](work-selection.md#before-a-run-ends)). A paused schedule is not scheduled at all, so unpausing one also raises the AGENTS.md row.
 
 **Maintainer issues on Project 5 ([#5481](https://github.com/devantler-tech/monorepo/issues/5481)).**

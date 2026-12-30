@@ -221,8 +221,8 @@ grant**, under these controls:
   egress. Neither token enters the run's sandbox, environment, logs or artifacts. The federation
   rule pins one service account and one audience.
 - **Exhaustion stops the lane:** reaching the monthly limit ends the run's turn without success, and
-  its work waits for a later run. Its harness then saves no memory and releases the role store's lease
-  ([durable memory guide](durable-memory.md)). Nothing buys, tops up or reloads credit, raises the
+  its work waits for a later run. Its harness then keeps its last copy of the run's
+  memory for the next run and releases the role store's lease ([durable memory guide](durable-memory.md)). Nothing buys, tops up or reloads credit, raises the
   limit, or adds or switches a credential.
 - **In the run, a backstop:** the run stops on what it observes: a model ID other than
   `claude-opus-5-6`, or a billing route other than the credit.
