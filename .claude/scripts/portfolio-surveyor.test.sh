@@ -175,7 +175,7 @@ mapped_product_cards="$({
         }
         if (repo ~ /-template$/) { print "templates"; next }
         if (repo == "ksail-cluster-action") { print "ksail"; next }
-        if (repo == "wedding-app" || repo == "ascoachingogvaner" || repo == "unifi") { print "applications"; next }
+        if (repo == "wedding-app" || repo == "ascoachingogvaner" || repo == "eksempelby-cykler" || repo == "unifi") { print "applications"; next }
         print repo
       }
     }

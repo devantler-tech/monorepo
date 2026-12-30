@@ -1585,7 +1585,7 @@ tombstone, never drift.) The list:
 `cloudflare`, `world-at-ruin`, `wedding-app`, `ascoachingogvaner`, `unifi`, `healthchecks`, `anthropic`, `business-site`,
 `setup-agent-skills-action`, `update-agent-skills-action`, `guard-installed-skill-edits-action`,
 `ksail-cluster-action`,
-`bookkeeper`, `kturbine`, `handbook`.
+`bookkeeper`, `kturbine`, `handbook`, `eksempelby-cykler`.
 Archived repos (read `.archived` live): skip.
 No CI-red pass, no actionable signal (their bot PRs are unmergeable by design).
 

@@ -41,6 +41,7 @@ Populate a submodule with `.claude/scripts/submodule-init.sh <path>` — never a
 | World at Ruin (game)  | `devantler-tech/world-at-ruin`                      | `applications/world-at-ruin`                          | `AGENTS.md`  |
 | Wedding app           | `devantler-tech/wedding-app`                        | `applications/wedding-app`                            | `AGENTS.md`  |
 | AS - Coaching         | `devantler-tech/ascoachingogvaner`                  | `applications/ascoachingogvaner`                      | `AGENTS.md`  |
+| Example website       | `devantler-tech/eksempelby-cykler`                  | —                                                     | `AGENTS.md`  |
 | UniFi network         | `devantler-tech/unifi`                              | `infrastructure/unifi`                                | `AGENTS.md`  |
 | Healthchecks          | `devantler-tech/healthchecks`                       | `infrastructure/healthchecks`                         | `AGENTS.md`  |
 | Anthropic             | `devantler-tech/anthropic`                          | `infrastructure/anthropic`                            | `AGENTS.md`  |
