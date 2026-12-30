@@ -58,7 +58,8 @@ repo='' branch='' head='' dir='' headline='' body_file='' create=0
 add_path() {
   case "$2" in
   '' | /* | *//* | */ | . | .. | ./* | ../* | */./* | */../* | */. | */.. | .git | .git/*)
-    die "not a plain path inside the folder: '$2'" ;;
+    die "not a plain path inside the folder: '$2'"
+    ;;
   *$'\n'*) die "a path holds a line break" ;;
   esac
   printf '%s\n' "$2" >>"$tmp/$1"
@@ -72,7 +73,8 @@ while [ "$#" -gt 0 ]; do
     continue
     ;;
   --repo | --branch | --expected-head | --dir | --headline | --body-file | --delete)
-    [ "$#" -ge 2 ] || die "$1 needs a value" ;;
+    [ "$#" -ge 2 ] || die "$1 needs a value"
+    ;;
   --)
     shift
     break
