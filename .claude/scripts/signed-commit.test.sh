@@ -119,6 +119,17 @@ refused "an option after a path is read as a path, not as a request" "not there"
 ln -s a.txt "$work/tree/link"
 commit link
 refused "a link is refused" "a link cannot"
+mkdir "$work/outside"
+printf 'private\n' >"$work/outside/secret.txt"
+ln -s "$work/outside" "$work/tree/sub/linked"
+commit sub/linked/secret.txt
+refused "a file behind a linked folder is refused, since it is outside the folder" "through a linked folder"
+mkdir "$work/outside/deep"
+printf 'private\n' >"$work/outside/deep/secret.txt"
+commit a.txt sub/linked/deep/secret.txt
+refused "a linked folder further up the path is refused too" "through a linked folder"
+commit --delete sub/linked/gone.txt
+refused "a deletion behind a linked folder is refused" "through a linked folder"
 commit sub
 refused "a folder is refused" "the file is not there: 'sub'"
 commit

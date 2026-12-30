@@ -8,8 +8,9 @@
 #   delete. On 24 December one of those ran without its worktree and committed ten deletions.
 #
 # RULES
-#   - Every named file must be a regular file under --dir. A missing file or folder stops the script
-#     before it calls GitHub. Nothing is ever deleted because it was not found.
+#   - Every named file must be a regular file under --dir, and no folder on its path may be a link. A
+#     missing file or folder stops the script before it calls GitHub. Nothing is ever deleted because
+#     it was not found.
 #   - A deletion is named with --delete, and the file must be gone from --dir too. A file that is
 #     still there means the caller's folder and the request disagree.
 #   - The branch must be at --expected-head, so a branch that moved is refused by GitHub.
@@ -107,13 +108,25 @@ fi
 repeated=$(cat "$tmp/files" "$tmp/deletes" | LC_ALL=C sort | uniq -d) || die "the paths could not be compared"
 [ -z "$repeated" ] || die "a path is named twice: $repeated"
 
+# no_linked_parent <path> — a folder on the way that is a link leads out of --dir, and the file
+# behind it would be published from there.
+no_linked_parent() {
+  local parent=$1
+  while [[ "$parent" == */* ]]; do
+    parent=${parent%/*}
+    [ ! -L "$dir/$parent" ] || die "the path goes through a linked folder: '$1'"
+  done
+}
+
 # Every path is checked before the first call to GitHub, so a bad one leaves nothing behind.
 while IFS= read -r path; do
+  no_linked_parent "$path"
   [ ! -L "$dir/$path" ] || die "a link cannot be committed this way: '$path'"
   [ -f "$dir/$path" ] && [ -r "$dir/$path" ] ||
     die "the file is not there: '$path'. To delete a file, name it with --delete"
 done <"$tmp/files"
 while IFS= read -r path; do
+  no_linked_parent "$path"
   if [ -e "$dir/$path" ] || [ -L "$dir/$path" ]; then
     die "--delete names a file that is still there: '$path'"
   fi
