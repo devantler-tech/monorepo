@@ -13432,6 +13432,30 @@ KUBECTL_STUB
   else bad "kagent stores: a report without a subagent count exits 2" "exit=$rc"; fi
   mv "$K/report-090000.md" "$O/runs_2026-12-07_report-090000.md"
 
+  # The transcripts are read side by side (monorepo#5721), so each failed read has to reach the
+  # verdict by name: a lane with one transcript missing or cut off is UNKNOWN, never observed.
+  local failing named
+  while IFS='|' read -r failing named; do
+    cp "$failing" "$K/kept" 2>/dev/null || : >"$K/kept"
+    case "$named" in
+    *gzip-unreadable) head -c 20 "$K/kept" >"$failing" ;;
+    *) printf 'Error from server (Forbidden): forbidden\n' >"$failing.err" ;;
+    esac
+    out=$(kagent_run efficiency)
+    rc=$?
+    check "kagent stores: a failed transcript read is UNKNOWN by name ($named)" "$out" "($named)"
+    nocheck "kagent stores: a failed transcript read is never observed ($named)" "$out" "kagent-cluster: OBSERVED"
+    if [ "$rc" -eq 2 ]; then
+      ok "kagent stores: a failed transcript read exits 2 ($named)"
+    else bad "kagent stores: a failed transcript read exits 2 ($named)" "exit=$rc"; fi
+    cp "$K/kept" "$failing"
+    rm -f "$failing.err"
+  done <<EOF_FAILING
+$E/runs_2026-12-07_transcript-215003.jsonl.gz|agentic-engineer store, transcript-refused
+$E/runs_2026-12-07_transcript-215003_agent-a1b2.jsonl.gz|agentic-engineer store, subagent-transcript-refused
+$E/runs_2026-12-07_transcript-215003.jsonl.gz|agentic-engineer store, transcript-gzip-unreadable
+EOF_FAILING
+
   # A run whose main transcript could not be saved (`Transcript: none`) can still have saved its
   # subagents'. Its count line is checked like any other, and so is its folder: one that holds a
   # subagent the report does not name is UNKNOWN, and that subagent is never fetched. (A run with no
