@@ -120,7 +120,7 @@ Never reopen or relabel an answered ask to bypass suppression.
 2026-12-16 and 2026-12-25), an exception to the genuine-blocker rule above. For each newly deployed Journal post, file one `Share: <post title>`
 ask covering every channel with no posting route this deployment holds and can use (the egress
 guide lists the allowed kinds); he posts those himself. It holds ready text, the channels and, when
-the run can read his sharing window, a suggested time inside it, without stating the window. The
+the run can read his sharing window in the private handbook, a suggested time inside it, without stating the window. The
 business-site product card's Blog Stewardship task defines it. It blocks no work, so link it from
 the post's experiment issue, never as a *blocked by* issue. Its `### If unanswered` names a close
 date, and reply reconciliation closes it on or after that date.

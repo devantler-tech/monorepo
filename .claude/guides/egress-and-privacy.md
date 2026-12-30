@@ -222,15 +222,21 @@ A skill, role, guide or plugin gets the first answer that fits *(maintainer dire
 3. It describes how we choose, pace, measure, improve or sell our work: keep it private from now on.
 
 The [list in #5713](https://github.com/devantler-tech/monorepo/issues/5713) answers this for
-everything we had that day. A **new** resource of the third kind goes into `guides/` in the private
-repository `devantler-tech/handbook`. Fixes to rules that are already public still go where those rules
-are. Making a public repository private, or removing something already published, is the maintainer's
-decision.
+everything we had that day. Resources of the third kind belong in the private repository
+`devantler-tech/handbook`, the one complete place for how we run the business. **New** ones go there, and
+those that are already public move there step by step *(maintainer direction 2026-12-30)*. A public one
+counts until a pointer to its new place replaces it, and fixes go where it counts. Safety rules, how to
+work in a repository, checks and architecture decisions stay public. Making a public repository private
+is the maintainer's decision.
+
+**Read the handbook's `README.md` before client, sales, publishing or spending work,** then the chapter it
+names. A run that can't read it does none of that work and says so in its report. A failed read never
+loosens a rule.
 
 Every lane reads the handbook with its normal GitHub login:
 `gh api repos/devantler-tech/handbook/contents/<path> -H 'Accept: application/vnd.github.raw'`. Read its
-`AGENTS.md` before you write there. In public, name the repository and nothing from inside it: its issues
-hold details about people who wrote to us.
+`AGENTS.md` before you write there. In public, name the repository or the path of a chapter, and nothing from inside it: its
+issues hold details about people who wrote to us.
 
 ## Local agent host — least-privilege runtime (part of the portfolio)
 The maintainer's machine, where the interactive agent sessions run, is
