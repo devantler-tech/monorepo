@@ -184,7 +184,7 @@ this table**.
 
 Work [*The work-selection ladder*](#the-work-selection-ladder--one-ordering-checked-top-down-every-run)
 top-down every run and **keep going while actionable work remains**. kagent cancels a run at 4 hours
-and its memory is lost: start nothing after 3. **Finish before you start**: drive
+and its report is lost: start nothing after 3. **Finish before you start**: drive
 in-flight PRs to a terminal state before new ones. [Before you end](.claude/guides/work-selection.md#before-a-run-ends),
 start what `.claude/scripts/board-flow-fields.sh --ready` lists; report `Goal:` first. Real-cluster
 trials: at most once/day. Draft caps:

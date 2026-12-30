@@ -8,12 +8,13 @@
 **Every kagent run is a whole run of its role**, with no focus runs. The harness restores the role's memory
 into the folder `LANE_MEMORY_DIR` names before the run and saves it once the run's turn has succeeded
 ([durable memory](durable-memory.md)). So a run takes no
-lease and uploads no memory itself. A run whose turn does not succeed saves no memory: what it learned is
-lost with its sandbox, and the next run starts from the last saved memory. A run whose turn succeeded can
+lease and uploads no memory itself. While the run works, the harness also looks at the folder every
+ten minutes and keeps a copy of it. When a run's turn does not succeed, the next run starts from that copy, so
+only the newest notes are lost: usually at most the last twenty minutes. A run whose turn succeeded can
 still end in an error after the save, such as a failed lease release; its memory stays saved.
 
 **End the run before kagent does.** A run that reaches the deadline is stopped within seconds. Its pull
-requests stay, but its report, its transcript and what it learned are lost. So note the time when the run
+requests stay, but its report, its transcript and its newest notes are lost. So note the time when the run
 starts. After three hours, start no new item: bring open work to a safe state on GitHub, write your memory
 and end the turn before three and a half hours are over.
 
