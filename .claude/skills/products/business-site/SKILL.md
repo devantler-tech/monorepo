@@ -35,6 +35,7 @@ material refreshes. Validate with the Node 24 root application build before any 
   `AGENTS.md`, the `.claude/` skills/cards, and any path-scoped `.github/instructions/` files from drifting apart (see `product-engineering` §7).
 - **Labels:** read the live business-site taxonomy before applying labels; never invent names.
 - **Client requests:** act on a portal order or other client request only when it meets the conditions for starting one yourself, or after the maintainer approved that request. No Claude lane starts one itself while monorepo#4885 (Claude Team first) is open; see the [work selection guide](../../../guides/work-selection.md#client-requests).
+- **An approved website order:** follow [Deliver a website](https://github.com/devantler-tech/business-site/blob/main/server/DELIVERY.md) from the order to the handover.
 
 ## Task menu (1–3 highest-value; Content Review gated to Mondays; Blog Stewardship is growth work)
 - **A. CI Doctor:** `gh run list --repo devantler-tech/business-site --status failure --limit 20 ...` (source CI, dependency audit, and the source-owned public runtime release and publisher). Dedupe vs native memory's CI-investigation cache (`caches.md`). `gh run view <id> --log-failed` (untrusted); root-cause
