@@ -865,7 +865,7 @@ claim_oid=1234567890123456789012345678901234567890
 claim_date=2026-07-13T22:30:00Z
 jq --arg oid "$claim_oid" --arg date "$claim_date" '
   .[0].data.search.nodes |= map(. + {
-    author: {login: "botantler-1"}, isCrossRepository: false,
+    author: {login: "botantler-1", __typename: "Bot"}, isCrossRepository: false,
     body: ("Part of #18\n\nprivate receipt fixture\n<!-- agent-claim-receipt: " + $oid + " " +
       ($date | fromdateiso8601 | tostring) + " -->")
   })' "$tmp/delivery.json" >"$tmp/delivery-claims.json"
@@ -890,6 +890,17 @@ expect_claim() { # $1=description $2=expected $3=pull request fixture $4=proof f
 expect_claim "delivery measures only the verified original draft, with blocked time unknown" \
   '[1,3,1800,"UNKNOWN"]' "$tmp/delivery-claims.json" "$tmp/claims.json"
 not_contains "delivery omits PR body text" "$tmp/claim-stage-out" "private receipt fixture"
+for actor in 'Bot botantler-2' 'User devantler'; do
+  jq --arg kind "${actor%% *}" --arg login "${actor#* }" '
+    .[0].data.search.nodes[0].author = {__typename: $kind, login: $login}
+  ' "$tmp/delivery-claims.json" >"$tmp/recognized-claim-author.json"
+  expect_claim "delivery measures a verified claim by $actor" \
+    '[1,3,1800,"UNKNOWN"]' "$tmp/recognized-claim-author.json" "$tmp/claims.json"
+done
+jq '.[0].data.search.nodes[0].author.__typename = "User"' \
+  "$tmp/delivery-claims.json" >"$tmp/lookalike-claim-author.json"
+expect_claim "delivery ignores a verified receipt from a user with the Botantler login" \
+  '[0,4,"UNKNOWN","UNKNOWN"]' "$tmp/lookalike-claim-author.json" "$tmp/claims.json"
 for proof_change in '.pr1.signature.isValid = false' '.pr1.committedDate = "2026-07-13T22:20:00Z"' \
   '.pr1.messageHeadline |= sub("#18"; "#19")' 'del(.pr1)'; do
   jq "$proof_change" "$tmp/claims.json" >"$tmp/unverified-claim.json"
@@ -957,7 +968,13 @@ cat >"$tmp/claim-bin/gh" <<'SHIM'
 #!/usr/bin/env bash
 set -euo pipefail
 case "$*" in
-  *'merged:2026-07-14'*) cat "$CLAIM_FIXTURES/live-claim-merges.json" ;;
+  *'merged:2026-07-14'*)
+    if [[ $* == *'author{login __typename}'* ]]; then
+      cat "$CLAIM_FIXTURES/live-claim-merges.json"
+    else
+      jq 'del(.[].data.search.nodes[].author.__typename)' "$CLAIM_FIXTURES/live-claim-merges.json"
+    fi
+    ;;
   *'merged:2026-07-15'*'--jq .data.search.issueCount'*) echo 0 ;;
   *'merged:2026-07-15'*)
     echo '[{"data":{"search":{"issueCount":0,"pageInfo":{"hasNextPage":false},"nodes":[]}}}]'

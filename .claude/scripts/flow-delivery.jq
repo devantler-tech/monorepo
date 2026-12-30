@@ -65,9 +65,12 @@ def draft_opened($events; $created; $merged):
 
 # A receipt is a lookup hint. Only an internal PR by a recognized author, with
 # exactly one local issue relationship and one receipt, supplies a candidate.
+# GraphQL supplies Botantler's actor type and bare login separately.
 def claim_receipt:
-  .author.login? as $author
-  | select(.isCrossRepository == false and any(["devantler", "botantler-1", "botantler-2"][]; . == $author))
+  .author as $author
+  | select(.isCrossRepository == false and ($author | type) == "object")
+  | select(($author.__typename == "User" and $author.login == "devantler")
+      or ($author.__typename == "Bot" and ($author.login == "botantler-1" or $author.login == "botantler-2")))
   | select((.body | type) == "string")
   | [.body | split("\n")[] | sub("\r$"; "")] as $lines
   | [$lines[] | capture("^(?:Fixes|Part of) #(?<issue>[1-9][0-9]*)$") | .issue] as $issues

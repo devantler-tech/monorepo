@@ -137,7 +137,7 @@ fetch_delivery_pages() {
     pages=$(gh api graphql --paginate --slurp -f q="$query archived:false" -f query='
       query($q:String!,$endCursor:String){search(query:$q,type:ISSUE,first:100,after:$endCursor){
         issueCount pageInfo{hasNextPage endCursor}
-        nodes{... on PullRequest{id title body author{login} isCrossRepository createdAt mergedAt
+        nodes{... on PullRequest{id title body author{login __typename} isCrossRepository createdAt mergedAt
           repository{nameWithOwner isArchived}
           baseRefName mergeCommit{oid committedDate}
           commits(last:1){nodes{commit{committedDate}}}
