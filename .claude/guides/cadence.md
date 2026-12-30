@@ -193,9 +193,14 @@ parse exits `2`, never an empty list. The other checks treat the lane like this:
   not empty. A run may take up to kagent's four-hour deadline and can end after midnight, so a one-day
   limit would report a long healthy run as overdue. A `PRODUCING` verdict ends with
   `long_run=<selector> long_run_minutes=<N>` when a run of the newest date took over two hours, half
-  that deadline, and with `long_run=unknown` when a report of that date could not be read. kagent
-  cancels a run at the deadline, so on `long_run` raise `EXECUTION_TIMEOUT` in the platform's
-  `job-schedule-agents.yaml` before runs reach it (devantler-tech/platform#7977). It exits `1`
+  that deadline, and with `long_run=unknown` when a report of that date could not be read.
+  `long_run` is a reason to look, not a fault: a healthy run often takes over three hours. Read its
+  report's `Outcome`, `Started` and `Ended` first. A completed run needs nothing. If a run was stopped
+  after about four hours, or lost work while it wound down, find out why it didn't finish in time. Change
+  `EXECUTION_TIMEOUT` in the platform's `job-schedule-agents.yaml` only if that is the cause, and change
+  this guide and the two-hour warning with it (devantler-tech/platform#7977). A run stopped much earlier
+  wasn't stopped by the deadline, but for example by a change of the agent workers
+  (devantler-tech/platform#9115). It exits `1`
   (`NOT-PRODUCING`) when that run is overdue or left no report, and `2` when it cannot tell. A run
   listed without its report reads as `NOT-PRODUCING`. The verdict
   counts the runs of both Claude providers, so one that stops, such as `claude-api` once a month's

@@ -83,7 +83,7 @@
 #               so a healthy lane's newest finished run can be two UTC dates old. The line also says
 #               whether that run left its transcript, and ends a PRODUCING verdict with
 #               `long_run=<selector> long_run_minutes=<N>` when a run of the newest date took over two
-#               hours, half that deadline: raise the deadline before runs reach it. It is
+#               hours, half that deadline: read how that run ended first (cadence guide). It is
 #               `long_run=unknown` when a report of that date could not be read. The line ends with
 #               the agent-improver store's state judged the same way: `improver=<verdict>` and its
 #               fields prefixed `improver_` (`improver_reason=`, `improver_newest=` ...), or
@@ -735,8 +735,9 @@ j_text=""
 # date took more than long_run_limit_minutes by its report's `- Started:` and `- Ended:` lines, to
 # ` long_run=unknown` when a report of that date could not be read, and otherwise to nothing. The
 # limit is half of kagent's run deadline, EXECUTION_TIMEOUT (four hours) in the platform's
-# job-schedule-agents.yaml. kagent cancels a run at that deadline, so the warning says to raise it
-# while runs still finish (devantler-tech/platform#7977). A report without both lines is skipped.
+# job-schedule-agents.yaml. kagent cancels a run at that deadline (devantler-tech/platform#7977),
+# but a healthy run passes this limit too, so the warning says to read how the run ended first. A
+# report without both lines is skipped.
 # Only the newest date is read: a long run that started on an earlier date is not seen.
 long_run_limit_minutes=120
 long_runs() {
