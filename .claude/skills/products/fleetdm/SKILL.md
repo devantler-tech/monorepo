@@ -31,6 +31,5 @@ the Active Projects submodule marker), not as a public project.
 
 ## Roadmap & enhancement
 
-The roadmap lives in **GitHub Issues** on `devantler-tech/fleetdm`. Advance it with
-[`product-engineering`](../../product-engineering/SKILL.md), keeping findings private and sized to
-the repository's low change rate.
+The roadmap lives in **GitHub Issues** on `devantler-tech/fleetdm`. Follow [`product-engineering`](../../product-engineering/SKILL.md), keeping findings private.
+Read `work/product-planning.md` in the private handbook via the [advance guide](../../../guides/advance-work.md).

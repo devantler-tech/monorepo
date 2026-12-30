@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test-inputs: .claude/scripts/test-fixture-lib.shlib .claude/scripts/kata-measure-date.sh
-# test-inputs: .claude/guides/issues-and-board.md .claude/guides/work-selection.md .claude/plugin-consumption/agent-instances.json
+# test-inputs: .claude/guides/issues-and-board.md .claude/plugin-consumption/agent-instances.json
 # test-inputs: .claude/scripts/finops-snapshot.sh .claude/scripts/flow-scorecard.sh
 # test-inputs: .claude/scripts/flow-scorecard.test.sh .claude/scripts/kagent-lane-runs.sh
 # test-inputs: .claude/scripts/kagent-lane-runs.test.sh .claude/scripts/platform-live-health.sh
@@ -631,12 +631,6 @@ for pulls in none cut; do
 done
 
 if bash "$script" --limit 3 >/dev/null 2>&1; then bad "--limit without --ready was accepted"; else ok; fi
-section=$(awk '/^## Before a run ends$/ {on = 1; next} /^## / {on = 0} on' "$here/../guides/work-selection.md")
-case "$section" in
-*"board-flow-fields.sh --ready"*Goal:*) ok ;;
-*) bad "the guide does not send a run to the ready list and the goal line before it ends" ;;
-esac
-
 echo "board-flow-fields.test.sh: ${pass} passed, ${fail} failed"
 completed=1
 [ "$fail" -eq 0 ]

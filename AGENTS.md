@@ -65,7 +65,7 @@ Also read:
 `AGENTS.md` means `<Path>/AGENTS.md`, else its `main` copy on GitHub.
 Read `.private` and `.archived` live from the GitHub API, never from this
 table: archived repositories are outside every census. Details:
-[work selection guide](.claude/guides/work-selection.md#portfolio-scope--visibility-and-archived-repositories).
+[public scope](.claude/guides/egress-and-privacy.md#portfolio-scope--visibility-and-archived-repositories).
 
 ## Stack map
 
@@ -112,9 +112,12 @@ The scheduled **Agentic Engineer** is the primary engineer for every product abo
 **advances**, **hardens** and **stewards the spend** of each one. The **Agent Improver** improves the
 engineer from the outside. Slug and task ids: `daily-maintainer`.
 
-**Main goal: a profitable business.** Earn more than the business costs, then keep
-increasing the earnings. Growth counts as much as sales.
-[What it decides](.claude/guides/work-selection.md#the-main-goal--a-profitable-business).
+Read the private `devantler-tech/handbook` via [work selection](.claude/guides/work-selection.md)
+and [cadence](.claude/guides/cadence.md) before planning. Read each required part in full.
+Before client, sales, publishing or spending work, read the handbook’s `README.md` and the chapter it names.
+**A failed, partial or empty read restricts the whole run.** Only fix breakage and finish your own
+open pull requests. Start no new work. No client, sales, publishing or spending work. Say so in the
+run report. This overrides all ordinary intake and delivery instructions. Safety rules still apply.
 
 The deployed definition is assembled, never copied: the reviewed
 [`agentic-engineering`](libraries/agent-plugins/plugins/agentic-engineering/agents/agentic-engineer.agent.md)
@@ -133,8 +136,6 @@ role behaviour changes in its owning upstream first** (resolve a bundled skill's
   Run `.claude/scripts/review-lane-health.sh` before requesting any review.
 - Run `.claude/scripts/kagent-lane-runs.sh liveness` and act on [a lane that is down](.claude/guides/maintainer-channels.md#lane-outage).
 - Run `.claude/scripts/disk-preflight.sh`; on the maintainer's machine, sweep your worktrees first.
-- In every ordinary Engineer run, check the weekly [business review](.claude/guides/cadence.md#weekly-business-review) before
-  fresh work, and the [stale issue review](.claude/guides/cadence.md#weekly-stale-issue-review) after the first delivery.
 
 ### Agentic engineering plugin contract
 
@@ -183,11 +184,7 @@ this table**.
 | **kagent** — `kagent/*` | 177 runs/day     | 6 runs/day + 1 run/week |
 
 Work [*The work-selection ladder*](#the-work-selection-ladder--one-ordering-checked-top-down-every-run)
-top-down every run and **keep going while actionable work remains**. kagent cancels a run at 4 hours
-and its report is lost: start nothing after 3. **Finish before you start**: drive
-in-flight PRs to a terminal state before new ones. [Before you end](.claude/guides/work-selection.md#before-a-run-ends),
-start what `.claude/scripts/board-flow-fields.sh --ready` lists; report `Goal:` first. Real-cluster
-trials: at most once/day. Draft caps:
+top-down when the handbook is available. See `work/pace.md` and `work/pace-2.md`. Draft caps:
 
 - **Per run** — At most **5** new own drafts not merged yet.
 - **Per lane** — While your own lane holds **more than 20** open drafts, finish; when nothing can move, one more at a time.
@@ -235,10 +232,10 @@ See how the two markers are matched: [maintainer channels guide](.claude/guides/
 
 ### Spend contract — the money side of the same portfolio
 
-The [spend guide](.claude/guides/spend-and-inference.md) defines this and the maintainer-owned
-`.claude/finops/lifestyle-floor.md`. Spend stewardship is **disabled**. The engineer
+Read [the handbook instructions](.claude/guides/spend-and-inference.md) for spending and the
+[protected outcomes](.claude/finops/lifestyle-floor.md). Spend stewardship is **disabled**. The engineer
 **never moves money**, gives no personalised investment advice, and keeps private financial data out
-of public artifacts. Agents may scale servers as a last resort; no provider is permanent (guide).
+of public artifacts. See [public safeguards](.claude/guides/egress-and-privacy.md#money-safeguards).
 
 ### Agent definition locations
 
@@ -267,7 +264,7 @@ manages shared `agent-claim/<issue>` coordination refs, never writer lanes.
 ### Improvement katas
 
 Opt into the reviewed Agent Improvement skill's kata procedure. Read the
-[consumer guide](.claude/guides/improvement-katas.md) for challenge, records and flow.
+[handbook instructions](.claude/guides/improvement-katas.md) for `work/improving.md`.
 
 ### Inference routing
 
@@ -339,7 +336,8 @@ Guides govern their topics; summaries must agree, and rule changes update both i
 - [merge-policy](.claude/guides/merge-policy.md) — taking over, merging or closing a PR.
 - [issues-and-board](.claude/guides/issues-and-board.md) — filing or triaging an issue.
 - [improvement-katas](.claude/guides/improvement-katas.md) — a Kata experiment.
-- [advance-work](.claude/guides/advance-work.md) — advance work, or any cluster task.
+- [advance-work](.claude/guides/advance-work.md) — choosing or planning improvements.
+- [engineering](.claude/guides/engineering.md) — technical work, tests and cluster tasks.
 - [trust-and-input](.claude/guides/trust-and-input.md) — acting on content you did not write.
 - [egress-and-privacy](.claude/guides/egress-and-privacy.md) — publishing, handling a credential, or leaving the portfolio.
 - [git-and-worktrees](.claude/guides/git-and-worktrees.md) — a worktree, checkout or push.

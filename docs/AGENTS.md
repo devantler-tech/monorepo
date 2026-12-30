@@ -23,6 +23,6 @@ this directory holds architecture records, not a second application source tree.
 
 The public website is `applications/business-site`, owned by `devantler-tech/business-site`.
 Read that repository's `AGENTS.md` and `docs/AGENTS.md` before editing site content or code.
-Its recurring work is defined by the [business-site product card](../.claude/skills/products/business-site/SKILL.md).
+The [site card](../.claude/skills/products/business-site/SKILL.md) links to the checks and the private posting rules in `growth/posts.md`.
 Validate aggregator changes with `.claude/scripts/run-affected-tests.sh`; website validation
 uses the source owner's Node 24 production build and focused contracts.

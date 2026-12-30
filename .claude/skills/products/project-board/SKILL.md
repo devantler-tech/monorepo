@@ -1,20 +1,18 @@
 ---
 name: maintain-project-board
-description: Maintenance + advance task menu for the 🌊 Project Board (org project 5) — the maintainer's single cross-portfolio navigation surface. Covers coverage, hierarchy, status hygiene, views, and the roadmap axis. Use when the daily maintainer selects the project board on rotation, or when a survey shows board drift.
+description: Maintenance + advance task menu for the 🌊 Project Board (org project 5) — the maintainer's single cross-portfolio navigation surface. Covers coverage, hierarchy, status hygiene, views, and the roadmap axis.
 ---
 
 # Maintain: 🌊 Project Board (org project 5)
 
 - **Serves:** the maintainer and the agent instances (below) · **Outcome:** opening the board answers "can I tell what is happening here?" across about 20 repositories
-- **Constraints:** its column limits encode the work-selection WIP discipline ([work-selection guide](../../../guides/work-selection.md))
+- **Constraints:** follow the [work-selection guide](../../../guides/work-selection.md) before starting work.
 - **Non-goals:** UNKNOWN
 - **Evidence:** UNKNOWN
 
 **[github.com/orgs/devantler-tech/projects/5](https://github.com/orgs/devantler-tech/projects/5)** is a
 **product**, not a byproduct — it is the maintainer's *single* surface for seeing what exists, what is
-moving, and where it is headed across ~20 repos. It gets the same continuous-enhancement treatment as
-every other product: it participates in the normal rotation, it has a roadmap, and drift in it is a
-defect (maintainer direction 2026-07-18).
+moving, and where it is headed across ~20 repos. Drift is a defect.
 
 Its users are the maintainer and the agent instances. **Judge it the way a user would: open it and ask
 "can I tell what is happening here?"** — not "is the data technically present". A board that is
@@ -24,7 +22,7 @@ Shared cross-repo rules live in the monorepo [`AGENTS.md`](../../../../AGENTS.md
 *Issue hierarchy* and *Every issue belongs on the board*, which are binding on **every** run whatever
 product it is working on. This card is the place where the board itself gets *improved*.
 
-## Health checks (the operate half — cheap, every rotation)
+## Health checks
 
 Run these as a survey pass; each has a known-good answer.
 
@@ -257,13 +255,7 @@ Until that is solved, backfill is a standing duty, not an exception.
   ⚠️ **📊 Verifying belongs on the issue that is still OPEN, not on the one the merge just closed.**
   A delivery PR carries `Fixes #delivery`, so merging **closes** that issue and the built-in
   closed→Done workflow marks it ✅ Done — moving it to *Verifying* would either be immediately
-  overwritten or leave finished work looking pending. When the outcome cannot be known at merge, the
-  PR also carries `Part of #experiment`; **that experiment/Kata issue stays open, and it is the one
-  that goes to 📊 Verifying** once its check can be run, and becomes ✅ Done with the decision
-  recorded. **While it waits for its measurement date, or for an event this lane cannot trigger, it sits
-  in 🫴 Ready with a recorded resume condition** — Verifying holds only checks that can be run now (limit 3,
-  maintainer direction 2026-10-10, monorepo#4109; the
-  [board guide](../../../guides/issues-and-board.md#every-issue-belongs-on-the-board) has the rule). If a change has no separate experiment issue but still needs a post-merge check, keep the
+  overwritten or leave finished work looking pending. Preserve the open issue and apply [the private planning rules](../../../guides/advance-work.md) for experiments. See the [board guide](../../../guides/issues-and-board.md#every-issue-belongs-on-the-board) for status fields. If a change has no separate experiment issue but still needs a post-merge check, keep the
   delivery issue **open** (drop `Fixes`, use `Part of`) rather than closing it and reopening it. **This also makes
   `Fixes #N` load-bearing for visibility, not just bookkeeping:** an agent-authored PR with no linked
   issue is now *invisible on the board*, so the capture-before-you-build rule is what keeps the board
@@ -310,8 +302,7 @@ Until that is solved, backfill is a standing duty, not an exception.
   writes, never recreate project-local counterparts. Service class, Ready since and Blocked since
   remain project-local; First started records actual work with issue evidence. Missing
   priorities require refinement, never an inferred Medium. Preserve
-  original ages and keep parked unfinished work in WIP. A full downstream stage stops new starts,
-  except for *One more when nothing can move* (work selection guide); Backlog is refinement and Icebox deferred. Do not manufacture capacity through card moves.
+  original ages and keep parked unfinished work in WIP. Backlog is refinement and Icebox deferred. Do not manufacture capacity through card moves.
 - **Issue Types are mandatory** — every issue carries exactly one of **Epic, Feature, Bug, Security,
   Performance, Refactor, Docs, Spike, Kata, Chore** (see the contract's *Issue hierarchy* for the
   definition-of-done each implies). An untyped issue is an incomplete issue. Setting one always works,
@@ -374,5 +365,4 @@ board. A hard-coded list was rejected before that, for going stale on the first 
 work as a child of #2261** — the contract's default that every issue belongs to an Epic, applied to the
 board's own product.
 
-The strategic frame: *what can the maintainer still not see at a glance?* Answer that, and the board has
-advanced.
+Read `work/product-planning.md` in the private handbook via the [advance guide](../../../guides/advance-work.md).

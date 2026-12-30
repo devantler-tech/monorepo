@@ -31,7 +31,7 @@ step:
    satisfy a boot-read budget. Update Codex memory only through the runtime's supported
    memory-maintenance path and let it rebuild the projection.
 
-   For the [stale issue review](cadence.md#weekly-stale-issue-review), keep the
+   For the [stale issue review](cadence.md) in `work/pace-2.md#weekly-stale-issue-review`, keep the
    `last_stale_issue_review` record in `stale-issue-review.md` in your own Engineer store. Each
    Engineer writes only to its own store.
 
@@ -65,7 +65,7 @@ step:
    therefore takes no lease and uploads no memory itself; pre-flight runs
    `memory-hygiene.sh --layout legacy --dir "$LANE_MEMORY_DIR"`. An unset `LANE_MEMORY_DIR` is
    UNKNOWN: the run stops before acting on memory rather than starting empty. What the lane leaves for
-   other readers, and how to read it, is in the cadence guide's kagent section. Each role store's
+   other readers, and how to read it, is in [Run records and checks](egress-and-privacy.md#run-records-and-checks). Each role store's
    read-only reader serves only its `runs/` folder: the role's memory, `memory/private-findings.md`
    included, cannot be read through it (monorepo#5335).
 

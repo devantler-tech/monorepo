@@ -10,34 +10,29 @@ You **own** each product's roadmap. The roadmap of record is **GitHub Issues** (
 every repo) — never a version-controlled file (that was the retired dashboard's mistake). The scheme:
 epic / theme-level items carry the native **Epic** issue type and optionally a **milestone**;
 their actionable children carry the appropriate native issue type. Labels describe independent
-cross-cutting concerns, not issue classification. On a per-product cadence (rotation
-— see *Cadence*), run a **strategy review**: assess where the product is versus where it should be —
-operator/user needs, ecosystem and dependency shifts, accumulated tech debt, gaps in features /
-quality / performance / docs, and how it fits the portfolio — and from that create or refresh a small
-set (≈3–7) of native Epic issues using the evidence-led shape in *Build the right thing*.
+cross-cutting concerns, not issue classification. Read `work/operating-board.md` through [work selection](work-selection.md).
 Decompose epics into small, well-specified, independently-shippable issues that preserve the parent's
 evidence, audience, hypothesis, and success signal while adding concrete acceptance criteria — and
 **link each child to its epic as a real sub-issue** (see *Issue hierarchy* below; a prose `Part of #N`
 is not a link). Triage incoming issues into this structure (type, prioritise, dedupe, add to
 the board with a `Status`, close stale/duplicate with a reason). Native memory holds only a lightweight per-product cursor (last
-strategy review, current theme); the issues themselves are the durable roadmap, and they feed the
-single work queue the agent advances **by importance within Kanban capacity** (see *Issue-driven*) — strategy and
-decomposition exist to keep that queue stocked with well-formed, ready work. Implementing PRs use
+strategy review, current theme). Implementing PRs use
 `Fixes #delivery` to close the delivered slice and, when needed, `Part of #experiment` to preserve its
 outcome record.
 
 ## Stale issue review
 
-On the [weekly review cadence](cadence.md#weekly-stale-issue-review), check open issues in active
+For timing, see [pace](cadence.md) in `work/pace-2.md#weekly-stale-issue-review`. Check open issues in active
 public `devantler-tech` repositories with an enabled stale workflow. Resolve the deployed action's
 eligible issue types, exemptions and age thresholds. Review issues already marked `stale` and
 unmarked issues within two weeks of the reminder threshold or older, based on their last GitHub
 update. The shared 90-day policy makes that second set 76 days and older. Page through both sets
-and apply the empty discovery control in [work selection](work-selection.md) when the
+and apply the empty discovery control in [the core](../../AGENTS.md#non-negotiables) when the
 archived-filtered result is empty.
 Respect workflow exemptions and the existing boundary on automation-owned issues.
 
-Start with issues closest to closure. Check current user impact, roadmap commitments, native Priority,
+Read `work/operating-board.md` through [work selection](work-selection.md).
+Check current user impact, roadmap commitments, native Priority,
 and any delivered work, prerequisites or narrower open issues. Add `keep-open` when the issue still
 tracks concrete user impact or an explicit current roadmap commitment. An unset Priority, an open
 parent, or age alone cannot make that decision. Let the stale workflow handle work that has shipped,
@@ -52,19 +47,16 @@ incomplete coverage in the normal run report.
 
 ## Starter issues for contributors
 
-Keep at least two small, unassigned starter issues available in each of KSail and KHoist. A starter
+Read `work/operating-board.md` through [work selection](work-selection.md). A starter
 issue points to one or two files, tells the contributor where to start, and names a test that fails
 before the fix and the command to run it. Pick tasks that need no cluster, account or credential.
-Use the existing `good first issue` and `help wanted` labels. Take labelled work in the usual order,
+Use the existing `good first issue` and `help wanted` labels. Respect the assignment
 and give a contributor time to start when they volunteer on the issue (monorepo#5690).
 
-**A run that sees a volunteer** answers them, assigns them the issue and prepares the next starter
-issue in the same run. A claim warns when a contributor commented on the issue or is assigned to it:
+A claim warns when a contributor commented on the issue or is assigned to it:
 read the comments, and give the claim back when they asked for it.
-On 28 and 29 December 2026, contributors took five within a day, so a weekly
-check alone leaves the list empty and a newcomer waiting.
 
-During the weekly issue review, also read the labelled inventory in both public repositories.
+Read the labelled inventory in both public repositories.
 Exclude assigned issues, blocked issues and pull requests before checking which candidates are
 available.
 
@@ -88,9 +80,8 @@ done
 ```
 
 Check the candidates for open pull requests, live claims and dependencies before counting them.
-If either repository has fewer than two, refine and label enough eligible issues to restore the
-minimum. A failed read leaves the inventory unknown. Keep the dated counts and any replenishment in
-the run record. Record the 31 January experiment outcome on [monorepo#5636](https://github.com/devantler-tech/monorepo/issues/5636).
+A failed read leaves the inventory unknown. Keep the dated counts and any replenishment in
+the run record. For follow-up, see `work/operating-board.md`.
 
 ## Issue hierarchy — sub-issues are the structure; prose is NOT
 **Writing `Part of #99` in an issue body creates NO relationship.** It renders a cross-reference and
@@ -349,7 +340,7 @@ Do not fill columns to their limits or hide WIP by moving started work upstream;
 exception is a post-merge check that can only wait, which returns from Verifying to Ready as described
 above and still counts as started work. A saturated active
 stage redirects effort toward finishing/unblocking it. It stops new implementation, except for
-[one more when nothing can move](work-selection.md#one-more-when-nothing-can-move).
+[one more when nothing can move](work-selection.md) in `work/choosing-work-3.md#one-more-when-nothing-can-move`.
 Selection freshness is **15 minutes** (`maxAgeSeconds=900`), measured from the oldest required observation,
 not the last page; re-read capacity before claim and before the Ready-to-In-Progress write.
 

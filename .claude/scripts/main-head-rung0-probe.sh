@@ -9,7 +9,7 @@
 #   documents, ksail#6645). It can leave zero check runs at the head, or only green check runs from
 #   another workflow. So this probe reads the head's workflow runs as well as its check runs, and
 #   treats missing evidence of either kind as UNKNOWN rather than clean. The rung-0 census is the
-#   live organization, not the Portfolio map (work-selection guide), so `--org` enumerates it and an
+#   live organization, not the Portfolio map (egress-and-privacy guide), so `--org` enumerates it and an
 #   incomplete enumeration is UNKNOWN too.
 #   A commit SHA can be on several branches. Read the full inventory at the SHA for check-suite
 #   ownership, but only workflow runs on the probed branch or its merge queue can decide its CI.

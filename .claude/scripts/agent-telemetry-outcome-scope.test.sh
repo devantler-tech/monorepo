@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-inputs: .claude/guides/egress-and-privacy.md .claude/guides/work-selection.md
+# test-inputs: .claude/guides/egress-and-privacy.md
 # test-inputs: .claude/plugin-consumption/agent-instances.json .claude/scripts/agent-telemetry.sh
 # test-inputs: .claude/scripts/agent-telemetry.test.sh .claude/scripts/kagent-lane-runs.sh
 # test-inputs: .github/workflows/ci.yaml AGENTS.md
@@ -32,7 +32,7 @@ trap cleanup EXIT
 mkdir -p "$FIX/definition/.claude/scripts" "$FIX/definition/.claude/guides" \
   "$FIX/definition/.claude/plugin-consumption" "$FIX/bin" "$FIX/corpus/.git" "$FIX/home"
 cp "$SCRIPT_DIR/agent-telemetry.sh" "$FIX/definition/.claude/scripts/"
-cp "$SOURCE_ROOT/.claude/guides/work-selection.md" "$SOURCE_ROOT/.claude/guides/egress-and-privacy.md" \
+cp "$SOURCE_ROOT/.claude/guides/egress-and-privacy.md" \
   "$FIX/definition/.claude/guides/"
 # The default instance registry sits beside the script in a checkout. Without it the transcript
 # runs below would exit UNKNOWN for the unreadable registry alone, not for the scope under test.
@@ -193,7 +193,8 @@ for alteration in 'map(. | del(.private))' '.[0].private = "false"' \
   check no_repo_queries
 done
 cp "$FIX/valid-rows.json" "$FIX/rows.json"
-for contract in missing-map malformed-map missing-guide missing-index duplicate-map \
+for contract in missing-map malformed-map missing-guide empty-guide missing-index duplicate-map \
+  missing-scope missing-archive missing-census \
   trailing-junk unmatched-code late-malformed-row missing-header changed-policy; do
   cp "$FIX/valid-contract.md" "$FIX/definition/AGENTS.md"
   case "$contract" in
@@ -203,6 +204,16 @@ for contract in missing-map malformed-map missing-guide missing-index duplicate-
       "$FIX/valid-contract.md" >"$FIX/definition/AGENTS.md"
     ;;
   missing-guide) mv "$FIX/definition/.claude/guides/egress-and-privacy.md" "$FIX/privacy.md" ;;
+  empty-guide | missing-scope | missing-archive | missing-census)
+    policy="$FIX/definition/.claude/guides/egress-and-privacy.md"
+    cp "$policy" "$FIX/privacy.md"
+    case "$contract" in
+    empty-guide) : >"$policy" ;;
+    missing-scope) sed '/^## Portfolio scope /d' "$FIX/privacy.md" >"$policy" ;;
+    missing-archive) sed '/Archived repositories are outside the active portfolio/d' "$FIX/privacy.md" >"$policy" ;;
+    missing-census) sed '/The census is the live org/d' "$FIX/privacy.md" >"$policy" ;;
+    esac
+    ;;
   missing-index) sed '/\[egress-and-privacy\]/d' "$FIX/valid-contract.md" >"$FIX/definition/AGENTS.md" ;;
   duplicate-map) printf '\n## Portfolio map\n' >>"$FIX/definition/AGENTS.md" ;;
   trailing-junk)

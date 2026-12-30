@@ -1391,8 +1391,8 @@ public and private — no per-repo loop needed to enumerate):
    automation identities** (`renovate[bot]` / `dependabot[bot]`; also `app/renovate` /
    `app/dependabot` on surfaces that spell them that way) — the issue-only boundary from step 2;
    they are never oldest-actionable (verified against `platform#313`).
-   **Follow Value-prioritized Kanban pull** in the work-selection guide: join project-5 eligibility,
-   priority and WIP; missing joins are `QUERY-UNKNOWN`. Type and age alone never establish importance.
+   For the orchestrator, join project-5 eligibility,
+   priority and WIP; missing joins are `QUERY-UNKNOWN`. It ranks using `work/operating-board.md`.
    **Exclude a DELIVERED `Kata` whose named measurement date is still in the FUTURE** — skip reason
    (d). An undelivered one is delivery work (monorepo#3619). Read both ONLY with
    `gh api repos/devantler-tech/<repo>/issues/<n> --jq '{body:(.body // ""),sub_issues:.sub_issues_summary}' | <repo-root>/.claude/scripts/kata-measure-date.sh --input -`

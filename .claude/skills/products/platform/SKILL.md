@@ -41,8 +41,8 @@ parallel sessions, and its API endpoint can go stale after a control-plane recre
   `gitops-cluster-debug` skill (Flux MCP server) traces the dependency chain on the live cluster.
 - **Flux HelmReleases** — `kubectl --context="$ctx" get helmrelease -A` (Ready? install/upgrade
   retries exhausted? stuck/pending-upgrade?).
-- **Coroot** — Incidents, Alerts/SLO burn, Traces, Logs, Risks (deployment & health-check risks), and
-  **cost optimizations** (Node/cost view). Use its **read API** — the access recipe (project id, auth,
+- **Coroot** — Incidents, Alerts/SLO burn, Traces, Logs, Risks (deployment & health-check risks),
+  and the Node/cost view. Use its **read API** — the access recipe (project id, auth,
   the SPA-200-masks-404 gotcha, the empty-Hetzner-cost-rollup known limitation) is in native memory.
 - **Kubescape** — the three finding surfaces (posture / CVE / runtime), for security-posture regressions
   vs the last run. **A `0`/empty reading is NOT automatically "clean" — verify the scanner is actually
@@ -63,8 +63,8 @@ parallel sessions, and its API endpoint can go stale after a control-plane recre
   external-secrets/OpenBao sync, ingress/Envoy reachability — and anything else off the healthy baseline.
 
 **Guardrails.** Investigation is **read-only** — never mutate prod to "test", and never spin up a *new*
-cluster for it (live-cluster reliability E2E is the ~weekly heavy task, and you **never spin up real
-clusters more than once a day** portfolio-wide — contract *Cadence*). Operational recovery follows
+cluster for it, and you **never spin up real
+clusters more than once a day** portfolio-wide (see the [trial safeguards](../../../guides/egress-and-privacy.md#trial-safeguards)). Operational recovery follows
 `infrastructure/platform/AGENTS.md` + the DR runbook. Turn a **confirmed, off-baseline** problem into the right
 artifact — a root-cause **draft PR** to the platform repo (manifest/Helm/policy fix) or a triaged issue
 — never a hand-edit of generated files and never a guardrail bypass.
@@ -72,7 +72,7 @@ artifact — a root-cause **draft PR** to the platform repo (manifest/Helm/polic
 ## Security posture (Kubescape) — drive to 100% and hold
 Kubescape runs **three finding surfaces**; **driving all three to 100% and holding them is a standing
 objective, not a floor** (epic + children: [devantler-tech/platform#2447](https://github.com/devantler-tech/platform/issues/2447)).
-On the live-health cadence the Survey step delegates this read to the read-only
+The Survey step delegates this read to the read-only
 [`platform-security-surveyor`](../../../agents/platform-security-surveyor.md) agent (compact delta
 digest, liveness-first); the object names and checks below are the shared reference for that agent
 and for any interactive investigation.
@@ -173,9 +173,5 @@ admission breakage (an `Enforce` policy rejecting a legitimate workload) is a ho
 
 ## Roadmap & enhancement
 Platform's roadmap lives in **GitHub Issues** on `devantler-tech/platform` (`roadmap` epics +
-milestones). **Advance** via [`product-engineering`](../../product-engineering/SKILL.md) — on the
-**repo** side: manifest/Helm/Flux structure & quality, policy & security posture, Kustomize hygiene
-(static validation, not unit tests). On the **live** side: the health investigation above is also an
-enhancement engine — gaps it surfaces (a missing alert/SLO, a weak/Audit-only policy that should
-Enforce, an unaddressed Coroot risk or cost optimization, a reliability hotspot) become `roadmap`/
-`enhancement` issues or focused draft PRs.
+milestones). Use static validation for manifest, Helm, Flux, policy and Kustomize changes.
+Read `work/product-planning.md` in the private handbook via the [advance guide](../../../guides/advance-work.md).

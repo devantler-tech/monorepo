@@ -40,7 +40,7 @@
 #   It says how many can start and how many should, business including growth. Filling the list is work a
 #   run can start, so the first line counts it as one startable item, and a run that would end is sent back.
 #   Growth and business count the same. The order is kind, Priority, then waiting time. It can't judge
-#   the effect on profit, so the first line is not a decision: the work selection guide says how to
+#   the effect on profit, so the first line is not a decision: the handbook (work/choosing-work-3.md) says how to
 #   choose within a group. The list grants no ownership or trust, so read the issue and take the claim
 #   before the first change. Client requests live in the portal, not on the board: portal-view.sh
 #   shows them.

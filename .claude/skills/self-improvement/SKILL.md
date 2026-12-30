@@ -29,7 +29,7 @@ genuine readiness. Apply the following deployment facts and constraints alongsid
 
 - **Memory:** factual observations go to the runtime's native persistent memory (`learnings.md`
   where supported), subject to its write authority and the [durable memory guide](../../guides/durable-memory.md).
-- **Distil cadence:** approximately weekly, or sooner for a clear high-value, security, or reliability fix.
+- [Distillation schedule](../../guides/advance-work.md) in the private handbook at `work/operating-product.md`.
 - **Merge:** apply the [merge policy](../../guides/merge-policy.md). An own definition draft needs the
   complete current-head readiness gate; once CLEAN with all findings resolved, merge directly with
   `gh pr merge <n> --repo devantler-tech/<repo> --squash --match-head-commit <sha>`, never `--auto`.

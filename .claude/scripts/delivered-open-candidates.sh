@@ -2,7 +2,7 @@
 # delivered-open-candidates.sh — list open issues that a merged pull request may already have
 # delivered (monorepo#2967). Older issues are especially likely to have shipped through a PR that said only
 # `Part of #N` or a bare mention, which closes nothing. Every lane that descends to such an issue
-# rebuilds finished work. The work-selection guide's *Completion check* asks a run to look for
+# rebuilds finished work. The handbook's work/choosing-work-2.md *Completion check* asks a run to look for
 # delivery before starting; this is the repeatable command behind that step.
 #
 # A TRIAGE SURFACE, NEVER AN AUTO-CLOSER. A merged reference is not delivery: an umbrella issue whose

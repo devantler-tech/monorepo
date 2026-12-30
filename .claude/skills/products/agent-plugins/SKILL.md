@@ -36,9 +36,7 @@ industry-standard** (the portability principle: a Claude→Copilot/ChatGPT switc
 **additive & backward-compatible** (every product is a potential consumer), and **well-tested**. Don't
 put product-specific logic here.
 
-**Advance them via the holistic review** (contract *Holistic review*; [`product-engineering`](../../product-engineering/SKILL.md)
-§7): when a generic skill/convention has emerged across 2+ products, extract it here so every product
-inherits it, then migrate consumers. Triage/label issues, drive actionable trusted-author PRs to merge,
+Triage/label issues, drive actionable trusted-author PRs to merge,
 intervene when dependency automation cannot finish its PR, and keep dependency automation & docs current.
 Programmed `chore(deps): update agent skills` PRs are the no-review exception defined in the root
 contract only when `.claude/scripts/programmed-bot-review-exemption.sh` exits 0: let required CI and
@@ -57,12 +55,11 @@ Shared cross-repo rules are in the monorepo [`AGENTS.md`](../../../../AGENTS.md)
 
 Maintained skills and plugins share GitHub Issues on `devantler-tech/agent-plugins`. Supporting Actions retain their own issue queues.
 
-Strategic frame: *what generic capability would most help the suite next?* — surface
-candidates from the holistic review.
+Read `work/product-planning.md` in the private handbook via the [advance guide](../../../guides/advance-work.md).
 
 ## Plugin usefulness review
 
-At the monthly product review and after material plugin changes, follow the reviewed
+Follow the reviewed
 [native usage and evaluation procedure](../../../../libraries/agent-plugins/docs/plugin-effectiveness.md).
 The repository command is `bash libraries/agent-plugins/scripts/plugin-scorecard.sh`.
 Supply only explicitly selected, private, portfolio-scoped exports and evaluation artifacts; record

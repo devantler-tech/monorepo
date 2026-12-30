@@ -35,8 +35,7 @@ Its deployed definition is assembled from deliberately separate primitives:
   [`.claude/skills/product-engineering/`](../skills/product-engineering/SKILL.md), and
   [`.claude/skills/self-improvement/`](../skills/self-improvement/SKILL.md) — retained only for
   devantler-tech-specific deltas while migration to the generic plugin procedures remains open.
-- **Spend skill:** [`.claude/skills/finops/`](../skills/finops/SKILL.md) — the cost-pass procedure
-  for the same engineer's *spend* mandate (see *Spend contract*), on the heavy-task cadence.
+- **Spend skill:** [`.claude/skills/finops/`](../skills/finops/SKILL.md) links to the private cost review and its public safeguards.
 - **Per-product skills:** [`.claude/skills/products/`](../skills/products/) — thin cards that
   defer to each submodule's `AGENTS.md` `## Maintenance` section and name the product's roadmap home.
 - **Durable memory:** the runtime's **native persistent memory** + the end-of-run report (see
@@ -86,7 +85,7 @@ This deployment **consumes** the `agentic-engineering` plugin from
 [`devantler-tech/agent-plugins`](https://github.com/devantler-tech/agent-plugins) — declared in
 [`.claude/settings.json`](../settings.json) (`extraKnownMarketplaces` +
 `enabledPlugins: agentic-engineering@devantler-plugins`). Beside it, `ksail@devantler-plugins` is
-enabled so the agents can dogfood KSail (see the advance work guide's *Dogfood KSail*); its MCP write
+enabled so the agents can dogfood KSail (see [Dogfood KSail](engineering.md#dogfood-ksail)); its MCP write
 tools need an approval. The `agentic-engineering` plugin carries the generic **role**
 (entrypoint **`agentic-engineer`**; also `portfolio-surveyor` and `agent-improver`); this contract
 supplies the deployment **configuration**. Plugin agents and skills fail closed unless these named

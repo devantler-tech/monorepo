@@ -10,11 +10,7 @@ description: Product card for World at Ruin — a source-available, cloud-native
 - **Non-goals:** games in general (root `AGENTS.md` Stack map)
 - **Evidence:** UNKNOWN
 
-A cloud-native MMORPG the maintainer wants to exist, built **almost entirely by agents** as a
-**first-class portfolio product** (maintainer direction 2026-07-17: it needs the same attention and
-love as the rest of the portfolio — not a back-of-queue pick). It participates in the normal
-selection rules — oldest-actionable-first and the `last_worked` fairness rotation — like every other
-product; expect the game itself to accrete over years all the same.
+A cloud-native MMORPG the maintainer wants to exist, built **almost entirely by agents**.
 He redirects via the **PR workflow**; ship draft PRs as usual.
 
 **Status: bootstrapped 2026-07-16.** The repo exists, the `applications/world-at-ruin` submodule is
@@ -171,15 +167,11 @@ his bar, the premise fails — cheap to learn now, ruinous to learn in Phase 6.
 ## Roadmap & enhancement
 
 The roadmap lives in **GitHub Issues on `devantler-tech/world-at-ruin`**
-(`roadmap` label), like every other product. Advance via
-[`product-engineering`](../../product-engineering/SKILL.md). Keep issues **agent-shaped** — small,
-specified, testable, art-free. **The project stalls the moment the next task is “make the combat feel
-good”**: that is a taste judgement and it needs the maintainer, so route those to him rather than
-guessing.
+(`roadmap` label). Read `work/product-planning.md` in the private handbook via the [advance guide](../../../guides/advance-work.md).
 
-**Phase 0 is the deliberate exception to “testable, art-free”** — it is *entirely* art and it ends in
-a taste judgement, so the rule above would forbid the project's own mandatory first step. Split it so
-the roadmap can carry it honestly:
+**The project stalls the moment the next task is “make the combat feel
+good”**: that is a taste judgement and it needs the maintainer, so route those to him rather than
+guessing. Phase 0 requires both checks below.
 - **The machine-verifiable part IS a normal issue**: a headless Blender container runs in CI, an
   MPFB2 character and a procedural cave build reproducibly from committed scripts, and the glTF loads
   in Godot. That is testable, and an agent owns it end to end.

@@ -432,8 +432,6 @@ if [ -n "$select_text" ] && [ -n "$survey_text" ] &&
   grep -Fq "Only on \`OVER\` may" <<<"$select_text" &&
   grep -Fq "\`UNKNOWN\` is an unread count, so it admits neither." <<<"$select_text" &&
   grep -Fq "more draft under *One more when nothing can move*" <<<"$select_text" &&
-  grep -Fq "### One more when nothing can move" "$SCRIPT_DIR/../guides/work-selection.md" &&
-  grep -Fq 'An unblocker is finishing work, so the per-lane bound does not block it' "$SCRIPT_DIR/../guides/cadence.md" &&
   ! grep -Fq 'lane-draft-count.sh' <<<"$survey_text"; then
   pass=$((pass + 1))
 else
