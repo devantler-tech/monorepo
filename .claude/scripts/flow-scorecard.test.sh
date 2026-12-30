@@ -670,7 +670,7 @@ jq -n '
   def event($kind; $time): {__typename: $kind, createdAt: ("2026-07-14T" + $time + ":00Z")};
   def pr($id; $merged; $events; $truncated):
     {id: $id, createdAt: "2026-07-13T23:00:00Z", mergedAt: ("2026-07-14T" + $merged + ":00Z"),
-     title: "private fixture title",
+     title: "private fixture title", baseRefName: "main",
      repository: {nameWithOwner: "devantler-tech/alpha", isArchived: false},
      commits: {nodes: [{commit: {committedDate: "2026-07-14T00:00:00Z"}}]},
      timelineItems: {nodes: $events, pageInfo: {hasPreviousPage: $truncated}}};
@@ -1081,6 +1081,18 @@ expect_wait() { # $1=what $2=want $3=releases file
   if [ "$got" = "$2" ]; then pass "$1"; else fail "$1: $got"; fi
 }
 expect_wait "delivery measures from the merge to the first release with the change" "[2,2,3600]" "$tmp/releases.json"
+jq '.[0].data.search.nodes[0,2].baseRefName = "staging"' \
+  "$tmp/delivery-merged.json" >"$tmp/delivery-staging-merges.json"
+if FLOW_NOW_UTC=2026-07-15T00:00:00Z FLOW_DELIVERY_JSON="$tmp/delivery-staging-merges.json" \
+  FLOW_RELEASES_JSON="$tmp/releases.json" bash "$tool" --section delivery >"$tmp/delivery-staging-out" &&
+  jq -e '.merged == 4 and (.repositories[0] |
+    .checks_and_review.known == 2 and
+    (.waiting_for_release | [.known, .unknown, .active_seconds.p50]) == [1,1,3600])' \
+    "$tmp/delivery-staging-out" >/dev/null; then
+  pass "delivery excludes merges into another branch from the release wait"
+else
+  fail "delivery counted a merge into another branch in the release wait or lost its other timings"
+fi
 jq '.[].nodes += [
   {isDraft: false, isPrerelease: false, tagCommit: {committedDate: "2026-07-14T03:55:00Z"},
     publishedAt: "2026-07-14T03:56:00Z"},

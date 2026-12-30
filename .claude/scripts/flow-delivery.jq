@@ -173,8 +173,9 @@ def going_live($repo; $landed; $merged; $end):
       | if $live == null then null else {active: ($live - $merged), blocked: 0} end
     end;
 
-# Only these types start a release. Documentation, tests and chores ride along with the next one, however late.
-def releasable: (.title | type) == "string"
+# Only merges into main can start these repositories' releases.
+# Documentation, tests and chores ride along with the next release.
+def releasable: .baseRefName == "main" and (.title | type) == "string"
   and (.title | test("^((feat|fix|perf|revert)(\\([^)]*\\))?!?|[a-z]+(\\([^)]*\\))?!):"));
 
 # GitHub Pages supplies exact revision evidence independently of release tags.
@@ -229,7 +230,7 @@ def stages($end):
   | .claim = $claim.draft
   | .waiting = $claim.wait
   | .releasable = $releasable
-  | .live = going_live($repo; $landed; $merged; $end)
+  | .live = if $releasable then going_live($repo; $landed; $merged; $end) else null end
   | .pages = $pages
   | .production = $platform_production
   | .working = if $draft == null or $head == null or $head > $merged then null
