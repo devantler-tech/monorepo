@@ -13263,10 +13263,10 @@ KUBECTL_STUB
       >>"$1/claude/run.jsonl"
     printf 'claude-api\n' >"$1/providers"
     if [ "${2:-}" = none ]; then
-      printf '2026-12-06 1 0 1 0 0 0 0 0 1 0\n' >"$1/counts"
+      printf '2026-12-06 1 0 1 0 0 0 0 0 1 0 0\n' >"$1/counts"
       : >"$1/files"
     else
-      printf '2026-12-06 1 0 1 0 0 0 0 0 0 1\n' >"$1/counts"
+      printf '2026-12-06 1 0 1 0 0 0 0 0 0 1 0\n' >"$1/counts"
       printf '%s\n' "${2:-C $1/claude/run.jsonl}" >"$1/files"
     fi
     printf 'observed none\n' >"$1/state"
@@ -13311,25 +13311,25 @@ KUBECTL_STUB
   kexit "kagent hand-off: a listed file named through a .. step exits 2" 2 "$rc"
   hd="$W/.agtel_kagent.count"
   kfolder "$hd"
-  printf '2026-12-06 1 0 1 0 0 0 0 0 0 08\n' >"$hd/counts"
+  printf '2026-12-06 1 0 1 0 0 0 0 0 0 08 0\n' >"$hd/counts"
   out=$(kworker "$W/.agtel_worker.t" "$hd")
   rc=$?
   check "kagent hand-off: a count not in the controller's form is refused" "$out" \
     "kagent-cluster: UNKNOWN — its role stores could not be read (controller-fetch-unreadable)"
   kexit "kagent hand-off: a count not in the controller's form exits 2" 2 "$rc"
-  # A controller writes eleven counts, the kagent native runs among them. A hand-off in the earlier
-  # ten-count form cannot be read count by count, so it is refused rather than read shifted.
+  # A controller writes twelve counts, the runs that ended before the window last. A hand-off in the
+  # earlier eleven-count form cannot be read count by count, so it is refused rather than read shifted.
   hd="$W/.agtel_kagent.short"
   kfolder "$hd"
-  printf '2026-12-06 1 0 1 0 0 0 0 0 1\n' >"$hd/counts"
+  printf '2026-12-06 1 0 1 0 0 0 0 0 1 0\n' >"$hd/counts"
   out=$(kworker "$W/.agtel_worker.t" "$hd")
   rc=$?
-  check "kagent hand-off: a hand-off of the ten-count form is refused" "$out" \
+  check "kagent hand-off: a hand-off of the eleven-count form is refused" "$out" \
     "kagent-cluster: UNKNOWN — its role stores could not be read (controller-fetch-unreadable)"
-  kexit "kagent hand-off: a hand-off of the ten-count form exits 2" 2 "$rc"
+  kexit "kagent hand-off: a hand-off of the eleven-count form exits 2" 2 "$rc"
   hd="$W/.agtel_kagent.native"
   kfolder "$hd" none
-  printf '2026-12-06 2 0 1 0 1 0 0 0 1 0\n' >"$hd/counts"
+  printf '2026-12-06 2 0 1 0 1 0 0 0 1 0 0\n' >"$hd/counts"
   printf 'claude-api\nclaude-api\n' >"$hd/providers"
   out=$(kworker "$W/.agtel_worker.t" "$hd")
   rc=$?
@@ -13529,6 +13529,11 @@ KUBECTL_STUB
   kday() { # <epoch> <days back> — that day's UTC date
     date -u -r "$(($1 - $2 * 86400))" '+%Y-%m-%d' 2>/dev/null || date -u -d "@$(($1 - $2 * 86400))" '+%Y-%m-%d'
   }
+  kended() { # <time> <outcome> <end time> <transcript line> [end lines] — a run filed on d2 whose report names its end
+    kreport agentic-engineer-claude-api claude-code "$4" "$2" |
+      awk -v e="$3" -v n="${5:-1}" '{ print } /^- Started: / { for (i = 0; i < n; i++) print "- Ended: " e }' \
+        >"$KW/agentic-engineer-lane-store-reader/runs_${d2}_report-$1.md"
+  }
   kwindow() { # sets d2, d3 and out; fails when the UTC date changed between setup and the run's end
     local now today
     now=$(date -u '+%s') && today=$(kday "$now" 0) && d2=$(kday "$now" 2) && d3=$(kday "$now" 3) || return 2
@@ -13543,7 +13548,13 @@ KUBECTL_STUB
     kidx >"$KW/agentic-engineer-openai-lane-store-reader/runs_"
     kidx runs/ >"$KW/agentic-engineer-lane-store-reader/_root"
     kidx "$d3/" "$d2/" >"$KW/agentic-engineer-lane-store-reader/runs_"
-    kidx report-235500.md >"$KW/agentic-engineer-lane-store-reader/runs_${d2}_"
+    kidx report-100000.md transcript-100000.jsonl.gz report-110000.md report-120000.md report-130000.md report-235500.md \
+      >"$KW/agentic-engineer-lane-store-reader/runs_${d2}_"
+    # Ended before the window; an interim report as old; ended inside the window; two end times.
+    kended 100000 completed "${d2}T10:30:00Z" transcript-100000.jsonl.gz
+    kended 110000 unfinished "${d2}T11:10:00Z" none
+    kended 120000 "failed: the run lost its role's memory" "${today}T00:00:00Z" none
+    kended 130000 completed "${d2}T13:10:00Z" none 2
     kreport agentic-engineer-claude-api claude-code none >"$KW/agentic-engineer-lane-store-reader/runs_${d2}_report-235500.md"
     kidx report-120000.md >"$KW/agentic-engineer-lane-store-reader/runs_${d3}_"
     kreport agentic-engineer-claude-api claude-code none >"$KW/agentic-engineer-lane-store-reader/runs_${d3}_report-120000.md"
@@ -13557,7 +13568,12 @@ KUBECTL_STUB
   }
   kwindow || kwindow
   check "kagent window: a run filed the day before the window's first date is read" "$out" \
-    "kagent-cluster: OBSERVED — 1 run(s) from ${d2} on"
+    "kagent-cluster: OBSERVED — 4 run(s) from ${d2} on"
+  check "kagent window: a run that ended before the window is left out and counted" "$out" \
+    "1 that ended before the window began, by the end time in its report."
+  if grep -q 'transcript-100000' "$KW/requests"; then
+    bad "kagent window: a run that ended before the window is not fetched" "$(grep 'transcript-100000' "$KW/requests")"
+  else ok "kagent window: a run that ended before the window is not fetched"; fi
   if grep -q "runs/${d3}/" "$KW/requests"; then
     bad "kagent window: a run filed before that day is not read" "$(grep "runs/${d3}/" "$KW/requests")"
   else ok "kagent window: a run filed before that day is not read"; fi
