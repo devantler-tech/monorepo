@@ -64,8 +64,6 @@ check() {
 }
 check default-off '.' 1 '.executionAdmitted == false and .decision == "HOLD" and
   (.reasons | index("POLICY_DISABLED") != null and index("RUNTIME_DISABLED") != null and index("QUOTA_UNKNOWN") != null)'
-check no-fable '.policy.routes.workhorse.model="Claude-Fable-5.1"' 2 '.decision == "INVALID"'
-check no-fable-support '.policy.routes.support.model="claude-fable-next"' 2 '.decision == "INVALID"'
 check no-paid-fallback '.policy.paidFallback=true' 2 '.decision == "INVALID"'
 check no-api-mode '.policy.billingMode="api"' 2 '.decision == "INVALID"'
 check no-default-substitution '.policy.routes.workhorse.model="default"' 2 '.decision == "INVALID"'
@@ -152,10 +150,10 @@ check_guide() {
     'An accepted route is never held for them' \
     'native pre-inference enforcement is **not a required control** for it' \
     'never a reason to stop a scheduled run or to skip portfolio work' \
-    'a visible model ID containing fable, an inference API key, or a sign-in or billing route other than the included subscription' \
+    'an inference API key, or a sign-in or billing route other than the included subscription' \
     'it cannot prevent the first one' \
     'Children, advisors, model switches, fallback and automatic routing stay disabled and gated' \
-    'No-Fable and subscription-only inference still bind the accepted route' \
+    'Subscription-only inference still binds the accepted route' \
     'only the maintainer adds one'; do
     case "$text" in
     *"$phrase"*) ;;

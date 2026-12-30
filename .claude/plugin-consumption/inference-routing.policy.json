@@ -4,7 +4,7 @@
   "enabled": false,
   "billingMode": "subscription-only",
   "paidFallback": false,
-  "deniedModelTerms": ["fable"],
+  "deniedModelTerms": [],
   "routes": {
     "support": { "model": "gpt-5.6-terra", "runtime": "codex-local", "effort": "medium" },
     "workhorse": { "model": "gpt-5.6-sol", "runtime": "codex-local", "effort": "medium" },

@@ -27,7 +27,7 @@ take it, then report what you did. This holds in interactive sessions too.
   - **Start client work he has not approved** —
     Do not ask when the request meets every condition in
     [Client requests](work-selection.md#client-requests). Announce it. Otherwise ask, one request at a time.
-    A new customer never meets them: always ask, and wait for the answer however long it takes.
+    A new project never meets them: always ask, say who the customer is, and wait for the answer however long it takes.
   - **Change the limits on started work, new drafts or the length of a run** —
     Do not ask when it makes the agents better at finishing work from start to end (his answer, 2026-12-27).
     Use a reviewed change that says how the effect is measured. Announce it.
@@ -120,7 +120,7 @@ Never reopen or relabel an answered ask to bypass suppression.
 2026-12-16 and 2026-12-25), an exception to the genuine-blocker rule above. For each newly deployed Journal post, file one `Share: <post title>`
 ask covering every channel with no posting route this deployment holds and can use (the egress
 guide lists the allowed kinds); he posts those himself. It holds ready text, the channels and, when
-the run can read his sharing window, a suggested time inside it, without stating the window. The
+the run can read his sharing window in the private handbook, a suggested time inside it, without stating the window. The
 business-site product card's Blog Stewardship task defines it. It blocks no work, so link it from
 the post's experiment issue, never as a *blocked by* issue. Its `### If unanswered` names a close
 date, and reply reconciliation closes it on or after that date.

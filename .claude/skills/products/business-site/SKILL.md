@@ -91,8 +91,9 @@ material refreshes. Validate with the Node 24 root application build before any 
     maintainer's or Devantler Tech's own profile on that channel, never into a group, community,
     thread or reply, and never through a browser or computer-use session. At deployment, record
     `share pending: <channel>` on the experiment issue. Post only inside the maintainer's sharing
-    window, kept in private memory, at the time inside it that should reach the most readers; a run
-    that cannot read the window does not post. For each channel still pending, first check that
+    window, which is in `growth/publishing.md` in the private handbook (the egress guide says how to
+    read it), at the time inside it that should reach the most readers; a run that cannot read the
+    window does not post. For each channel still pending, first check that
     profile for the post's link, since an earlier run may have posted and stopped before recording
     it; post only when the link is absent. Record `shared: <channel>, <link>` at once, which ends
     it. A channel still pending 7 days after deployment gets the same profile check: it is recorded
