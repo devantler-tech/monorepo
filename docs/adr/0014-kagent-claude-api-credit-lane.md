@@ -164,3 +164,6 @@ The maintainer decided on 2026-11-07:
   longer paused: until the next billing cycle brings the credit back, the provider refuses each run,
   which ends at once at no cost, so the lane starts again with no further change. The 20th-of-the-month
   measurement still raises the pace when more than $10 would go unused.
+- **2026-12-30: no model family is barred.** Decision 2 ruled out every Fable-family model. The maintainer
+  dropped that rule: KTurbine's evidence decides whether a model is worth it, as for every other model. The
+  lane's fixed model, its missing fallback and the workspace limit as the only spend cap are unchanged.
