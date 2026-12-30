@@ -174,6 +174,7 @@ mapped_product_cards="$({
           print "agent-plugins"; next
         }
         if (repo ~ /-template$/) { print "templates"; next }
+        if (repo == "ksail-cluster-action") { print "ksail"; next }
         if (repo == "wedding-app" || repo == "ascoachingogvaner" || repo == "unifi") { print "applications"; next }
         print repo
       }

@@ -7,7 +7,7 @@ has its own `AGENTS.md`, whose `## Maintenance` section wins for that repository
 
 ## What this repo is
 
-The [portfolio products](#portfolio-map), including devantler.tech, are Git submodules.
+The [portfolio products](#portfolio-map) are Git submodules.
 Populate a submodule with `.claude/scripts/submodule-init.sh <path>` — never a bare
 `git submodule update --init`, which breaks worktree isolation.
 
@@ -51,6 +51,7 @@ Populate a submodule with `.claude/scripts/submodule-init.sh <path>` — never a
 | Set up agent skills   | `devantler-tech/setup-agent-skills-action`          | —                                                     | `AGENTS.md`  |
 | Update agent skills   | `devantler-tech/update-agent-skills-action`         | —                                                     | `AGENTS.md`  |
 | Guard installed edits | `devantler-tech/guard-installed-skill-edits-action` | —                                                     | `AGENTS.md`  |
+| KSail cluster action  | `devantler-tech/ksail-cluster-action`               | —                                                     | `AGENTS.md`  |
 | KTurbine              | `devantler-tech/kturbine`                           | —                                                     | `AGENTS.md`  |
 | Handbook (private)    | `devantler-tech/handbook`                           | —                                                     | `AGENTS.md`  |
 | 🌊 Project Board      | — (not a repo; board)                               | —                                                     | Card below   |
@@ -62,7 +63,7 @@ Also read:
 - Project 5 [product card](.claude/skills/products/project-board/SKILL.md)
 
 `AGENTS.md` means `<Path>/AGENTS.md`, else its `main` copy on GitHub.
-Read repository visibility (`.private`) and `.archived` live from the GitHub API, never from this
+Read `.private` and `.archived` live from the GitHub API, never from this
 table: archived repositories are outside every census. Details:
 [work selection guide](.claude/guides/work-selection.md#portfolio-scope--visibility-and-archived-repositories).
 
