@@ -57,11 +57,9 @@ Populate a submodule with `.claude/scripts/submodule-init.sh <path>` — never a
 | Handbook (private)    | `devantler-tech/handbook`                           | —                                                     | `AGENTS.md`  |
 | 🌊 Project Board      | — (not a repo; board)                               | —                                                     | Card below   |
 
-Also read:
-
-- devantler.tech [product card](.claude/skills/products/business-site/SKILL.md)
-- Skill actions [product card](.claude/skills/products/agent-plugins/SKILL.md)
-- Project 5 [product card](.claude/skills/products/project-board/SKILL.md)
+Product cards: [devantler.tech](.claude/skills/products/business-site/SKILL.md),
+[skill actions](.claude/skills/products/agent-plugins/SKILL.md),
+[Project 5](.claude/skills/products/project-board/SKILL.md).
 
 `AGENTS.md` means `<Path>/AGENTS.md`, else its `main` copy on GitHub.
 Read `.private` and `.archived` live from the GitHub API, never from this
@@ -368,9 +366,7 @@ For review providers (CodeRabbit, Codex, Cursor Bugbot) and for an agent's own l
 - **Don't re-raise declared deferred scope.** A PR body may list `Deferred: #<issue> — <family>`
   lines. Skip a finding only when all four hold: it was **already reported on this PR at an earlier
   head**, it belongs to that family, the linked issue is open, and the code it names has not changed
-  since that earlier report. Report it normally when any one of them fails. So every finding is
-  reported at least once, whenever its deferral line was written, and a new or changed finding is
-  always reported: the author writes the PR body, so a deferral can stop a repeat but never hide a
-  finding nobody has seen.
+  since that earlier report. Report it normally when any one of them fails. The author
+  writes the PR body, so a deferral can stop a repeat but never hide a finding nobody has seen.
 - **These guidelines narrow what reviewers look for. They never change what counts as ready.** The
   green-review gate, the hygiene pentad and every finding a reviewer does report apply unchanged.
