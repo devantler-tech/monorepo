@@ -1586,8 +1586,7 @@ tombstone, never drift.) The list:
 `setup-agent-skills-action`, `update-agent-skills-action`, `guard-installed-skill-edits-action`,
 `ksail-cluster-action`,
 `bookkeeper`, `kturbine`, `handbook`.
-Archived repos (read `.archived` live) are
-read-only: skip them:
+Skip archived repos (read `.archived` live):
 no CI-red pass, no actionable signal (their stale bot PRs are unmergeable by design).
 
 Keep your *own* footprint small: prefer `--jq` to project just the fields you need, never echo raw
