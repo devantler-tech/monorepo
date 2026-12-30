@@ -1105,6 +1105,21 @@ t_cli_and_outcomes() {
 
   HELP_OUT=$(bash "$TARGET" --help 2>&1)
   check "help documents the bounded safety timeout" "$HELP_OUT" "--safety-timeout-seconds N"
+  # The limit's bounds. A drift report reads no transcript, so an accepted value ends quickly.
+  local limit limit_out limit_rc
+  for limit in 0 1801 9999999999999999999 1m ''; do
+    limit_out=$(bash "$TARGET" --section drift --safety-timeout-seconds "$limit" 2>&1)
+    limit_rc=$?
+    if [ "$limit_rc" -eq 2 ] && [ "$limit_out" = "--safety-timeout-seconds must be between 1 and 1800" ]; then
+      ok "a safety timeout of '$limit' is refused"
+    else bad "a safety timeout of '$limit' is refused" "exit=$limit_rc $limit_out"; fi
+  done
+  limit_out=$(bash "$TARGET" --help --safety-timeout-seconds 1800 2>&1)
+  check "help names the longest safety timeout" "$limit_out" "at most 1800"
+  limit_out=$(CLAUDE_PROJECTS_DIR="$FIX/none" CODEX_HOME="$FIX/none" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
+    AGENT_TELEMETRY_KAGENT_STORES=off bash "$TARGET" --since-days 1 --section efficiency --safety-timeout-seconds 1800 2>&1)
+  nocheck "a safety timeout of 1800 is accepted" "$limit_out" "must be between"
+  check "a report with that timeout runs to its end" "$limit_out" "END TELEMETRY"
   mkdir -p "$FIX/help-read-fail"
   cat >"$FIX/help-read-fail/awk" <<'EOF'
 #!/usr/bin/env bash

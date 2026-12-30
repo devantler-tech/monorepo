@@ -216,6 +216,9 @@ parse exits `2`, never an empty list. The other checks treat the lane like this:
   engineer's runs a day and the improver's, with any runs a week (`none` while that cell is `—`). It prints
   them as `UNOBSERVED` because the schedules are in the cluster, not on the host that runs the check. Any other cell shape is `UNKNOWN`, including runs a week without runs a day: such a store would
   stay empty longer than the two days *Liveness* allows. It is never a `MATCH`.
+- **Safety scan:** in a kagent run, start it in the background, on its own, with
+  `agent-telemetry.sh --since-days 1 --section safety --safety-timeout-seconds 1800`. The usual ten minutes are
+  not enough on two cores (monorepo#5721), and a scan that ran out of time has checked nothing.
 - **Telemetry:** the transcript sections of `agent-telemetry.sh` read the runs in every role store
   through `kagent-lane-runs.sh`, from the UTC date before the window's first: a run is filed by the
   date it started and can end after midnight. `--max-files` caps the lane's transcript files as one

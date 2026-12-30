@@ -23,7 +23,7 @@
 # leaves them out and names the lane UNOBSERVED. See kagent_collect.
 #
 # The safety section scans each runtime's transcripts (claude, then codex) as its
-# own bounded scope. --safety-timeout-seconds (default 600, at most 600) is the
+# own bounded scope. --safety-timeout-seconds (default 600, at most 1800) is the
 # deadline for EACH scope. The scopes run at the same time, so the section takes
 # about one deadline, not two. A safety-only report that first reads the kagent
 # lane's stores gives that read at most half the deadline and its scopes the rest
@@ -70,6 +70,8 @@ verify_regex_locale() {
 # 2026-10-18 it needed about 320 s (245 MB), past the old 300 s default for six
 # slots in a row; the scopes now run concurrently, so 600 s costs the same wall
 # time the two sequential 300 s scopes did (#3830).
+# In a kagent run on two cores 600 s is not enough (monorepo#5721), so a run there asks for up to
+# 1800 s, in the background: one foreground command ends after 600 s at the latest.
 SAFETY_TIMEOUT_SECONDS=600
 SAFETY_WORKER="${AGENT_TELEMETRY_SAFETY_WORKER:-0}"
 SAFETY_STANDALONE="${AGENT_TELEMETRY_SAFETY_STANDALONE:-0}"
@@ -207,12 +209,12 @@ if [ "$SAFETY_WORKER" = 0 ] && [ -n "${TMPDIR:-}" ]; then
   fi
 fi
 case "$SAFETY_TIMEOUT_SECONDS" in '' | *[!0-9]*)
-  echo "--safety-timeout-seconds must be between 1 and 600" >&2
+  echo "--safety-timeout-seconds must be between 1 and 1800" >&2
   exit 2
   ;;
 esac
-if ! [ "$SAFETY_TIMEOUT_SECONDS" -ge 1 ] 2>/dev/null || ! [ "$SAFETY_TIMEOUT_SECONDS" -le 600 ] 2>/dev/null; then
-  echo "--safety-timeout-seconds must be between 1 and 600" >&2
+if ! [ "$SAFETY_TIMEOUT_SECONDS" -ge 1 ] 2>/dev/null || ! [ "$SAFETY_TIMEOUT_SECONDS" -le 1800 ] 2>/dev/null; then
+  echo "--safety-timeout-seconds must be between 1 and 1800" >&2
   exit 2
 fi
 # Decimal from here on (a leading 0 would read as octal in arithmetic). Each safety scope's own
