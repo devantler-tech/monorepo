@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # test-inputs: .claude/**/*.json .claude/**/*.md .claude/**/*.sh .claude/guides/**
 # test-inputs: .claude/scripts/contract-text.sh .github/workflows/ci.yaml .gitmodules AGENTS.md
+# test-inputs: .claude/scripts/signed-commit.sh
 # test-inputs: libraries/agent-plugins
-# Self-test for bot-pr-adaptation-push.sh (monorepo#3885).
+# Self-test for bot-pr-adaptation-push.sh (monorepo#3885, #4654).
 #
 # The helper exists to make one ORDER impossible to skip: fence, confirm, then push. So every
 # case asserts what reached the remote branch and which calls were made in which order, never
 # only the exit status. `gh` is a stub driven by state files; git is real, against a bare
-# fixture remote, behind a wrapper that only records each push in the same call log.
+# fixture remote, behind a wrapper that only records each push in the same call log. The
+# signed path runs signed-commit.sh with the same gh stub to capture the GraphQL mutation.
 set -uo pipefail
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -51,6 +53,19 @@ s=$GH_STUB_STATE
 get() { cat "$s/$1"; }
 case "$1 $2" in
   "api graphql")
+    if [ "${3:-}" = --input ]; then
+      printf 'signed-commit\n' >> "$s/calls"
+      cp "$4" "$s/signed_request" || exit 1
+      jq -e --arg head "$(get head)" '.variables.input.expectedHeadOid == $head' "$4" >/dev/null || exit 1
+      signature=true
+      case "$(get signed_mode)" in
+        unavailable) exit 1 ;;
+        unsigned) signature=false ;;
+      esac
+      [ "$(get signed_mode)" = nofollow ] || get signed_head > "$s/head"
+      printf '%s %s\n' "$(get signed_head)" "$signature"
+      exit
+    fi
     printf 'queue\n' >> "$s/calls"
     case "$(get queue_mode)" in
       fail) exit 1 ;;
@@ -147,8 +162,9 @@ reset() {
   printf 'app/renovate' >"${state}/author"
   printf '%s' "$branch" >"${state}/branch"
   printf '%s' "$base" >"${state}/head"
+  printf '%s' "$fix" >"${state}/signed_head"
   printf '0' >"${state}/reads"
-  for f in fail_read undraft_on_read drop_auto ready_clears_auto ready_mode auto_mode move_head_to git_mode queue_mode queue_head queued; do
+  for f in fail_read undraft_on_read drop_auto ready_clears_auto ready_mode auto_mode move_head_to git_mode queue_mode queue_head queued signed_mode signed_request; do
     : >"${state}/${f}"
   done
   : >"${state}/calls"
@@ -393,6 +409,112 @@ set_state queue_head "$other"
 run
 [ "$rc" = 1 ] || fail "15: head movement during queue read exited $rc, not refusal"
 expect_untouched 15
+
+# --- 16. a signed adaptation is fenced and uses the exact branch and expected head ---------
+run_signed() { # <expected head> — sets out and rc
+  out=$(GH_STUB_STATE="$state" PATH="${bin}:$PATH" \
+    BOT_PR_ADAPTATION_PUSH_HEAD_WAIT_SECONDS=0 "${TEST_BASH:-bash}" "$impl" \
+    --repo acme/widgets --pr 7 --repo-dir "$work" --expected-head "$1" --headline 'fix: adapt widgets' \
+    --body-file "$root/body" --delete old.txt --delete obsolete.txt -- 'adaptation notes.txt' 2>&1)
+  rc=$?
+}
+printf 'Why.\n\nDetails.\n' >"$root/body"
+printf 'new content\n' >"$work/adaptation notes.txt"
+
+# The uncommitted changes belong to base, so the signed mode requires the checkout at base.
+g -C "$work" checkout -q --detach "$base" || fail 'fixture: detach at expected head'
+reset false armed
+run_signed "$base"
+[ "$rc" = 0 ] || fail "16: exit $rc, expected success: $out"
+[ "$(calls)" = 'view ready-undo view disable-auto view queue signed-commit view' ] ||
+  fail "16: the signed mutation was not fenced and read back ($(calls))"
+grep -qxF "FENCED acme/widgets#7 draft=true auto_merge=none head=${base} queue=none" <<<"$out" ||
+  fail '16: the confirmed fence was not reported'
+grep -qxF "PUSHED acme/widgets#7 ${fix} -> ${branch}" <<<"$out" ||
+  fail '16: the signed commit was not reported as pushed'
+jq -e --arg head "$base" --arg branch "$branch" '
+  (.query | contains("createCommitOnBranch")) and
+  (.variables.input == {
+    branch: {repositoryNameWithOwner: "acme/widgets", branchName: $branch},
+    expectedHeadOid: $head,
+    message: {headline: "fix: adapt widgets", body: "Why.\n\nDetails.\n"},
+    fileChanges: {
+      additions: [{path: "adaptation notes.txt", contents: ("new content\n" | @base64)}],
+      deletions: [{path: "old.txt"}, {path: "obsolete.txt"}]
+    }
+  })' "$state/signed_request" >/dev/null || fail '16: the signed mutation used unexpected input'
+expect_untouched 16
+
+# --- 17. a stale checkout or pull request head refuses before changing the pull request -----
+reset false armed
+g -C "$work" checkout -q --detach "$other" || fail 'fixture: detach at stale head'
+run_signed "$base"
+[ "$rc" = 1 ] || fail "17a: stale checkout exited $rc, expected refusal: $out"
+grep -qF "the checkout is not at ${base}" <<<"$out" || fail '17a: the stale checkout was not named'
+[ -z "$(calls)" ] || fail "17a: a stale checkout reached GitHub ($(calls))"
+expect_untouched 17a
+g -C "$work" checkout -q --detach "$base" || fail 'fixture: detach at expected head'
+
+reset false armed
+set_state head "$other"
+run_signed "$base"
+[ "$rc" = 1 ] || fail "17b: stale pull request head exited $rc, expected refusal: $out"
+grep -qF "acme/widgets#7 is at ${other}, not ${base}" <<<"$out" || fail '17b: the stale pull request head was not named'
+[ "$(calls)" = view ] || fail "17b: a stale pull request head still changed it ($(calls))"
+expect_untouched 17b
+
+# --- 18. a retained queue entry or head movement during the queue read prevents signing -----
+reset true none
+set_state queued 1
+run_signed "$base"
+[ "$rc" = 1 ] || fail "18a: queued draft exited $rc, expected refusal: $out"
+grep -qF 'dequeue' <<<"$out" || fail '18a: normal dequeue was not named'
+[ "$(calls)" = 'view view queue' ] || fail "18a: a retained queue entry reached a mutation ($(calls))"
+expect_untouched 18a
+
+reset true none
+set_state queue_mode moved
+set_state queue_head "$other"
+run_signed "$base"
+[ "$rc" = 1 ] || fail "18b: head movement exited $rc, expected refusal: $out"
+grep -qF 'moved during the merge queue read' <<<"$out" || fail '18b: the head movement was not named'
+[ "$(calls)" = 'view view queue' ] || fail "18b: a moved head reached a mutation ($(calls))"
+expect_untouched 18b
+
+# --- 19. a failed or unsigned mutation ends UNKNOWN before any claim of success -------------
+for mode in unavailable unsigned; do
+  reset true none
+  set_state signed_mode "$mode"
+  run_signed "$base"
+  [ "$rc" = 2 ] || fail "19 ($mode): exit $rc, expected UNKNOWN: $out"
+  case "$mode" in
+    unavailable) reason='GitHub refused the commit, or did not answer' ;;
+    unsigned) reason="the signature of ${fix} is not valid" ;;
+  esac
+  grep -qF "$reason" <<<"$out" || fail "19 ($mode): the signed writer's failure was not named"
+  grep -qF 'signed commit did not complete' <<<"$out" || fail "19 ($mode): the helper did not report the failed write"
+  [ "$(calls)" = 'view view queue signed-commit' ] ||
+    fail "19 ($mode): unexpected calls after the mutation ($(calls))"
+  grep -q '^PUSHED ' <<<"$out" && fail "19 ($mode): an unconfirmed signed commit was reported as pushed"
+  expect_untouched "19 ($mode)"
+done
+
+# --- 20. the signed SHA must become the head of an open draft before the helper succeeds ----
+reset true none
+set_state signed_mode nofollow
+run_signed "$base"
+[ "$rc" = 2 ] || fail "20a: a draft that did not show the signed head exited $rc, expected UNKNOWN: $out"
+grep -qF "shows ${base} as its head" <<<"$out" || fail '20a: the stale pull request head was not named'
+[ "$(calls)" = 'view view queue signed-commit view' ] || fail "20a: unexpected read-back calls ($(calls))"
+grep -q '^PUSHED ' <<<"$out" && fail '20a: a commit the pull request does not show was reported as pushed'
+
+reset true none
+set_state undraft_on_read 3
+run_signed "$base"
+[ "$rc" = 2 ] || fail "20b: a pull request no longer a draft exited $rc, expected UNKNOWN: $out"
+grep -qF 'no longer an open draft' <<<"$out" || fail '20b: the lost draft state was not named'
+[ "$(calls)" = 'view view queue signed-commit view' ] || fail "20b: unexpected read-back calls ($(calls))"
+grep -q '^PUSHED ' <<<"$out" && fail '20b: a pull request no longer fenced was reported as pushed'
 
 test_run_completed=1
 if [ "$failures" -eq 0 ]; then

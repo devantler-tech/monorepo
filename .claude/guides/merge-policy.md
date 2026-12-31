@@ -911,7 +911,11 @@ auto-merge after a push. Push the adaptation with
 applies that fence, reads both states back and only then pushes, and it refuses when either cannot
 be confirmed or the head moved (monorepo#3885). A retained merge-queue entry also stops the push:
 dequeue normally, then retry so the helper confirms the queue is empty at the same head (#4205).
-An unreadable queue is UNKNOWN. Promote from draft and re-arm only after the adapted head satisfies that
+An unreadable queue is UNKNOWN. In kagent, call the same helper with
+`--repo-dir <checkout> --expected-head <sha> --headline <text> -- <path>...` in place of
+`--commit`. It invokes `signed-commit.sh` after confirming the fence, pins the API write to the
+observed head, and confirms the signed commit is the head of the still-open draft (#4654).
+Promote from draft and re-arm only after the adapted head satisfies that
 review gate. Major-version
 bumps are included; difficulty changes the work, not ownership. If a merged dependency bump breaks
 `main`, repair that resulting breakage normally as well.
