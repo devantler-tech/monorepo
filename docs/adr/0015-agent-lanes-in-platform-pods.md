@@ -10,6 +10,9 @@ Builds on: [ADR 0014](0014-kagent-claude-api-credit-lane.md)
 Issue: [#4942](https://github.com/devantler-tech/monorepo/issues/4942), under the epic
 [#4853](https://github.com/devantler-tech/monorepo/issues/4853)
 
+**Shortened on 31 December 2026.** Dated figures about costs, runs and pace were left out. What was decided, and
+when, still stands here. The earlier wording is in this file's Git history.
+
 ## Context
 
 The Claude and Codex lanes run on the maintainer's own machine, beside his keychain, his signing

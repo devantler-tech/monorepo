@@ -8,6 +8,9 @@ Reopens, under new economics: [ADR 0001](0001-kagent-agent-fleet-substrate.md)
 
 Issue: [#4866](https://github.com/devantler-tech/monorepo/issues/4866)
 
+**Shortened on 31 December 2026.** Dated figures about costs, runs and pace were left out. What was decided, and
+when, still stands here. The earlier wording is in this file's Git history.
+
 ## Context
 
 ADR 0001 rejected metered inference. A provider grant allowed a separate test of the
@@ -95,21 +98,25 @@ The maintainer decided on 2026-11-07:
   were still open. These included App token injection, tooling, plugin loading, checkout hooks
   and overlays, Go modules, claim refs and review markers. The workspace limit stayed in force
   ([platform#6340](https://github.com/devantler-tech/platform/pull/6340)).
-- **2026-11-29.** The lane store lease expires after four hours except during a memory upload.
+- **2026-11-29: the pace uses the whole credit.** The maintainer replaced decision 2's one run a day with a pace that
+  uses the grant ([platform#6834](https://github.com/devantler-tech/platform/issues/6834)).
+  The lane store lease expires after four hours except during a memory upload.
   Never hand off a partial upload. At this stage the lane still allowed only one concurrent run,
   one model and the workspace spend limit as the only spend cap.
+- **2026-12-01.** The pace for December was set from what the November runs used, and is checked again on the 20th of
+  each month ([platform#6923](https://github.com/devantler-tech/platform/pull/6923)).
 - **2026-12-06: the lane runs the Agent Improver too, and on the Claude subscription.** Decision 1
   kept the Agent Improver on the host lanes. ADR 0015 moves both roles of every provider into the
   cluster, so the `kagent-cluster` instance now holds the Agent Improver role as well, with one Agent
   and one schedule for each role and provider (cadence guide, *The kagent lane*). This record still
   governs the `claude-api` schedule. Keep the subscription route separate.
-- **2026-12-08.** The provider refused runs at the workspace limit. The two schedules can now
-  overlap. Every run is a whole run of its role, with no
-  focus runs. The run's memory is its role's store, which every provider shares and the harness
+- **2026-12-08: the credit ran out.** The provider refused runs at the workspace limit, and both schedules waited paused
+  for the next billing cycle ([platform#7354](https://github.com/devantler-tech/platform/pull/7354)). The two can now
+  overlap. Every run is a whole run of its role, with no focus runs. The run's memory is its role's store, which every provider shares and the harness
   restores and saves (durable memory guide), so the harness, not the run, now keeps the lease rules of
   the 2026-11-29 amendment. The one model and the workspace limit as the only spend cap are unchanged.
-- **2026-12-08.** Scheduling resumed. The provider continues to refuse runs while the grant is
-  exhausted. A refusal ends the run immediately.
+- **2026-12-08: the schedules resume** at a lower pace (maintainer decision 2026-12-08). The provider
+  continues to refuse runs while the grant is exhausted. A refusal ends the run immediately.
 - **2026-12-30: no model family is barred.** Decision 2 ruled out every Fable-family model. The maintainer
   dropped that rule: KTurbine's evidence decides whether a model is worth it, as for every other model. The
   lane's fixed model, its missing fallback and the workspace limit as the only spend cap are unchanged.

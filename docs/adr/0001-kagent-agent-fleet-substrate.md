@@ -11,6 +11,9 @@
 > **Location superseded 2026-07-26:** D4 below remains the verbatim historical decision. The
 > repository now keeps every ADR under `docs/adr/`.
 
+**Shortened on 31 December 2026.** Dated figures about costs, runs and pace were left out. What was decided, and
+when, still stands here. The earlier wording is in this file's Git history.
+
 ## Context
 
 The [original proposal](https://github.com/devantler-tech/monorepo/issues/2074) asked whether
