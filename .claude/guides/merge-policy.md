@@ -443,7 +443,9 @@ to park it or to push a fix. It then goes back through the queue.
 `gh api repos/devantler-tech/platform/issues/9008 --jq .state`. `open` means that production is reserved: for
 work in several steps that every other deployment would stop, or for the launch. Then queue and release
 nothing except the repair of something that is broken right now. Finish your PR until it is green and
-reviewed, leave it there, and take other work. `closed` means go on. A failed read is not `closed`: read again.
+reviewed, leave it there, and take other work. This does not park a business-site PR: merging there releases
+nothing, because the automatic release waits for the same switch (business-site#2277). `closed` means go on.
+A failed read is not `closed`: read again.
 The newest comment there says who needs production, why, and what ends it. To reserve it, wait until the
 queue is empty, reopen the issue and write such a comment. Close it as soon as that has ended.
 
