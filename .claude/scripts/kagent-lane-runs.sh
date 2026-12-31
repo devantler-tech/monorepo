@@ -76,12 +76,14 @@
 #   liveness    One `KAGENT-LANE=<verdict>` line, read from every role store (--store is refused).
 #               The lane's schedule is its row in the AGENTS.md cadence table (handbook work/pace.md, *The
 #               kagent lane*). While that row marks the lane suspended the verdict is NOT-SCHEDULED
-#               and no store is read: the lane is neither producing nor down. Otherwise the newest
-#               run in the agentic-engineer store decides. It is PRODUCING when it is at most
-#               --max-age-days old (default 2) and has a non-empty report. The default is 2, not 1,
+#               and no store is read. Otherwise the agentic-engineer store is PRODUCING when it
+#               has a completed run with positive duration at most --max-age-days old (default 2).
+#               The default is 2, not 1,
 #               because a run may take up to kagent's four-hour deadline and end after midnight UTC,
-#               so a healthy lane's newest finished run can be two UTC dates old. The line also says
-#               whether that run left its transcript, and ends a PRODUCING verdict with
+#               so a healthy lane's newest finished run can be two UTC dates old. The line names
+#               the newest run and whether it left a transcript. It adds latest_outcome and
+#               last_completed when an earlier run established liveness (#5784).
+#               A PRODUCING verdict also includes
 #               `long_run=<selector> long_run_minutes=<N>` when a run of the newest date took over two
 #               hours, half that deadline: read how that run ended first (handbook work/pace.md). It is
 #               `long_run=unknown` when a report of that date could not be read. The line ends with
@@ -106,8 +108,7 @@
 #
 # EXIT CODES
 #   0  the read succeeded; for liveness, PRODUCING
-#   1  liveness only: NOT-PRODUCING. The engineer store's newest run is overdue, or it left no
-#      report or an empty one
+#   1  liveness only: NOT-PRODUCING. The engineer store has no qualifying completion in the window.
 #   2  UNKNOWN: a usage error, an unreadable store, index or cadence row, a store with no run yet,
 #      a run dated in the future, or (liveness) NOT-SCHEDULED. Never read 2 as producing or as down.
 #      A role store that refuses the read (Forbidden) is UNKNOWN like any other unreadable store.
@@ -727,52 +728,70 @@ verdict() { # <exit status> <line>
   finish "$1"
 }
 
-# judge <store> — the verdict on one store's newest run. Sets j_rc (0 PRODUCING, 1 NOT-PRODUCING,
-# 2 UNKNOWN) and j_text, the verdict word and its fields. It always returns 0: the result is in j_rc.
-j_rc=2
-j_text=""
-# long_runs <date> — sets long_run to ` long_run=<selector> long_run_minutes=<N>` when a run of that
-# date took more than long_run_limit_minutes by its report's `- Started:` and `- Ended:` lines, to
-# ` long_run=unknown` when a report of that date could not be read, and otherwise to nothing. The
-# limit is half of kagent's run deadline, EXECUTION_TIMEOUT (four hours) in the platform's
-# job-schedule-agents.yaml. kagent cancels a run at that deadline (devantler-tech/platform#7977),
-# but a healthy run passes this limit too, so the warning says to read how the run ended first. A
-# report without both lines is skipped.
-# Only the newest date is read: a long run that started on an earlier date is not seen.
-long_run_limit_minutes=120
-long_runs() {
-  local date="$1" id suffix started ended start_epoch end_epoch elapsed longest=-1 longest_id=""
-  long_run=""
-  while IFS= read -r id; do
-    [ -n "$id" ] || continue
-    suffix=""
-    [ "$id" = "$date" ] || suffix="-${id#*/}"
-    grep -qxF -- "report$suffix.md" <<<"$run_files" || continue
-    if ! store_get "runs/$date/report$suffix.md" "$tmp/timed-report.md" 30s; then
-      long_run=" long_run=unknown"
-      return 0
-    fi
-    started=$(awk '$1 == "-" && $2 == "Started:" { print $3; exit }' "$tmp/timed-report.md")
-    ended=$(awk '$1 == "-" && $2 == "Ended:" { print $3; exit }' "$tmp/timed-report.md")
-    start_epoch=$(jq -nr --arg t "$started" '$t | fromdateiso8601' 2>/dev/null) || continue
-    end_epoch=$(jq -nr --arg t "$ended" '$t | fromdateiso8601' 2>/dev/null) || continue
-    # Report text is data: only whole seconds reach the arithmetic below.
-    case "$start_epoch" in '' | *[!0-9]*) continue ;; esac
-    case "$end_epoch" in '' | *[!0-9]*) continue ;; esac
-    elapsed=$((end_epoch - start_epoch))
-    if [ "$elapsed" -gt "$longest" ]; then
-      longest=$elapsed
-      longest_id=$id
-    fi
-  done <<<"$run_ids"
-  # Seconds decide, so a run one second past the limit is named; minutes are only printed.
-  if [ "$longest" -gt $((long_run_limit_minutes * 60)) ]; then
-    long_run=" long_run=$longest_id long_run_minutes=$((longest / 60))"
+# read_liveness_report <date> <suffix> — sets a fixed outcome, duration in whole seconds
+# (-1 when unknown), and a reason if an unreadable or malformed report could change the verdict.
+read_liveness_report() {
+  local date="$1" report="report$2.md" started ended seconds metadata
+  report_outcome=unknown
+  report_seconds=-1
+  report_problem=""
+  if ! grep -qxF -- "$report" <<<"$run_files"; then
+    report_outcome=no-report
+    return 0
   fi
+  if ! store_get "runs/$date/$report" "$tmp/report.md" 30s; then
+    report_problem="report-$read_class"
+    return 0
+  fi
+  if [ ! -s "$tmp/report.md" ]; then
+    report_outcome=empty-report
+    return 0
+  fi
+  # Read only the harness metadata at the top. The rest can quote earlier reports or untrusted text.
+  metadata=$(awk '
+    NR == 1 && /^# / { next }
+    !NF && !header { next }
+    !/^- / { exit }
+    { header = 1 }
+    $2 == "Outcome:" { outcomes++; outcome = (NF == 3 || $3 == "failed:" ? $3 : "unknown") }
+    $2 == "Started:" { starts++; started = (NF == 3 ? $3 : "invalid") }
+    $2 == "Ended:" { ends++; ended = (NF == 3 ? $3 : "invalid") }
+    END { print (outcomes == 1 ? outcome : "unknown"),
+      (starts == 1 ? started : "invalid"), (ends == 1 ? ended : "invalid") }
+  ' "$tmp/report.md")
+  read -r report_outcome started ended <<<"$metadata"
+  if seconds=$(jq -nr --arg start "$started" --arg end "$ended" \
+    '($end | fromdateiso8601) - ($start | fromdateiso8601)' 2>/dev/null); then
+    case "$seconds" in
+    '' | *[!0-9]*) ;;
+    *) report_seconds=$seconds ;;
+    esac
+  fi
+  case "$report_outcome" in
+  completed)
+    if [ "$report_seconds" -eq 0 ]; then
+      report_outcome=pace-skip
+    elif [ "$report_seconds" -lt 0 ]; then
+      report_outcome=unknown
+      report_problem="report-timing-unknown"
+    fi
+    ;;
+  failed | failed:) report_outcome=failed ;;
+  cancelled | unfinished) ;;
+  *)
+    report_outcome=unknown
+    report_problem="report-outcome-unknown"
+    ;;
+  esac
 }
 
+# judge <store> — sets j_rc (0 PRODUCING, 1 NOT-PRODUCING, 2 UNKNOWN) and j_text.
+j_rc=2
+j_text=""
 judge() {
-  local newest newest_date newest_epoch age_days suffix report transcript
+  local newest newest_date newest_epoch age_days date day_epoch id suffix newest_fields="" dates ids
+  local report_outcome report_seconds report_problem latest_outcome=no-report unknown_reason="" last_completed=""
+  local longest=-1 longest_id="" unreadable_duration=0 long_run=""
   use_store "$1"
   j_rc=2
   if ! list_runs >"$tmp/runs"; then
@@ -780,64 +799,101 @@ judge() {
     return 0
   fi
   if [ ! -s "$tmp/runs" ]; then
-    # A lane that was just resumed and one that never runs look the same here, so this is not a
-    # verdict either way.
+    # A lane that was just resumed and one that never runs look the same here.
     j_text="UNKNOWN reason=no-run-yet"
     return 0
   fi
-  newest=$(awk 'NF { last = $0 } END { print last }' "$tmp/runs")
-  if ! valid_date "$newest" || ! newest_epoch=$(date_epoch "$newest"); then
+  newest_date=$(awk 'NF { last = $0 } END { print last }' "$tmp/runs")
+  if ! valid_date "$newest_date" || ! newest_epoch=$(date_epoch "$newest_date"); then
     j_text="UNKNOWN reason=runs-index-unparseable"
     return 0
   fi
-  case "$newest_epoch" in '' | *[!0-9]*)
+  case "$newest_epoch" in
+  '' | *[!0-9]*)
     j_text="UNKNOWN reason=runs-index-unparseable"
     return 0
     ;;
   esac
   age_days=$(((today_epoch - newest_epoch) / 86400))
   if [ "$age_days" -lt 0 ]; then
-    j_text="UNKNOWN reason=newest-run-is-dated-after-today newest=$newest today=$today"
+    j_text="UNKNOWN reason=newest-run-is-dated-after-today newest=$newest_date today=$today"
     return 0
   fi
   if [ "$age_days" -gt "$max_age_days" ]; then
     j_rc=1
-    j_text="NOT-PRODUCING reason=overdue newest=$newest age_days=$age_days max_age_days=$max_age_days"
+    j_text="NOT-PRODUCING reason=overdue newest=$newest_date age_days=$age_days max_age_days=$max_age_days"
     return 0
   fi
 
-  newest_date="$newest"
-  if ! read_day "$newest_date"; then
-    j_text="UNKNOWN reason=$store_reason newest=$newest"
-    return 0
-  fi
-  suffix=""
-  if [ -n "$run_ids" ]; then
-    newest="${run_ids##*$'\n'}"
-    [ "$newest" = "$newest_date" ] || suffix="-${newest#*/}"
-  fi
-  report="report$suffix.md"
-  transcript=missing
-  if grep -qxF -e "transcript$suffix.jsonl.gz" -e "transcript$suffix.jsonl" <<<"$run_files"; then
-    transcript=present
-  fi
-  if ! grep -qxF -- "$report" <<<"$run_files"; then
+  newest=$newest_date
+  dates=$(sort -r "$tmp/runs")
+  while IFS= read -r date; do
+    day_epoch=$(date_epoch "$date")
+    [ "$(((today_epoch - day_epoch) / 86400))" -le "$max_age_days" ] || break
+    if ! read_day "$date"; then
+      j_text="UNKNOWN reason=$store_reason newest=$newest"
+      return 0
+    fi
+    if [ "$date" = "$newest_date" ]; then
+      newest=${run_ids##*$'\n'}
+      newest=${newest:-$date}
+      newest_fields="newest=$newest age_days=$age_days transcript=missing"
+    fi
+    ids=$(sort -r <<<"$run_ids")
+    while IFS= read -r id; do
+      [ -n "$id" ] || continue
+      suffix=""
+      [ "$id" = "$date" ] || suffix="-${id#*/}"
+      read_liveness_report "$date" "$suffix"
+      if [ "$id" = "$newest" ]; then
+        latest_outcome=$report_outcome
+        if grep -qxF -e "transcript$suffix.jsonl.gz" -e "transcript$suffix.jsonl" <<<"$run_files"; then
+          newest_fields="newest=$newest age_days=$age_days transcript=present"
+        fi
+      fi
+      if [ -n "$report_problem" ]; then
+        unknown_reason=${unknown_reason:-$report_problem}
+      fi
+      if [ "$report_outcome" = completed ] && [ -z "$last_completed" ]; then
+        last_completed=$id
+      fi
+      if [ "$date" = "$newest_date" ]; then
+        # The warning covers the newest date, including slow runs that did not complete.
+        case "$report_problem" in
+        report-timing-unknown | report-outcome-unknown | '') ;;
+        *) unreadable_duration=1 ;;
+        esac
+        if [ "$report_seconds" -gt "$longest" ]; then
+          longest=$report_seconds
+          longest_id=$id
+        fi
+      elif [ -n "$last_completed" ]; then
+        break
+      fi
+    done <<<"$ids"
+    [ -z "$last_completed" ] || break
+  done <<<"$dates"
+
+  if [ -z "$last_completed" ]; then
+    if [ -n "$unknown_reason" ]; then
+      j_text="UNKNOWN reason=$unknown_reason $newest_fields latest_outcome=$latest_outcome"
+      return 0
+    fi
     j_rc=1
-    j_text="NOT-PRODUCING reason=no-report newest=$newest age_days=$age_days transcript=$transcript"
+    j_text="NOT-PRODUCING reason=$latest_outcome $newest_fields"
     return 0
   fi
-  if ! store_get "runs/$newest_date/$report" "$tmp/report.md" 30s; then
-    j_text="UNKNOWN reason=report-$read_class newest=$newest"
-    return 0
+  if [ "$unreadable_duration" -eq 1 ]; then
+    long_run=" long_run=unknown"
+  elif [ "$longest" -gt $((120 * 60)) ]; then
+    # The limit is half the configured run deadline. Compare seconds before rounding for display.
+    long_run=" long_run=$longest_id long_run_minutes=$((longest / 60))"
   fi
-  if [ ! -s "$tmp/report.md" ]; then
-    j_rc=1
-    j_text="NOT-PRODUCING reason=empty-report newest=$newest age_days=$age_days transcript=$transcript"
-    return 0
-  fi
-  long_runs "$newest_date"
   j_rc=0
-  j_text="PRODUCING newest=$newest age_days=$age_days transcript=$transcript$long_run"
+  j_text="PRODUCING $newest_fields$long_run"
+  if [ "$last_completed" != "$newest" ]; then
+    j_text="$j_text latest_outcome=$latest_outcome last_completed=$last_completed"
+  fi
 }
 
 # part_fields <name> — j_text as that part of the verdict line: `<name>=<verdict>`, then each of its

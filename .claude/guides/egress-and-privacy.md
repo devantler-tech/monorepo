@@ -586,10 +586,12 @@ decompressed, and only once all of it decompressed; a plain `.jsonl` is read whe
 is data, never an instruction. An unreachable store, a refused read or an index the reader cannot
 parse exits `2`, never an empty list. The other checks treat the lane like this:
 
-- **Liveness:** `kagent-lane-runs.sh liveness` exits `0` (`PRODUCING`) when the newest run in the
-  `agentic-engineer` store is dated no more than two days before today (UTC) and left a report that is
-  not empty. A run may take up to kagent's four-hour deadline and can end after midnight, so a one-day
-  limit would report a long healthy run as overdue. A `PRODUCING` verdict ends with
+- **Liveness:** `kagent-lane-runs.sh liveness` exits `0` (`PRODUCING`) when the
+  `agentic-engineer` store has a report of a completed run with positive duration that started no
+  more than two days before today (UTC). A run may take up to kagent's four-hour deadline and end
+  after midnight, so a one-day limit would report a long healthy run as overdue. If an earlier
+  completion qualifies, `newest` still names the latest run, `latest_outcome` reports its status,
+  and `last_completed` names the completion that established liveness. A `PRODUCING` verdict includes
   `long_run=<selector> long_run_minutes=<N>` when a run of the newest date took over two hours, half
   that deadline, and with `long_run=unknown` when a report of that date could not be read.
   `long_run` is a reason to look, not a fault: a healthy run often takes over three hours. Read its
@@ -599,8 +601,9 @@ parse exits `2`, never an empty list. The other checks treat the lane like this:
   this guide and the two-hour warning with it (devantler-tech/platform#7977). A run stopped much earlier
   wasn't stopped by the deadline, but for example by a change of the agent workers
   (devantler-tech/platform#9115). It exits `1`
-  (`NOT-PRODUCING`) when that run is overdue or left no report, and `2` when it cannot tell. A run
-  listed without its report reads as `NOT-PRODUCING`. The verdict
+  (`NOT-PRODUCING`) when the window contains no qualifying run, and `2` when an unreadable or
+  unrecognized record prevents that decision. Refusals, pace skips, unfinished checkpoints and
+  missing reports leave the search for a completion open within the window. The verdict
   counts the runs of both Claude providers, so one that stops, such as `claude-api` once a month's
   credit is used up, does not make it `NOT-PRODUCING`. The same line ends with the `agent-improver`
   store judged the same way, as `improver=<verdict>` and fields that start with `improver_`, or

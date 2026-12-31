@@ -160,6 +160,11 @@ cadence_md() { # <engineer cell> [improver cell] — an AGENTS.md with the lane'
   printf '| **kagent** — `kagent/*` | %s | %s |\n\n### Durable memory\n' "$1" "${2:-—}"
 }
 
+# timed_report <file> <started> <ended> [outcome] — metadata as written by the harness.
+timed_report() {
+  printf '# kagent run\n\n- Started: %s\n- Ended: %s\n- Outcome: %s\n' "$2" "$3" "${4:-completed}" >"$1"
+}
+
 # scenario <name> — a store with two finished runs, the newer one complete, and a scheduled row.
 scenario() {
   FAKE="$tmp/$1"
@@ -169,9 +174,10 @@ scenario() {
   "$index_fn" 2026-11-09/ 2026-11-08/ >"$FAKE/runs_"
   "$index_fn" report.md transcript.jsonl >"$FAKE/runs_2026-11-09_"
   "$index_fn" report.md transcript.jsonl >"$FAKE/runs_2026-11-08_"
-  printf '# Run report 2026-11-09\nshipped one PR\n' >"$FAKE/runs_2026-11-09_report.md"
+  timed_report "$FAKE/runs_2026-11-09_report.md" 2026-11-09T10:00:00Z 2026-11-09T11:00:00Z
+  printf '\n## Result\n\nshipped one PR\n' >>"$FAKE/runs_2026-11-09_report.md"
   printf '{"type":"user","message":"run"}\n{"type":"assistant","message":"done"}\n' >"$FAKE/runs_2026-11-09_transcript.jsonl"
-  printf '# Run report 2026-11-08\n' >"$FAKE/runs_2026-11-08_report.md"
+  timed_report "$FAKE/runs_2026-11-08_report.md" 2026-11-08T10:00:00Z 2026-11-08T11:00:00Z
   cadence_md '1 run/day' >"$FAKE/AGENTS.md"
 }
 
@@ -228,7 +234,7 @@ role_store() {
   "$index_fn" runs/ >"$1/_root"
   "$index_fn" 2026-11-09/ >"$1/runs_"
   "$index_fn" report-161500.md transcript-161500.jsonl.gz >"$1/runs_2026-11-09_"
-  printf '# kagent run 2026-11-09 16:15:00Z\n\n- Harness: codex\n' >"$1/runs_2026-11-09_report-161500.md"
+  timed_report "$1/runs_2026-11-09_report-161500.md" 2026-11-09T16:15:00Z 2026-11-09T16:45:00Z
   printf '{"timestamp":"2026-11-09T16:15:01Z","type":"session_meta","payload":{}}\n' |
     gzip -c >"$1/runs_2026-11-09_transcript-161500.jsonl.gz"
 }
@@ -585,7 +591,8 @@ no_stdout "a transcript read that fails part way prints none of it"
 scenario multiple-runs
 index report-161500.md transcript-090000.jsonl transcript-161500/ report.md \
   transcript-161500.jsonl transcript.jsonl >"$FAKE/runs_2026-11-09_"
-printf 'evening report\n' >"$FAKE/runs_2026-11-09_report-161500.md"
+timed_report "$FAKE/runs_2026-11-09_report-161500.md" 2026-11-09T16:15:00Z 2026-11-09T16:45:00Z
+printf '\n## Result\n\nevening report\n' >>"$FAKE/runs_2026-11-09_report-161500.md"
 printf 'evening transcript\n' >"$FAKE/runs_2026-11-09_transcript-161500.jsonl"
 index agent-b123.jsonl agent-a456.jsonl >"$FAKE/runs_2026-11-09_transcript-161500_"
 printf 'evening subagent transcript\n' >"$FAKE/runs_2026-11-09_transcript-161500_agent-a456.jsonl"
@@ -609,8 +616,8 @@ expect "liveness reads a completed later run" 0 "PRODUCING newest=2026-11-09/161
 index transcript-171500.jsonl report-161500.md transcript-161500.jsonl report.md \
   transcript.jsonl >"$FAKE/runs_2026-11-09_"
 live
-expect "a later transcript without a report cannot inherit a morning success" 1 \
-  "NOT-PRODUCING reason=no-report newest=2026-11-09/171500"
+expect "a later transcript without a report leaves the earlier completion as evidence" 0 \
+  "latest_outcome=no-report last_completed=2026-11-09/161500"
 
 scenario malformed-run-entry
 index report.md transcript-246000.jsonl >"$FAKE/runs_2026-11-09_"
@@ -741,8 +748,8 @@ exact_request "the gzipped name is asked for first" "--request-timeout=300s runs
 exact_request "the plain name is asked for when the gzipped one is not there" \
   "--request-timeout=300s runs/2026-11-09/transcript-090000.jsonl"
 live
-expect "liveness finds a gzipped transcript, whatever the report's outcome line says" 0 \
-  "PRODUCING newest=2026-11-09/161500 age_days=1 transcript=present"
+expect "a failed report with a gzipped transcript cannot establish liveness" 0 \
+  "latest_outcome=failed last_completed=2026-11-08"
 printf 'not gzip at all\n' >"$FAKE/runs_2026-11-09_transcript-161500.jsonl.gz"
 run transcript 2026-11-09/161500
 expect "a gzipped transcript that does not decompress is UNKNOWN" 2 - \
@@ -935,21 +942,45 @@ TODAY=2026-11-08 live
 expect "a newest run dated after today is UNKNOWN, not PRODUCING" 2 "KAGENT-LANE=UNKNOWN reason=newest-run-is-dated-after-today"
 
 scenario live-newest-judged
-# The newest run, not the first listed, decides: the older run is complete, the newer one is not.
+# Completion on an earlier date still counts while it is within the age bound.
 index report.md >"$FAKE/runs_2026-11-08_"
 index transcript.jsonl >"$FAKE/runs_2026-11-09_"
 live
-expect "a newest run without a report is NOT-PRODUCING even beside a complete older one" 1 \
+expect "a newest run without a report can be backed by an older completion" 0 \
+  "latest_outcome=no-report last_completed=2026-11-08"
+live --max-age-days 1
+expect "an older completion outside the age window cannot establish liveness" 1 \
   "KAGENT-LANE=NOT-PRODUCING reason=no-report newest=2026-11-09 age_days=1 transcript=present"
 
 scenario live-empty-report
 : >"$FAKE/runs_2026-11-09_report.md"
-live
+live --max-age-days 1
 expect "an empty report is NOT-PRODUCING" 1 "KAGENT-LANE=NOT-PRODUCING reason=empty-report newest=2026-11-09"
 
+scenario live-no-completion
+index report-090000.md report-100000.md report-110000.md report-120000.md >"$FAKE/runs_2026-11-09_"
+timed_report "$FAKE/runs_2026-11-09_report-090000.md" 2026-11-09T09:00:00Z 2026-11-09T09:00:04Z failed
+timed_report "$FAKE/runs_2026-11-09_report-100000.md" 2026-11-09T10:00:00Z 2026-11-09T11:00:00Z cancelled
+timed_report "$FAKE/runs_2026-11-09_report-110000.md" 2026-11-09T11:00:00Z 2026-11-09T11:10:00Z unfinished
+timed_report "$FAKE/runs_2026-11-09_report-120000.md" 2026-11-09T12:00:00Z 2026-11-09T12:00:00Z
+live --max-age-days 1
+expect "failed, cancelled, unfinished and zero-duration reports do not establish liveness" 1 \
+  "NOT-PRODUCING reason=pace-skip newest=2026-11-09/120000"
+timed_report "$FAKE/runs_2026-11-09_report-090000.md" 2026-11-09T09:00:00Z 2026-11-09T09:00:10Z
+live --max-age-days 1
+expect "a short real completion counts behind newer unusable reports" 0 \
+  "latest_outcome=pace-skip last_completed=2026-11-09/090000"
+timed_report "$FAKE/runs_2026-11-09_report-090000.md" 2026-11-09T09:00:00Z 2026-11-09T09:00:10Z unrecognized
+printf '\n## Text from the run\n\n- Outcome: completed\n' >>"$FAKE/runs_2026-11-09_report-090000.md"
+live --max-age-days 1
+expect "unrecognized metadata leaves the verdict unknown despite a completion claim in the body" 2 \
+  "UNKNOWN reason=report-outcome-unknown newest=2026-11-09/120000"
+timed_report "$FAKE/runs_2026-11-09_report-090000.md" 2026-11-09T09:00:10Z 2026-11-09T09:00:00Z
+live --max-age-days 1
+expect "a completion with reversed times leaves the verdict unknown" 2 \
+  "UNKNOWN reason=report-timing-unknown newest=2026-11-09/120000"
+
 # ── long runs (devantler-tech/platform#7977) ──────────────────────────────────
-# timed_report <file> <started> <ended> — a report with the harness's Started and Ended lines.
-timed_report() { printf '# kagent run\n\n- Started: %s\n- Ended: %s\n- Outcome: completed\n' "$2" "$3" >"$1"; }
 scenario live-long-run
 index report.md report-161500.md transcript-161500.jsonl >"$FAKE/runs_2026-11-09_"
 timed_report "$FAKE/runs_2026-11-09_report.md" 2026-11-09T09:00:00Z 2026-11-09T12:01:00Z
@@ -1027,8 +1058,11 @@ expect "an unparseable run folder index is UNKNOWN" 2 "KAGENT-LANE=UNKNOWN reaso
 
 scenario live-report-refused
 printf 'Error from server (ServiceUnavailable): no endpoints available\n' >"$FAKE/runs_2026-11-09_report.md.err"
-live
+live --max-age-days 1
 expect "a listed report that cannot be read is UNKNOWN, not NOT-PRODUCING" 2 "KAGENT-LANE=UNKNOWN reason=report-unavailable newest=2026-11-09"
+live
+expect "an unreadable newer report leaves the older completion as evidence" 0 \
+  "latest_outcome=unknown last_completed=2026-11-08"
 
 # ── a failed context resolution stays failed (#4909) ──────────────────────────
 # Every mode stops at its first failed read, so no mode reads twice after one. This lifts the
