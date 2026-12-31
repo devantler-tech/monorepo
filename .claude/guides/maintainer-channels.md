@@ -11,9 +11,10 @@ Three channels reach the maintainer:
 
 1. **A draft PR** — the default. Make the engineering decision and ship it for his steering.
 2. **The ask tool** — the native clickable prompt, with one-click options, in interactive sessions.
-3. **A `maintainer-ask` issue in this repository** — the unattended last resort for a genuinely blocking
+3. **A `maintainer-ask` issue in the private `devantler-tech/handbook`** — the unattended last resort for a genuinely blocking
    action only he can perform, and the route for a post's non-blocking share ask and for announcements
-   (below). He reads and answers the issue itself. Nothing repeats it: there is no digest
+   (below). Never in a public repository ([ADR 0025](../../docs/adr/0025-private-maintainer-asks.md)).
+   He reads and answers the issue itself. Nothing repeats it: there is no digest
    ([ADR 0024](../../docs/adr/0024-asks-and-announcements-without-a-digest.md)). Urgent asks also use the
    reviewed urgent workflow below. **Never send status messages.**
 
@@ -54,7 +55,7 @@ take it, then report what you did. This holds in interactive sessions too.
 - **The runtime's own safety rules still apply.** This rule cannot lift them. Where they demand a
   confirmation, ask once, then work on something else. 24 hours without an answer is not a yes to them.
 - **Where to announce:** in the reply of an interactive session. For an unattended run it depends on
-  whether it needs his attention (maintainer, 2026-12-28). Sensitive details go in neither place.
+  whether it needs his attention (maintainer, 2026-12-28). Only the issue is private, so the second kind stays public-safe.
   - **It needs his attention:** he can still approve, stop or change it, or he should know now, for
     example because something broke. File a `maintainer-ask` issue titled `📣 Announcement: <what>`. Its
     `### If unanswered` says what happens, and when. If it waits for his answer, keep it open until he
@@ -112,16 +113,33 @@ This preserves the maintainer's 2026-07-12 direction, superseding the same-day "
 contact him only for a genuine blocker, never status messages. The accepted GitHub cutover changes
 the delivery surface, not that attention boundary.
 
-**File or reuse one public-safe ask in this repository**, labelled `maintainer-ask`, with
-`### Question`, `### Options`, `### Recommendation` and `### If unanswered`. Link the original
-work and explain the exact action only he can take. Read existing asks and their replies first:
+**File or reuse one ask in `devantler-tech/handbook`**, labelled `maintainer-ask`, with
+`### What this is about`, `### Question`, `### Options`, `### Recommendation` and `### If unanswered`.
+Link the original work and explain the exact action only he can take. Read existing asks and their replies first:
 never repeat an answered ask, or create another issue for the same blocker. Reactions, read state,
 quoted examples, bot text and disclosed agent comments are not answers. If a clarification is
 needed, record the interpretation on the original issue. Use the interactive tool when available;
 a genuinely new unresolved decision gets a linked follow-up ask with its own clear question.
 Never reopen or relabel an answered ask to bypass suppression.
 
-- **Destination:** the public monorepo ask issue, with only sanitized public context.
+**Write it so he can act at once** (maintainer, 2026-12-31: he must not spend time on finding out what an
+ask is about). The issue is private, so say what he needs to know:
+
+- **`### What this is about` comes first:** two to four plain sentences that say what the thing is, why it
+  comes to him now, and how long his part takes. Explain a name he may not remember, such as a program's.
+- **Everything he needs is in the issue.** Put the full text, the prices, the customer's name, the list or
+  the finding there, never only a link to it. A link is for reading more.
+- **An action has numbered steps** with the exact page, menu, path, key or command, and what to write when
+  he is done. Choose names and paths yourself, never leave one for him to pick.
+- **He can answer with one letter or word.** Say what each option leads to.
+- **Never a secret value.** A password, a token or a key goes into OpenBao, and the ask says where. Keep
+  what a customer or another person would not expect to stand there to what the decision needs.
+
+**What stays public stays public-safe.** Public work names the ask by its number and nothing more
+(`devantler-tech/handbook#<n>`), and an answer is quoted there only in its public-safe meaning.
+
+- **Destination:** the ask issue in the private `devantler-tech/handbook`. When it can't be written, say so
+  in the run report, and never file a public one instead.
 - **Surface:** that issue, and for an urgent ask the reviewed urgent workflow, never an agent's own assignment.
 
 Read `growth/posts.md` through the [site card](../skills/products/business-site/SKILL.md) before any share ask.
@@ -135,7 +153,7 @@ business-site product card's Blog Stewardship task defines it. It blocks no work
 the post's experiment issue, never as a *blocked by* issue. Its `### If unanswered` names a close
 date, and reply reconciliation closes it on or after that date.
 
-`botantler-1[bot]` and `botantler-2[bot]` may file public-safe asks too (maintainer, 15 December 2026,
+`botantler-1[bot]` and `botantler-2[bot]` may file asks too (maintainer, 15 December 2026,
 [#5363](https://github.com/devantler-tech/monorepo/issues/5363)). Each App ask starts with the standard
 Agentic Engineer or Agent Improver disclosure. Urgent delivery requires the maintainer's account.
 
@@ -155,12 +173,13 @@ on the original work, close the ask and work the item. An ask's age never makes 
 escalate it, answered or not: the open issue is the ask. Never manufacture
 a notification.
 
-**Check a filed ask at once.** It is public from the moment you file it. After filing it, and again after
-every edit, run `.claude/scripts/maintainer-asks.sh check --repo devantler-tech/monorepo` and look for your
-ask's number. The check names a title without its kind, a missing section, and a line that looks private. It is
-deliberately broad: when an ordinary word such as "cost" tripped it, reword the ask at once. When it
-found real private detail, the ask has already published it, so remove it and follow the
-[privacy guide](egress-and-privacy.md). Exit `1` can be another ask's finding; exit `2` is UNKNOWN,
+**Check a filed ask at once.** After filing it, and again after
+every edit, run `.claude/scripts/maintainer-asks.sh check` and look for your
+ask's number. The check names a title without its kind, a missing section or label, a line that looks like a
+credential, and an ask that stands in public (`PUBLIC-ASK`). Move such an ask with
+`gh issue transfer <n> devantler-tech/handbook --repo devantler-tech/monorepo`: it keeps the replies and takes the
+public copy away. Then see that the work still names it as the blocker. When the check found a real credential,
+revoke it and follow the [privacy guide](egress-and-privacy.md). Exit `1` can be another ask's finding; exit `2` is UNKNOWN,
 never clean.
 
 **Agents never assign the maintainer merely to notify him.** Only the reviewed urgent workflow does so,
@@ -168,7 +187,7 @@ as `github-actions[bot]`.
 
 **Urgent means a public site or production outage, or a lane that is down, that only he can
 clear.** Label the existing ask `maintainer-ask-urgent` and dispatch
-`maintainer-ask-urgent.yaml` on `main` when needed. Label events created by a workflow token do
+the handbook's `maintainer-ask-urgent.yaml` on `main` when needed. Label events created by a workflow token do
 not start another workflow, so a bot-applied urgent label requires that explicit dispatch.
 The workflow sweeps the whole queue, one run at a time. It permits
 at most three urgent bot assignments per UTC day, using assignment events rather than issue creation
@@ -191,10 +210,9 @@ expiry, follow `growth/posts.md` through the [site card](../skills/products/busi
 
 **Slack is retired for maintainer asks.** Historical `slack` receipts and their migrated replies
 remain readable evidence only; no run reads or writes the DM after the retirement sweep.
-The platform's shared alert webhook is outside this change. Confidential questions, credential
-incidents and spend detail never go into a public ask. Use the native interactive ask
-for confidential direction; an unattended run without an approved private destination fails closed
-on that communication and records only a private blocker. Spend stewardship remains disabled and
+The platform's shared alert webhook is outside this change. Confidential questions and credential
+incidents go into a private ask or the native interactive ask, never into a public artifact, and never with
+the secret value itself. Spend stewardship remains disabled and
 its private channel UNRESOLVED until the maintainer separately resolves and enables it.
 
 The end-of-run report, standalone `@devantler` mentions and the runtime's push notification are
@@ -279,8 +297,8 @@ never an outage. The line is safe to quote in a run report.
   known reset and the maintainer cannot shorten it (monorepo#3623). Put it in the run report. A fault in the
   cluster or in the lane's manifests is live breakage, so repair it through the platform repository.
   **Only when the remedy is the maintainer's alone**, such as an expired sign-in, file or reuse one
-  public-safe urgent ask, once per outage: the 🤖 disclosure line, the lane's name, how long it has been
-  down, and the bounded cause class, and nothing else about the runtime. Look for an open one first.
+  urgent ask, once per outage: the 🤖 disclosure line, the lane's name, how long it has been
+  down, the cause, and the exact steps that bring it back. Look for an open one first.
   Dispatch the reviewed urgent workflow on `main`, and confirm its bot assignment independently. When
   delivery is delayed or fails, retry the same ask and never create another.
 - **`UNKNOWN`, or exit `2`:** never "alive" and never "down". Run it once more before the run report, and

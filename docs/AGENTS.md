@@ -4,10 +4,10 @@ The root [AGENTS.md](../AGENTS.md) applies. This directory owns the monorepo's
 architecture decisions in `adr/`, numbered `NNNN-title.md`; do not add website source here.
 Describe present-state architecture and rationale. Preserve dated ADR records as history.
 
-An ask is an issue in this repository labelled `maintainer-ask` and titled `🙋 Ask: <decision>`,
-with the sections `### Question`, `### Options` (lettered `A`, `B`, …), `### Recommendation` and
-`### If unanswered`. Agents file asks through the API. There is deliberately no issue form: one local
-form would hide the organization's shared issue forms in this repository. The rules are in the
+An ask is an issue in the private `devantler-tech/handbook` labelled `maintainer-ask` and titled
+`🙋 Ask: <decision>`, with the sections `### What this is about`, `### Question`, `### Options` (lettered `A`, `B`, …), `### Recommendation` and
+`### If unanswered`. Agents file asks through the API. There is deliberately no issue form here: one
+local form would hide the organization's shared issue forms in this repository. The rules are in the
 [maintainer channels guide](../.claude/guides/maintainer-channels.md).
 
 The former website snapshot has been retired after successful replacement publication and

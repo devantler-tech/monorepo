@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
 # maintainer-asks.sh — check the open maintainer asks, and deliver the urgent ones.
 #
-# Asks and announcements are issues in this repository labelled maintainer-ask. The maintainer reads
-# them there, so nothing repeats them (ADR 0024). An urgent ask also gets him assigned by
+# Asks, shares and announcements are issues in the private handbook labelled maintainer-ask, so only
+# the maintainer and the agents can read them (ADR 0025). He reads them there, so nothing repeats
+# them (ADR 0024). An urgent ask also gets him assigned by
 # github-actions[bot], because GitHub never notifies a user about their own activity and host agents
 # act through his account (monorepo#4305).
 #
 # Subcommands:
 #   check [--repo OWNER/REPO]
-#     Report each open ask that lacks one of its four sections, does not start its title with its
-#     kind, shows a private-content marker or was filed by an account that may not file one. A finding names the ask and the kind, never the
-#     text found. The markers are a backstop for text the agents write, not a guarantee.
+#     Report each open ask that lacks one of its five sections, does not start its title with its
+#     kind, holds what looks like a credential or was filed by an account that may not file one. A
+#     finding names the ask and the kind, never the text found. Also report a repository that isn't
+#     private, an ask without the label, and each ask that was still filed in the public monorepo.
 #   urgent [--repo OWNER/REPO] [--dry-run]
 #     Assign him the unanswered asks labelled maintainer-ask-urgent, at most three per UTC day. Only
 #     an ask from the maintainer's own account qualifies.
@@ -42,24 +44,17 @@ finish() {
 }
 
 maintainer=devantler
+asks_repo=devantler-tech/handbook
+public_repo=devantler-tech/monorepo # where asks stood until ADR 0025
 bot='github-actions[bot]'
 ask_label="maintainer-ask"
-ask_sections=("Question" "Options" "Recommendation" "If unanswered")
+ask_sections=("What this is about" "Question" "Options" "Recommendation" "If unanswered")
 
-# Private-content markers: what a public ask must never show, in a form a line can match.
-# Each kind has its grep flags and an extended regular expression.
-private_kinds=(ip-address ipv6-address email-address phone-number money credential armoured-block credential-assignment private-hostname spend-heading spend-wording)
-private_flags=(-E -E -E -E -iE -E -iE -iE -iE -iE -iE)
-private_patterns=(
-  '(^|[^0-9.])([0-9]{1,3}\.){3}[0-9]{1,3}([^0-9]|$)'
-  # Eight full groups, or any "::" compressed form: groups on either side of the "::", or none.
-  # Times such as 06:17:00 have too few groups and no "::", so they never match.
-  '(^|[^0-9A-Za-z:])(([0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|([0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4}){0,6})?::([0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4}){0,6})?)([^0-9A-Za-z:]|$)'
-  '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}'
-  # Include common eight- and ten-digit national layouts without matching date fragments or
-  # longer numeric identifiers. The author still has to leave private detail out.
-  '(tel:|\+[0-9]{1,3}[ .-]?[0-9]{2,4}([ .-]?[0-9]{2,4}){2,}|(^|[^0-9A-Za-z])([0-9]{8}|[0-9]{10}|([0-9]{2}[ .-]){3}[0-9]{2}|[0-9]{4}[ .-][0-9]{4}|([0-9]{3}[ .-]|\([0-9]{3}\)[ .-]?)[0-9]{3}[ .-][0-9]{4})([^0-9A-Za-z]|$))'
-  '(\$|€|£) ?[0-9]|(^|[^a-z])(kr|dkk|eur|usd|gbp|sek|nok)\.? ?[0-9]|[0-9][0-9.,]* ?(kr|dkk|eur|usd|gbp|sek|nok|kroner|dollars?|euros?)([^a-z]|$)'
+# Credential markers. A private ask may name people, amounts and hosts, but a secret value belongs in
+# OpenBao, never in an issue. Each kind has its grep flags and an extended regular expression.
+secret_kinds=(credential armoured-block credential-assignment)
+secret_flags=(-E -iE -iE)
+secret_patterns=(
   '(^|[^A-Za-z0-9])(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9_-]{20,})'
   # Any armoured block (a key, a certificate, a signature), whatever its label: an ask never needs one,
   # so every opening armour line is refused rather than a list of private-key labels (monorepo#4302).
@@ -67,10 +62,6 @@ private_patterns=(
   # A secret, token, password or API key written as an assignment, the form agent-telemetry.sh redacts,
   # and an Authorization header or bearer token.
   'authorization["'"'"']?[[:space:]]*[:=]|bearer[[:space:]]+[A-Za-z0-9._~+/=-]{8,}|(secret|token|password|passwd|api[_-]?key)["'"'"']?[[:space:]]*[:=][[:space:]]*["'"'"']?[^"'"'"'[:space:],}]{8,}'
-  '[A-Za-z0-9-]\.(internal|local|localdomain|lan|intranet|corp|home\.arpa|ts\.net|svc)([^A-Za-z0-9-]|$)'
-  '^#{1,6}[[:space:]].*(spend|money|costs?|invoice|billing|savings?)'
-  # Spend findings never belong in public, so spend wording in ordinary prose is refused too.
-  '(^|[^a-z])(spend(ing|s)?|costs?|invoices?|billing|budgets?|expenses?|savings?)([^a-z]|$)'
 )
 
 found=0
@@ -102,7 +93,7 @@ need_value() {
 
 # Accepts only an owner/repository pair before constructing any GitHub API path.
 check_repo() {
-  [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || usage "--repo OWNER/REPO is required (or GITHUB_REPOSITORY)"
+  [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || usage "--repo needs OWNER/REPO"
 }
 
 # The fields each kind of GitHub object must carry before the script decides anything from it,
@@ -238,23 +229,18 @@ matching_lines() {
   esac
 }
 
-# Reports every private-content marker in file $1 as "<$2>:<line>: private-content: <kind>". Returns 0
+# Reports every credential marker in file $1 as "<$2>:<line>: secret: <kind>". Returns 0
 # when there is none, 1 when there is one and 2 when the file cannot be read.
-scan_private() {
-  local i=0 rc scanned lines line any=0
+scan_secrets() {
+  local i=0 rc lines line any=0
   cp "$1" "$tmp/scan.txt" || return 2
-  # The phone-number check reads a copy without github.com link paths and anchors: a comment or run
-  # link carries a long numeric id that fits a national layout (monorepo#5006). Query strings are kept,
-  # and every other kind still reads the full text, so an address inside a link is still caught.
-  sed -E 's#https?://github\.com/[^][:space:]()<>"'"'"'?]*##g' "$tmp/scan.txt" >"$tmp/scan-phone.txt" || return 2
-  while [ "$i" -lt "${#private_kinds[@]}" ]; do
-    rc=0 scanned="$tmp/scan.txt"
-    [ "${private_kinds[$i]}" = phone-number ] && scanned="$tmp/scan-phone.txt"
-    lines="$(matching_lines "${private_flags[$i]}" "${private_patterns[$i]}" "$scanned")" || rc=$?
+  while [ "$i" -lt "${#secret_kinds[@]}" ]; do
+    rc=0
+    lines="$(matching_lines "${secret_flags[$i]}" "${secret_patterns[$i]}" "$tmp/scan.txt")" || rc=$?
     case "$rc" in
     0)
       while IFS= read -r line; do
-        finding "$2:$line: private-content: ${private_kinds[$i]}"
+        finding "$2:$line: secret: ${secret_kinds[$i]}"
       done <<<"$lines"
       any=1
       ;;
@@ -266,9 +252,8 @@ scan_private() {
   return "$any"
 }
 
-# Loads ask $1 (an index into the asks) into ask_number, ask_missing and ask_private. Reports each
-# missing section and each private-content marker anywhere in the title (line 1) or the body, since
-# all of it is public.
+# Loads ask $1 (an index into the asks) into ask_number, ask_missing and ask_secret. Reports each
+# missing section and each credential marker anywhere in the title (line 1) or the body.
 load_ask() {
   local name rc
   ask_number="$(jq -r --argjson i "$1" '.[$i].number' "$tmp/asks.json")"
@@ -286,10 +271,10 @@ load_ask() {
     fi
   done
   rc=0
-  scan_private "$tmp/ask-text.md" "#$ask_number" || rc=$?
+  scan_secrets "$tmp/ask-text.md" "#$ask_number" || rc=$?
   case "$rc" in
-  0) ask_private=0 ;;
-  1) ask_private=1 ;;
+  0) ask_secret=0 ;;
+  1) ask_secret=1 ;;
   *) unknown "could not check the text of #$ask_number" ;;
   esac
 }
@@ -298,7 +283,7 @@ load_ask() {
 # searches for the kind in its title, so an ask without one stays unseen.
 cmd_check() {
   local count i number title
-  repo="${GITHUB_REPOSITORY:-}"
+  repo=$asks_repo
   while [ "$#" -gt 0 ]; do
     case "$1" in
     --repo)
@@ -310,6 +295,22 @@ cmd_check() {
     esac
   done
   check_repo
+  gh api "repos/$repo" >"$tmp/repo.json" || unknown "could not read $repo"
+  jq -e '.private | type == "boolean"' "$tmp/repo.json" >/dev/null 2>&1 || unknown "$repo doesn't say whether it is private"
+  jq -e '.private' "$tmp/repo.json" >/dev/null || finding "PUBLIC-REPOSITORY $repo: asks belong in a private one"
+  read_issues "repos/$public_repo/issues?state=open&labels=$ask_label&per_page=100" "$tmp/public-asks.json" "$required_ask"
+  jq -r '.[].number' "$tmp/public-asks.json" >"$tmp/public-asks.txt" || unknown "could not read the public asks"
+  while IFS= read -r number; do
+    finding "PUBLIC-ASK $public_repo#$number: move it to $asks_repo"
+  done <"$tmp/public-asks.txt"
+  # The agents find an ask by its label, so one without it would never get its answer read.
+  read_issues "repos/$repo/issues?state=open&per_page=100" "$tmp/open.json" "$required_ask"
+  jq -r --arg label "$ask_label" '.[] | select((.title | test("^(🙋 Ask|📤 Share|📣 Announcement): "))
+    and all(.labels[]; .name != $label)) | .number' "$tmp/open.json" >"$tmp/unlabelled.txt" ||
+    unknown "could not look for asks without the label"
+  while IFS= read -r number; do
+    finding "MISSING-LABEL #$number"
+  done <"$tmp/unlabelled.txt"
   fetch_asks any
   count="$(jq 'length' "$tmp/asks.json")" || unknown "could not count the asks"
   i=0
@@ -334,7 +335,7 @@ cmd_check() {
 # Assignment events are the ledger, including closed/relabelled issues and ambiguous retries.
 cmd_urgent() {
   local dry=0 number count today unproven=0
-  repo="${GITHUB_REPOSITORY:-}"
+  repo=$asks_repo
   while [ "$#" -gt 0 ]; do
     case "$1" in
     --repo)
@@ -409,8 +410,8 @@ cmd_urgent() {
       continue
     fi
     load_ask 0
-    if [ "$ask_private" -ne 0 ] || [ -n "$ask_missing" ]; then
-      unknown "urgent #$number is not public-safe and complete"
+    if [ "$ask_secret" -ne 0 ] || [ -n "$ask_missing" ]; then
+      unknown "urgent #$number is incomplete or holds a credential"
     fi
     if [ "$dry" -eq 1 ]; then
       echo "WOULD-ASSIGN #$number"

@@ -189,7 +189,7 @@ step:
    maintainer-decisions" in memory** — that passive parking is the self-blocking the contract forbids
    (see *Issue-driven → Pull valuable Ready work*). When something feels like it needs his call, **investigate,
    decide, and ship a draft PR** (he redirects there); if you genuinely cannot proceed without him,
-   **actively** raise it via the **ask tool** (`AskUserQuestion`), a **public-safe `maintainer-ask` issue**
+   **actively** raise it via the **ask tool** (`AskUserQuestion`), a **`maintainer-ask` issue in the private handbook**
    (last-resort, genuinely-blocked-only apart from a post's share ask — see *Issue-driven*), or **ship the decision as a draft PR** —
    don't file-and-wait. The end-of-run report (he rarely reads it) and an `@devantler` mention (no
    notification) are NOT attention channels. A
