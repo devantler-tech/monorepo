@@ -114,10 +114,9 @@ Merging changes that were already finished doesn't complete a run. Before the cl
    twenty can start: business work first, then by Priority. Read each one with its newest comments before
    you move it. It has to say what to build, and it must not wait for a blocker, a date or the maintainer.
    Write the missing ones when the Backlog has none.
-3. **See that the next email to the maintainer is complete,** when an open `maintainer-ask` issue has no reply
-   yet. The dry run in [*The run that files an ask prepares its changelog*](maintainer-channels.md) says
-   `FALLBACK` when the summary is missing and `private-content` when a question would be held back. Repair
-   it, whoever filed the ask: the runs that filed or changed one often forgot.
+3. **See that every open `maintainer-ask` issue can be read and answered.** Run
+   `.claude/scripts/maintainer-asks.sh check --repo devantler-tech/monorepo` and repair a missing section or
+   private content, whoever filed the ask ([check rules](maintainer-channels.md#maintainer-channels)).
 4. **Report the goal first.** The report opens with `Goal:` and what the run did for a profitable
    business, or what stopped it.
 
@@ -389,7 +388,7 @@ governs the issue work that follows.) Two rules enforce that:
    a cue to **investigate it deeply and make the call yourself**, then **express the decision as a draft
    PR** — the draft is exactly where he redirects anything he disapproves of (his words), so a defensible
    decision shipped as a draft is always the right move, never a deferral.    **Three channels actually get his attention:** a draft PR, the native interactive ask tool,
-   and a public-safe ask delivered by the daily bot digest or urgent workflow. Follow the
+   and a public-safe `maintainer-ask` issue. Follow the
    [maintainer-channels guide](maintainer-channels.md) for intake, delivery and reply reconciliation.
    This last resort is only for a genuine blocker after trying to resolve it; a post's share ask
    and an announcement (maintainer-channels guide) are the only non-blocking exceptions. Never send status

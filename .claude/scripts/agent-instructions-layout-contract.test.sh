@@ -355,7 +355,7 @@ prepare_fixture() {
   cp "${repo_root}/.claude/scripts/AGENTS.md" "${repo_root}/.claude/scripts/CLAUDE.md" "${template}/.claude/scripts/"
   cp "${repo_root}/docs/AGENTS.md" "${repo_root}/docs/CLAUDE.md" "${template}/docs/"
   # Copy tracked link targets from the working tree, including edits that have not been staged.
-  git -C "${repo_root}" ls-files -z -- .claude docs/README.md docs/digests |
+  git -C "${repo_root}" ls-files -z -- .claude docs/README.md docs/adr |
     while IFS= read -r -d '' f; do
       [ -e "${template}/${f}" ] && continue
       mkdir -p "${template}/${f%/*}"

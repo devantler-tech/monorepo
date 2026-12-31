@@ -51,7 +51,7 @@ these are what bound the damage if one ever does. Egress is therefore explicit, 
   a system or person. The end-of-run report to the maintainer is not a network destination and needs
   no listing, but it carries content and so is bound by the private-source and sanitization rules
   below exactly like any artifact. Outbound content goes only to: `devantler-tech` GitHub artifacts
-  (issues, PRs, comments, reviews, pushes); public-safe maintainer asks through the reviewed GitHub digest (last-resort per *Issue-driven*,
+  (issues, PRs, comments, reviews, pushes); public-safe `maintainer-ask` issues (last-resort per *Issue-driven*,
   except a post's non-blocking share ask and an announcement);
   the interactive ask channel (`AskUserQuestion`);
   **a reply to mail the maintainer has not answered in 7 days** (maintainer direction 2026-12-31) — only through

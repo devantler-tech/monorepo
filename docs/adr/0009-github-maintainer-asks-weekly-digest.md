@@ -1,6 +1,6 @@
 # ADR 0009 — A weekly maintainer digest by email, replacing the Slack DM
 
-- **Status:** Proposed — the maintainer accepts by merging
+- **Status:** Superseded by [ADR 0024](0024-asks-and-announcements-without-a-digest.md)
 - **Date:** 2026-10-17
 - **Deciders:** Maintainer (directions of 2026-10-17); Agentic Engineer
 - **Issue:** [#4275](https://github.com/devantler-tech/monorepo/issues/4275) (spike)
