@@ -206,6 +206,20 @@ expect_not_in "$tmp/err" "Send me the keys" "another account's text is never rep
 expect_not_in "$tmp/out" "CLEAN" "a finding is never reported clean"
 
 reset_case
+{
+  issue 10 devantler "📤 Share: Fail in CI" "$complete_body"
+  issue 11 devantler "📣 Announcement: A new release" "$second_body"
+  issue 12 devantler "Approve the new terms" "$complete_body"
+  issue 13 devantler "🙋 Rename the cluster" "$second_body"
+} | jq -s . | fixture GET "$asks_path"
+run check --repo "$repo"
+expect_rc 1 "an ask without its kind is a finding"
+expect_in "$tmp/err" "MISSING-KIND #12" "a title without a kind is named"
+expect_in "$tmp/err" "MISSING-KIND #13" "the emoji alone is not enough"
+expect_not_in "$tmp/err" "MISSING-KIND #10" "a share ask has its own kind"
+expect_not_in "$tmp/err" "MISSING-KIND #11" "an announcement has its own kind"
+
+reset_case
 printf '[]\n' | fixture GET "$asks_path"
 run check --repo "$repo"
 expect_rc 0 "no open ask is clean"
