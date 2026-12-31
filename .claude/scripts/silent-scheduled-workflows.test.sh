@@ -505,22 +505,22 @@ rm "$bin/yq"
 # In both cases the individual parser can use the original pinned blob.
 for shape in malformed multi-document; do
   case "$shape" in
-    malformed) text=$'on:\n  schedule: [unclosed' ;;
-    multi-document) text=$'on: push\n---\n'"$daily" ;;
+  malformed) text=$'on:\n  schedule: [unclosed' ;;
+  multi-document) text=$'on: push\n---\n'"$daily" ;;
   esac
   put_batch "$(jq -c --arg text "$text" '.[0].object.text = $text' <<<"$batch_entries")"
   : >"$tmp/log"
   REQUEST_LOG="$tmp/log" run --repo o/batch
   case "$shape" in
-    malformed)
-      [ "$rc" -eq 2 ] || fail "a malformed workflow blob must be UNKNOWN, got $rc"
-      has 'QUERY-UNKNOWN o/batch .github/workflows/job-1.yaml — workflow triggers unparseable' "the malformed workflow must be named"
-      has 'CHECKED 2 scheduled workflow(s) across 1 repositor(ies)' "a malformed workflow must leave the other schedules readable"
-      ;;
-    multi-document)
-      [ "$rc" -eq 0 ] || fail "a scheduled workflow with multiple YAML documents must be healthy, got $rc"
-      cmp -s "$tmp/out" "$tmp/individual" || fail "the schedule in the second YAML document must be counted"
-      ;;
+  malformed)
+    [ "$rc" -eq 2 ] || fail "a malformed workflow blob must be UNKNOWN, got $rc"
+    has 'QUERY-UNKNOWN o/batch .github/workflows/job-1.yaml — workflow triggers unparseable' "the malformed workflow must be named"
+    has 'CHECKED 2 scheduled workflow(s) across 1 repositor(ies)' "a malformed workflow must leave the other schedules readable"
+    ;;
+  multi-document)
+    [ "$rc" -eq 0 ] || fail "a scheduled workflow with multiple YAML documents must be healthy, got $rc"
+    cmp -s "$tmp/out" "$tmp/individual" || fail "the schedule in the second YAML document must be counted"
+    ;;
   esac
   ! grep -qF 'contents/.github/workflows/' "$tmp/log" || fail "a $shape workflow must be parsed from its pinned blob"
 done
