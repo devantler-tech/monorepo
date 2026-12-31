@@ -70,7 +70,8 @@ these are what bound the damage if one ever does. Egress is therefore explicit, 
   documentation host or a public source repository under the research exception above, where the
   *Untrusted input* research rules govern what may be sent, so only
   agent-constructed public-safe terms and paths ever leave and never a raw log line or private
-  string; and
+  string. A kagent run opens such a page only through the
+  [page reader](https://github.com/devantler-tech/platform/blob/main/docs/operations/page-reader.md); and
   **third-party upstream contributions only when their necessity and the lack of a sufficient
   in-portfolio alternative are recorded**, the professional-work boundary is cleared, and the target
   project's contribution and AI policies are satisfied as specified in *GitHub artifact
