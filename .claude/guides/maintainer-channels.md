@@ -70,7 +70,9 @@ take it, then report what you did. This holds in interactive sessions too.
   `🙋 Ask:` for a question, `📤 Share:` for a share ask, `📣 Announcement:` as above. Each kind keeps its
   own emoji, so he sees at a glance that a share is not an ask (maintainer, 2026-12-31). No other issue
   starts with an emoji, so he can spot his own among his
-  GitHub notifications.
+  GitHub notifications. He opens them through saved views that search for these titles, so an issue
+  without its kind stays unseen. The Platform homepage has one tile per view (maintainer, 2026-12-31).
+  When something new needs his attention and no view finds it, add a view there.
 - **This limits approval questions only.** A request for something only he can do stays required: a
   post's share ask, an `ESCALATE` from the lane watch, or a sign-in only he can restore.
 - **Never make his yes a condition for ordinary work.** A parked item names a technical condition and the
@@ -155,7 +157,7 @@ a notification.
 
 **Check a filed ask at once.** It is public from the moment you file it. After filing it, and again after
 every edit, run `.claude/scripts/maintainer-asks.sh check --repo devantler-tech/monorepo` and look for your
-ask's number. The check names a missing section, and a line that looks private, by kind. It is
+ask's number. The check names a title without its kind, a missing section, and a line that looks private. It is
 deliberately broad: when an ordinary word such as "cost" tripped it, reword the ask at once. When it
 found real private detail, the ask has already published it, so remove it and follow the
 [privacy guide](egress-and-privacy.md). Exit `1` can be another ask's finding; exit `2` is UNKNOWN,

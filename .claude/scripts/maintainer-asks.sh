@@ -8,8 +8,8 @@
 #
 # Subcommands:
 #   check [--repo OWNER/REPO]
-#     Report each open ask that lacks one of its four sections, shows a private-content marker or was
-#     filed by an account that may not file one. A finding names the ask and the kind, never the
+#     Report each open ask that lacks one of its four sections, does not start its title with its
+#     kind, shows a private-content marker or was filed by an account that may not file one. A finding names the ask and the kind, never the
 #     text found. The markers are a backstop for text the agents write, not a guarantee.
 #   urgent [--repo OWNER/REPO] [--dry-run]
 #     Assign him the unanswered asks labelled maintainer-ask-urgent, at most three per UTC day. Only
@@ -294,9 +294,10 @@ load_ask() {
   esac
 }
 
-# Checks every open ask without writing anything.
+# Checks every open ask without writing anything. The maintainer finds an ask through a view that
+# searches for the kind in its title, so an ask without one stays unseen.
 cmd_check() {
-  local count i number
+  local count i number title
   repo="${GITHUB_REPOSITORY:-}"
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -314,6 +315,11 @@ cmd_check() {
   i=0
   while [ "$i" -lt "$count" ]; do
     load_ask "$i"
+    title="$(jq -r --argjson i "$i" '.[$i].title' "$tmp/asks.json")"
+    case "$title" in
+    '🙋 Ask: '* | '📤 Share: '* | '📣 Announcement: '*) ;;
+    *) finding "MISSING-KIND #$ask_number" ;;
+    esac
     i=$((i + 1))
   done
   while IFS= read -r number; do
