@@ -10,16 +10,22 @@
 #   that order. On 2026-10-06 a run pushed an adaptation to monorepo#3884 while auto-merge was
 #   armed, and it merged on its checks alone about a minute after they went green.
 #   This helper is the one way to push such a commit: the fence comes first, is read back, and
-#   the push happens only when both states are confirmed at the head that was observed.
+#   the push happens only when both states are confirmed at the head that was observed. Scheduled
+#   kagent runs deliver through signed-commit.sh because they cannot push through Git (#4654).
 #
 # USAGE
 #   bot-pr-adaptation-push.sh --repo <owner>/<repo> --pr <n> --repo-dir <checkout> --commit <sha>
 #                             [--remote <name>]
+#   bot-pr-adaptation-push.sh --repo <owner>/<repo> --pr <n> --repo-dir <checkout>
+#                             --expected-head <sha> --headline <text> [--body-file <file>]
+#                             [--delete <path>]... -- [<path>...]
 #
-#   --repo-dir  a local checkout of that repository holding the commit
+#   --repo-dir  a local checkout of that repository holding the commit or the files to deliver
 #   --commit    the FULL 40-character sha to push. It must descend from the pull request's current
 #               head: the push is never forced, so a branch that moved is refused by the remote.
-#   --remote    the git remote to push to; default origin. Its configured URL must name
+#   --expected-head  create a GitHub-signed commit from the named files at this exact PR head.
+#                    Use the root of the local checkout at that head. Paths follow signed-commit.sh.
+#   --remote    the checkout's Git remote (default origin). Its configured URL must name
 #               <owner>/<repo> on github.com, or the pull request is left untouched. Rewrite
 #               rules (insteadOf) are not followed: what proves delivery is the pull request
 #               showing the commit as its head, which is required before PUSHED is said.
@@ -70,10 +76,11 @@ refuse() {
   exit "$bot_pr_adaptation_push_verdict"
 }
 
-repo='' pr='' repo_dir='' commit='' remote=origin
+repo='' pr='' repo_dir='' commit='' remote=origin expected_head='' headline=''
+signed_options=()
 while [ "$#" -gt 0 ]; do
   case "$1" in
-  --repo | --pr | --repo-dir | --commit | --remote)
+  --repo | --pr | --repo-dir | --commit | --remote | --expected-head | --headline | --body-file | --delete)
     [ "$#" -ge 2 ] || unknown "$1 needs a value"
     case "$1" in
     --repo) repo=$2 ;;
@@ -81,8 +88,15 @@ while [ "$#" -gt 0 ]; do
     --repo-dir) repo_dir=$2 ;;
     --commit) commit=$2 ;;
     --remote) remote=$2 ;;
+    --expected-head) expected_head=$2 ;;
+    --headline) headline=$2 ;;
+    --body-file | --delete) signed_options+=("$1" "$2") ;;
     esac
     shift 2
+    ;;
+  --)
+    shift
+    break
     ;;
   *) unknown "unexpected argument: $1" ;;
   esac
@@ -90,12 +104,25 @@ done
 
 [[ "$repo" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || unknown "--repo must be <owner>/<repo>"
 [[ "$pr" =~ ^[1-9][0-9]{0,8}$ ]] || unknown "--pr must be a pull request number"
-[[ "$commit" =~ ^[0-9a-f]{40}$ ]] || unknown "--commit must be a full 40-character lowercase sha"
 [[ "$remote" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || unknown "--remote must be a remote name"
 [ -n "$repo_dir" ] && [ -d "$repo_dir" ] || unknown "--repo-dir must be an existing checkout"
 git -C "$repo_dir" rev-parse --git-dir >/dev/null 2>&1 || unknown "not a git checkout: $repo_dir"
-git -C "$repo_dir" cat-file -e "${commit}^{commit}" 2>/dev/null ||
-  unknown "commit ${commit} is not in ${repo_dir}"
+if [ -n "$expected_head" ]; then
+  [ -z "$commit" ] || unknown "--commit and --expected-head are mutually exclusive"
+  [[ "$expected_head" =~ ^[0-9a-f]{40}$ ]] || unknown "--expected-head must be a full 40-character lowercase sha"
+  [ -n "$headline" ] || unknown "--headline is required with --expected-head"
+  checkout_root=$(git -C "$repo_dir" rev-parse --show-toplevel) || unknown "could not read the checkout root"
+  repo_dir=$(cd "$repo_dir" && pwd -P) || unknown "could not resolve the checkout directory"
+  [ "$repo_dir" = "$checkout_root" ] || unknown "--repo-dir must be the checkout root for a signed adaptation"
+  checkout_head=$(git -C "$repo_dir" rev-parse --verify HEAD) || unknown "could not read the checkout head"
+  [ "$checkout_head" = "$expected_head" ] || refuse "the checkout is not at ${expected_head}"
+else
+  [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || unknown "--commit must be a full 40-character lowercase sha"
+  [ -z "$headline" ] && [ -z "${signed_options[0]-}" ] && [ "$#" -eq 0 ] ||
+    unknown "file changes and commit messages require --expected-head"
+  git -C "$repo_dir" cat-file -e "${commit}^{commit}" 2>/dev/null ||
+    unknown "commit ${commit} is not in ${repo_dir}"
+fi
 
 # The remote must BE the pull request's repository. Without this the fence goes on one
 # repository and the commit to another: a second remote carrying the same branch name accepts
@@ -176,11 +203,16 @@ esac
   refuse "${repo}#${pr} has a branch name this helper will not push to"
 observed_head=$pr_head
 branch=$pr_branch
-[ "$commit" != "$observed_head" ] || refuse "${commit} is already the head of ${repo}#${pr}"
-git -C "$repo_dir" cat-file -e "${observed_head}^{commit}" 2>/dev/null ||
-  unknown "the head ${observed_head} is not in ${repo_dir}; fetch the branch first"
-git -C "$repo_dir" merge-base --is-ancestor "$observed_head" "$commit" 2>/dev/null ||
-  refuse "${commit} does not descend from the head ${observed_head}"
+if [ -n "$expected_head" ]; then
+  [ "$expected_head" = "$observed_head" ] ||
+    refuse "${repo}#${pr} is at ${observed_head}, not ${expected_head}"
+else
+  [ "$commit" != "$observed_head" ] || refuse "${commit} is already the head of ${repo}#${pr}"
+  git -C "$repo_dir" cat-file -e "${observed_head}^{commit}" 2>/dev/null ||
+    unknown "the head ${observed_head} is not in ${repo_dir}; fetch the branch first"
+  git -C "$repo_dir" merge-base --is-ancestor "$observed_head" "$commit" 2>/dev/null ||
+    refuse "${commit} does not descend from the head ${observed_head}"
+fi
 
 # 2. Fence it. Draft first: it is the durable half, because repository automation can re-arm
 #    auto-merge after a push but never merges a draft.
@@ -206,6 +238,8 @@ parse_pr "$(read_pr)"
 [ "$pr_auto" = none ] || refuse "${repo}#${pr} still has auto-merge armed"
 [ "$pr_head" = "$observed_head" ] ||
   refuse "the head of ${repo}#${pr} moved from ${observed_head} to ${pr_head}; it stays fenced"
+[ "$pr_branch" = "$branch" ] && [ "$pr_cross" = false ] ||
+  refuse "the head branch of ${repo}#${pr} changed; it stays fenced"
 
 # A draft can retain a merge-queue entry, which rejects repair pushes (monorepo#4205).
 # gh pr view has no mergeQueueEntry field; read it explicitly and bind it to the same head.
@@ -232,18 +266,26 @@ IFS=$'\t' read -r queue_head queue_state <<<"$queue_line"
   refuse "${repo}#${pr} is in the merge queue; dequeue it normally, then retry; it stays fenced"
 printf 'FENCED %s#%s draft=true auto_merge=none head=%s queue=none\n' "$repo" "$pr" "$observed_head"
 
-# 4. Push, never forced: the commit descends from the observed head, so a branch that moved
-#    since is rejected by the remote. The branch is then read back; the push's own status is not
-#    the evidence.
-git -C "$repo_dir" push -- "$remote" "${commit}:refs/heads/${branch}" >/dev/null 2>&1 ||
-  unknown "the push to ${branch} was rejected or failed; ${repo}#${pr} stays fenced"
-remote_head=$(git -C "$repo_dir" ls-remote -- "$remote" "refs/heads/${branch}" 2>/dev/null | awk 'NR == 1 { print $1 }') ||
-  unknown "could not read ${branch} back after the push"
-[ "$remote_head" = "$commit" ] ||
-  unknown "after the push ${branch} is at '${remote_head}', not ${commit}"
+# 4. Pin the signed mutation to the observed head, or push a descendant without force.
+if [ -n "$expected_head" ]; then
+  script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+  commit=$("${script_dir}/signed-commit.sh" --repo "$repo" --branch "$branch" \
+    --expected-head "$observed_head" --dir "$repo_dir" --headline "$headline" \
+    ${signed_options[@]+"${signed_options[@]}"} -- "$@") ||
+    unknown "signed commit did not complete; read the head of ${repo}#${pr} before retrying"
+  [[ "$commit" =~ ^[0-9a-f]{40}$ && "$commit" != "$observed_head" ]] ||
+    unknown "the signed writer did not return a new commit for ${repo}#${pr}"
+else
+  git -C "$repo_dir" push -- "$remote" "${commit}:refs/heads/${branch}" >/dev/null 2>&1 ||
+    unknown "the push to ${branch} was rejected or failed; ${repo}#${pr} stays fenced"
+  remote_head=$(git -C "$repo_dir" ls-remote -- "$remote" "refs/heads/${branch}" 2>/dev/null | awk 'NR == 1 { print $1 }') ||
+    unknown "could not read ${branch} back after the push"
+  [ "$remote_head" = "$commit" ] ||
+    unknown "after the push ${branch} is at '${remote_head}', not ${commit}"
+fi
 
 # 5. The pull request itself must now show the commit as its head, still as an open draft.
-#    The branch read above proves only what the remote holds; this is what proves the commit
+#    The writer above proves only what reached the branch; this proves the commit
 #    reached THIS pull request, and it is what automation reacts to. The head can trail the
 #    push by a moment, so it is read again each second up to the wait, never assumed.
 waited=0
