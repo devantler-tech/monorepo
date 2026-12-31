@@ -1166,7 +1166,7 @@ jobs:
     name: Lint the whole repository
     permissions:
       contents: read
-    uses: devantler-tech/.github/.github/workflows/validate-megalinter.yaml@f737626c3e68216c0e821764177c77893d263329 # v28.22.1
+    uses: devantler-tech/.github/.github/workflows/validate-megalinter.yaml@a22c33a12f8c4d8e96819d00e3ad6a7a9c4d366d # v28.22.9
     with:
       flavor: cupcake
       required-linters: BASH_SHELLCHECK
@@ -1192,7 +1192,7 @@ jobs:
       actions: read
     steps:
       - name: Inspect workflow startup metadata
-        uses: devantler-tech/.github/actions/aggregate-job-checks@f737626c3e68216c0e821764177c77893d263329 # v28.22.1
+        uses: devantler-tech/.github/actions/aggregate-job-checks@a22c33a12f8c4d8e96819d00e3ad6a7a9c4d366d # v28.22.9
         with:
           check-name: Workflow startup snapshot
           check-workflow-startup: "true"
@@ -1283,7 +1283,7 @@ jobs:
     permissions: {}
     steps:
       - name: Check job results
-        uses: devantler-tech/.github/actions/aggregate-job-checks@f737626c3e68216c0e821764177c77893d263329 # v28.22.1
+        uses: devantler-tech/.github/actions/aggregate-job-checks@a22c33a12f8c4d8e96819d00e3ad6a7a9c4d366d # v28.22.9
         with:
           job-results: >-
             ${{ needs.affected-plan.result }}
