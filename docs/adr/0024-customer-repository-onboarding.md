@@ -1,119 +1,104 @@
 # ADR 0024: Customer repository onboarding
 
-Status: Proposed, pending maintainer approval.
+Status: Proposed. The maintainer chose one customer App and two onboarding paths on
+31 December 2026. This record specifies how the portal will apply that decision.
 
 Date: 2026-12-30
 
-Issue: [business-site#2214][issue]
+Issue: [business-site#2214][issue] · [Maintainer decision][decision]
 
-[ADR 0020, decision 6][external-broker] requires a separate broker for customer repositories,
-an account allowlist maintained in the platform repository, and a trust policy reviewed in the
-customer’s repository. Onboarding needs permission to read one file from a repository the
-customer selected, and an offer to host an existing project needs its code as well. This
-proposal replaces the allowlist and repository trust policy for those two reads with a verified
-GitHub installation and a portal record that links the repository to the customer’s workspace.
-It keeps the external access service and its credentials separate from the internal broker.
-Decision 6 continues to govern access while this proposal awaits approval, and any external work
-beyond these reads afterwards.
+## One public App for customer repositories
 
-The maintainer approves each new project, by sharing the offer. Customers and workspaces are
-never approved. Connecting a repository, adding a settings file or hearing nothing back does not
-count as an approval. The maintainer can decide on the two reads together or separately.
+Customers install one public GitHub App on the repositories they choose. The App requests the
+permissions needed for the customer workflows we support. GitHub shows that grant during
+installation. Every portal operation still needs its own authorization, and the external service
+scopes each short-lived token to one repository and the single operation being performed.
 
-## Use two Apps, starting with read-only onboarding
+This proposal changes the account allowlist and separate repository trust policy in
+[ADR 0020, decision 6][external-broker] for the onboarding paths described here. A verified GitHub
+installation and a portal workspace binding establish which repository may be used. The external
+access service and its credentials stay separate from the internal broker. Existing rules still
+govern access outside these paths and continue to apply until this proposal is adopted.
 
-A single App makes setup one installation. It also asks the customer to grant write permissions
-during setup if we intend to write later. Issuing a narrower token for onboarding limits that
-token, while the App itself retains the permissions the customer granted. [GitHub App permissions][permissions]
+## Install and connect from the portal
 
-Use a public onboarding App with read-only Contents and Metadata. Add a separate write App only
-after a design for write access is approved. A paid order would then need a second installation
-on the specific repository before any write, limited to the scope of the approved project. The
-extra installation keeps write permissions out of the first interaction and gives customers a
-separate grant they can revoke. The two Apps would have distinct keys and access services. The internal Apps remain
-private and the existing rules for internal callers continue to apply.
+1. A portal workspace owner opens **Connect a GitHub repository**. The portal sends them to
+   the App's GitHub install page with expiring, single-use state bound to their workspace,
+   portal session and linked GitHub user. On return it consumes the state atomically and
+   confirms that the session and workspace authority still match.
+2. The installation ID on return is a hint. Using the person's GitHub authorization, the portal
+   verifies that the installation is theirs and that they can administer each repository they
+   select. It shows only repositories available through that verified installation. Missing
+   authority stops the connection. For changes to repository access, the portal guides the
+   customer to GitHub's installation settings and refreshes the list on return.
+   [Setup URL][setup-url] · [User-visible installations][user-installations] ·
+   [Managing an installation][manage-installation]
+3. Bind the App, installation, GitHub owner and repository IDs to that workspace. Refuse a
+   repository already bound to another workspace. Verify the owner ID during access so a
+   repository can be renamed and a transfer requires a new connection. The workspace shows the
+   repository, its onboarding state, and a disconnect action.
 
-## Connect one repository to a workspace
+## Register a project in either of two ways
 
-1. A portal workspace owner starts the connection. The portal first asks who the customer is, also
-   when the request comes from a settings file or a connected repository, and shows the answer to
-   the maintainer next to the request. The portal then stores an expiring, single-use state tied to
-   that workspace, the signed-in portal session and its linked GitHub user ID. On return it consumes
-   the state atomically and checks that the session and workspace authority still match.
-2. Verify the signed-in GitHub identity and use its GitHub App user token to look up the
-   installation and repository. Treat the returned installation ID as a candidate. Require
-   positive GitHub evidence that the user has administration rights on the selected repository,
-   in addition to being able to see it through the installation. Refuse the connection if
-   that evidence is unavailable. Require a selected-repositories installation and explicit
-   confirmation of one repository in the portal. [Setup URL][setup-url] · [User-visible installations and repositories][user-installations]
-3. Store the App, installation, GitHub owner and repository IDs against that workspace.
-   Reject conflicting links to another workspace and recheck the owner ID on each access so a
-   rename can preserve the link and a transfer requires a new connection. The workspace shows the
-   connected repository, the read permission and a disconnect action. The verified GitHub grant
-   and this binding allow the onboarding read and nothing more.
+- **From GitHub.** The customer adds `.github/devantler-tech.yaml` on the default branch of a
+  repository the App can access. The file names their workspace and describes its projects. The
+  portal registers them only when it can independently verify that an authorized workspace
+  owner connected the repository. When the connection is missing, the portal asks the customer
+  to confirm it. A workspace reference in the file grants no authority by itself.
+- **From the portal.** The customer selects one eligible repository and confirms the proposed
+  settings. The portal opens a pull request that adds only `.github/devantler-tech.yaml`.
+  It shows the pull request and explains how to merge it. Registration stays pending until the
+  portal reads and validates the merged file on the default branch. The customer owns the
+  merge. If the file already exists, the portal reads it and shows its onboarding state.
 
-## Read and revoke
+The verified workspace owner can see what the portal has registered. Before the first project
+request, the portal asks who the customer is and shows that information next to the request.
+The maintainer approves each project by sharing its offer. App installation, repository
+connection, a merged settings file and project registration leave project approval pending.
 
-Only the designated first-party onboarding service may request the read for an active binding.
-The external service confirms the live installation, owner, selected repository and read grant
-before use. It mints a token scoped to that repository ID with Contents read and GitHub’s
-required Metadata read, reads `.github/devantler-tech.yaml` on the default branch, and attempts
-revocation on every exit. GitHub expires the token within an hour. Browser and agent callers
-receive only the validated result. Treat the file as declarative project data. The file grants
-no authority over workspace links, permissions, pricing or orders. Connecting a repository
-does not start work and does not approve a project. [Installation tokens][installation-tokens] · [Revoking installation tokens][revoke-token]
+## Scope access to the requested operation
 
-Verify each webhook with the onboarding App’s webhook secret before processing it and deduplicate
-deliveries. A disconnect, suspension, removal or uninstall disables affected links and stops new
-reads and token requests as soon as the portal observes it. Revoke any in-use token and discard
-results from work in progress when its link is disabled. Read current GitHub state before
-reactivating a link after an event. Adding a repository to an installation never connects it
-automatically. Reconcile all links daily to catch missed events. The live check before each read
-denies access on a missing or unverifiable grant between reconciliations. [Webhook validation][webhook-validation] · [Installation events][installation-events]
+A first-party service handles each operation after it checks the live installation, owner,
+selected repository and workspace binding. The file reader can read only the settings file
+on the default branch. The onboarding writer can only propose the approved file on a
+dedicated branch and open its pull request. Neither gives the customer or an agent a token.
+The external service attempts revocation on every exit. GitHub expires installation tokens
+after an hour. [Installation tokens][installation-tokens] · [Revoking tokens][revoke-token]
 
-## Read the code for a hosting offer
+For a request to host an existing project ([business-site#2238][hosting-epic]), the customer
+chooses **Host what I already have** for one connected repository. The portal explains that its
+code will be read to prepare an offer and records who requested the assessment and for which
+repository. A separate read step copies one named commit for that assessment into an isolated
+workspace. The copy is untrusted data and is removed when a request is declined, withdrawn or
+expires. A withdrawal or disconnect stops new reads and discards an assessment in progress.
+Agent work on the repository still requires an approved, paid project and the applicable
+client-work rules.
 
-A customer can ask us to host a project they already have ([business-site#2238][hosting-epic]). We
-have to read its code before we can make an offer. The onboarding App can already read contents, so
-the customer grants GitHub nothing new. The App’s permission is still not enough on its own:
-
-1. The customer presses **Host what I already have** for one connected repository. The portal says
-   that we will read its code to make an offer, and records who asked, when, and for which
-   repository ID. Connecting the repository, or a settings file in it, never stands in for this step.
-2. The external service makes the same live checks as for the onboarding read. It then mints a
-   token for that repository ID with Contents read and Metadata read, and attempts revocation on
-   every exit.
-3. Only the first-party service that prepares the isolated assessment may request this read. It
-   copies one named commit into the isolated workspace. The token never enters that workspace, and
-   no browser or agent receives it. The workspace holds none of our credentials and no other
-   customer’s data.
-4. The code counts as untrusted data. It is used for the assessment and the offer only, and the copy
-   is deleted when the request is declined, withdrawn or expires. The customer can withdraw it from
-   the portal. A withdrawal or a disabled link stops new reads and discards an assessment in progress.
-
-This read does not approve the project, and we change and deploy nothing on the strength of it. The
-maintainer approves the project by sharing the offer. Writing to the repository stays with the
-second App. If the maintainer declines this section, onboarding still works with the settings file
-alone.
+Verify webhook signatures and deduplicate deliveries. Disconnect, suspension, removal or
+uninstall disables affected access as soon as the portal observes it. Revoke active tokens and
+discard in-progress results for disabled bindings. Recheck live authority before any operation
+and before reactivation, and reconcile links daily to catch missed events. Adding a repository to
+the installation makes it available to select. [Webhook validation][webhook-validation] ·
+[Installation events][installation-events]
 
 ## First trial
 
-Keep the feature off by default and enable it only for trial workspaces and fictional repositories
-we control. Verify that GitHub provides the required user permission evidence for the intended
-personal and organization repository flows. Exercise setup, default-branch config reads, display,
-disconnect, repository removal, suspension and uninstall. Verify that the code cannot be read before
-the customer has asked for a hosting offer or after the request has ended, and that the read is
-limited to the repository they named. Verify that forged or repeated returns,
-cross-workspace links, missing administration rights, stale events and unavailable authorization
-all fail closed. Use a disposable repository to confirm the App and its token cannot write and
-that the token cannot read a second repository. Customer rollout needs approval after that trial.
+Keep both paths off by default. Try portal installation and repository-access changes with
+personal and organization repositories we control. Exercise a pre-existing settings file and
+a portal-created pull request, including pending status before merge and a successful
+registration after merge. Verify that a file referencing another workspace, an unauthorized
+repository, a forged or repeated return, and a missing or revoked grant cannot register a project.
+Confirm that the onboarding pull request changes only the settings file, and that registration
+and merge leave the project waiting for approval. Verify the assessment starts only after the
+explicit request and can read only the selected repository. Customer rollout follows this trial.
 
 [issue]: https://github.com/devantler-tech/business-site/issues/2214
+[decision]: https://github.com/devantler-tech/monorepo/issues/5933#issuecomment-8249437195
 [hosting-epic]: https://github.com/devantler-tech/business-site/issues/2238
 [external-broker]: 0020-one-github-token-broker.md#decision
-[permissions]: https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app
 [setup-url]: https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/about-the-setup-url
 [user-installations]: https://docs.github.com/en/rest/apps/installations#list-app-installations-accessible-to-the-user-access-token
+[manage-installation]: https://docs.github.com/en/apps/using-github-apps/reviewing-and-modifying-installed-github-apps
 [installation-tokens]: https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app
 [revoke-token]: https://docs.github.com/en/rest/apps/installations#revoke-an-installation-access-token
 [webhook-validation]: https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries
