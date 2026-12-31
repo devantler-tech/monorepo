@@ -201,7 +201,7 @@ change one statement and leave the others behind.
 | No unsolicited AI attribution upstream; never deny AI assistance  |      9 | no            | `c-privacy-20` |
 | Private financial figures never in public or repository artifacts |      9 | yes           | `c-privacy-1`  |
 | See the private review in `work/operating-evidence.md`.           |      8 | yes           | `c-spend-11`   |
-| Autonomous real-cluster trials at most once a day                 |      7 | yes           | `c-spend-3`    |
+| Autonomous real-cluster trials at most 20 a month                 |      7 | yes           | `c-spend-3`    |
 | Keep every waiting PR hygienic each run                           |      7 | yes           | `c-review-8`   |
 | Promote or merge only when pentad clear, reviewed and user-tried  |      7 | yes           | `c-review-3`   |
 | CodeRabbit status read by description, corroborator only          |      7 | no            | `c-review-15`  |
@@ -324,7 +324,7 @@ The cross-check disagreed with 151 of the 4,308 classes.
 | `s12-111` | replaceable default | Keep tightening your own version-controlled definition and tool allowlists autonomously.                                                                                                                                                                   |
 | `s14-132` | replaceable default | Every run, after removing the worktree, reap spent branches with the branch-cleanup helper only through the declared native adapter (claude on this host); other instances use their own verified path.                                                    |
 | `s15-097` | outcome contract    | Keep ADR bodies, measurement records and dated evidence verbatim; supersede with a new record or a dated notice instead of rewriting.                                                                                                                      |
-| `s15-146` | replaceable default | Start a real cluster at most once a day.                                                                                                                                                                                                                   |
+| `s15-146` | replaceable default | Start a real cluster at most 20 times a month.                                                                                                                                                                                                             |
 | `s15-150` | replaceable default | See the private review in `work/operating-evidence.md`.                                                                                                                                                                                                    |
 | `s15-152` | replaceable default | Treat the shared monorepo checkout as read-only.                                                                                                                                                                                                           |
 | `s17-003` | outcome contract    | For an untrusted author's PR, report whether any CI check actually exercises the changed behaviour, because merging an external PR requires that observation.                                                                                              |

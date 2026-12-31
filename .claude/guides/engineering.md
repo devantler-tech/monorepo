@@ -478,6 +478,6 @@ a diff.
   never a public issue. Set the issue's Type and add it to the board, as for any issue.
 - Filing issues is exempt from the draft caps; fixing KSail is ordinary KSail work, chosen through
   the work-selection ladder.
-- A local cluster needs no special approval. A real-cluster trial keeps the once-a-day limit in
+- A local cluster needs no special approval. A real-cluster trial keeps the monthly limit in
   *Cadence & focus* and the cost rules in
   [*Temporary engineering costs*](spend-and-inference.md#temporary-engineering-costs).

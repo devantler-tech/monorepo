@@ -1295,16 +1295,16 @@ are not measured here.
 
 ## Integration trials
 
-**autonomous real-cluster trials run at most once a day** portfolio-wide. Maintainer-requested trials
+**autonomous real-cluster trials run at most 20 times a month** portfolio-wide. Maintainer-requested trials
 and their standing temporary-cost authorization follow
-[Temporary engineering costs](spend-and-inference.md#temporary-engineering-costs); the daily autonomous
-cadence is not a reason to refuse such a trial.
+[Temporary engineering costs](spend-and-inference.md#temporary-engineering-costs); the monthly
+limit is not a reason to refuse such a trial.
 
 **One trial can evaluate several queued pull requests** (decision monorepo#4307). When finished pull
-requests for one provider wait only on a real-cluster trial, the day's single trial may test an
+requests for one provider wait only on a real-cluster trial, a single trial may test an
 **integration revision**: a temporary branch in your own lane namespace that merges those pull
 requests, in dependency order and then oldest first. It is still one trial: one cluster alive at a
-time, one finite deadline and verified cleanup, and it uses up the day's autonomous trial. Combine
+time, one finite deadline and verified cleanup, and it counts as one of the month's. Combine
 only pull requests that change separate files, so the revision is exactly their union.
 
 - **Record:** the trial record names the integration revision's commit and every pull request head

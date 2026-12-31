@@ -28,7 +28,7 @@ milestones). Read `work/product-planning.md` in the private handbook via the [ad
 ## Real-cluster trials
 
 A provider fix whose user evaluation needs a real cluster (EKS, Hetzner) is tried within the
-portfolio's one autonomous real-cluster trial a day. When several finished pull requests for the same
+portfolio's 20 autonomous real-cluster trials a month. When several finished pull requests for the same
 provider are waiting, evaluate them together in one trial of an **integration revision** that merges
 them, as the [cadence guide](../../../guides/merge-policy.md#integration-trials)
 describes: one cluster, one deadline, verified cleanup, an evaluation comment on each included pull

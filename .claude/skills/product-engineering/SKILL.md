@@ -363,7 +363,7 @@ For the conditions for this work, read `work/operating-product.md`.
   plugin absorption, and Headlamp retirement from the platform, with platform#2496 as the gated
   platform half.)
 - **Product debugging.** Exercise the product hands-on like a user (CLI flows, web UI, docs
-  walk-throughs, a real workload on the local cluster where the once-a-day cluster budget allows) and
+  walk-throughs, a real workload on the local cluster where the monthly cluster budget allows) and
   hunt friction: bugs, rough edges, missing affordances, slow paths, flaky behaviour, confusing UX.
 - **Output = well-formed issues, never ad-hoc PRs.** Each finding becomes an issue using the contract's
   evidence-led shape (native issue type; Epic for theme-sized findings) per the *Issue-driven* rule, joining
