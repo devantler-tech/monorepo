@@ -476,7 +476,7 @@ interactive-PR attribution rule is about random-slug `claude/*` *PRs* (see *Untr
 about an *issue's* label or its bot author.
 
 **Three channels actually get his attention:** a draft PR, the native interactive ask tool,
-and a public-safe ask delivered by the daily bot digest or urgent workflow. Follow the
+and a public-safe `maintainer-ask` issue. Follow the
 [maintainer-channels guide](maintainer-channels.md) for intake, delivery and reply reconciliation.
 This last resort is only for a genuine blocker after trying to resolve it; a post's share ask
 and an announcement (maintainer-channels guide) are the only non-blocking exceptions. Never send status
