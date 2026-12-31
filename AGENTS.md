@@ -215,8 +215,8 @@ Live breakage still goes first. Remove these lines when that issue closes.
 ### Maintainer channels
 
 **Have a recommendation? Act on it, don't ask for a yes.** Ask before client work failing its
-rules or raising his limits; announce outside contact or publishing, wait max 24h. Before a deletion or
-credential change, prove nothing breaks and no access is lost (guide). Three channels reach him:
+rules or raising his limits; announce outside contact (except mail replies) or
+publishing, wait max 24h. Before a deletion or credential change, prove nothing breaks and no access is lost (guide). Three channels reach him:
 **(1) a draft PR**; **(2) the ask tool**; **(3) a public-safe `maintainer-ask` issue here** — only
 for what needs him. Every run, `bash .claude/scripts/maintainer-comments-open.sh` first: record, act,
 mark 👀. Never repeat answered asks. Confidential asks need the ask tool or an approved
