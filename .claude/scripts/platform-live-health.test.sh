@@ -190,10 +190,17 @@ list "$healthy_pod" "$(loop_pod '{"running":{"startedAt":"2026-09-25T17:59:30Z"}
 run
 expect "a crash loop caught while the container runs" 1 "FAILING Pod backstage/db-4 container=postgres reason=RestartLoop restarts=21"
 
+recently_terminated_pod='{"metadata":{"namespace":"backstage","name":"db-4"},"status":{"phase":"Running","containerStatuses":[{"name":"postgres","ready":false,"restartCount":21,"state":{"terminated":{"exitCode":1,"finishedAt":"2026-09-25T17:59:50.123456Z"}}}]}}'
 scenario loop-terminated
-list '{"metadata":{"namespace":"backstage","name":"db-4"},"status":{"phase":"Running","containerStatuses":[{"name":"postgres","ready":false,"restartCount":21,"state":{"terminated":{"exitCode":1,"finishedAt":"2026-09-25T17:59:50.123456Z"}}}]}}' >"$FAKE/pods.json"
+list "$recently_terminated_pod" >"$FAKE/pods.json"
 run
 expect "a crash loop caught just after a crash" 1 "FAILING Pod backstage/db-4 container=postgres reason=RestartLoop restarts=21"
+
+scenario recently-preempted
+list "$(jq -c '.status.phase = "Failed" | .status.reason = "Preempting"' <<<"$recently_terminated_pod")" >"$FAKE/pods.json"
+run
+expect "a preempted pod cannot restart" 0 "PLATFORM-HEALTH=OK"
+grep -qF 'reason=RestartLoop' "$tmp/out" && fail "a preempted pod must not emit a restart-loop finding"
 
 scenario loop-waiting
 list "$(loop_pod '{"waiting":{"reason":"CrashLoopBackOff"}}' false 21 2026-09-25T17:55:00Z)" >"$FAKE/pods.json"
