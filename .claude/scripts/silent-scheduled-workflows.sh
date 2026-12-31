@@ -217,8 +217,20 @@ is_epoch() { [[ "$1" =~ ^[0-9]+$ ]]; }
 
 # The cron lines a workflow file declares (empty when it has no schedule). `on:` parses as the
 # boolean key `true` under YAML 1.1, so read both spellings.
+cron_selector='(.on // .true // {}) | select(tag == "!!map") | .schedule // [] | .[].cron'
 crons_of() {
-  yq -r '(.on // .true // {}) | select(tag == "!!map") | .schedule // [] | .[].cron' <<<"$1" 2>/dev/null
+  yq -r "$cron_selector" <<<"$1" 2>/dev/null
+}
+
+# Parse the complete pinned blobs in one YAML process (monorepo#5721). `from_yaml` only reads
+# the first document, so ignore an optional opening marker and leave streams with later
+# document markers to the existing parser. A failed batch falls back to the original pinned
+# blobs individually.
+crons_of_batch() {
+  jq -c 'with_entries(select(.value
+    | sub("^\uFEFF?([ \\t]*(#[^\\r\\n]*)?\\r?\\n)*---[ \\t]*(#[^\\r\\n]*)?\\r?(\\n|$)"; "")
+    | test("(^|[\\r\\n])\uFEFF?(---|[.][.][.])([[:space:]]|$)") | not))' <<<"$1" |
+    yq -p=json -o=json -I=0 "with_entries(.value |= [from_yaml | $cron_selector])" 2>/dev/null
 }
 
 # Read the same evidence from both run listings. Pending runs explicitly have a null conclusion.
@@ -569,7 +581,7 @@ read_workflow_texts() { # <repo> <pinned head>
 scan_repo() { # <repo> <pinned head>
   local repo="$1" head="$2" wf_files wf_dir id state path created encoded_path content crons gap_days
   local window limit cutoff cutoff_iso continuity found verdict page rows oldest at result recheck
-  local disabled_at files unscheduled workflow_texts recent="" recent_asked=""
+  local disabled_at files unscheduled workflow_texts workflow_crons='{}' recent="" recent_asked=""
   scan_checked=0
   scan_silent=0
   scan_unknown=0
@@ -589,6 +601,9 @@ scan_repo() { # <repo> <pinned head>
   files="$(read_workflow_texts "$repo" "$head")" || files='{"unscheduled":[],"text":{}}'
   unscheduled="$(jq -r '.unscheduled[]' <<<"$files")" || unscheduled=""
   workflow_texts="$(jq -c '.text' <<<"$files")" || workflow_texts='{}'
+  if [ "$workflow_texts" != '{}' ]; then
+    workflow_crons="$(crons_of_batch "$workflow_texts")" || workflow_crons='{}'
+  fi
   while IFS=$'\t' read -r id state path created; do
     [ -n "$id" ] || continue
     case "$path" in .github/workflows/*) ;; *) continue ;; esac # dynamic / GitHub-managed
@@ -615,25 +630,29 @@ scan_repo() { # <repo> <pinned head>
     # Both lists hold one path per line, and a listed path holds no newline.
     case $'\n'"$wf_files"$'\n' in *$'\n'"$path"$'\n'*) ;; *) continue ;; esac # removed from the default branch
     case $'\n'"$unscheduled"$'\n' in *$'\n'"$path"$'\n'*) continue ;; esac    # no schedule in the complete file
-    if ! content="$(jq -er --arg p "$path" '.[$p]' <<<"$workflow_texts" 2>/dev/null)"; then
-      # Encode each path segment and pass the pinned commit as a GET field.
-      encoded_path="$(jq -rn --arg p "$path" '$p | split("/") | map(@uri) | join("/")')"
-      if ! content="$(gh api --method GET -H 'Accept: application/vnd.github.raw' \
-        "repos/${repo}/contents/${encoded_path}" -f ref="${head}" 2>"$err")"; then
-        echo "QUERY-UNKNOWN ${repo} ${path} — workflow file read failed"
+    if [ "$workflow_crons" = '{}' ] || ! crons="$(jq -er --arg p "$path" '
+      .[$p] | select(type == "array" and all(.[]; type == "string")) | join("\n")
+    ' <<<"$workflow_crons" 2>/dev/null)"; then
+      if ! content="$(jq -er --arg p "$path" '.[$p]' <<<"$workflow_texts" 2>/dev/null)"; then
+        # Encode each path segment and pass the pinned commit as a GET field.
+        encoded_path="$(jq -rn --arg p "$path" '$p | split("/") | map(@uri) | join("/")')"
+        if ! content="$(gh api --method GET -H 'Accept: application/vnd.github.raw' \
+          "repos/${repo}/contents/${encoded_path}" -f ref="${head}" 2>"$err")"; then
+          echo "QUERY-UNKNOWN ${repo} ${path} — workflow file read failed"
+          scan_unknown=1
+          continue
+        fi
+      fi
+      if [ -z "$content" ]; then
+        echo "QUERY-UNKNOWN ${repo} ${path} — workflow file empty"
         scan_unknown=1
         continue
       fi
-    fi
-    if [ -z "$content" ]; then
-      echo "QUERY-UNKNOWN ${repo} ${path} — workflow file empty"
-      scan_unknown=1
-      continue
-    fi
-    if ! crons="$(crons_of "$content")"; then
-      echo "QUERY-UNKNOWN ${repo} ${path} — workflow triggers unparseable"
-      scan_unknown=1
-      continue
+      if ! crons="$(crons_of "$content")"; then
+        echo "QUERY-UNKNOWN ${repo} ${path} — workflow triggers unparseable"
+        scan_unknown=1
+        continue
+      fi
     fi
     [ -n "$crons" ] || continue # no schedule: silence is not evidence
 
