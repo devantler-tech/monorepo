@@ -65,14 +65,11 @@ dedicated branch and open its pull request. Neither gives the customer or an age
 The external service attempts revocation on every exit. GitHub expires installation tokens
 after an hour. [Installation tokens][installation-tokens] · [Revoking tokens][revoke-token]
 
-For a request to host an existing project ([business-site#2238][hosting-epic]), the customer
-chooses **Host what I already have** for one connected repository. The portal explains that its
-code will be read to prepare an offer and records who requested the assessment and for which
-repository. A separate read step copies one named commit for that assessment into an isolated
-workspace. The copy is untrusted data and is removed when a request is declined, withdrawn or
-expires. A withdrawal or disconnect stops new reads and discards an assessment in progress.
-Agent work on the repository still requires an approved, paid project and the applicable
-client-work rules.
+The [hosting assessment][hosting-epic] needs a separate design before it can read project
+source. It must obtain a customer request for the specific connected repository, explain the
+purpose of the read and stop access on withdrawal. This onboarding decision covers the
+settings file. Agent work on the repository still requires an approved, paid project and the
+applicable client-work rules.
 
 Verify webhook signatures and deduplicate deliveries. Disconnect, suspension, removal or
 uninstall disables affected access as soon as the portal observes it. Revoke active tokens and
@@ -88,9 +85,9 @@ personal and organization repositories we control. Exercise a pre-existing setti
 a portal-created pull request, including pending status before merge and a successful
 registration after merge. Verify that a file referencing another workspace, an unauthorized
 repository, a forged or repeated return, and a missing or revoked grant cannot register a project.
-Confirm that the onboarding pull request changes only the settings file, and that registration
-and merge leave the project waiting for approval. Verify the assessment starts only after the
-explicit request and can read only the selected repository. Customer rollout follows this trial.
+Confirm that the onboarding pull request changes only the settings file, that onboarding
+does not read project source, and that registration and merge leave the project waiting for
+approval. Customer rollout follows this trial.
 
 [issue]: https://github.com/devantler-tech/business-site/issues/2214
 [decision]: https://github.com/devantler-tech/monorepo/issues/5933#issuecomment-8249437195
