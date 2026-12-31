@@ -1197,7 +1197,7 @@ cross-instance drift in the report). The same stewardship covers the
 approval guards — contract → *Self-improvement → Runtime guard/permission stewardship*): keep it
 least-privilege-but-sufficient on run evidence — tighten over-broad grants directly (before/after
 recorded; sensitive specifics stay in the PRIVATE host-audit notes), surface a needed widening to the
-maintainer as a one-click / `AskUserQuestion` / public-safe ask (never self-widen), and fold the full review into the
+maintainer as a one-click / `AskUserQuestion` / private `maintainer-ask` (never self-widen), and fold the full review into the
 ~monthly host least-privilege audit.
 
 ## Global rules (from the contract — non-negotiable)

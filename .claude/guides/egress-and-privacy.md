@@ -51,7 +51,7 @@ these are what bound the damage if one ever does. Egress is therefore explicit, 
   a system or person. The end-of-run report to the maintainer is not a network destination and needs
   no listing, but it carries content and so is bound by the private-source and sanitization rules
   below exactly like any artifact. Outbound content goes only to: `devantler-tech` GitHub artifacts
-  (issues, PRs, comments, reviews, pushes); public-safe `maintainer-ask` issues (last-resort per *Issue-driven*,
+  (issues, PRs, comments, reviews, pushes); `maintainer-ask` issues in the private handbook (last-resort per *Issue-driven*,
   except a post's non-blocking share ask and an announcement);
   the interactive ask channel (`AskUserQuestion`);
   **a reply to mail the maintainer has not answered in 7 days** (maintainer direction 2026-12-31) — only through
@@ -341,10 +341,8 @@ The limits stay: no paid ads, no unasked messages to strangers, no invented numb
 no posting where a channel doesn't allow it, and the rules on client requests, money and contact
 outside our own projects.
 
-**See that the next email to the maintainer is complete,** when an open `maintainer-ask` issue has no reply
-yet. The dry run in [*The run that files an ask prepares its changelog*](maintainer-channels.md) says
-`FALLBACK` when the summary is missing and `private-content` when a question would be held back. Repair
-it, whoever filed the ask: the runs that filed or changed one often forgot.
+**See that every open `maintainer-ask` issue can be read and answered.** `.claude/scripts/maintainer-asks.sh check` names what is missing
+([maintainer channels](maintainer-channels.md)). Repair it, whoever filed the ask.
 
 kagent cancels a run at 4 hours
 and its report is lost: start nothing after 3. **Finish before you start**: drive
@@ -661,7 +659,7 @@ closed on the cost dimension only** — operate and advance work continue, spend
 | **Effective desired state**   | [`.claude/plugin-consumption/agentic-engineering.desired-state.json`](../plugin-consumption/agentic-engineering.desired-state.json) — the single effective desired-state document for this deployment, including `spec.roles["agentic-engineer"].spendStewardshipEnabled: false`. The reviewed entrypoint's opt-in contract governs its resolution. |
 | **Protected-outcomes floor**  | [`.claude/finops/lifestyle-floor.md`](../finops/lifestyle-floor.md) — the declared, versioned list of outcomes never traded for money. **Changing it is the maintainer's call**, in a session or over the private channel; never the engineer's, and never inferred from a metric.                                                                  |
 | **Cost evidence source**      | the read-only [`.claude/scripts/finops-snapshot.sh`](../scripts/finops-snapshot.sh) (OpenCost attribution), plus Coroot's Prometheus for actual usage. The **provider billing API is NOT wired**, so every saving figure is *modelled*, never *realised*, and must say so.                                                                          |
-| **Private decision channel**  | **UNRESOLVED**. GitHub asks and digests are public and cannot carry financial detail. Slack is retired.                                                                Until the maintainer designates a private destination and separately enables spend stewardship, send **nothing** and produce no financial decision (see *Activation gate*).  |
+| **Private decision channel**  | **UNRESOLVED**. Maintainer asks are private since 2026-12-31, but he has not named them as the channel for financial decisions. Slack is retired. Until the maintainer designates a private destination and separately enables spend stewardship, send **nothing** and produce no financial decision (see *Activation gate*).                       |
 | **Which lanes may run it**    | Only registered instances with verified access to both the live-cluster evidence source and private ledger. A missing capability skips the cost pass; provider or host labels never establish access.                                                                                                                                               |
 | **Private evidence store**    | the out-of-repository ledger named under *Durable memory* — proposals, open asks, and projected-vs-realised. Absolute figures never enter a repo file.                                                                                                                                                                                              |
 

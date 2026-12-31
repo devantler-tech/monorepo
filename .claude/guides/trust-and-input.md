@@ -408,8 +408,8 @@ blocker line in the body and no last-verified date to keep. Pick the blocker by 
   repository, titled `Wait for: <what must ship>`, whose body names the upstream item as plain
   text. Link it as the blocker. Never link the upstream item itself: reading a native blocker's
   fields would cross the portfolio boundary, which (g) forbids.
-- **authority** (an act only the maintainer can perform): the open `maintainer-ask` issue in this
-  repository that asks for it. File or reuse it first, and link it as the blocker. Answering and
+- **authority** (an act only the maintainer can perform): the open `maintainer-ask` issue in the
+  private handbook that asks for it. File or reuse it first, and link it as the blocker. Answering and
   closing the ask unblocks the work.
 - **outcome** (delivered work waiting on an event nobody performs on request, such as a release
   being published or the next production occurrence): a **Wait for** issue naming the event.
@@ -476,7 +476,7 @@ interactive-PR attribution rule is about random-slug `claude/*` *PRs* (see *Untr
 about an *issue's* label or its bot author.
 
 **Three channels actually get his attention:** a draft PR, the native interactive ask tool,
-and a public-safe `maintainer-ask` issue. Follow the
+and a `maintainer-ask` issue in the private handbook. Follow the
 [maintainer-channels guide](maintainer-channels.md) for intake, delivery and reply reconciliation.
 This last resort is only for a genuine blocker after trying to resolve it; a post's share ask
 and an announcement (maintainer-channels guide) are the only non-blocking exceptions. Never send status

@@ -2218,14 +2218,18 @@ maintainer_channels_flat="$(awk '$0 == "## Maintainer channels" { inside=1; next
 assert_maintainer_channels_prose() {
   case "${maintainer_channels_flat}" in *"$1"*) ;; *) fail "Maintainer channels no longer says '$1' — $2" ;; esac
 }
-# A filed ask is public at once, so its filer checks it right away (monorepo#4535), and a real finding
-# must not be reworded past the backstop.
+# An ask nobody can act on waits unseen, so its filer checks it right away (monorepo#4535). Asks stand in
+# the private handbook and explain themselves (ADR 0025), and none is filed in public instead.
 for ask_filing_rule in \
   "**Check a filed ask at once.**" \
-  ".claude/scripts/maintainer-asks.sh check --repo devantler-tech/monorepo" \
+  ".claude/scripts/maintainer-asks.sh check" \
+  "File or reuse one ask in \`devantler-tech/handbook\`" \
+  "**\`### What this is about\` comes first:**" \
+  "**Never a secret value.**" \
+  "never file a public one instead" \
   "look for your ask's number" \
-  "reword the ask at once" \
-  "the ask has already published it, so remove it and follow the [privacy guide](egress-and-privacy.md)" \
+  "Move such an ask with" \
+  "revoke it and follow the [privacy guide](egress-and-privacy.md)" \
   "Exit \`1\` can be another ask""'""s finding; exit \`2\` is UNKNOWN, never clean."; do
   assert_maintainer_channels_prose "${ask_filing_rule}" "the filer of an ask no longer checks it (monorepo#4535)"
 done

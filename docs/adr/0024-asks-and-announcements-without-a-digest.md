@@ -7,6 +7,7 @@
   [ADR 0010](0010-daily-maintainer-asks.md) and
   [ADR 0012](0012-digest-changelog-when-an-ask-is-filed.md)
 - **Amends:** [ADR 0011](0011-github-maintainer-channel-cutover.md), its daily digest and changelog writer
+- **Amended by:** [ADR 0025](0025-private-maintainer-asks.md), which moves the asks to the private handbook
 
 ## Context
 
