@@ -67,7 +67,9 @@ take it, then report what you did. This holds in interactive sessions too.
   ([ADR 0002](../../docs/adr/0002-changelog-generation-mechanism.md)). Never write a digest or another
   recurring summary for him (maintainer, 2026-12-31).
 - **Every issue for him needs his attention,** and an emoji first in its title shows the kind:
-  `🙋 Ask:` for a question, `🙋 Share:` for a share ask, `📣 Announcement:` as above. No other issue starts with an emoji, so he can spot his own among his
+  `🙋 Ask:` for a question, `📤 Share:` for a share ask, `📣 Announcement:` as above. Each kind keeps its
+  own emoji, so he sees at a glance that a share is not an ask (maintainer, 2026-12-31). No other issue
+  starts with an emoji, so he can spot his own among his
   GitHub notifications.
 - **This limits approval questions only.** A request for something only he can do stays required: a
   post's share ask, an `ESCALATE` from the lane watch, or a sign-in only he can restore.
@@ -121,7 +123,7 @@ Never reopen or relabel an answered ask to bypass suppression.
 - **Surface:** that issue, and for an urgent ask the reviewed urgent workflow, never an agent's own assignment.
 
 **Share asks and the announcements above are the only non-blocking kinds** (maintainer directions
-2026-12-16 and 2026-12-25), an exception to the genuine-blocker rule above. For each newly deployed Journal post, file one `Share: <post title>`
+2026-12-16 and 2026-12-25), an exception to the genuine-blocker rule above. For each newly deployed Journal post, file one `📤 Share: <post title>`
 ask covering every channel with no posting route this deployment holds and can use (the egress
 guide lists the allowed kinds); he posts those himself. It holds ready text, the channels and, when
 the run can read his sharing window in the private handbook, a suggested time inside it, without stating the window. The

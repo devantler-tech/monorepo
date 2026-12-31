@@ -19,7 +19,8 @@ announcements anyway, and prefers those.
 - **No digest.** The daily workflow, its sender, the changelog files and the duty to write them are
   removed. Git history keeps the old files.
 - **The ask issue is the channel.** Asks, share asks and announcements stay `maintainer-ask` issues in
-  this repository. They keep their emoji titles and their four sections. He answers on the issue.
+  this repository with four sections, and he answers on the issue. Each kind has its own emoji first in
+  the title: 🙋 for an ask, 📤 for a share, 📣 for an announcement.
 - **Urgent delivery stays.** An urgent ask still assigns him as `github-actions[bot]`, at most three
   times per UTC day.
 - **Changes are tracked in a `CHANGELOG.md` where tracking is needed.** The release process of the

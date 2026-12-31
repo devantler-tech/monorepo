@@ -100,7 +100,7 @@ material refreshes. Validate with the Node 24 root application build before any 
     as `shared` if the link is there, otherwise as `not shared: <channel>`; it never becomes a
     share ask.
   - **Channels without such a route (today: LinkedIn and X):** the maintainer posts these himself.
-    At deployment, file one public-safe `maintainer-ask` titled `🙋 Share: <post title>`, covering every
+    At deployment, file one public-safe `maintainer-ask` titled `📤 Share: <post title>`, covering every
     such channel:
     - `### Question`: whether he will post it on those channels, with the post's link.
     - `### Options`: post on all of them as drafted, post on some, or skip.
