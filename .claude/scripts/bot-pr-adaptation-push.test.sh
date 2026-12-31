@@ -488,8 +488,8 @@ for mode in unavailable unsigned; do
   run_signed "$base"
   [ "$rc" = 2 ] || fail "19 ($mode): exit $rc, expected UNKNOWN: $out"
   case "$mode" in
-    unavailable) reason='GitHub refused the commit, or did not answer' ;;
-    unsigned) reason="the signature of ${fix} is not valid" ;;
+  unavailable) reason='GitHub refused the commit, or did not answer' ;;
+  unsigned) reason="the signature of ${fix} is not valid" ;;
   esac
   grep -qF "$reason" <<<"$out" || fail "19 ($mode): the signed writer's failure was not named"
   grep -qF 'signed commit did not complete' <<<"$out" || fail "19 ($mode): the helper did not report the failed write"

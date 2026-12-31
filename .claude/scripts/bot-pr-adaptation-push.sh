@@ -94,7 +94,10 @@ while [ "$#" -gt 0 ]; do
     esac
     shift 2
     ;;
-  --) shift; break ;;
+  --)
+    shift
+    break
+    ;;
   *) unknown "unexpected argument: $1" ;;
   esac
 done
