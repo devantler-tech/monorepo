@@ -450,6 +450,81 @@ for kept in none plain escape truncated empty link failed wrong-head duplicate e
 done
 rm "$fix/graphql_o_a_.json"
 
+# Complete pinned batches need one YAML process even as the number of schedules grows (#5721).
+real_yq="$(command -v yq)"
+cat >"$bin/yq" <<'STUB'
+#!/usr/bin/env bash
+printf 'yq\n' >>"$YQ_LOG"
+exec "$REAL_YQ" "$@"
+STUB
+chmod +x "$bin/yq"
+put 'repos/o/batch' '{"default_branch":"main"}'
+batch_entries="$(jq -nc --arg daily "$daily" --arg escaped "${daily/schedule/\"\\x73chedule\"}" '
+  def entry($id; $text): {path: ".github/workflows/job-\($id).yaml", mode: 33188,
+    object: {isTruncated: false, text: $text}};
+  [entry(1; "# Workflow\n---\n" + $daily), entry(2; $escaped), entry(3; $daily),
+   entry(4; "on: push # no schedule")]')"
+put_batch() {
+  put 'graphql/o/batch/' "$(jq -c --arg pin "$pin" '
+    {data: {repository: {object: {oid: $pin, file: {object: {entries: .}}}}}}' <<<"$1")"
+}
+put 'repos/o/batch/actions/runs?event=schedule&per_page=100' "$(jq -nc --arg at "$(iso $((now - 3 * h)))" '
+  {total_count: 3, workflow_runs: [range(1; 4) | {workflow_id: ., event: "schedule",
+    created_at: $at, status: "completed", conclusion: "success"}]}')"
+for counts in 1:1 4:3; do
+  size="${counts%:*}"
+  entries="$(jq -c --argjson size "$size" '.[:$size]' <<<"$batch_entries")"
+  for ((i = 0; i < size; i++)); do
+    entry="$(jq -c --argjson i "$i" '.[$i]' <<<"$entries")"
+    put "repos/o/batch/contents/$(jq -r '.path' <<<"$entry")?ref=$pin" "$(jq -r '.object.text' <<<"$entry")"
+  done
+  put 'repos/o/batch/actions/workflows?per_page=100' "$(jq -c --arg old "$old" '
+    {total_count: length, workflows: [to_entries[] | {id: (.key + 1), state: "active",
+      path: .value.path, created_at: $old}]}' <<<"$entries")"
+  rm -f "$fix/graphql_o_batch_.json"
+  REAL_YQ="$real_yq" YQ_LOG="$tmp/yq-log" run --repo o/batch
+  [ "$rc" -eq 0 ] || fail "individual reads of $size workflows must be healthy, got $rc"
+  has "CHECKED ${counts#*:} scheduled workflow(s) across 1 repositor(ies)" "individual reads must count every schedule in $size workflows"
+  cp "$tmp/out" "$tmp/individual"
+
+  put_batch "$entries"
+  : >"$tmp/yq-log"
+  : >"$tmp/log"
+  REAL_YQ="$real_yq" YQ_LOG="$tmp/yq-log" REQUEST_LOG="$tmp/log" run --repo o/batch
+  if [ "$rc" -ne 0 ] || ! cmp -s "$tmp/out" "$tmp/individual"; then
+    cat "$tmp/out" "$tmp/err" >&2
+    fail "a complete batch of $size pinned workflows must preserve the schedule verdict"
+  fi
+  ! grep -qF 'contents/.github/workflows/' "$tmp/log" || fail "a complete batch must reuse the pinned blobs"
+  yq_calls="$(wc -l <"$tmp/yq-log")"
+  [ "$yq_calls" -eq 1 ] || fail "a complete batch of $size workflows must run yq once, got $yq_calls"
+done
+rm "$bin/yq"
+
+# A malformed blob is UNKNOWN on its own. A schedule in a later YAML document still counts.
+# In both cases the individual parser can use the original pinned blob.
+for shape in malformed multi-document; do
+  case "$shape" in
+  malformed) text=$'on:\n  schedule: [unclosed' ;;
+  multi-document) text=$'on: push\n---\n'"$daily" ;;
+  esac
+  put_batch "$(jq -c --arg text "$text" '.[0].object.text = $text' <<<"$batch_entries")"
+  : >"$tmp/log"
+  REQUEST_LOG="$tmp/log" run --repo o/batch
+  case "$shape" in
+  malformed)
+    [ "$rc" -eq 2 ] || fail "a malformed workflow blob must be UNKNOWN, got $rc"
+    has 'QUERY-UNKNOWN o/batch .github/workflows/job-1.yaml — workflow triggers unparseable' "the malformed workflow must be named"
+    has 'CHECKED 2 scheduled workflow(s) across 1 repositor(ies)' "a malformed workflow must leave the other schedules readable"
+    ;;
+  multi-document)
+    [ "$rc" -eq 0 ] || fail "a scheduled workflow with multiple YAML documents must be healthy, got $rc"
+    cmp -s "$tmp/out" "$tmp/individual" || fail "the schedule in the second YAML document must be counted"
+    ;;
+  esac
+  ! grep -qF 'contents/.github/workflows/' "$tmp/log" || fail "a $shape workflow must be parsed from its pinned blob"
+done
+
 # A failed run-list read is UNKNOWN — never "silent", never clean.
 FAIL_ON="workflows/3/runs" run --repo o/a
 [ "$rc" -eq 2 ] || fail "a failed run read must exit 2, got $rc"
