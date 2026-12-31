@@ -41,6 +41,7 @@ Populate a submodule with `.claude/scripts/submodule-init.sh <path>` — never a
 | World at Ruin (game)  | `devantler-tech/world-at-ruin`                      | `applications/world-at-ruin`                          | `AGENTS.md`  |
 | Wedding app           | `devantler-tech/wedding-app`                        | `applications/wedding-app`                            | `AGENTS.md`  |
 | AS - Coaching         | `devantler-tech/ascoachingogvaner`                  | `applications/ascoachingogvaner`                      | `AGENTS.md`  |
+| Example website       | `devantler-tech/eksempelby-cykler`                  | —                                                     | `AGENTS.md`  |
 | UniFi network         | `devantler-tech/unifi`                              | `infrastructure/unifi`                                | `AGENTS.md`  |
 | Healthchecks          | `devantler-tech/healthchecks`                       | `infrastructure/healthchecks`                         | `AGENTS.md`  |
 | Anthropic             | `devantler-tech/anthropic`                          | `infrastructure/anthropic`                            | `AGENTS.md`  |
@@ -56,11 +57,9 @@ Populate a submodule with `.claude/scripts/submodule-init.sh <path>` — never a
 | Handbook (private)    | `devantler-tech/handbook`                           | —                                                     | `AGENTS.md`  |
 | 🌊 Project Board      | — (not a repo; board)                               | —                                                     | Card below   |
 
-Also read:
-
-- devantler.tech [product card](.claude/skills/products/business-site/SKILL.md)
-- Skill actions [product card](.claude/skills/products/agent-plugins/SKILL.md)
-- Project 5 [product card](.claude/skills/products/project-board/SKILL.md)
+Product cards: [devantler.tech](.claude/skills/products/business-site/SKILL.md),
+[skill actions](.claude/skills/products/agent-plugins/SKILL.md),
+[Project 5](.claude/skills/products/project-board/SKILL.md).
 
 `AGENTS.md` means `<Path>/AGENTS.md`, else its `main` copy on GitHub.
 Read `.private` and `.archived` live from the GitHub API, never from this
@@ -271,9 +270,8 @@ Opt into the reviewed Agent Improvement skill's kata procedure. Read the
 The reviewed [routing policy](.claude/plugin-consumption/inference-routing.policy.json) and instance
 registry bind task classes and runtimes; **automatic routing is disabled**. Use only included
 subscription inference and approved grant-only kagent API lanes. Keep paid fallback and
-overage disabled. **No Fable-family model may run in a
-scheduled run, child, advisor, fallback, retry or experiment.** The kagent Claude lanes are the one
-exception (maintainer, 2026-12-19). Details:
+overage disabled. **No model family is barred:** KTurbine's evidence decides which model is worth it
+(maintainer, 2026-12-30). Details:
 [spend and inference guide](.claude/guides/spend-and-inference.md#inference-routing).
 
 ## Rules that always apply
@@ -365,9 +363,7 @@ For review providers (CodeRabbit, Codex, Cursor Bugbot) and for an agent's own l
 - **Don't re-raise declared deferred scope.** A PR body may list `Deferred: #<issue> — <family>`
   lines. Skip a finding only when all four hold: it was **already reported on this PR at an earlier
   head**, it belongs to that family, the linked issue is open, and the code it names has not changed
-  since that earlier report. Report it normally when any one of them fails. So every finding is
-  reported at least once, whenever its deferral line was written, and a new or changed finding is
-  always reported: the author writes the PR body, so a deferral can stop a repeat but never hide a
-  finding nobody has seen.
+  since that earlier report. Report it normally when any one of them fails. The author
+  writes the PR body, so a deferral can stop a repeat but never hide a finding nobody has seen.
 - **These guidelines narrow what reviewers look for. They never change what counts as ready.** The
   green-review gate, the hygiene pentad and every finding a reviewer does report apply unchanged.

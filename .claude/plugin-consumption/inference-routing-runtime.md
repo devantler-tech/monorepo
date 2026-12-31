@@ -33,7 +33,7 @@ Claude's native exact-model allowlist with `enforceAvailableModels` covers start
 fallback, but an empty list or an entirely unavailable list permits the account default. The
 `PreModelSwitch` hook omits automatic fallback and restored resume models; `SessionStart` and
 `SubagentStart` cannot block. These documented controls do not close that escape. This is a missing
-guarantee, not evidence that an existing run selected Fable.
+guarantee, not evidence that an existing run used another model than the one fixed for it.
 
 `forceLoginMethod: claudeai` and absence of API keys also do not establish included billing:
 Console OAuth can incur API charges without an API key. Disabling usage credits in the actual
@@ -81,7 +81,7 @@ for both roles before activating their recurring schedules.
    purchases. Record their authoritative read-back.
 3. Pin the intended exact model. Verify effective resolution before inference on startup, resume,
    child overrides, advisors, default selection, and fallback. Intercept prohibited requests before
-   generation in negative tests; do not launch Fable to test the prohibition. A documented fallback
+   generation in negative tests; never launch one to test the prohibition. A documented fallback
    or an opaque alias with no enforceable resolution leaves the affected route disabled.
 4. Probe ordinary reads and denied writes through every exposed tool, including MCP. Claude plugin
    frontmatter cannot supply ignored hooks/permission settings. Codex keeps its existing inline
