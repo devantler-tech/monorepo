@@ -251,3 +251,16 @@ desktop schedules separately from the evidence that each production replacement 
 
   *Still open.* A measured build, worktrees on a volume for Claude, full production role and schedule
   proofs, direct Codex usage accounting, and an alarm for a run outside a schedule.
+
+- **2026-12-31: a run may read public web pages, through one service.** The maintainer agreed to this on
+  2026-12-27 ([platform#8776](https://github.com/devantler-tech/platform/issues/8776)). Until now a run
+  worked without vendor documentation, release notes and price lists, which are the research that the egress
+  guide has always allowed.
+
+  1. **The only new way out is the page reader**, a small proxy in the cluster that holds no credential. It
+     takes a plain `GET`, sends nothing but the address, checks the address it connects to, and refuses
+     everything internal, also behind a redirect. Every other rule for a lane's network stays as it was.
+  2. **The risk that remains is the address itself.** Like GitHub, it can carry text out for a run that sets
+     out to leak. So an address is short, the number of pages a minute is limited, and every address is in a
+     private log with the run that says it opened it.
+  3. **A page is untrusted input**, under the rules that hold for every fetched page.
