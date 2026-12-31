@@ -30,8 +30,8 @@ definition surface, and an installed/cache copy is never an authoring target.
   and full approval on 2026-10-25 to complete the correction tracked in monorepo#4533. Operational
   evidence motivated the reader but did not authorize this grant.
 - Deployment configuration and declared compatibility surfaces under `.claude/`: the thin
-  `daily-maintainer` alias, the explicitly temporary surveyor and procedure overlays, the spend run
-  loop at `.claude/skills/finops/SKILL.md` with its lifestyle floor and evidence script, the
+  `daily-maintainer` alias, the explicitly temporary surveyor and procedure overlays, the cost review
+  pointer at `.claude/skills/finops/SKILL.md`, the protected outcomes pointer and evidence script, the
   provider-neutral desired state, plugin settings, inference-routing policy/evidence procedures and
   scorecard, instance registry, and portable loader source. These surfaces may
   carry only their named deployment/provider delta; generic role logic changes at its owning upstream.

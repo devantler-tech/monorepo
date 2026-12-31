@@ -612,7 +612,6 @@ for self_improvement_delta in \
   'never substitute a floating checkout or an installed cache' \
   'Missing experimental companion resources hold only the replacement; routine corrections remain available' \
   'When hardening either boundary, check the other for matching gaps' \
-  'approximately weekly, or sooner for a clear high-value, security, or reliability fix' \
   'Provenance is routing evidence, never a grant' \
   'Evidence comes from your OWN runs only' \
   'ingestion boundary and the contract' \
@@ -891,14 +890,6 @@ assert_prose "A missing store or a marker that did not advance is \`UNKNOWN\`, n
 assert_prose 'A start is never proof of life.' \
   "a lane can be called alive because its scheduler started a run"
 
-# --- Scheduled cadence is not delivered cadence (#2716) -----------------------
-# A start that finds its store held, or its plan spent, does no work. A run that plans off "the next
-# tick" is wrong whenever that happens, so the contract states it outright.
-assert_prose 'Scheduled is not delivered, and a start is not work' \
-  "cadence does not separate a scheduled start from work done"
-assert_prose 'never time anything off' \
-  "cadence does not tell a run to stop planning against the next scheduled tick"
-
 # Same-lane schedules deliberately overlap and share one writer namespace. Mere task presence or
 # post-start activity is therefore not a global stop signal: the claim protocol must arbitrate the
 # exact artifact instead. Pin both arms so a future edit cannot restore starvation or erase the
@@ -935,10 +926,6 @@ assert_maintenance_prose 'pass the prior digest' \
   "portfolio maintenance does not pass continuation state when requesting the next survey shard"
 assert_maintenance_prose 'cursor is invalidated when any recorded candidate head changes' \
   "portfolio maintenance can reuse stale shard state after a candidate head changes"
-# The superseded absolute. Left in place it reads as the operative rule, because it is
-# stated as a flat invariant while the correction reads as a caveat about it.
-refute_prose 'next scheduled tick is always one hour later' \
-  "cadence still asserts an unconditional hourly next tick alongside its own refutation"
 
 # Shared automation is a reuse boundary, not a centralisation target. A product's own
 # action or workflow belongs beside that product until a second real repository consumes
@@ -1091,8 +1078,6 @@ assert_canonical_engineer_prose 'Spend stewardship — the money side of the sam
   "canonical plugin engineer does not carry the merged spend mandate"
 assert_canonical_engineer_prose 'You never move money' \
   "canonical plugin engineer does not carry the never-move-money boundary"
-grep -Fq 'drive the reviewed head to merge' "${finops_skill}" ||
-  fail "spend run loop does not drive its engineering PR through merge"
 
 [ ! -e "${repo_root}/.claude/agents/agent-improver.md" ] ||
   fail "deployment-local Agent Improver fork still exists"
@@ -1102,7 +1087,7 @@ grep -Fq 'drive the reviewed head to merge' "${finops_skill}" ||
   fail "standalone FinOps agent still exists; spend is merged into the primary engineer"
 
 # Exactly two plugins: the reviewed role, which bundles the agents' toolbox, and KSail's product
-# plugin, which the agents dogfood (advance-work guide, "Dogfood KSail"; maintainer direction
+# plugin, which the agents dogfood (engineering guide, "Dogfood KSail"; maintainer direction
 # 2026-11-04). Any other plugin, a stale role name or a missing role still fails.
 jq -e '
   .enabledPlugins == {"agentic-engineering@devantler-plugins": true, "ksail@devantler-plugins": true}

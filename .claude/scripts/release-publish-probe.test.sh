@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-inputs: .claude/guides/work-selection.md
+# test-inputs: .claude/guides/merge-policy.md
 # Tests for release-publish-probe.sh. A stub `gh` on PATH serves one GraphQL answer per case.
 set -euo pipefail
 
@@ -114,7 +114,7 @@ PATH="${tmp}/bin:${PATH}" bash "${tool}" --org x >/dev/null 2>&1 || rc=$?
   failures=$((failures + 1))
 }
 
-grep -Fq "\`.claude/scripts/release-publish-probe.sh\`" "${here}/../guides/work-selection.md" ||
+grep -Fq "\`.claude/scripts/release-publish-probe.sh\`" "${here}/../guides/merge-policy.md" ||
   {
     echo "FAIL the rung 0 guide does not tell a run to use the probe"
     failures=$((failures + 1))

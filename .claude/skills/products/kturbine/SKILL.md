@@ -5,12 +5,12 @@ description: Product card for devantler-tech/kturbine, the engine that runs a co
 
 # Maintain: KTurbine
 
-- **Serves:** our own agents, and later the work they do for customers · **Outcome:** an accepted result for the least money: a cheaper model tries first, the repository's checks judge it, and a stronger one follows only if they fail ([README](https://github.com/devantler-tech/kturbine#readme))
+- **Serves:** our own agents · **Outcome:** an accepted result for the least money: a cheaper model tries first, the repository's checks judge it, and a stronger one follows only if they fail ([README](https://github.com/devantler-tech/kturbine#readme))
 - **Constraints:** kagent runs the agents; paid calls go through its meter and stay within a fixed budget; in doubt it stops; it opens drafts and never merges
 - **Non-goals:** replacing kagent, which is a parked decision (devantler-tech/kturbine#9); choosing a new model order by itself
 - **Evidence:** the engine's own records, once real tasks have run (devantler-tech/kturbine#6)
 
-The open work is in the epic devantler-tech/kturbine#14, in its order.
+The open work is in the epic devantler-tech/kturbine#14. Read `work/product-planning.md` in the private handbook via the [advance guide](../../../guides/advance-work.md).
 
 ## Working on it
 

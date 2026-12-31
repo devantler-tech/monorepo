@@ -913,6 +913,11 @@ run cadence --agents-md "$FAKE/AGENTS.md"
 expect "a kagent row outside the cadence section is not the lane's schedule" 2 - "missing or unreadable"
 run cadence --agents-md "$FAKE/no-such-AGENTS.md"
 expect "a missing AGENTS.md is unreadable" 2 - "missing or unreadable"
+no_stdout "a missing AGENTS.md prints no cadence"
+: >"$FAKE/AGENTS.md"
+run cadence --agents-md "$FAKE/AGENTS.md"
+expect "an empty AGENTS.md is unreadable" 2 - "missing or unreadable"
+no_stdout "an empty AGENTS.md prints no cadence"
 
 # ── liveness ──────────────────────────────────────────────────────────────────
 scenario live-healthy

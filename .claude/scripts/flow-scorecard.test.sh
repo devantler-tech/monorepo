@@ -356,7 +356,8 @@ cp "$guide" "$tmp/guide-unchanged.md"
 if cmp -s "$tmp/guide-unchanged.md" "$tmp/guide-short.md" || cmp -s "$tmp/guide-unchanged.md" "$tmp/guide-no-sentence.md"; then
   fail "the negative-control guide copies differ from the real guide"
 fi
-for broken in guide-no-sentence guide-short guide-missing; do
+: >"$tmp/guide-empty.md"
+for broken in guide-no-sentence guide-short guide-missing guide-empty; do
   out="$tmp/out-$broken.txt"
   if env "${fixture_env[@]}" FLOW_WIP_GUIDE="$tmp/$broken.md" bash "$tool" --section wip >"$out" 2>/dev/null; then
     fail "$broken: an unusable guide exits nonzero"

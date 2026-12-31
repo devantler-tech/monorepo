@@ -85,7 +85,7 @@ printf 'PASS inert runtime registrations\n'
 # the run work, and the limits the acceptance must not move. Each checker prints one FAIL line and
 # returns 1 at the first thing it cannot find, so the fixtures below can prove that every check
 # fires, and fires for its own reason.
-GUIDE="${INFERENCE_ROUTING_GUIDE:-$ROOT/.claude/guides/spend-and-inference.md}"
+GUIDE="${INFERENCE_ROUTING_GUIDE:-$ROOT/.claude/guides/egress-and-privacy.md}"
 RUNTIME_DOC="${INFERENCE_ROUTING_RUNTIME_DOC:-$ROOT/.claude/plugin-consumption/inference-routing-runtime.md}"
 REGISTRY="$ROOT/.claude/plugin-consumption/agent-instances.json"
 # An input that cannot be read or parsed is UNKNOWN (2), never a finding (1): nothing was examined.

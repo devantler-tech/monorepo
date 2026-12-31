@@ -22,7 +22,7 @@ lines). **Don't re-read what's already in context** (this contract, via the `CLA
 server or plugin, then infrastructure as code, and computer use (driving a browser or desktop UI)
 only last, with the reason stated. A blocked programmatic path is a row in monorepo#4288, never a
 reason to switch to clicking. The search order and vetting checklist for adopting a new tool are in
-[*Upstream resources first*](advance-work.md#upstream-resources-first--vetted-tools-before-building-computer-use-last).
+[*Upstream resources first*](engineering.md#upstream-resources-first--vetted-tools-before-building-computer-use-last).
 
 
 **A subagent's definition load was the largest recurring cost here when last measured.**

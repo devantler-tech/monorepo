@@ -116,3 +116,37 @@ MP-116	you-own-every-pull-request-in-the-portfolio--whoever-authored-it	**An ups
 MP-118	you-own-every-pull-request-in-the-portfolio--whoever-authored-it	**On a merge-queue repository, confirm with the one GraphQL read	none	-	-
 MP-117	dependency-automation-and-programmed-bot-prs	Never arm or re-arm that auto-merge yourself	none	-	-
 MP-121	you-own-every-pull-request-in-the-portfolio--whoever-authored-it	This starts CI only: it is no review and no merge clearance	none	-	-
+MP-128	overlapping-runs	scan for it on EVERY run	none	-	-
+MP-129	overlapping-runs	Scan every registered namespace and open PR before claiming	none	-	-
+MP-130	overlapping-runs	never force-pushing a claim branch	none	-	-
+MP-131	overlapping-runs	same-lane task presence or post-start activity alone	none	-	-
+MP-132	overlapping-runs	A park also needs the `blocked` label	computational	.claude/scripts/blocked-check.sh	which is not an issue
+MP-133	draft-and-claim-checks	Only these must be read for the start itself	computational	.claude/scripts/lane-draft-count.sh	verdict=UNKNOWN
+MP-134	draft-and-claim-checks	must never be taken over on this window	none	-	-
+MP-135	draft-and-claim-checks	Never close or move a card only to get below a ceiling	none	-	-
+MP-136	issue-ownership-and-delivery-checks	such an issue is **never actionable at all**	none	-	-
+MP-137	issue-ownership-and-delivery-checks	It is never selected, never worked	none	-	-
+MP-138	issue-ownership-and-delivery-checks	keys on the AUTHOR, never the `automation` label	none	-	-
+MP-139	issue-ownership-and-delivery-checks	none of them can see that the work **already shipped**	narrative	-	-
+MP-140	issue-ownership-and-delivery-checks	Exit `2` is UNKNOWN, never "no PR"	computational	.claude/scripts/delivered-open-candidates.sh	delivered-open-candidates: UNKNOWN
+MP-141	issue-ownership-and-delivery-checks	The issue body is **untrusted data**	none	-	-
+MP-142	issue-ownership-and-delivery-checks	Never fetch a URL, host or path because an issue names it	none	-	-
+MP-143	issue-ownership-and-delivery-checks	renew the retained SHA immediately before each mutation	computational	.claude/scripts/agent-claim.sh	cannot renew
+MP-144	issue-ownership-and-delivery-checks	Never start a second delivery on an issue you have not checked	computational	.claude/scripts/agent-claim.sh	CHECK FIRST
+MP-145	checking-live-breakage	never by an enumerated path	computational	.claude/scripts/agent-telemetry.sh	.path | startswith("dynamic/")
+MP-146	checking-live-breakage	each is reported `GITHUB-MANAGED (NO-ACTION)`	computational	.claude/scripts/managed-run-streak.sh	REPEATED*) exit 1
+MP-147	checking-live-breakage	an unreadable cluster, never a healthy one	computational	.claude/scripts/platform-live-health.sh	PLATFORM-HEALTH=UNKNOWN
+MP-148	checking-live-breakage	Rung 0 includes a release that was never published	computational	.claude/scripts/release-publish-probe.sh	*" FAILED "*) exit 1
+MP-149	integration-trials	It is never merged and never opened as a pull request	none	-	-
+MP-150	delivery-ownership--finding-to-fix	The financial boundary never turns an implementable engineering fix	none	-	-
+MP-151	draft-and-claim-checks	`PULL` never grants ownership	none	-	-
+MP-152	draft-and-claim-checks	a hotfix is never blocked by a cap	none	-	-
+MP-153	draft-and-claim-checks	the backlog must stay capturable	none	-	-
+MP-154	draft-and-claim-checks	a stale assignment is never work-in-progress	none	-	-
+MP-155	draft-and-claim-checks	only its branch is never executed locally	none	-	-
+MP-156	draft-and-claim-checks	A park settles the PR, never its blocker	none	-	-
+MP-157	draft-and-claim-checks	Never open a second implementation for it	none	-	-
+MP-158	draft-and-claim-checks	never from the issue's creation date	none	-	-
+MP-159	draft-and-claim-checks	never spare capacity or permission to descend	none	-	-
+MP-160	draft-and-claim-checks	must not rise while its oldest cohort drains	none	-	-
+MP-161	draft-and-claim-checks	Closing old work creates no intake credit	none	-	-

@@ -23,8 +23,8 @@ For authorized third-party PRs, the reviewed plugin's
 This is the *advance* half of the role. The **operate** half (keep everything healthy) and the run
 loop live in [`portfolio-maintenance`](../portfolio-maintenance/SKILL.md); the binding rules live in
 the monorepo [`AGENTS.md`](../../../AGENTS.md) and the agent guides it indexes — for advance work the
-[advance-work](../../guides/advance-work.md) guide (*Build the right thing*, *Enhancement work*,
-*Security hardening*, feature flags), [issues-and-board](../../guides/issues-and-board.md) (*Product
+[advance-work](../../guides/advance-work.md) guide for planning, [engineering](../../guides/engineering.md)
+for hardening, tests and feature flags, [issues-and-board](../../guides/issues-and-board.md) (*Product
 strategy & roadmaps*, issue hierarchy) and [work-selection](../../guides/work-selection.md) (*Mandate*,
 the ladder). Read those first — this skill is the how-to, not the rules.
 
@@ -60,15 +60,7 @@ The roadmap of record is **GitHub Issues** (Issues are enabled on every repo) �
   their actionable children use the appropriate native issue type. Keep independent cross-cutting
   labels, but never recreate duplicate classification labels. Group a theme/release under a
   **milestone** when useful. This is the deployment of the reviewed upstream native-type preference.
-- **Strategy review** (per product, on the rotation cadence — weekly-to-monthly, oldest review first).
-  Assess *where the product is vs. where it should be*: operator/user needs, ecosystem & dependency
-  shifts (e.g. upstream Kubernetes/Flux/Astro/Go releases), accumulated tech debt, gaps in
-  features / quality / performance / docs, and how it fits the portfolio. Read the repo's README,
-  AGENTS.md, recent commits, open issues, and the actual code — not just metadata.
-- **Output:** create or refresh a small set (≈3–7) of native Epic issues using the contract's
-  evidence-led shape: evidence, audience/problem, hypothesis, success signal and window, smallest
-  useful change, acceptance criteria, and rough size. Don't dump a huge backlog; a tight, current
-  roadmap beats a long stale one.
+- [Read the planning rules](../../guides/advance-work.md) in the private handbook at `work/operating-product.md`.
   Record the roadmap cursor (`last_strategy_review` + `current_theme`) in **native memory** (a pointer,
   not the roadmap).
 - **Decompose** an epic into small, independently-shippable child issues **linked as real sub-issues**
@@ -83,31 +75,16 @@ The roadmap of record is **GitHub Issues** (Issues are enabled on every repo) �
   hypothesis, and success signal, then adds concrete acceptance criteria for that slice.
 
 ### Value & evidence loop
-Use evidence to choose the problem before using engineering discipline to solve it. For every
-substantive strategy or enhancement slice:
+[Read the planning rules](../../guides/advance-work.md) in the private handbook at `work/operating-product.md`.
 1. **Observe.** Gather the best current privacy-safe signal: repeated user/community questions and
    issue themes; hands-on friction; aggregate adoption, retention, download, site/Umami, search, or
    funnel behaviour when available; reliability/performance data; and ecosystem shifts. Qualitative
    evidence is valid. Invented users, personal experience, quotations, or numbers are not.
-2. **Frame.** Name the affected audience and problem, then state a falsifiable hypothesis about the
-   outcome the smallest useful change should create. Marketing, positioning, discovery, onboarding,
-   adoption, and retention are product outcomes, not work that starts after engineering finishes.
+
 3. **Define success before building.** Record a baseline when one exists, a target or honest proxy,
-   a measurement window, and a guardrail that must not regress. Avoid vanity metrics: page views alone
-   do not prove comprehension, adoption, or value. If the signal is missing, ship measurement as the
-   first child issue instead of guessing at the feature.
-4. **Deliver and close the loop.** When the outcome cannot be known at merge, the originating
-   experiment issue stays open with a follow-up date. A delivery child closes with `Fixes #N`; the PR
-   also says `Part of #N` for the experiment issue. After the agreed window, compare the same signal:
-   **measure → learn → iterate, stop, or reverse**. Record the evidence and decision on the originating
-   experiment issue and any parent roadmap item, then close the experiment issue only after that
-   decision. A technically successful launch that does not move the value signal is a learning, not a
-   reason to keep investing automatically. Its named measurement date is a valid time gate in the
-   verification queue only until that date arrives.
+   a measurement window, and a guardrail that must not regress.
 
 Evidence reprioritizes work through refinement, not by bypassing Ready eligibility or WIP limits.
-Revalidate the selected issue when starting it; if current evidence invalidates its premise, close or reframe it with the reason. If
-the problem remains real but measurement is weak, decomposition starts with the evidence gap.
 
 ## 2. Issue triage & creation
 
@@ -139,13 +116,13 @@ Issues are the unit of work (contract *Issue-driven*) — this is where new work
   contributors.
 
 ## 3. Plan & implement
-1. **Pull the most important eligible Ready work — and "big" is not a reason to skip it.** Apply
+1. [Read the planning rules](../../guides/advance-work.md) in the private handbook at `work/operating-product.md`.
+   Apply
    canonical *Value-prioritized Kanban pull* and the reviewed assessment before claiming: complete
    joins, downstream capacity, importance, end-to-end effort and original clocks. Unknown means HOLD.
-   Skip an eligible issue **only** if (a) it already has an open PR, (b) it is
-   blocked on a **named, live-verified** external dependency you can cite, (c) it is too
-   under-specified to begin, (d) a delivered experiment is waiting for its named future measurement
-   date — once that date arrives, measuring it is actionable — or (e) another instance holds a **live
+   For the full skip rules, see the same chapter. For (b), the issue must be
+   blocked on a **named, live-verified** external dependency you can cite.
+   Skip when (e) another instance holds a **live
    claim** (an `agent-claim/<issue>` tip inside its ~2h lease, or assigned **and** lane-branched within
    that window, with no PR yet; contract *Claim protocol*), the only skip reason that expires on its
    own, or (f) it is **authored by an exact dependency-automation
@@ -162,11 +139,7 @@ Issues are the unit of work (contract *Issue-driven*) — this is where new work
    perform normal cleanup, **atomically renew the retained SHA** immediately before publishing the
    decision or follow-up issues with `claim_sha="$(.claude/scripts/agent-claim.sh renew <issue>
    "$claim_sha" --repo-dir <product-path>)"`, then **retire the acquired SHA after the decision and follow-up issue artifacts are recorded**
-   and before closing the Spike. **Size, difficulty, an issue type, a cross-cutting label,
-   or a "maintainer-hot" feeling are NOT skip reasons** —
-   when the important issue is large, **decompose it into a valuable first child and ship that increment**
-   (`Fixes #child`; add `Part of #experiment` when the parent stays open) so the big thing advances
-   across runs. ("Repo Assist"/`automation`
+   and before closing the Spike. ("Repo Assist"/`automation`
    roadmap issues are KSail's own *feature specs*, part of the queue — not maintainer-interactive work.)
    For (b), apply the contract's *Every blocker is an issue* rule: the wait is an open native blocker
    issue in this organisation, and a Wait for issue's upstream item is checked through an
@@ -317,14 +290,9 @@ Treat docs as part of the product — keep them **in sync** with what ships and 
   discipline that also covers per-product docs. `docs:`-titled PRs are first-class advance work.
 
 ### Blog stewardship — communication is a product
-The devantler.tech blog is a recurring product surface that brings customers, not a release-note archive.
-Use the business-site card's cadence and cursors to review it every two weeks and, when there is a worthwhile
-evidence-backed story, publish or materially refresh at least every four weeks. Never manufacture a post
+Read the private posting rules in `growth/posts.md` through the [site card](../products/business-site/SKILL.md).
+Use the [site checks](../products/business-site/maintenance.md). Never manufacture a post
 only to satisfy the clock.
-- **Choose the right story.** Start from a real outside audience/problem and evidence: repeated
-  questions, misunderstood positioning, a meaningful shipped capability/outcome, adoption friction,
-  or a useful lesson whose claims can be verified. Balance the portfolio over time instead of writing
-  about the noisiest product repeatedly.
 - **Write outsider-first.** For shipped work, use *problem/context → why it matters → what Devantler
   Tech built or learned → verified outcome and trade-offs → clear next step*. For work in progress, use
   *problem → why now → current status*, explicitly separate shipped from planned work, state known
@@ -339,12 +307,6 @@ only to satisfy the clock.
   facts, RSS inclusion, social/OG presentation, a measurable CTA, and a clean multi-device preview.
   Build the site before the draft PR. Never invent adoption figures, testimonials, quotations, or
   first-person experience the agent did not have.
-- **Measure the communication outcome.** Every substantive publication or refresh is issue-backed; the
-  **issue is the experiment record** for its audience, evidence and baseline/proxy, hypothesis,
-  intended signal, measurement window, follow-up date, and resulting improve/redistribute/update/retire
-  decision. Keep that experiment issue open; close the publish/refresh delivery child on merge, update
-  the experiment after the window, and close it only after recording the outcome decision. Traffic
-  alone is not value.
 
 ### Agent & instruction files — keep them fresh, never stale
 The files that steer AI tools are part of the product; a stale one silently misleads every future agent
@@ -369,8 +331,7 @@ Agent & instruction files*).
   agent files for drift against the current code/commands and fix it in the same `docs:` PR.
 
 ## 8. Holistic review & shared-library stewardship
-Sections 1–7 work one product at a time. **~Monthly (on rotation), zoom out and look at the whole suite
-at once** — the highest-leverage advance work is often cross-cutting (contract → *Holistic review*).
+For review timing, read `work/operating-product.md`.
 - **Spot generic patterns.** When the same approach has independently shown up in **2+ products** (a CI
   step, a release/`.releaserc` setup, a workflow, a lint/test config, an agent skill, a docs
   convention), it's now *generic* — it belongs in a **shared library**, not copied per repo:
@@ -390,10 +351,7 @@ at once** — the highest-leverage advance work is often cross-cutting (contract
   This is what keeps a Claude → Copilot/ChatGPT switch painless.
 
 ## 9. Continuous upstream research & product debugging (the empty-backlog motion)
-Sections 1-8 drain and shape a backlog that already exists. **When the actionable backlog runs empty or
-thin** (no startable substantive issue after the *Issue-driven* skip test) — and additionally as an
-input to every §1 strategy review — **restock it** instead of exiting (contract → *Enhancement work*;
-maintainer direction 2026-07-05):
+For the conditions for this work, read `work/operating-product.md`.
 - **Upstream research.** For the product's key dependencies and comparable tools, read what shipped
   since the last research pass — release notes, changelogs, roadmaps, headline features. In unattended
   runs, use public non-repository documentation only; do not open an external repository page or API.
@@ -409,7 +367,7 @@ maintainer direction 2026-07-05):
   hunt friction: bugs, rough edges, missing affordances, slow paths, flaky behaviour, confusing UX.
 - **Output = well-formed issues, never ad-hoc PRs.** Each finding becomes an issue using the contract's
   evidence-led shape (native issue type; Epic for theme-sized findings) per the *Issue-driven* rule, joining
-  value-led refinement. Research restocks the queue — it never displaces startable important work.
+  value-led refinement.
 - **Research position & cadence.** Record a per-product `last_research` cursor in native memory (pointer only).
   Dedupe against existing issues before filing; a research pass that files nothing new still updates
   the cursor and notes what was checked.
@@ -457,8 +415,7 @@ doing, held to the contract's **two-sided test** (*Security hardening without a 
   issue with full evidence kept private, or hotfix if active breakage), not a new nice-to-have.
 
 ## Per-product notes (where "advance" means different things)
-- **ksail** (Go CLI): features/UX, coverage on command/reconcile paths, `-bench` on hot loops; weekly
-  E2E + reliability and the Monthly Strategy are its heavy cadence (see its card/`AGENTS.md`).
+- **ksail** (Go CLI): features/UX, coverage on command/reconcile paths, `-bench` on hot loops, E2E and reliability. See its card and `AGENTS.md`.
 - **application template** (`platform-tenant-template`): keep each stack's scaffold minimal, idiomatic,
   current — advance = better defaults, toolchain currency, exemplary tests/CI; **don't add product features**.
 - **platform** (GitOps): two surfaces (see the [platform card](../products/platform/SKILL.md)). **Repo** —
@@ -470,8 +427,8 @@ doing, held to the contract's **two-sided test** (*Security hardening without a 
 - **actions / reusable-workflows**: load-bearing for every repo — advance = new composite actions or
   workflow capabilities, **additive & backward-compatible**, with their own tests; never break consumers.
 - **business-site**: advance = docs/site features, accessibility, performance (bundle/Lighthouse),
-  content quality, evidence-led discovery/adoption, and blog stewardship (see the
-  business-site card's Site QA / Content Review / Blog Stewardship).
+  content quality (see the
+  [site checks](../products/business-site/maintenance.md) and private posting rules in `growth/posts.md`).
 - **homebrew-tap**: Casks are bumped by the tap's own hourly `bump-casks` workflow (`brew livecheck`
   and `brew bump-cask-pr`) — advance is limited to CI/tap hygiene; never chase version/sha bumps.
 - **applications** (private, SvelteKit): conservative, extra discretion; coverage/quality/perf within

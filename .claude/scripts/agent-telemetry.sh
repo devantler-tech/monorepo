@@ -1371,23 +1371,32 @@ AGENT_CI_DESIRED_STATE="${AGENT_CI_DESIRED_STATE:-$DEFINITION_ROOT/.claude/plugi
 # Transcript and outcome admission share this exact authority resolution (#4139).
 outcome_authorized_repositories() {
   local agents="$DEFINITION_ROOT/AGENTS.md" indexed mapped pages
-  local selection="$DEFINITION_ROOT/.claude/guides/work-selection.md"
   local privacy="$DEFINITION_ROOT/.claude/guides/egress-and-privacy.md"
   [ "$PORTFOLIO_ORG" = devantler-tech ] || return 1
-  [ -r "$agents" ] && [ -r "$selection" ] && [ -r "$privacy" ] || return 1
+  [ -r "$agents" ] && [ -r "$privacy" ] || return 1
   indexed=$(awk '
     /^## Agent guides[[:space:]]*$/ { inside = 1; next }
     inside && /^## / { inside = 0 }
     inside { print }
   ' "$agents") || return 1
-  grep -Fq '](.claude/guides/work-selection.md)' <<<"$indexed" || return 1
   grep -Fq '](.claude/guides/egress-and-privacy.md)' <<<"$indexed" || return 1
-  grep -Fxq '## Portfolio scope — visibility and archived repositories' "$selection" || return 1
-  grep -Fq '**Archived repositories are outside the active portfolio.**' "$selection" || return 1
-  grep -Fq "**The census is the live org, not this table.** Every non-archived \`devantler-tech\` repository is" "$selection" || return 1
-  grep -Fxq '## Professional-work repository boundary — hard exclusion' "$privacy" || return 1
-  grep -Fq '**categorically out of scope**.' "$privacy" || return 1
-  grep -Fq '**The single exception is a product of this portfolio**' "$privacy" || return 1
+  # Scope and exclusions live together in the public policy. Read to EOF.
+  # A partial read or a matching example outside its section grants nothing.
+  awk '
+    /^## / {
+      scope = ($0 == "## Portfolio scope — visibility and archived repositories")
+      boundary = ($0 == "## Professional-work repository boundary — hard exclusion")
+      scopes += scope
+      boundaries += boundary
+    }
+    scope && index($0, "**Archived repositories are outside the active portfolio.**") { archived = 1 }
+    scope && index($0, "**The census is the live org, not this table.** Every non-archived `devantler-tech` repository is") { census = 1 }
+    boundary && index($0, "**categorically out of scope**.") { excluded = 1 }
+    boundary && index($0, "**The single exception is a product of this portfolio**") { exception = 1 }
+    END {
+      if (scopes != 1 || boundaries != 1 || !archived || !census || !excluded || !exception) exit 1
+    }
+  ' "$privacy" || return 1
 
   # Parse the whole Repo cell in the one canonical map table. Same-owner short
   # names in multi-product rows are explicit entries, including pathless ones.

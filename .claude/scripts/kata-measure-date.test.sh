@@ -578,10 +578,8 @@ expect "an unexpected key" 2 "" '{"body":"x","createdAt":"2026-07-19T00:00:00Z"}
 expect "a malformed today" 2 "" '{"body":"**Measure on:** 2026-10-20","today":"25/09/2026"}'
 expect "an impossible today" 2 "" '{"body":"**Measure on:** 2026-10-20","today":"2026-02-30"}'
 
-# ── The contract routes skip reason (d) through delivery (monorepo#3619) ─────────────────────────
-# The helper can only say UNDELIVERED if the survey hands it the sub-issue count and then keeps the
-# Kata, and if the selection rule tells a run what the verdict means. Pin each of those, and run
-# the overlay's OWN projection so its key names cannot drift from the ones the helper accepts.
+# Public helper checks cover the survey projection and board format (monorepo#3619).
+# The private handbook tests selection and delivery wording at the point of use.
 repo_root="$(cd "${here}/../.." && pwd)"
 overlay="${repo_root}/.claude/agents/portfolio-surveyor.md"
 # Each text is cut down to the passage that carries the rule and then flattened. Scoping keeps a
@@ -589,8 +587,6 @@ overlay="${repo_root}/.claude/agents/portfolio-surveyor.md"
 # bash 3.2 takes minutes to substitute inside a whole flattened definition.
 flat() { tr '\n' ' ' | tr -s ' '; }
 overlay_flat="$(grep -A 6 -F 'whose named measurement date is still in the FUTURE' "${overlay}" | flat || true)"
-selection_flat="$(sed -n '/(d) a delivered experiment is$/,/Once that date arrives/p' \
-  "${repo_root}/.claude/guides/work-selection.md" | flat)"
 board_flat="$(sed -n '/^A Kata records its measurement with /,/^$/p' "${repo_root}/.claude/guides/issues-and-board.md" | flat)"
 # missing_clause <text> <clause>... — prints the first clause the text lacks
 missing_clause() {
@@ -615,18 +611,6 @@ overlay_clauses=(
   '`UNDELIVERED <date>` keeps it as delivery work'
   '`UNKNOWN …` reports its `**Measure on:**` or (`…-delivery`) `**Delivered on:**` line for repair'
 )
-# shellcheck disable=SC2016 # backticks are literal Markdown in the clauses, not substitutions
-selection_clauses=(
-  'awaiting its **named, future measurement date**'
-  '**"Delivered" is part of the test, not a description** (monorepo#3619)'
-  'Either the experiment has at least one **open** sub-issue, which carries its remaining delivery work and stays selectable'
-  'its body carries a `**Delivered on:** YYYY-MM-DD` line (a UTC date, today or earlier), which the delivering run adds'
-  'An experiment with a future date and neither is **delivery work, never a skip**'
-  'That includes one whose sub-issues have all closed. A closed child proves only that the child closed'
-  'Write the two lines near the top of the body: each at the start of a paragraph (after a blank line, or directly under the other one), and above any code fence and anything in angle brackets, a `<placeholder>` in inline code included.'
-  'Anywhere else a line cannot be told from quoted or example text, and is reported for repair instead of read.'
-  '`NOT-DUE` is the skip, `UNDELIVERED` is delivery work, and its `UNKNOWN` is a line to repair, never a skip'
-)
 contract() { # contract <label> <text> <clause>...
   local label="$1" text="$2" lacking
   shift 2
@@ -640,7 +624,6 @@ contract() { # contract <label> <text> <clause>...
   fi
 }
 contract "the survey excludes only a delivered Kata and keeps an undelivered one" "${overlay_flat}" "${overlay_clauses[@]}"
-contract "skip reason (d) requires delivery on record" "${selection_flat}" "${selection_clauses[@]}"
 # shellcheck disable=SC2016 # backticks are literal Markdown in the clause, not a substitution
 contract "the Kata type names where its delivery is recorded" "${board_flat}" \
   'uses open sub-issues or its own actions for delivery.' \
@@ -664,33 +647,6 @@ control "an overlay that drops the sub-issue summary is rejected" "${overlay_fla
   "${overlay_flat//,sub_issues:.sub_issues_summary/}" 'sub_issues:.sub_issues_summary' "${overlay_clauses[@]}"
 control "an overlay that drops the UNDELIVERED verdict is rejected" "${overlay_flat}" \
   "${overlay_flat//UNDELIVERED <date>/NOT-DUE <date>}" 'UNDELIVERED <date>' "${overlay_clauses[@]}"
-control "a selection rule that skips an undelivered experiment is rejected" "${selection_flat}" \
-  "${selection_flat//delivery work, never a skip/a skip}" 'delivery work, never a skip' "${selection_clauses[@]}"
-control "a selection rule that counts closed sub-issues is rejected" "${selection_flat}" \
-  "${selection_flat//at least one \*\*open\*\* sub-issue/at least one sub-issue}" '**open** sub-issue' "${selection_clauses[@]}"
-
-# ── A due Kata in Icebox is still due verification (monorepo#3407) ─────────────────────────────────
-# The value-pull join never nominates an Icebox card, so a Kata whose checkpoint came due while
-# deferred went unread past its date. Rung 1 must find it by the census, not by the survey.
-# shellcheck disable=SC2016 # backticks are literal Markdown in the address, not a substitution
-icebox_flat="$(sed -n '/^\*\*A `DUE` Kata is due verification wherever its card sits/,/^$/p' \
-  "${repo_root}/.claude/guides/work-selection.md" | flat)"
-# shellcheck disable=SC2016 # backticks are literal Markdown in the clauses, not substitutions
-icebox_clauses=(
-  '**A `DUE` Kata is due verification wherever its card sits, Icebox included.**'
-  'Icebox defers new starts, never a checkpoint that has come due'
-  'At rung 1, run the [Kata census](improvement-katas.md#checkpoints-finish-existing-work)'
-  'read each result with `kata-measure-date.sh`'
-  'Read back every `DUE` Kata whose body begins with the Agentic Engineer disclosure line, and record its decision on the issue, before pulling new work.'
-)
-contract "rung 1 reads back a due Kata wherever its card sits" "${icebox_flat}" "${icebox_clauses[@]}"
-control "a rule that leaves a due Kata deferred in Icebox is rejected" "${icebox_flat}" \
-  "${icebox_flat//, Icebox included./, Icebox excepted.}" 'Icebox included.' "${icebox_clauses[@]}"
-control "a rule that finds due Katas only through the survey is rejected" "${icebox_flat}" \
-  "${icebox_flat//run the \[Kata census\]/read the survey}" 'Kata census' "${icebox_clauses[@]}"
-control "a rule that reads a due Kata back without recording its decision is rejected" "${icebox_flat}" \
-  "${icebox_flat//, and record its decision on the issue,/}" 'record its decision on the issue' "${icebox_clauses[@]}"
-
 # The overlay's own projection, applied to issue objects shaped like the forge's, must give the
 # helper a payload it accepts and the verdict the rule promises. A far-future date keeps it stable.
 projection="$(grep -o -- "--jq '{body:[^']*}' | <repo-root>/.claude/scripts/kata-measure-date.sh --input -" "${overlay}" |
@@ -735,21 +691,19 @@ else
   echo "ok   anything but --input - is a usage error"
 fi
 
-# The Agent Improver's Kata census (monorepo#4429) must find open Katas delivered by either lane,
-# because neither lane's native ledger lists the other lane's Katas. The guide must name the one
-# search that lists every open Kata and the pipeline that classifies each, and that pipeline must
-# project exactly what this helper's own USAGE line reads.
-kata_guide="${here}/../guides/improvement-katas.md"
+# Test the public census recipe against the CLI projection (monorepo#4429).
+# The private handbook tests when to run it and what to do with the result.
+kata_guide="${here}/../guides/egress-and-privacy.md"
 census_search="gh api --paginate --slurp -X GET search/issues -f q='repo:devantler-tech/<repo> archived:false is:issue is:open type:Kata' -f per_page=100"
 usage_projection="$(grep -o "\-\-jq '{body:[^']*}'" "${tool}" | head -n 1)"
 census_pipeline="gh api repos/devantler-tech/<repo>/issues/<n> ${usage_projection} | .claude/scripts/kata-measure-date.sh --input -"
-mandate='Every Agent Improver run reads the Kata census before new intake, whichever lane delivered the'
-guide_text="$(cat "${kata_guide}")"
+# Keep mutations local. Other policy sections can also contain paginated reads.
+guide_text="$(awk '/^## / { on = ($0 == "## Kata census") } on' "${kata_guide}")"
 # Check the point of use, not mentions in examples or another section. The negative fixtures
 # below exercise this checker itself: a test that only finds command names accepts a negation.
 checkpoint_section() {
   awk '
-    /^## Checkpoints finish existing work$/ { inside=1; next }
+    /^## Kata census$/ { inside=1; next }
     /^## / && inside { exit }
     inside { print }
   ' <<<"$1"
@@ -765,10 +719,6 @@ census_commands() {
 census_contract() {
   local section search_block search_line
   section="$(checkpoint_section "$1")"
-  grep -qxF -- "${mandate}" <<<"${section}" || {
-    echo 'missing every-run census prescription'
-    return 1
-  }
   search_block="$(census_commands "${section}")"
   search_line="${search_block%%$'\n'*}"
   if [ "$(grep -c '^gh api ' <<<"${search_block}" || true)" != 1 ] ||
@@ -796,13 +746,10 @@ expect_contract() {
     failures=$((failures + 1))
   fi
 }
-expect_contract 'the checkpoint section prescribes the complete every-run census' 0 "${guide_text}" ''
-expect_contract 'a negated census prescription is rejected' 1 \
-  "${guide_text/Every Agent Improver run reads/Every Agent Improver run must not read}" \
-  'missing every-run census prescription'
-expect_contract 'command mentions outside checkpoints cannot satisfy the contract' 1 \
-  "${guide_text/Checkpoints finish existing work/Legacy commands that must not run}" \
-  'missing every-run census prescription'
+expect_contract 'the safety guide prescribes the complete census' 0 "${guide_text}" ''
+expect_contract 'command mentions outside the census cannot satisfy the contract' 1 \
+  "${guide_text/Kata census/Legacy commands that must not run}" \
+  'missing complete active-repository census command'
 expect_contract 'an unpaginated census is rejected' 1 "${guide_text/--paginate /}" \
   'missing complete active-repository census command'
 expect_contract 'including archived repositories is rejected' 1 "${guide_text/archived:false /}" \

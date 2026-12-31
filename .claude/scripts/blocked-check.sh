@@ -4,7 +4,7 @@
 # Every blocker is an issue in this organisation. A blocked ISSUE records it as a native GitHub
 # "blocked by" dependency, and the open count is the verification: nothing here re-checks dates.
 # Only that COUNT is read, never a blocker's own fields, so no read leaves the portfolio
-# (work-selection guide, skip clause (g)). A wait on something outside the portfolio gets its own
+# (handbook work/choosing-work-2.md, skip clause (g)). A wait on something outside the portfolio gets its own
 # "Wait for" issue here first. A PR cannot take a native dependency, so a parked PR carries ONE
 # comment which holds the line `Blocked by <org>/<repo>#<n>`, naming an issue in this
 # organisation. The maintainer account may write it, with the routine disclosure as its first line,

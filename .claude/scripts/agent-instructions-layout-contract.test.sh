@@ -464,6 +464,10 @@ rm "${scratch}/repo/.claude/guides/cadence.md"
 expect_failure "indexed guide missing" "indexed guide is missing"
 
 fixture
+: >"${scratch}/repo/.claude/guides/work-selection.md"
+expect_failure "empty indexed guide" "indexed guide is empty"
+
+fixture
 pad_fixture_to "${scratch}/repo/.claude/guides/kagent-sandbox.md" "$((KAGENT_SANDBOX_BUDGET_BYTES + 1))"
 expect_failure "kagent sandbox guide over budget" "kagent-sandbox.md is $((KAGENT_SANDBOX_BUDGET_BYTES + 1)) B, over its ${KAGENT_SANDBOX_BUDGET_BYTES} B budget"
 

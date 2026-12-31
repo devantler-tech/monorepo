@@ -25,7 +25,7 @@ and client details they handle are not — extra discretion. Shared cross-repo r
 [`AGENTS.md`](../../../../AGENTS.md). This card is a pointer by design.
 
 ## Roadmap & enhancement
-Each app's roadmap lives in **GitHub Issues** on its repo (`roadmap` label). **Advance** via
-[`product-engineering`](../../product-engineering/SKILL.md) **conservatively** (private
-data, extra discretion): coverage / quality / performance within the app owner's intent; don't add features
+Each app's roadmap lives in **GitHub Issues** on its repo (`roadmap` label). Read `work/product-planning.md` in the private handbook via the [advance guide](../../../guides/advance-work.md).
+Work **conservatively** (private
+data, extra discretion). Stay within the app owner's intent; don't add features
 without direction.

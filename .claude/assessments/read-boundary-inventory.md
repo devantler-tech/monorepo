@@ -109,7 +109,7 @@ missing observation. None of these labels is a new merge exemption.
   - **Procedural, with mechanical bounded consumers:** enumerate the declared map, confirm live
     visibility/archived state and authenticate before breadth. A missing `.github` file in a shell glob is not
     an empty repository. There is no universal portfolio snapshot transaction.
-  - [Scope and visibility](../guides/work-selection.md), [fan-out rule](../guides/tool-call-discipline.md);
+  - [Scope and visibility](../guides/egress-and-privacy.md#portfolio-scope--visibility-and-archived-repositories), [fan-out rule](../guides/tool-call-discipline.md);
     [`lane-draft-count.sh`](../scripts/lane-draft-count.sh) reconciles its own repository inventory.
 - **PR/issue enumeration: an empty search**
   - **Procedural:** bind the repository at retrieval, paginate and reconcile the surface's count; a
@@ -144,7 +144,7 @@ missing observation. None of these labels is a new merge exemption.
   - **Mechanical parsed date, caller-bound delivery state:** use the structured measurement date; unreadable or
     malformed dates are not due-now. Verify delivery and measurement acceptance separately.
   - [`kata-measure-date.sh`](../scripts/kata-measure-date.sh), [tests](../scripts/kata-measure-date.test.sh);
-    [kata guide](../guides/improvement-katas.md).
+    [Kata census](../guides/egress-and-privacy.md#kata-census).
 - **Scheduled workflow silence: no recent failed runs**
   - **Mechanical:** read complete workflow inventory, parsed schedule, pinned file/history, continuity window
     and run observations, then rebind the default head. UNKNOWN differs from SILENT and from healthy.

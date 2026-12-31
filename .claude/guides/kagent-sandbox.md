@@ -1,7 +1,7 @@
 # The kagent sandbox
 
-> Read this guide at the start of every scheduled run. The [cadence guide](cadence.md) holds the
-> schedule and portfolio work limits.
+> Read this guide at the start of every scheduled run. The [cadence guide](cadence.md) links to the
+> private run instructions. Use the [public dispatch table](../../AGENTS.md#cadence--focus).
 
 ## Run limits and ownership
 
@@ -29,7 +29,7 @@ pull request.
 you; when it is unset, you have none. A Codex run that may have helpers reads so in its own instructions. When you
 hold two pieces of work that touch different files, claim both, give one to a helper and do the other yourself.
 Good work for a helper is a change with its tests, or the cause of a failing check from a log you saved. Its
-limits, its work folder and what stays yours are in the [spend guide](spend-and-inference.md#inference-routing),
+limits, its work folder and what stays yours are in the [public safeguards](egress-and-privacy.md#inference-routing),
 under "Helpers". You read, test and push its change. Say in the run report what a helper did, or in one line why
 none worked.
 

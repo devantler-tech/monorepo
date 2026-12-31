@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-inputs: .claude/guides/egress-and-privacy.md .claude/guides/work-selection.md
+# test-inputs: .claude/guides/egress-and-privacy.md
 # test-inputs: .claude/plugin-consumption/agent-instances.json
 # test-inputs: .claude/scripts/agent-telemetry-outcome-scope.test.sh
 # test-inputs: .claude/scripts/kagent-lane-runs.sh .claude/scripts/prod-kube-context.sh
@@ -135,7 +135,7 @@ fixture_script_path() {
   root="$FIX/collector-copies/$name"
   mkdir -p "$root/.claude/scripts" "$root/.claude/guides" "$root/.claude/plugin-consumption" || return 2
   cp "$SCRIPT_DIR/../../AGENTS.md" "$root/AGENTS.md" || return 2
-  cp "$SCRIPT_DIR/../guides/work-selection.md" "$SCRIPT_DIR/../guides/egress-and-privacy.md" "$root/.claude/guides/" || return 2
+  cp "$SCRIPT_DIR/../guides/egress-and-privacy.md" "$root/.claude/guides/" || return 2
   # The default instance registry sits beside the script in a checkout; without it
   # every transcript section of a copy would exit UNKNOWN for that reason alone.
   cp "$SCRIPT_DIR/../plugin-consumption/agent-instances.json" "$root/.claude/plugin-consumption/" || return 2
@@ -388,7 +388,7 @@ EOF
   mkdir -p "$FIX/section-selection/.claude/scripts" "$FIX/section-selection/empty"
   mkdir -p "$FIX/section-selection/.claude/guides"
   cp "$SCRIPT_DIR/../../AGENTS.md" "$FIX/section-selection/AGENTS.md"
-  cp "$SCRIPT_DIR/../guides/work-selection.md" "$SCRIPT_DIR/../guides/egress-and-privacy.md" \
+  cp "$SCRIPT_DIR/../guides/egress-and-privacy.md" \
     "$FIX/section-selection/.claude/guides/"
   awk '{ print; if ($0 == "populate_session_cache() {")
   print "  printf walked >> \"$TRANSCRIPT_WALK_SENTINEL\"" }' "$TARGET" \
@@ -1144,7 +1144,7 @@ EOF
   cp "$TARGET" "$FIX/outcomes/definition-root/.claude/scripts/agent-telemetry.sh"
   mkdir -p "$FIX/outcomes/definition-root/.claude/guides"
   cp "$SCRIPT_DIR/../../AGENTS.md" "$FIX/outcomes/definition-root/AGENTS.md"
-  cp "$SCRIPT_DIR/../guides/work-selection.md" "$SCRIPT_DIR/../guides/egress-and-privacy.md" \
+  cp "$SCRIPT_DIR/../guides/egress-and-privacy.md" \
     "$FIX/outcomes/definition-root/.claude/guides/"
   cp "$FIX/outcomes/classifier" \
     "$FIX/outcomes/definition-root/libraries/agent-plugins/plugins/agentic-engineering/scripts/classify-default-branch-ci-runs.sh"
@@ -1166,7 +1166,7 @@ EOF
   cp "$TARGET" "$FIX/outcomes/cache-definition-root/.claude/scripts/agent-telemetry.sh"
   mkdir -p "$FIX/outcomes/cache-definition-root/.claude/guides"
   cp "$SCRIPT_DIR/../../AGENTS.md" "$FIX/outcomes/cache-definition-root/AGENTS.md"
-  cp "$SCRIPT_DIR/../guides/work-selection.md" "$SCRIPT_DIR/../guides/egress-and-privacy.md" \
+  cp "$SCRIPT_DIR/../guides/egress-and-privacy.md" \
     "$FIX/outcomes/cache-definition-root/.claude/guides/"
   cp "$FIX/outcomes/desired-state.json" \
     "$FIX/outcomes/cache-definition-root/.claude/plugin-consumption/agentic-engineering.desired-state.json"

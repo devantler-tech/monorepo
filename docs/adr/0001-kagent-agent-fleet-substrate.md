@@ -11,14 +11,14 @@
 > **Location superseded 2026-07-26:** D4 below remains the verbatim historical decision. The
 > repository now keeps every ADR under `docs/adr/`.
 
+**Shortened on 31 December 2026.** Dated figures about costs, runs and pace were left out. What was decided, and
+when, still stands here. The earlier wording is in this file's Git history.
+
 ## Context
 
-Today the Daily AI Engineer is **one** scheduled Claude Code process that surveys the whole portfolio,
-picks the highest-value work, and ships it — serially, on one expensive model. The epic ([#2074](https://github.com/devantler-tech/monorepo/issues/2074))
-asks whether a **fleet** of cheaper agents, running Kubernetes-native on the existing Flux/Cilium
-platform, could do more of the mechanical work in parallel at a fraction of the token cost — CI-log
-triage, a dependency-bump PR, a docs sync — while the expensive orchestrator reserves itself for
-judgement.
+The [original proposal](https://github.com/devantler-tech/monorepo/issues/2074) asked whether
+Kubernetes agents on Flux and Cilium could run independent tasks in parallel. Examples include CI
+log analysis, dependency updates and documentation checks.
 
 [kagent](https://kagent.dev) (CNCF Sandbox, Apache-2.0) is the leading candidate substrate. This ADR is
 **Phase 0**: a research-and-design pass whose deliverable is *this document* plus a go/no-go, **not** a
@@ -58,19 +58,12 @@ Two execution models exist:
   "golden snapshot" cost (~60–90 s) for dense multiplexing of many short-lived agent sessions onto a
   small pool, which is exactly the shape of mechanical portfolio work.
 
-### F2 — Model tiers (cost is the point)
+### F2 — Model tiers
 
-`ModelConfig` supports **OpenAI, Azure OpenAI, Anthropic, Google Vertex AI, and Ollama**. Crucially for
-the cost thesis:
-- **In-cluster Ollama** is first-class — a `ModelConfig` points at `http://ollama.<ns>.svc.cluster.local:11434`
-  with `modelInfo.functionCalling: true` (kagent requires tool-calling models). **No per-token cost** —
-  you pay only for the node running Ollama.
-- **Anthropic Claude Haiku 4.5** (`claude-haiku-4-5`, 200K context) at **$1 / 1M input, $5 / 1M output**
-  is the cheap *hosted* tier — roughly an order of magnitude below Opus-class pricing, well-suited to
-  mechanical tasks where a small model with tools is sufficient.
-The tiering strategy writes itself: **self-hosted Ollama** for the highest-volume/lowest-stakes tasks,
-**Haiku** where a stronger hosted model earns its cost, and the existing expensive orchestrator kept for
-judgement — each selected per-`Agent` via a `ModelConfig` reference.
+Each `Agent` selects a provider through a `ModelConfig` reference. Supported providers include
+OpenAI, Azure OpenAI, Anthropic, Google Vertex AI and Ollama. An in-cluster Ollama configuration
+points to `http://ollama.<ns>.svc.cluster.local:11434` with `modelInfo.functionCalling: true`.
+kagent requires tool calling. Claude Haiku 4.5 was the hosted candidate.
 
 ### F3 — No service-mesh dependency (Cilium is fine)
 
@@ -172,13 +165,9 @@ pinned `v0.9.11`, default values, no live cluster needed) gives an authoritative
 **Decision:** The kagent / OpenRouter model-pool architecture and API-metered agent rework are **REJECTED**. Epic [#2074](https://github.com/devantler-tech/monorepo/issues/2074) and its child spikes
 ([#2075](https://github.com/devantler-tech/monorepo/issues/2075), [#2076](https://github.com/devantler-tech/monorepo/issues/2076), [#2451](https://github.com/devantler-tech/monorepo/issues/2451), [#2452](https://github.com/devantler-tech/monorepo/issues/2452), [#2619](https://github.com/devantler-tech/monorepo/issues/2619)) are closed as not planned.
 
-**Rationale:**
-1. **Subsidized subscription economics beat API metering:** In the current market, subsidized flat-rate provider subscriptions (e.g. Claude Pro/Max, ChatGPT Plus, Coding Plans) are orders of magnitude cheaper than retail pay-per-token API usage. The [epic's measured baseline](https://github.com/devantler-tech/monorepo/issues/2074) sampled 790 host sessions
-   and measured a median run shape of 43.1M input tokens and 310K output tokens. The public August 2026 [price comparison](https://github.com/devantler-tech/monorepo/issues/2619) recorded z.ai list inputs of `$1.40/M` input and `$4.40/M` output, but the retained evidence does not include the cache-read rate and formula needed to reproduce the epic's
-   `$13.49` per-run estimate. That value is therefore a historical model, not a measured bill. Its cadence calculation was `3 instances × 12 runs/day × 30 days = 1,080 runs/month`, then `1,080 × $13.49 = $14,569`, rounded to `~$14,600/month` (73× over the `$200/mo` cap). No provider billing API was wired.
-2. **Cloud hosting is not viable:** The [August 2026 comparison](https://github.com/devantler-tech/monorepo/issues/2619) modelled published spot/list prices rather than measured billing. Its full-residency estimate is `5 H100s × $1.03/hour × 730 hours = $3,759.50`, rounded to `~$3,760/month`; its subscription comparison is `2 × $200 = $400/month`, or
-   `$400 ÷ 730 = $0.55/hour`. On those dated assumptions, continuously rented GPUs cost 9.4× the subscription baseline. Rates move and must be rechecked before any future decision.
-3. **Brain preservation:** The autonomous fleet requires the full `agentic-engineering` plugin and rich context. Narrowing agent prompts to fit an artificial pay-per-token token envelope (`≤300K` in / `≤30K` out) would fork the brain and degrade engineering capability.
+**Rationale.** The metered design and continuously rented GPUs did not fit the deployment.
+The estimates were models, not measured bills. A smaller prompt would also have omitted parts
+of the reviewed `agentic-engineering` plugin, which must load in full.
 
 Autonomous and interactive engineering workflows remain on provider subscription models rather than an API-metered kagent fleet.
 

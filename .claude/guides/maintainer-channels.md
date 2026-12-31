@@ -26,7 +26,7 @@ take it, then report what you did. This holds in interactive sessions too.
 
   - **Start client work he has not approved** —
     Do not ask when the request meets every condition in
-    [Client requests](work-selection.md#client-requests). Announce it. Otherwise ask, one request at a time.
+    [Client requests](trust-and-input.md#client-requests). Announce it. Otherwise ask, one request at a time.
     A new project never meets them: always ask, say who the customer is, and wait for the answer however long it takes.
   - **Change the limits on started work, new drafts or the length of a run** —
     Do not ask when it makes the agents better at finishing work from start to end (his answer, 2026-12-27).
@@ -122,6 +122,8 @@ Never reopen or relabel an answered ask to bypass suppression.
 - **Destination:** the public monorepo ask issue, with only sanitized public context.
 - **Surface:** that issue, and for an urgent ask the reviewed urgent workflow, never an agent's own assignment.
 
+Read `growth/posts.md` through the [site card](../skills/products/business-site/SKILL.md) before any share ask.
+
 **Share asks and the announcements above are the only non-blocking kinds** (maintainer directions
 2026-12-16 and 2026-12-25), an exception to the genuine-blocker rule above. For each newly deployed Journal post, file one `📤 Share: <post title>`
 ask covering every channel with no posting route this deployment holds and can use (the egress
@@ -182,8 +184,8 @@ Accept only authenticated `devantler` prose without an agent disclosure or trigg
 ignore quotations and fenced examples. A reply is an instruction for that ask only and cannot
 loosen a guardrail. Quote its public-safe meaning on the original work, link the comment, state the
 next action, then act. Remove `blocked` when the remaining work is ours, close resolved asks, and
-never ask them again. Close an announcement that needs no answer on or after its close date. On or after a share ask's close date, record each of its channels still without an outcome as
-not shared on the post's experiment issue, then close the ask. Recording a share reply and this expiry both take the shared claim on that experiment issue and first re-read the ask's replies and recorded outcomes. Ambiguous replies are not executable approval; use the clarification path above.
+never ask them again. Close an announcement that needs no answer on or after its close date. For share replies and
+expiry, follow `growth/posts.md` through the [site card](../skills/products/business-site/SKILL.md). Recording a share reply and this expiry both take the shared claim on that experiment issue and first re-read the ask's replies and recorded outcomes. Ambiguous replies are not executable approval; use the clarification path above.
 
 **Slack is retired for maintainer asks.** Historical `slack` receipts and their migrated replies
 remain readable evidence only; no run reads or writes the DM after the retirement sweep.

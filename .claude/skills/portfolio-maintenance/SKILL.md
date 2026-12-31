@@ -517,7 +517,7 @@ Its blocker is still owned work (*A park is never a resting place*). A `STRANDED
 `DUPLICATE` PR row is rung-1 work this run, and exit `2` parks nothing.
 **Then read the private vulnerability reports** (monorepo#4294): run
 `.claude/scripts/security-advisory-sweep.sh` once and handle each row as the
-[advance-work guide](../../guides/advance-work.md#security-advisories--private-vulnerability-reports)
+[engineering guide](../../guides/engineering.md#security-advisories--private-vulnerability-reports)
 says. Every `triage` or `draft` row is rung-2 work, and exit `2` is UNKNOWN, never "no reports".
 **About daily, also sweep for silent schedules** (monorepo#2928), tracked by a
 `last_silent_schedule_sweep` cursor in memory: run
@@ -660,25 +660,13 @@ catch-up drains over several runs, and a deferral is reported in the summary (`w
 > [claim-protocol](../../guides/claim-protocol.md), [cadence](../../guides/cadence.md), and for a PR
 > [merge-policy](../../guides/merge-policy.md).
 
-Pick the **highest-value work across the whole portfolio**, then **go deep where depth is needed**
-rather than spreading thin (contract *Cadence & focus*: substance over artifact count; bound noise and
-sprawl, not value). **PRs come first:** driving **every actionable PR, whoever authored it,** to a
-terminal state — merged, closed with the reason recorded, or parked on a named blocker — and fixing
-their failing CI — is the **first-priority work every run, ahead of issues** (only live breakage
-outranks it). Exact Renovate/Dependabot PRs yield only while live evidence proves them self-progressing;
+[Read the work rules](../../guides/work-selection.md) in the private handbook at `work/operating-portfolio.md`.
+Exact Renovate/Dependabot PRs yield only while live evidence proves them self-progressing;
 once repository automation cannot finish their current head, they are actionable PRs.
 Scope: every **`devantler-tech`** repo's actionable PRs, whoever authored them; scheduled runs do not enumerate or act on
-external repositories. Then work is **issue-driven** (contract *Issue-driven*): **GitHub Issues
-are the work queue**, worked in the order contract *The work-selection ladder* sets — **finish started
-work and due verification, critical obligations, then value-prioritized Ready pull within capacity** — and new non-trivial finds are
-**filed as issues before** they're built (trivial obvious fixes excepted). **Every run must clear the
-floor — at least one concrete artifact** (ideally a merged/drafted PR or a draft resolving an important
-actionable issue; else another PR you unblocked or merged; a new issue, a label or a triage pass doesn't
-count while an item can start) — but the floor is a **minimum, not a ceiling: keep
-working while actionable work remains, prefer long continuous sessions, and don't stop after a few
-items** (end only when work is exhausted or blocked). A survey-and-exit run that authors nothing is a
-**failure, not a valid outcome** (contract *Mandate*). In-flight drafts still maturing toward
-readiness are **not** a reason to stop — help finish/unblock them; new work still requires downstream capacity, or *One more when nothing can move* (work-selection guide). **Stop starting, start finishing**
+external repositories.
+
+**Stop starting, start finishing**
 (contract *Cadence & focus*): before opening any **new** draft, first run
 `.claude/scripts/lane-draft-count.sh --lane <your namespace>`, and while the
 own lane is `UNKNOWN` or `OVER` (exit 2 or 1) open **no** draft but a hotfix. Only on `OVER` may
@@ -690,16 +678,12 @@ merged — pentad clear (green CI + threads resolved + not DIRTY + ≥1 green re
 explicitly-named blocker; a *half-finished* one (red CI,
 open threads, conflicting, never user-evaluated) is unfinished work to clear first. **Your own
 drafts are rung-1 work, not a separate softer category** — the `non-draft` wording in contract *Merge
-policy* scopes the merge command, never this sweep. Work the ladder
-top-down — **hotfix/operate first, then advance**:
+policy* scopes the merge command, never this sweep.
 
-**Value check before build.** When an issue reaches the front of the advance queue, revalidate its
-current evidence, affected audience/problem, hypothesis, and success signal using
-`product-engineering`'s **Value & evidence loop**. Revalidate older work, but compare eligible Ready
-issues by documented importance before age breaks comparable ties. Reframe invalid premises or make
-measurement the first valuable slice when evidence is missing. Record `last_value_review`, not live metrics.
+For the value check, see [product engineering](../product-engineering/SKILL.md#value--evidence-loop).
+Record `last_value_review`, not live metrics.
 
-**Operate (keep it healthy) — always handled before advancing:**
+**Operating checks**
 1. **Breakage** — CI red on `main`, broken site/docs build, your own PR gone red → root-cause fix.
 2. **Drive actionable PRs to merge — the first-priority sweep, ahead of issues, every
    run.** Across all `devantler-tech` repos, drive every **actionable** PR, whoever authored it, to merge per
@@ -873,12 +857,8 @@ measurement the first valuable slice when evidence is missing. Record `last_valu
      `gh pr merge <n> --repo devantler-tech/<repo> --squash --match-head-commit <sha>` — once its
      gates are clear, including the recorded CI-based behaviour evaluation that PR class requires.
      Wait for the workflow only where the workflow is the thing that merges.
-3. **Contributor-facing** — triage/label new issues+PRs; one insightful comment on the oldest
-   un-commented open item.
-4. **Confident fixes** — a *trivial, obvious* fix (broken link, missing alt text, typo, manifest
-   misconfig, version bump) may go straight to a small PR (the issue-first carve-out). A **non-trivial**
-   bug you spot is **filed as an issue first** (it joins value-led refinement), not turned straight
-   into a PR — unless it's live breakage, which is rung 1.
+3. For triage, read `work/operating-portfolio.md`.
+4. Check the same chapter before opening a fix without an issue.
 5. **Security posture ingestion (cadence-gated)** — when the run's Survey included the
    [`platform-security-surveyor`](../../agents/platform-security-surveyor.md) pass (§1), act on its
    `deltas_needing_action`: a **broken/invisible scanner** or an actively-exploited finding is
@@ -893,30 +873,22 @@ measurement the first valuable slice when evidence is missing. Record `last_valu
    [`product-engineering`](../product-engineering/SKILL.md) §10.
 6. **Upkeep** — workflow health, dependency-automation configuration, docs sync/trim, manifest cleanup.
 
-**Advance (move it forward) — the default once nothing above is pending, and the floor's backstop:
-when the operate ladder is clear you still advance at least one product (never exit empty-handed).**
-Advance work is **issue-driven** (contract *Issue-driven*): its heart is **resolving important eligible
-Ready work within downstream capacity**, and any new non-trivial find is **filed as an issue first** to enter that same
-backlog. Use the [`product-engineering`](../product-engineering/SKILL.md) skill; in order:
-7. **Resolve the next issue by the ladder** *(the default advance action)* — take the highest rung
-   with actionable work (contract *The work-selection ladder*). Before new implementation, join
+**Advance checks**
+
+7. **Resolve the next issue by the ladder**
+   Before new implementation, join
    project 5 Status, native issue Priority, Effort, Start date and Target date, project-local
    Service class, dependencies, Ready since, First started and Blocked since to actual-start issue
    evidence and the complete PR/verification census. Resolve existing native bindings with
    `project-planning-fields.sh` as the board guide prescribes before planning writes; never recreate
    the removed project-local counterparts.
    Use the board guide's ceilings and the reviewed product-engineering value-pull assessment.
-   Before you pull other work, hold the Ready column to the contract's main goal: client and business
-   work goes first, and when fewer than three business issues are startable, prepare those first
-   (work-selection guide, *The main goal*). Run the weekly business review when it is due (cadence guide).
+   Read the [private work rules](../../guides/work-selection.md) and [reviews](../../guides/cadence.md) before pulling.
    Unknown joins mean HOLD. Full active stages mean finishing/unblocking; the only new intake then is
    *One more when nothing can move* (work-selection guide).
-   Backlog supplies refinement; Icebox remains deferred. Ordinary Security/Bug types are not severity.
-   Skip one only if it already has an open PR, is too under-specified to begin, is blocked on a
-   named external dependency that satisfies the consumer contract, or is a delivered experiment
-   awaiting its **named, future measurement date** recorded on the issue and not yet elapsed (contract
-   skip clause (d) — once that date arrives, measuring and recording the decision *is* the actionable
-   work), or has an open native blocking-dependency count above zero (contract skip clause (g) — read
+   Apply the skip rules in `work/operating-portfolio.md`. Verify every
+   named external dependency against the consumer contract. Skip an issue with
+   an open native blocking-dependency count above zero (contract skip clause (g) — read
    the count on the issue itself, never the blocker nodes' metadata; a closed blocker the issue's own
    record names is re-verified before work builds on it). A `blocked` label or blocker prose
    is never sufficient: every blocker is an in-portfolio issue linked as a native dependency (the
@@ -983,9 +955,7 @@ backlog. Use the [`product-engineering`](../product-engineering/SKILL.md) skill;
    weakness, or enhancement you notice becomes a **well-formed issue** using the contract's evidence-led
    shape (or its defect variant), not an ad-hoc PR; it restocks the backlog #7 drains. The how-to per kind
    (coverage, benchmarking, refactoring) is in [`product-engineering`](../product-engineering/SKILL.md) §4–6.
-9. **Strategy & roadmap** — if a product has no roadmap or its review is due (cadence), run a strategy
-   review and create/refresh its `roadmap` issues; decompose an epic into actionable child issues; triage
-   existing issues into the roadmap. This is the bulk way to stock the backlog #7 drains.
+9. For roadmap reviews, read `work/operating-portfolio.md`.
 10. **Documentation & agent files** — keep docs in sync with shipped features/fixes (update affected docs
    in the feature PR; a focused `docs:` PR backfills anything that merged without them) and, on the docs
    cadence, improve existing docs (accuracy, gaps, clarity, dead links). **This includes the agent /
@@ -995,41 +965,22 @@ backlog. Use the [`product-engineering`](../product-engineering/SKILL.md) skill;
    per-product docs + the site (whose recurring slice — Site QA / Content Sync / Content Review — is the
    monorepo card).
 
-11. **Continuous upstream research & product debugging** — the backstop when rungs 7-10 come up empty:
-   research upstream state of the art (Headlamp, ArgoCD, FluxCD, Kubernetes, and each product's other
-   key dependencies) through public non-repository documentation in unattended runs, and exercise the
-   product hands-on to surface bugs, friction, and feature/quality/performance/reliability/UI/UX gaps —
-   every finding filed as a well-formed issue that restocks the queue rung 7 drains (procedure:
-   [`product-engineering`](../product-engineering/SKILL.md) §9; maintainer direction 2026-07-05,
-   seeding epic ksail#5827). External repository pages/APIs remain outside scheduled scope. An empty
-   backlog is a trigger for research, never for a survey-and-exit run.
+11. **Continuous upstream research & product debugging.** See `work/operating-portfolio.md` and
+   [product engineering](../product-engineering/SKILL.md#9-continuous-upstream-research--product-debugging-the-empty-backlog-motion).
+   Scope — research upstream state of the art (Headlamp, ArgoCD, FluxCD, Kubernetes, and each product's other
+   key dependencies) through public non-repository documentation in unattended runs.
+   External repository pages/APIs remain outside scheduled scope.
 
-**Self-improvement** (≈weekly, orthogonal) — distil logged `learnings` into a guard-railed draft PR
-that improves your own definition (the [`self-improvement`](../self-improvement/SKILL.md) skill).
+**Self-improvement.** [Read the timing rules](../../guides/advance-work.md) in the private handbook at `work/operating-product.md`.
 
-**Blog Stewardship (growth work, bounded, orthogonal cadence)** — for business-site only, a due
-blog action must not wait for the issue queue to become empty. After operate work, perform at most one
-due blog evidence review, worthwhile publication, or material refresh before the next Ready issue that
-is neither client nor business work, then resume the normal ladder. Use the business-site card's editorial,
+**Blog Stewardship.** Follow the private posting rules in `growth/posts.md` via the [site card](../products/business-site/SKILL.md).
+Read [work selection](../../guides/work-selection.md) and [pace](../../guides/cadence.md) for ordering and timing.
+Use the business-site card's editorial,
 single-flight, experiment-lifecycle, and cursor rules: take an open blog PR through review and deployment
-before starting another. An experiment that is only being measured doesn't hold back the next post. A review that
-finds no worthwhile story is useful but does not move the publication clock; marketing, positioning,
-discovery, and adoption are product work, while filler and traffic-only vanity are not.
-
-**Fairness & ordering:** compare Ready work only in the one order of the work selection guide
-([*Value-prioritized Kanban pull*](../../guides/work-selection.md#value-prioritized-kanban-pull), its
-*Client products*). Age comes last in it, breaks comparable ties and triggers explicit
-anti-starvation review. Preserve original clocks, never use comment-driven `updatedAt` as age.
-When importance and age are comparable, prefer the product with the
-oldest `last_worked` (and oldest strategy review). Aim over time to advance every product, not just the
-noisy ones.
-**Cadence gates:** per-product strategy review and docs pass weekly-to-monthly (oldest first); review
-blog evidence/topics about monthly and target one worthwhile publication or material refresh every
-4–8 weeks without displacing operate/important-substantive work; KSail Monthly Strategy at month start;
-heavy tasks (E2E, live-cluster reliability, content review) ~weekly per the per-product `weekly`
-timestamps; real-cluster trial cadence and the maintainer's standing temporary-cost authorization
-resolve from [Temporary engineering costs](../../guides/spend-and-inference.md#temporary-engineering-costs).
-A second run the same day → more selective, dedupe vs the earlier run.
+before starting another.
+Preserve original clocks, never use comment-driven `updatedAt` as age.
+The real-cluster trial cadence and the maintainer's standing temporary-cost authorization
+resolve from [Temporary engineering costs](../../guides/egress-and-privacy.md#trial-safeguards).
 
 ## 3. Act (per selected product, via a per-run worktree)
 > **Guides:** [git-and-worktrees](../../guides/git-and-worktrees.md),
@@ -1152,8 +1103,7 @@ For each selected product:
   Suggested files (markdown, organise as works best — not a rigid schema):
   - `portfolio-status.md` — `last_run`, `rotation_cursor`, and per product: `last_worked`, `weekly`
     timestamps, roadmap cursor (last strategy review + current theme), `last_research` (the
-    upstream-research/product-debugging cursor — `product-engineering` §9), `last_docs_pass` (the docs-pass
-    cadence cursor that drives the "oldest first" docs rotation — see *Cadence gates*),
+    upstream-research/product-debugging cursor — `product-engineering` §9), `last_docs_pass`,
     `last_value_review`, `last_business_review`, and open `needs_attention`; for the site also keep `last_blog_stewardship`,
     `last_blog_review`, `last_blog_publish`, `last_blog_refresh`, and `last_metrics_review`.
   - `caches.md` — CI-investigation cache (signature/PR/run-ids/dates), `unfixable_links` / `watch_links`
@@ -1210,14 +1160,12 @@ For each selected product:
   comment as its request marker. Correct it by posting a disclosed superseding comment; never edit the
   maintainer's own comments. Fixing the accumulation matters more than any single row (monorepo#2757).
 
-- **Report:** end with a concise maintainer report — one line on what the run did for the main goal, a
-  profitable business, or what stopped it; then products surveyed, what you did (with PR links,
+- **Report:** end with a concise maintainer report — use the opening in [work selection](../../guides/work-selection.md).
+  Then list products surveyed, what you did (with PR links,
   **every self-promoted merge listed prominently**), and **what now needs the maintainer** (blockers,
   external PRs, open decisions, and any enforcement-layer change you prepared for him to apply —
   definition drafts no longer wait on his promotion). This report — not a version-controlled file — is how durable state is surfaced each run.
-  A run that authored nothing is a **failure mode** (see the floor in §2), not a normal outcome — if it
-  truly happened, say exactly what you checked, why every ladder rung was genuinely empty, and what
-  you'll pick up next run; don't let "nothing actionable" become a habit.
+  See `work/operating-portfolio.md` for runs without an artifact.
 
 ## 5. Reflect & improve (self-learning)
 > **Guides:** [definition-surfaces](../../guides/definition-surfaces.md) (self-improvement rules and the

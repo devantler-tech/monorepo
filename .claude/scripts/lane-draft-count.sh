@@ -42,7 +42,7 @@
 # Exit codes:
 #   0  WITHIN  — the lane holds N <= cap open drafts; the per-lane bound does not block a draft
 #   1  OVER    — the lane holds more than cap open drafts; open none but a hotfix, an unblocker of
-#                parked work or one more when nothing can move (cadence guide); finish instead
+#                parked work or one more when nothing can move (handbook work/pace-2.md); finish instead
 #   2  UNKNOWN — usage error, unreadable registry, or an incomplete read
 #
 # Test seams (when LANE_DRAFTS_JSON is set, gh is never invoked; all must then be set):

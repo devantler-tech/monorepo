@@ -74,7 +74,7 @@
 #               `.jsonl.gz`.
 #   subagents   Transcript filenames in the selected run's subagent folder, if present.
 #   liveness    One `KAGENT-LANE=<verdict>` line, read from every role store (--store is refused).
-#               The lane's schedule is its row in the AGENTS.md cadence table (cadence guide, *The
+#               The lane's schedule is its row in the AGENTS.md cadence table (handbook work/pace.md, *The
 #               kagent lane*). While that row marks the lane suspended the verdict is NOT-SCHEDULED
 #               and no store is read: the lane is neither producing nor down. Otherwise the newest
 #               run in the agentic-engineer store decides. It is PRODUCING when it is at most
@@ -83,7 +83,7 @@
 #               so a healthy lane's newest finished run can be two UTC dates old. The line also says
 #               whether that run left its transcript, and ends a PRODUCING verdict with
 #               `long_run=<selector> long_run_minutes=<N>` when a run of the newest date took over two
-#               hours, half that deadline: read how that run ended first (cadence guide). It is
+#               hours, half that deadline: read how that run ended first (handbook work/pace.md). It is
 #               `long_run=unknown` when a report of that date could not be read. The line ends with
 #               the agent-improver store's state judged the same way: `improver=<verdict>` and its
 #               fields prefixed `improver_` (`improver_reason=`, `improver_newest=` ...), or
@@ -97,7 +97,7 @@
 #   cadence     The lane's cadence row in a compact form (`engineer=<N>/day state=<scheduled|suspended>
 #               improver=<none|M/day|M/day+W/week>`), read the same way the liveness verdict reads
 #               it. agent-telemetry.sh's drift section prints it. Each cell sums the lane's kagent schedules for that role across
-#               its providers (cadence guide, *The kagent lane*); any other cell is unreadable.
+#               its providers (handbook work/pace.md, *The kagent lane*); any other cell is unreadable.
 #
 #   --store defaults to agentic-engineer. --agents-md defaults to the AGENTS.md at the root of this
 #   checkout. --today defaults to the current UTC date. KUBECTL overrides the kubectl binary; the

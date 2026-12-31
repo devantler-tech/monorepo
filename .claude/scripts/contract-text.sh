@@ -74,6 +74,11 @@ while IFS= read -r path; do
   [ -r "$root/$path" ] || {
     echo "contract-text: indexed guide is missing: $path" >&2
     problems=1
+    continue
+  }
+  [ -f "$root/$path" ] && [ -s "$root/$path" ] || {
+    echo "contract-text: indexed guide is empty or not a file: $path" >&2
+    problems=1
   }
 done <<<"$indexed"
 for file in "$guides_dir"/*.md; do
