@@ -100,27 +100,24 @@ material refreshes. Validate with the Node 24 root application build before any 
     as `shared` if the link is there, otherwise as `not shared: <channel>`; it never becomes a
     share ask.
   - **Channels without such a route (today: LinkedIn and X):** the maintainer posts these himself.
-    At deployment, file one public-safe `maintainer-ask` titled `Share: <post title>`, covering every
-    such channel, for the daily digest to deliver to him:
+    At deployment, file one public-safe `maintainer-ask` titled `📤 Share: <post title>`, covering every
+    such channel:
     - `### Question`: whether he will post it on those channels, with the post's link.
     - `### Options`: post on all of them as drafted, post on some, or skip.
     - `### Recommendation`: ready text for each channel, with every social handle written without
       its `@`, so no GitHub user or bot is notified (he adds it back when posting), and a suggested
       day and time inside his sharing window that should reach the most readers. Never state the
       window itself; a runtime that cannot read it suggests no time.
-    - `### If unanswered`: the close date, 7 days after filing. The digest lists an open, unanswered
-      ask again every day, so a share ask must not linger.
+    - `### If unanswered`: the close date, 7 days after filing, so a share ask does not linger.
 
     Each channel in the ask ends with one outcome on the experiment issue: `shared: <channel>,
     <link>` when he says he posted it, or `not shared: <channel>` when he skips it. Close the ask
     once every channel has an outcome; a reply about only some channels, or that he will post
-    later, keeps it open for a further reply, though the digest does not deliver it again once he
-    has replied. On or after the close date, record `not shared` for each channel still without an
+    later, keeps it open for a further reply. On or after the close date, record `not shared` for each channel still without an
     outcome, then close the ask, so an interrupted run leaves the ask open rather than a channel
     without an outcome. Because recording a reply and expiring the ask both hold the claim and
     re-read the ask's replies and recorded outcomes first, a channel never gets two outcomes. A
-    reply after the ask closed saying he did post a channel corrects it. The digest reads only open
-    asks, so the experiment's follow-up re-reads the closed ask before it reads the reception, and
+    reply after the ask closed saying he did post a channel corrects it. The experiment's follow-up re-reads the closed ask before it reads the reception, and
     for each such reply, under the same claim, edits that channel's `not shared` record to
     `shared: <channel>, <link>`; the ask stays closed.
 
