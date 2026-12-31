@@ -39,6 +39,7 @@ take it, then report what you did. This holds in interactive sessions too.
     Announce it and wait for his approval, for 24 hours at most after it was delivered.
     The same goes for publishing in his name, and then only when it helps to sell. Show him the full text.
     The [egress and privacy rules](egress-and-privacy.md) still decide what may leave.
+    One standing yes: the mail reply program answers mail he left unanswered for 7 days (his direction, 2026-12-31).
   - **Delete something for good** —
     Do not ask. First prove what depends on it, what the backups hold, and what memory
     and issue comments say about it. When you cannot prove that nothing breaks, do not delete.
