@@ -64,7 +64,7 @@ parallel sessions, and its API endpoint can go stale after a control-plane recre
 
 **Guardrails.** Investigation is **read-only** — never mutate prod to "test", and never spin up a *new*
 cluster for it, and you **never spin up real
-clusters more than once a day** portfolio-wide (see the [trial safeguards](../../../guides/egress-and-privacy.md#trial-safeguards)). Operational recovery follows
+clusters more than 20 times a month** portfolio-wide (see the [trial safeguards](../../../guides/egress-and-privacy.md#trial-safeguards)). Operational recovery follows
 `infrastructure/platform/AGENTS.md` + the DR runbook. Turn a **confirmed, off-baseline** problem into the right
 artifact — a root-cause **draft PR** to the platform repo (manifest/Helm/policy fix) or a triaged issue
 — never a hand-edit of generated files and never a guardrail bypass.
