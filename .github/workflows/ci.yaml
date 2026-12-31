@@ -79,7 +79,7 @@ jobs:
       submodule-agents-drift: ${{ steps.filter.outputs.submodule-agents-drift }}
       portfolio-map-drift: ${{ steps.filter.outputs.portfolio-map-drift }}
       agent-instructions-layout: ${{ steps.filter.outputs.agent-instructions-layout }}
-      maintainer-digest: ${{ steps.filter.outputs.maintainer-digest }}
+      maintainer-asks: ${{ steps.filter.outputs.maintainer-asks }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -171,13 +171,9 @@ jobs:
               # Which submodules are registered decides which missing link targets are skipped.
               - '.gitmodules'
               - '.github/workflows/ci.yaml'
-            maintainer-digest:
-              # The self-test reads the template, the workflow and the ask form, and the job
-              # checks every digest file.
-              - '.claude/scripts/maintainer-digest.sh'
-              - '.claude/scripts/maintainer-digest.test.sh'
-              - 'docs/digests/**'
-              - '.github/workflows/maintainer-digest.yaml'
+            maintainer-asks:
+              - '.claude/scripts/maintainer-asks.sh'
+              - '.claude/scripts/maintainer-asks.test.sh'
               - '.github/workflows/maintainer-ask-urgent.yaml'
               - '.github/ISSUE_TEMPLATE/**'
               - '.github/workflows/ci.yaml'
@@ -1142,10 +1138,10 @@ jobs:
       - name: Check the exact read-only memory observer grant
         run: bash .claude/scripts/memory-observer-surface-contract.test.sh
 
-  test-maintainer-digest:
-    name: Test maintainer digest
+  test-maintainer-asks:
+    name: Test maintainer asks
     needs: changes
-    if: needs.changes.outputs.maintainer-digest == 'true'
+    if: needs.changes.outputs.maintainer-asks == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -1160,14 +1156,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Lint the digest helper
+      - name: Lint the asks helper
         if: matrix.os == 'ubuntu-latest'
-        run: shellcheck .claude/scripts/maintainer-digest.sh .claude/scripts/maintainer-digest.test.sh
-      - name: Verify the digest helper
-        run: bash .claude/scripts/maintainer-digest.test.sh
-      # The workflow emails a digest file as written, so every one must pass the check before it merges.
-      - name: Check every digest file
-        run: bash .claude/scripts/maintainer-digest.sh check docs/digests/*.md
+        run: shellcheck .claude/scripts/maintainer-asks.sh .claude/scripts/maintainer-asks.test.sh
+      - name: Verify the asks helper
+        run: bash .claude/scripts/maintainer-asks.test.sh
 
   lint-repository:
     name: Lint the whole repository
@@ -1285,7 +1278,7 @@ jobs:
       - test-submodule-agents-drift
       - test-portfolio-map-drift
       - test-agent-instructions-layout
-      - test-maintainer-digest
+      - test-maintainer-asks
       - lint-repository
     permissions: {}
     steps:
@@ -1318,6 +1311,6 @@ jobs:
             ${{ needs.test-submodule-agents-drift.result }}
             ${{ needs.test-portfolio-map-drift.result }}
             ${{ needs.test-agent-instructions-layout.result }}
-            ${{ needs.test-maintainer-digest.result }}
+            ${{ needs.test-maintainer-asks.result }}
             ${{ needs.lint-repository.result }}
             ${{ needs.lint-repository.result == 'success' && 'success' || 'failure' }}

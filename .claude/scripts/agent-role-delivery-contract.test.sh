@@ -2203,7 +2203,7 @@ for channel_rule in \
   "Try to resolve the blocker before asking" \
   "Never send status messages." \
   "never repeat an answered ask" \
-  "Never record an ask that was not delivered" \
+  "Never record an ask that was not filed" \
   "at most three urgent bot assignments per UTC day" \
   "Closed or relabelled asks still consume the cap" \
   "failed or partial read is UNKNOWN" \
@@ -2218,17 +2218,16 @@ maintainer_channels_flat="$(awk '$0 == "## Maintainer channels" { inside=1; next
 assert_maintainer_channels_prose() {
   case "${maintainer_channels_flat}" in *"$1"*) ;; *) fail "Maintainer channels no longer says '$1' — $2" ;; esac
 }
-# Both asks in a digest went out with their text held back for the word "cost", and were reworded only
-# after the send (monorepo#4535). Filing is the moment the filer can still fix the wording, and a real
-# finding must not be reworded past the backstop.
+# A filed ask is public at once, so its filer checks it right away (monorepo#4535), and a real finding
+# must not be reworded past the backstop.
 for ask_filing_rule in \
-  "**Preview a filed ask before the next send.**" \
-  ".claude/scripts/maintainer-digest.sh needs-you --repo devantler-tech/monorepo" \
-  "find your ask by its number" \
+  "**Check a filed ask at once.**" \
+  ".claude/scripts/maintainer-asks.sh check --repo devantler-tech/monorepo" \
+  "look for your ask's number" \
   "reword the ask at once" \
   "the ask has already published it, so remove it and follow the [privacy guide](egress-and-privacy.md)" \
   "Exit \`1\` can be another ask""'""s finding; exit \`2\` is UNKNOWN, never clean."; do
-  assert_maintainer_channels_prose "${ask_filing_rule}" "the filer of an ask no longer previews it (monorepo#4535)"
+  assert_maintainer_channels_prose "${ask_filing_rule}" "the filer of an ask no longer checks it (monorepo#4535)"
 done
 # An ask's 7-day STALE clock once read as a timer to ask again, against the maintainer's 2026-11-13
 # direction that no timer makes contacting him the outcome. The clock re-verifies the blocker, the
@@ -2239,7 +2238,7 @@ for ask_clock_rule in \
   "That clock means re-verify the blocker, never contact him again" \
   "keep taking every route around it" \
   "An ask's age never makes you renew, repeat or escalate it, answered or not" \
-  "only the reviewed digest delivers an open ask"; do
+  "the open issue is the ask. Never manufacture a notification"; do
   assert_maintainer_channels_prose "${ask_clock_rule}" "an ask's STALE clock reads as a timer to re-ask again"
 done
 # A push notification delivered an ask that the blocker check then read as never-asked, because

@@ -387,8 +387,8 @@ build-cache-reclaim.test.sh|
 worktree-cleanup.test.sh|--run-cases $tmp/converted/memory.md $tmp/converted/cleanup-receipt
 worktree-cleanup-all.test.sh|--run-cases $tmp/converted/memory.md $tmp/converted/orchestrator-receipt
 agent-role-delivery-contract.test.sh|
-maintainer-digest.sh|
-maintainer-digest.test.sh|
+maintainer-asks.sh|
+maintainer-asks.test.sh|
 fix-hint-contract.test.sh|
 check-pinned-agent-plugin-links.test.sh|
 lint-go-modules.test.sh|
