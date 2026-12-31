@@ -36,11 +36,28 @@ case "$*" in
   *'is:pr label:blocked'*) cat "${FAKE}/prs.json" ;;
   *'in:title'*) if [ -f "${FAKE}/waits.json" ]; then cat "${FAKE}/waits.json"; else printf '%s\n' "${EMPTY_PAGE}"; fi ;;
   *'label:maintainer-ask'*) if [ -f "${FAKE}/asks.json" ]; then cat "${FAKE}/asks.json"; else printf '%s\n' "${EMPTY_PAGE}"; fi ;;
-  *'issue(number:'*)
-    for arg in "$@"; do case "${arg}" in name=*) repo="${arg#name=}" ;; number=*) n="${arg#number=}" ;; esac; done
-    f="${FAKE}/state-${repo}-${n}"
-    if [ -f "${f}.fail" ]; then echo 'HTTP 502' >&2; exit 1; fi
-    if [ -f "${f}" ]; then cat "${f}"; else echo 'GraphQL: Could not resolve to an Issue with the number of 9.' >&2; exit 1; fi
+  *'b0:repository'*)
+    if [ -f "${FAKE}/blocker-batch.json" ]; then
+      cat "${FAKE}/blocker-batch.json"
+      exit "$(cat "${FAKE}/blocker-batch.status")"
+    fi
+    query="$*"
+    alias_pattern='(b[0-9]+):repository\(owner:"o",name:"([A-Za-z0-9_.-]+)",followRenames:false\)\{nameWithOwner issue\(number:([0-9]+)\)'
+    data='' errors=''
+    while [[ "${query}" =~ ${alias_pattern} ]]; do
+      matched="${BASH_REMATCH[0]}" alias="${BASH_REMATCH[1]}" repo="${BASH_REMATCH[2]}" n="${BASH_REMATCH[3]}"
+      query="${query#*"${matched}"}"
+      f="${FAKE}/state-${repo}-${n}"
+      if [ -f "${f}.fail" ]; then echo 'HTTP 502' >&2; exit 1; fi
+      if [ -f "${f}" ]; then
+        data+="\"${alias}\":{\"nameWithOwner\":\"o/${repo}\",\"issue\":{\"number\":${n},\"state\":\"$(cat "${f}")\"}},"
+      else
+        data+="\"${alias}\":{\"nameWithOwner\":\"o/${repo}\",\"issue\":null},"
+        errors+="{\"type\":\"NOT_FOUND\",\"path\":[\"${alias}\",\"issue\"]},"
+      fi
+    done
+    printf '{"data":{%s},"errors":[%s]}\n' "${data%,}" "${errors%,}"
+    [ -z "${errors}" ]
     ;;
   *) echo "unexpected: $*" >&2; exit 1 ;;
 esac
@@ -67,7 +84,8 @@ has() { grep -Fqx -- "$1" "${tmp}/out" || {
   cat "${tmp}/out" "${tmp}/err" >&2
   fail "missing row: $1"
 }; }
-blocker_reads() { grep -Fc -- 'issue(number:' "${tmp}/calls" || true; }
+blocker_requests() { grep -Fc -- 'issue(number:' "${tmp}/calls" || true; }
+blocker_reads() { { grep -oF -- 'issue(number:' "${tmp}/calls" || true; } | wc -l | tr -d '[:space:]'; }
 
 # Issues: open native blocker parks, all-closed strands, none is missing.
 page 3 "[$(issue r 1 1 1),$(issue r 2 0 2),$(issue r 3 0 0)]" >"${tmp}/issues.json"
@@ -109,6 +127,7 @@ has 'MISSING     o/r#17'
 has 'STRANDED    o/r#18  o/other#50'
 has 'MISSING     o/r#19  (record names o/r#9, which is not an issue)'
 [ "$(blocker_reads)" = 4 ] || fail "the four distinct blocker references must each be read once"
+[ "$(blocker_requests)" = 1 ] || fail "the four distinct blocker references must share one request"
 
 # Dependency-bot PRs parked over 14 days need a current route: a Re-check date within 14 days.
 page 0 '[]' >"${tmp}/issues.json"
@@ -268,6 +287,34 @@ has 'CHECKED issues=1 prs=40 parked=41 actionable=0'
 printf 'jq processes: %s for one parked PR, %s for forty\n' "${small//[[:space:]]/}" "${large//[[:space:]]/}"
 printf 'blocker lookups: %s for one parked PR, %s for forty\n' "${small_reads}" "${large_reads}"
 
+# Even when every PR waits on a different issue, one batch reads forty distinct states.
+cp "${tmp}/prs.json" "${tmp}/shared-prs.json"
+jq -c '.data.search.nodes[0] as $pr
+  | .data.search.issueCount = 40
+  | .data.search.nodes = [range(100; 140) as $n | $pr | .number = ($n + 100)
+      | .comments.nodes[0].body |= sub("#50$"; "#\($n)")]' \
+  "${tmp}/prs.json" >"${tmp}/distinct-prs.json"
+for n in {100..139}; do printf 'OPEN\n' >"${tmp}/state-r-${n}"; done
+mv "${tmp}/distinct-prs.json" "${tmp}/prs.json"
+distinct="$(count_jq)"
+[ "$(blocker_reads)" = 40 ] && [ "$(blocker_requests)" = 1 ] ||
+  fail "forty distinct states must be read exactly once in one request"
+[ "${distinct}" = "${small}" ] || fail "jq starts increased with distinct blocker count"
+has 'PARKED      o/r#239  o/r#139'
+has 'CHECKED issues=1 prs=40 parked=41 actionable=0'
+jq -c '.data.search as $search | .data.search.issueCount = 41
+  | .data.search.nodes += [$search.nodes[-1] | .number = 240
+      | .comments.nodes[0].body |= sub("#139$"; "#140")]' \
+  "${tmp}/prs.json" >"${tmp}/over-batch.json"
+printf 'CLOSED\n' >"${tmp}/state-r-140"
+mv "${tmp}/over-batch.json" "${tmp}/prs.json"
+[ "$(run)" = 1 ] || fail "the blocker in the second batch must be included"
+[ "$(blocker_reads)" = 41 ] && [ "$(blocker_requests)" = 2 ] ||
+  fail "forty-one distinct states must be read exactly once in two requests"
+has 'STRANDED    o/r#240  o/r#140'
+has 'CHECKED issues=1 prs=41 parked=41 actionable=1'
+mv "${tmp}/shared-prs.json" "${tmp}/prs.json"
+
 # Fail closed: a failed search, a short read, a missing summary, an unreadable state, a long thread.
 touch "${tmp}/issues.fail"
 [ "$(run)" = 2 ] || fail "a failed search must be UNKNOWN"
@@ -281,17 +328,21 @@ page 1001 '[]' >"${tmp}/issues.json"
 page 1 "[$(issue r 1 1 1)]" >"${tmp}/issues.json"
 touch "${tmp}/state-r-50.fail"
 [ "$(run)" = 2 ] || fail "an unreadable shared blocker state must be UNKNOWN"
-grep -Fq 'UNKNOWN — cannot read o/r#50 for o/r#100' "${tmp}/err" ||
+grep -Fq 'UNKNOWN — cannot verify blocker batch beginning with o/r#50' "${tmp}/err" ||
   fail "the unreadable shared blocker must be the reason for UNKNOWN"
 [ ! -s "${tmp}/out" ] || fail "an unreadable blocker state must leave verdicts unreported"
 [ "$(blocker_reads)" = 1 ] || fail "a failed blocker read must stop the sweep"
 rm "${tmp}/state-r-50.fail"
 printf 'UNRECOGNIZED\n' >"${tmp}/state-r-50"
 [ "$(run)" = 2 ] || fail "a malformed shared blocker state must be UNKNOWN"
-grep -Fq 'UNKNOWN — invalid state for o/r#50 on o/r#100' "${tmp}/err" ||
+grep -Fq 'UNKNOWN — cannot verify blocker batch beginning with o/r#50' "${tmp}/err" ||
   fail "the malformed shared blocker state must be the reason for UNKNOWN"
 [ ! -s "${tmp}/out" ] || fail "a malformed blocker state must leave verdicts unreported"
 printf 'OPEN\n' >"${tmp}/state-r-50"
+printf '%s\n' '{"data":{"b0":{"nameWithOwner":"o/r","issue":null}},"errors":[{"type":"NOT_FOUND","path":["extra"]}]}' >"${tmp}/blocker-batch.json"
+printf '1\n' >"${tmp}/blocker-batch.status"
+[ "$(run)" = 2 ] && [ ! -s "${tmp}/out" ] || fail "an unrelated NOT_FOUND must not clear a missing blocker row"
+rm "${tmp}/blocker-batch.json" "${tmp}/blocker-batch.status"
 page 1 "[$(pr r 10 101 '[]')]" >"${tmp}/prs.json"
 [ "$(run)" = 2 ] || fail "a thread longer than one page must be UNKNOWN"
 page 1 "[$(pr r 10 2 "[$(comment devantler "${D}"$'\n\nBlocked by o/r#50')]")]" >"${tmp}/prs.json"

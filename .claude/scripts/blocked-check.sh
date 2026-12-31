@@ -174,8 +174,8 @@ while IFS= read -r row; do
   [ -n "${row}" ] && add "${row}"
 done <<<"${stale_rows}"
 
-# Judge all parked records in one JSON pass (monorepo#5721). Each distinct blocker
-# still gets a live issue-state read below before a PARKED row is emitted.
+# Judge all parked records in one JSON pass (monorepo#5721). Batch the live issue-state
+# reads for distinct blockers before emitting any verdict.
 pr_rows="$(printf '%s' "${prs}" | jq -r --arg org "${org}" --argjson app_logins "${app_logins}" '
   def app_record($item):
       .author.__typename == "Bot"
@@ -234,11 +234,63 @@ pr_rows="$(printf '%s' "${prs}" | jq -r --arg org "${org}" --argjson app_logins 
         end
     end | @tsv')" || unknown "pull request records are malformed or partial"
 
-pr_count=0
-err="${TMPDIR:-/tmp}/blocked-check.$$.err"
-# Blocker references were validated above. Neither they nor GitHub issue states
-# contain the separators, so compare a complete cache key within this sweep.
+# Blocker names and numbers are already constrained by the record parser. Require
+# every requested alias and accept a missing object only with its own NOT_FOUND error.
+read_blocker_batch() {
+  local query='query {' i=0 blocker repo response status=0
+  for blocker; do
+    repo="${blocker%#*}"
+    query+=" b${i}:repository(owner:\"${org}\",name:\"${repo#*/}\",followRenames:false){nameWithOwner issue(number:${blocker##*#}){number state}}"
+    i=$((i + 1))
+  done
+  query+=' }'
+  response="$("${GH}" api graphql -f query="${query}" 2>/dev/null)" || status=$?
+  jq -ers --argjson status "${status}" '
+    select(length == 1) | .[0] | .data as $data
+    | (.errors // [] | map({type, path})) as $errors
+    | select(($status == 0 and ($errors | length) == 0)
+          or ($status == 1 and ($errors | length) > 0))
+    | select(($data | type) == "object" and ($data | length) == ($ARGS.positional | length))
+    | [$ARGS.positional | to_entries[] | .value as $blocker | "b\(.key)" as $alias
+       | select($data | has($alias))
+       | ($blocker | split("#")) as [$repo, $number]
+       | $data[$alias] as $entry
+       | [$errors[] | select(.path[0] == $alias)] as $reported
+       | if $entry == null and $reported == [{type:"NOT_FOUND",path:[$alias]}]
+         then {blocker:$blocker, state:"ABSENT", errors:1}
+         elif ($entry | type) != "object" or ($entry | has("issue") | not)
+              or ($entry.nameWithOwner | ascii_downcase) != ($repo | ascii_downcase)
+         then error("invalid repository result")
+         elif $entry.issue == null and $reported == [{type:"NOT_FOUND",path:[$alias,"issue"]}]
+         then {blocker:$blocker, state:"ABSENT", errors:1}
+         elif $entry.issue.number == ($number | tonumber) and $reported == []
+              and ($entry.issue.state == "OPEN" or $entry.issue.state == "CLOSED")
+         then {blocker:$blocker, state:$entry.issue.state, errors:0}
+         else error("invalid issue result") end]
+    | select(length == ($ARGS.positional | length) and (map(.errors) | add) == ($errors | length))
+    | .[] | "\(.blocker)=\(.state)"' --args -- "$@" <<<"${response}" 2>/dev/null ||
+    unknown "cannot verify blocker batch beginning with $1"
+}
+
+blockers="$(awk -F '\t' '$1 == "LOOKUP" && !seen[$3]++ {print $3}' <<<"${pr_rows}")" ||
+  unknown "cannot collect blocker references"
 blocker_states='|'
+batch=()
+while IFS= read -r blocker; do
+  [ -n "${blocker}" ] || continue
+  batch+=("${blocker}")
+  if [ "${#batch[@]}" -eq 40 ]; then
+    states="$(read_blocker_batch "${batch[@]}")" || exit 2
+    blocker_states+="${states//$'\n'/|}|"
+    batch=()
+  fi
+done <<<"${blockers}"
+if [ "${#batch[@]}" -gt 0 ]; then
+  states="$(read_blocker_batch "${batch[@]}")" || exit 2
+  blocker_states+="${states//$'\n'/|}|"
+fi
+
+pr_count=0
 while IFS=$'\t' read -r action item blocker route; do
   [ -n "${action}" ] || continue
   pr_count=$((pr_count + 1))
@@ -259,28 +311,9 @@ while IFS=$'\t' read -r action item blocker route; do
   *) unknown "unrecognized pull request record action" ;;
   esac
   cache_key="|${blocker}="
-  if [[ "${blocker_states}" == *"${cache_key}"* ]]; then
-    state="${blocker_states#*"${cache_key}"}"
-    state="${state%%|*}"
-  else
-    repo="${blocker%#*}"
-    if state="$("${GH}" api graphql -f owner="${org}" -f name="${repo#*/}" -F number="${blocker##*#}" \
-      -f query='query($owner: String!, $name: String!, $number: Int!) {
-        repository(owner: $owner, name: $name) { issue(number: $number) { state } } }' \
-      --jq '.data.repository.issue.state // "ABSENT"' 2>"${err}")"; then
-      :
-    elif grep -Eq 'Could not resolve to an? (Repository|Issue)' "${err}"; then
-      state=ABSENT
-    else
-      rm -f "${err}"
-      unknown "cannot read ${blocker} for ${item}"
-    fi
-    rm -f "${err}"
-    case "${state}" in
-    OPEN | CLOSED | ABSENT) blocker_states+="${blocker}=${state}|" ;;
-    *) unknown "invalid state for ${blocker} on ${item}" ;;
-    esac
-  fi
+  [[ "${blocker_states}" == *"${cache_key}"* ]] || unknown "missing readback for ${blocker}"
+  state="${blocker_states#*"${cache_key}"}"
+  state="${state%%|*}"
   if [ "${state}" = OPEN ] && [ "${route}" != ok ]; then state="NO-ROUTE"; fi
   case "${state}" in
   NO-ROUTE) add "STRANDED    ${item}  ${blocker} (${route})" ;;
