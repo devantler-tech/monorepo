@@ -37,6 +37,7 @@
 #     refine    startable once it has a native Priority; listed last and not counted as startable
 #   When the list runs low, one more line comes before the issues, whatever --limit says:
 #     refill - startable=<n>/12 business=<n>/3 growth=<n>/1
+#   A `growth-capacity` line follows when the growth parent is confirmed at GitHub's 100-child limit.
 #   It says how many can start and how many should, business including growth. Filling the list is work a
 #   run can start, so the first line counts it as one startable item, and a run that would end is sent back.
 #   Growth and business count the same. The order is kind, Priority, then waiting time. It can't judge
@@ -73,6 +74,7 @@
 #                       "pulls": [{"number", "body", "repository": {"name"}}, ...], "loose": {"totalCount": N, "nodes": [...]}}.
 #                       "board" counts the unfiltered board, "loose" are the cards without a Status,
 #                       and "progress" holds the In Progress page as {totalCount, nodes}.
+#                       Optional "growthRoot" holds the repository and issue from the metadata query.
 #   BOARD_READY_NOW     the UTC time --ready compares claims and measurement dates with
 #   BOARD_READY_MIN     how many issues should be startable: 12 by default, 0 for no `refill` line
 set -euo pipefail
@@ -136,11 +138,18 @@ ready_list() {
     printf '%s' "$data" | jq -e "$progress_name" >/dev/null 2>&1 || unknown "the board has no single In Progress status"
   else
     command -v gh >/dev/null 2>&1 || unknown "gh is not installed"
-    meta=$(gh api graphql -f query='query{organization(login:"devantler-tech"){projectV2(number:5){
+    local board_query growth_query meta_shape
+    board_query='organization(login:"devantler-tech"){projectV2(number:5){
         items{totalCount} status:field(name:"Status"){... on ProjectV2SingleSelectField{options{name}}}
         loose:items(first:100, query:"no:status is:open is:issue"){totalCount nodes{isArchived content{... on Issue{number
-          repository{name isArchived} author{__typename login}}}}}}}}' \
-      --jq '.data.organization.projectV2 | {board: .items.totalCount, options: [.status.options[]?.name], loose: .loose}') || unknown "board control read failed"
+          repository{name isArchived} author{__typename login}}}}}}}'
+    growth_query='growthRoot:repository(owner:"devantler-tech",name:"monorepo"){nameWithOwner issue(number:4720){number subIssuesSummary{total}}}'
+    meta_shape='.data | {growthRoot} + (.organization.projectV2
+      | {board: .items.totalCount, options: [.status.options[]?.name], loose})'
+    # Growth capacity is optional. Retry the required board read alone if the combined query fails.
+    if ! meta=$(gh api graphql -f query="query{$board_query $growth_query}" --jq "$meta_shape" 2>/dev/null); then
+      meta=$(gh api graphql -f query="query{$board_query}" --jq "$meta_shape") || unknown "board control read failed"
+    fi
     status=$(printf '%s' "$meta" | jq -r "$ready_name" 2>/dev/null) || unknown "the board has no single Ready status"
     progress_status=$(printf '%s' "$meta" | jq -r "$progress_name" 2>/dev/null) || unknown "the board has no single In Progress status"
     # The board nests eight levels. A ninth parent shows that the chain was not read to its end.
@@ -316,6 +325,7 @@ ready_list() {
           elif field("Priority") == "-" then "refine"
           else "" end)}] as $all
     | {loose: ($loose | sort), cut: $cut, unreadable: (($cards | length) - ($ok | length) + $continuing.unsure), ready: ($cards | length), continuing: $continuing.sure,
+       growthRootFull: (try (.growthRoot | .nameWithOwner == "devantler-tech/monorepo" and .issue.number == 4720 and .issue.subIssuesSummary.total == 100) catch false),
        blocked: ([$all[] | select(.why == "blocked")] | length),
        pr: ([$all[] | select(.why == "pr")] | length),
        claimed: ([$all[] | select(.why == "claimed")] | length),
@@ -334,6 +344,7 @@ ready_list() {
     | ($min > 0 and ($startable < $min or $growth < 1 or $growth + $business < 3)) as $low
     | "board-flow-fields: ready=\(.ready) startable=\($startable + if $low then 1 else 0 end) growth=\($growth) business=\($business) blocked=\(.blocked) has-pull-request=\(.pr) claimed=\(.claimed) measuring=\(.measuring) without-priority=\(.refine) unreadable=\(.unreadable) continuing=\(.continuing | length)",
     .continuing[], (if $low then "refill - startable=\($startable)/\($min) business=\($growth + $business)/3 growth=\($growth)/1" else empty end),
+    (if $low and .growthRootFull then "growth-capacity - monorepo#4720 has 100 direct sub-issues (GitHub limit)" else empty end),
     (.lines | if $n == 0 then .[] else .[:$n][] end),
     (if .loose == [] and .cut == "" then empty else "without a column\(.cut)" + (if .loose == [] then "" else ": " + (.loose | join(" ")) end) end)'
 
