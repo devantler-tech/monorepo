@@ -12896,13 +12896,15 @@ KUBECTL_STUB
   }
   local E="$K/agentic-engineer-lane-store-reader" I="$K/agent-improver-lane-store-reader"
   local O="$K/agentic-engineer-openai-lane-store-reader" C2="$K/agentic-engineer-claude-2-lane-store-reader"
-  local O2="$K/agentic-engineer-openai-2-lane-store-reader"
-  mkdir -p "$E" "$I" "$O" "$C2" "$O2"
-  # The second engineer of each subscription has a store of its own, which holds no run yet.
+  local O2="$K/agentic-engineer-openai-2-lane-store-reader" O3="$K/agentic-engineer-openai-3-lane-store-reader"
+  mkdir -p "$E" "$I" "$O" "$C2" "$O2" "$O3"
+  # Each additional subscription engineer has a store of its own, which starts empty here.
   kidx runs/ >"$C2/_root"
   kidx >"$C2/runs_"
   kidx runs/ >"$O2/_root"
   kidx >"$O2/runs_"
+  kidx runs/ >"$O3/_root"
+  kidx >"$O3/runs_"
   kidx runs/ >"$E/_root"
   kidx 2026-12-06/ 2026-12-07/ >"$E/runs_"
   kidx report-120000.md >"$E/runs_2026-12-06_"
@@ -13005,6 +13007,9 @@ KUBECTL_STUB
   if grep -qx 'agent-improver-lane-store-reader runs/' <<<"$requests"; then
     ok "kagent stores: the improver store is read"
   else bad "kagent stores: the improver store is read" "$requests"; fi
+  if grep -qxF "${O3##*/} runs/" <<<"$requests"; then
+    ok "kagent stores: the third OpenAI engineer's empty store is read"
+  else bad "kagent stores: the third OpenAI engineer's empty store is read" "$requests"; fi
   if grep -q 'transcript-230000' <<<"$requests"; then
     bad "kagent stores: a run without its report is never read in part" "$(grep transcript-230000 <<<"$requests")"
   else ok "kagent stores: a run without its report is never read in part"; fi
@@ -13032,6 +13037,29 @@ KUBECTL_STUB
     "by provider: claude-api 1, claude-subscription 1, openai-api 1, openai-subscription 1."
   kidx >"$O2/runs_"
   rm "$O2/runs_2026-12-07_" "$O2/runs_2026-12-07_report-110000.md"
+
+  kidx 2026-12-07/ >"$O3/runs_"
+  kidx report-130000.md >"$O3/runs_2026-12-07_"
+  kreport agentic-engineer-openai-subscription-3 codex none >"$O3/runs_2026-12-07_report-130000.md"
+  out=$(kagent_run efficiency)
+  rc=$?
+  check "kagent stores: a run only in the third OpenAI store counts as an engineer run" "$out" \
+    "agentic-engineer 4, agent-improver 0; Claude Code 2, Codex 2,"
+  check "kagent stores: the third OpenAI engineer's run counts under its provider" "$out" \
+    "by provider: claude-api 1, claude-subscription 1, openai-api 1, openai-subscription 1."
+  check_equal "kagent stores: the third OpenAI engineer's readable report exits 0" "$rc" 0 "exit=$rc"
+  kidx >"$O3/runs_"
+  rm "$O3/runs_2026-12-07_" "$O3/runs_2026-12-07_report-130000.md"
+
+  printf 'Error from server (NotFound): services "%s" not found\n' "${O3##*/}" >"$O3/ALL.err"
+  out=$(kagent_run efficiency)
+  rc=$?
+  check "kagent stores: the unavailable third OpenAI store is UNKNOWN by name" "$out" \
+    "kagent-cluster: UNKNOWN — its role stores could not be read (agentic-engineer-openai-3 store, store-service-not-found),"
+  check "kagent stores: the unavailable third OpenAI store leaves out all lane sessions" "$out" \
+    "(no sessions in window — neither instance)"
+  check_equal "kagent stores: the unavailable third OpenAI store exits 2" "$rc" 2 "exit=$rc"
+  rm "$O3/ALL.err"
 
   # The lane's Claude transcripts join the numerator files but are not this host's dispatches, so
   # the dispatch section states the population mismatch whenever the lane adds any, even beside one
@@ -13621,6 +13649,9 @@ EOF_FAILING
     mkdir -p "$KW/agentic-engineer-openai-2-lane-store-reader"
     kidx runs/ >"$KW/agentic-engineer-openai-2-lane-store-reader/_root"
     kidx >"$KW/agentic-engineer-openai-2-lane-store-reader/runs_"
+    mkdir -p "$KW/${O3##*/}"
+    kidx runs/ >"$KW/${O3##*/}/_root"
+    kidx >"$KW/${O3##*/}/runs_"
     kidx runs/ >"$KW/agentic-engineer-openai-lane-store-reader/_root"
     kidx >"$KW/agentic-engineer-openai-lane-store-reader/runs_"
     kidx runs/ >"$KW/agentic-engineer-lane-store-reader/_root"

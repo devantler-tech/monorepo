@@ -94,6 +94,11 @@ expect 'both Engineers of a plan count, from the week'"'"'s start' 0 \
   --plan openai --now "$now"
 
 fresh
+run agentic-engineer-openai-3 2026-12-28/190000 agentic-engineer-openai-subscription-3 2026-12-28T19:12:00Z \
+  '- Usage limit primary of 10080 minutes: 26.0% used, resets 2027-01-04T00:00:00Z'
+expect 'a reading only in the third OpenAI store sets the pace' 0 'PACE openai ON_PACE used=26' --plan openai --now "$now"
+
+fresh
 openai 2026-12-28/100000 2026-12-28T10:30:00Z 4.0
 openai 2026-12-28/190000 2026-12-28T19:12:00Z 8.0
 expect 'a plan that is too slow is a finding' 1 'PACE openai TOO_SLOW used=8' --plan openai --now "$now"
@@ -156,6 +161,14 @@ fresh
 openai 2026-12-28/190000 2026-12-28T19:12:00Z 24.0
 mkdir -p "$FIX/stores/agentic-engineer-openai-2" && : >"$FIX/stores/agentic-engineer-openai-2/broken"
 expect 'a store that cannot be read is never on pace' 2 'UNKNOWN: the runs of the openai plan could not be read' \
+  --plan openai --now "$now"
+
+fresh
+openai 2026-12-28/190000 2026-12-28T19:12:00Z 24.0
+mkdir -p "$FIX/stores/agentic-engineer-openai-3"
+expect 'an empty third OpenAI store still allows a pace' 0 'PACE openai ON_PACE used=24' --plan openai --now "$now"
+: >"$FIX/stores/agentic-engineer-openai-3/broken"
+expect 'an unavailable third OpenAI store makes the pace unknown' 2 'UNKNOWN: the runs of the openai plan could not be read' \
   --plan openai --now "$now"
 
 fresh

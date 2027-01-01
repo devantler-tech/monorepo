@@ -286,12 +286,12 @@ does this in pre-flight, and an Improver run may:
 .claude/scripts/kagent-lane-runs.sh liveness
 ```
 
-It prints one line that judges the three role stores: the verdict itself for the Claude providers'
-Engineer, `improver=` for the Improver and `openai=` for the OpenAI providers' Engineer. Only the first
-sets the exit status, so read all three. Each verdict looks two days back, so one refused or failed run is
-never an outage. The line is safe to quote in a run report.
+It prints one line with the primary Claude and OpenAI Engineer stores, the Improver store, and the
+additional Engineer stores `claude_2=`, `openai_2=` and `openai_3=`. The primary Claude store sets the
+exit status. Read every field when checking for outages. Each verdict looks two days back, so one
+refused or failed run is never an outage. The line is safe to quote in a run report.
 
-- **All three `PRODUCING`, or `NOT-SCHEDULED` for a lane that is meant to stand still:** nothing to do.
+- **Every store `PRODUCING`, or `NOT-SCHEDULED` for a lane that is meant to stand still:** nothing to do.
 - **Any part `NOT-PRODUCING`:** find the cause before you tell anyone. Read the newest report in that
   store and run `platform-live-health.sh`. A spent plan limit, credit or grant is never escalated: it has a
   known reset and the maintainer cannot shorten it (monorepo#3623). Put it in the run report. A fault in the

@@ -575,7 +575,8 @@ reader, the Service `<store>-lane-store-reader`, read at
 the context `prod-kube-context.sh` resolves. `--store` picks the store: `agentic-engineer` (the
 default, the Claude providers' Engineer runs), `agentic-engineer-claude-2` (the second Engineer on the
 Claude subscription), `agentic-engineer-openai` (the OpenAI providers'),
-`agentic-engineer-openai-2` (the second Engineer on the OpenAI subscription) or `agent-improver`. The lane's first store is retired, and its runs before 2026-12-06 are
+`agentic-engineer-openai-2` and `agentic-engineer-openai-3` (the additional OpenAI subscription
+Engineers), or `agent-improver`. The lane's first store is retired, and its runs before 2026-12-06 are
 not kept. `list` prints a store's run dates, and `list <date>` lists the runs on that UTC date.
 Pass a selector from that list to `report`, `transcript`, or `subagents`: `<date>/<HHMMSS>`, or
 the date alone for that date's first run. Pass a filename from `subagents` to
@@ -604,9 +605,9 @@ parse exits `2`, never an empty list. The other checks treat the lane like this:
   credit is used up, does not make it `NOT-PRODUCING`. The same line ends with the `agent-improver`
   store judged the same way, as `improver=<verdict>` and fields that start with `improver_`, or
   `improver=NOT-SCHEDULED` while the row's improver cell is `—`. Then come the
-  `agentic-engineer-openai` store, as `openai=<verdict>` and `openai_` fields, and the second
-  Engineers' stores, as `claude_2=<verdict>` with `claude_2_` fields and `openai_2=<verdict>` with `openai_2_` fields. No
-  part changes the verdict or the exit, so read the whole line: [Lane outage](maintainer-channels.md#lane-outage)
+  `agentic-engineer-openai` store, as `openai=<verdict>` and `openai_` fields, and the additional
+  Engineers' stores, with verdicts `claude_2=`, `openai_2=` and `openai_3=` and matching field prefixes.
+  The primary Claude store sets the exit status. [Lane outage](maintainer-channels.md#lane-outage)
   says what to do when any part is `NOT-PRODUCING`. While this table row says `suspended`, the verdict is `NOT-SCHEDULED` with exit `2`, and
   no store is read: the lane is neither producing nor down.
 - **Drift:** `agent-telemetry.sh --section drift` reads this row as the lane's schedules summed: the
