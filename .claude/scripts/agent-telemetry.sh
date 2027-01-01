@@ -4643,8 +4643,17 @@ populate_session_cache() {
 # a raw match for the checkout-then-build detector's checkout predicate, which
 # needs the checkout and the build in the same transcript (see BUILD_CHECKOUT_RE).
 codex_window_cut() {
-  local f="$1" since="$2" size undated cut checkout
+  local f="$1" since="$2" first first_ts size undated cut checkout
   [ -n "$since" ] && [ -f "$f" ] || return 0
+  # A timestamp at byte zero already in the window leaves nothing to cut
+  # (#5721). An invalid timestamp would also keep the full file. Require a
+  # closing quote in this bounded prefix and keep the full proof for any cut.
+  if first=$(head -c 64 "$f" 2>/dev/null | LC_ALL=C grep -abo '^{"timestamp":"[0-9][0-9T:.Z-]*Z"') &&
+    [[ "$first" == '0:{"timestamp":"'* ]]; then
+    first_ts=${first#'0:{"timestamp":"'}
+    first_ts=${first_ts%%\"*}
+    if [ "$first_ts" = "$since" ] || [ "$first_ts" \> "$since" ]; then return 0; fi
+  fi
   size=$(wc -c <"$f" 2>/dev/null | tr -d ' ')
   case "$size" in '' | *[!0-9]* | 0) return 0 ;; esac
   # grep exits 1 when it counts zero lines, which is the passing case here.
