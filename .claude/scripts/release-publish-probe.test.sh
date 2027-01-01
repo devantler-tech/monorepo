@@ -1,39 +1,54 @@
 #!/usr/bin/env bash
 # test-inputs: .claude/guides/merge-policy.md
-# Tests for release-publish-probe.sh. A stub `gh` on PATH serves one GraphQL answer per case.
+# Tests for release-publish-probe.sh. A stub `gh` on PATH serves an initial scan and selected suite pages.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 tool="${here}/release-publish-probe.sh"
 tmp="$(mktemp -d)"
 mkdir -p "${tmp}/bin"
-# shellcheck disable=SC2016 # expanded by the stub
-printf '#!/usr/bin/env bash\n[ -f "$STUB" ] || exit 1\ncat "$STUB"\n' >"${tmp}/bin/gh"
+cat >"${tmp}/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "$1 $2" = 'api graphql' ]] || exit 1
+if [[ "$3" = --paginate ]]; then
+  cat "$STUB"
+  exit
+fi
+printf '%s\n' "${!#}" >>"$CALLS"
+[[ "$#" = 10 && "$6" = name=tool && "$8" = tagRef=refs/tags/v1.2.0 ]] || exit 1
+jq -ce --arg cursor "${!#}" '.[$cursor | ltrimstr("after=")] // empty' "$PAGES"
+STUB
 chmod +x "${tmp}/bin/gh"
 
 failures=0
-# expect <name> <exit code> <text the output must hold> <answer file>
+# expect <name> <exit code> <text the output must hold> <answer file> [page fixture] [continuation calls]
 expect() {
   local out rc=0
-  out="$(STUB="$4" PATH="${tmp}/bin:${PATH}" bash "${tool}" 2>&1)" || rc=$?
-  if [ "${rc}" = "$2" ] && grep -Fq -- "$3" <<<"${out}"; then
+  : >"${tmp}/calls"
+  out="$(STUB="$4" PAGES="${5:-/dev/null}" CALLS="${tmp}/calls" PATH="${tmp}/bin:${PATH}" bash "${tool}" 2>&1)" || rc=$?
+  local calls
+  calls="$(wc -l <"${tmp}/calls" | tr -d '[:space:]')"
+  if [ "${rc}" = "$2" ] && [ "${calls}" = "${6:-0}" ] && grep -Fq -- "$3" <<<"${out}"; then
     echo "ok   $1"
   else
-    echo "FAIL $1: exit ${rc}, output: ${out}"
+    echo "FAIL $1: exit ${rc}, continuation calls ${calls}, output: ${out}"
     failures=$((failures + 1))
   fi
 }
 
-# suite <branch> <workflow> <conclusion|null> <minute>
+# suite <branch> <workflow> <conclusion|null> <minute> [workflow ID]
 suite() {
-  jq -nc --arg b "$1" --arg w "$2" --argjson c "$3" --arg m "$4" \
-    '{conclusion:$c, createdAt:"2026-12-24T11:\($m):00Z", branch:{name:$b}, workflowRun:{workflow:{name:$w}}}'
+  jq -nc --arg b "$1" --arg w "$2" --argjson c "$3" --arg m "$4" --arg workflow "${5:-$2}" \
+    '{id:"suite:\($b):\($workflow):\($m)", conclusion:$c, createdAt:"2026-12-24T11:\($m):00Z",
+      branch:{name:$b}, workflowRun:{workflow:{id:$workflow, name:$w}}}'
 }
 # tag <name> <suite…> — a version tag with these runs
 tag() {
   local name="$1"
   shift
-  printf '%s\n' "$@" | jq -sc --arg name "${name}" '{name:$name, target:{checkSuites:{totalCount:length, nodes:.}}}'
+  printf '%s\n' "$@" | jq -sc --arg name "${name}" \
+    '{name:$name, target:{checkSuites:{totalCount:length, suitePage:{hasNextPage:false}, nodes:.}}}'
 }
 # tags <name> <tag…> — a repository with these tags, newest first, and no release for the newest
 tags() {
@@ -49,7 +64,8 @@ answer() {
   shift 3
   printf '%s\n' "$@" | jq -s --argjson repos "${repos}" --argjson total "${total}" \
     '{data:{organization:{repositories:{totalCount:$repos, nodes:[
-      {name:"tool", refs:{nodes:[]}, latestRelease:{tagName:"v1.2.0", tagCommit:{checkSuites:{totalCount:$total, nodes:.}}}},
+      {name:"tool", refs:{nodes:[]}, latestRelease:{tagName:"v1.2.0", tagCommit:{checkSuites:{
+        totalCount:$total, suitePage:{hasNextPage:($total > length)}, nodes:.}}}},
       {name:"docs", refs:{nodes:[{name:"nightly", target:{}}]}, latestRelease:null}]}}}}' >"${file}"
   printf '%s\n' "${file}"
 }
@@ -74,6 +90,82 @@ expect "an unfinished run is no failure" 0 "failed=0" \
   "$(answer busy 2 1 "$(suite v1.2.0 CD null 30)")"
 expect "a cut list of runs is unknown" 2 "RELEASE tool v1.2.0 UNKNOWN incomplete-runs" \
   "$(answer cut 2 120 "${ok}")"
+
+commit=22c4d6f645fce9253978c8047d16788520a2fb46
+truncated="$(answer truncated 2 1 "${red}")"
+jq --arg commit "${commit}" '
+  .data.organization.repositories.nodes[0].latestRelease.tagCommit |= (.oid = $commit |
+    .checkSuites |= (.totalCount = 202 | .suitePage = {hasNextPage:true, endCursor:"second"} |
+      .nodes += [range(99) | {id:"first \(.)", conclusion:"SUCCESS", branch:{name:"main"}, workflowRun:null}]))
+' "${truncated}" >"${tmp}/truncated-pages.json"
+truncated="${tmp}/truncated-pages.json"
+
+jq -n --arg commit "${commit}" --argjson green "$(suite v1.2.0 'Publish image and chart' '"SUCCESS"' 40)" \
+  --argjson other "$(suite main CD '"FAILURE"' 50)" '
+  def page($nodes; $more; $cursor): {data:{repository:{name:"tool", ref:{name:"v1.2.0", prefix:"refs/tags/",
+    target:{oid:$commit, checkSuites:{totalCount:202, suitePage:{hasNextPage:$more,endCursor:$cursor},nodes:$nodes}}}}}};
+  {second:page([range(100) | {id:"second \(.)", conclusion:"SUCCESS", branch:null, workflowRun:null}];
+    true;"third"), third:page([$green,$other];false;"end")}
+' >"${tmp}/pages.json"
+expect "a newer successful attempt clears the matching failure after the second page" 0 \
+  "without-runs=0 failed=0 unknown=0" "${truncated}" "${tmp}/pages.json" 2
+
+jq '.data.organization.repositories.nodes[0].latestRelease.tagCommit.checkSuites.nodes[0].branch.name = "main"' \
+  "${truncated}" >"${tmp}/unrelated-first-page.json"
+jq '.third.data.repository.ref.target.checkSuites.nodes[0].conclusion = "TIMED_OUT"' \
+  "${tmp}/pages.json" >"${tmp}/later-failure.json"
+expect "a failed publishing run beyond the first page is found" 1 "FAILED Publish_image_and_chart=TIMED_OUT" \
+  "${tmp}/unrelated-first-page.json" "${tmp}/later-failure.json" 2
+
+jq 'del(.third)' "${tmp}/pages.json" >"${tmp}/missing-page.json"
+expect "a missing later page is unknown even with a known earlier failure" 2 "UNKNOWN incomplete-runs" \
+  "${truncated}" "${tmp}/missing-page.json" 2
+jq '.third.data.repository.ref.target.checkSuites.nodes |= .[:1]' "${tmp}/pages.json" >"${tmp}/partial-page.json"
+expect "a short final page is unknown" 2 "UNKNOWN incomplete-runs" \
+  "${truncated}" "${tmp}/partial-page.json" 2
+jq '.third.data.repository.ref.target.checkSuites.nodes[1].branch = {}' \
+  "${tmp}/pages.json" >"${tmp}/missing-branch-name.json"
+expect "a suite without a valid branch name makes the continuation unknown" 2 "UNKNOWN incomplete-runs" \
+  "${truncated}" "${tmp}/missing-branch-name.json" 2
+jq '.third.data.repository.ref.target.checkSuites.nodes[1].conclusion = 42' \
+  "${tmp}/pages.json" >"${tmp}/invalid-conclusion.json"
+expect "a suite with an invalid conclusion makes the continuation unknown" 2 "UNKNOWN incomplete-runs" \
+  "${truncated}" "${tmp}/invalid-conclusion.json" 2
+jq '.third.data.repository.ref.target.oid = "12c4d6f645fce9253978c8047d16788520a2fb46"' \
+  "${tmp}/pages.json" >"${tmp}/wrong-commit.json"
+expect "a page for another commit is unknown" 2 "UNKNOWN incomplete-runs" \
+  "${truncated}" "${tmp}/wrong-commit.json" 2
+jq '.third.data.repository.ref.name = "v1.1.9"' "${tmp}/pages.json" >"${tmp}/wrong-tag.json"
+expect "a page for another tag is unknown" 2 "UNKNOWN incomplete-runs" \
+  "${truncated}" "${tmp}/wrong-tag.json" 2
+jq '.third.data.repository.ref.target.checkSuites.nodes[0].branch.name = "main"' \
+  "${tmp}/pages.json" >"${tmp}/wrong-branch.json"
+expect "a success on another branch cannot clear the tag failure" 1 "FAILED Publish_image_and_chart=FAILURE" \
+  "${truncated}" "${tmp}/wrong-branch.json" 2
+jq '.third.data.repository.ref.target.checkSuites.nodes[0].workflowRun.workflow.id = "another-workflow"' \
+  "${tmp}/pages.json" >"${tmp}/wrong-workflow.json"
+expect "another workflow with the same name cannot clear the failure" 1 "FAILED Publish_image_and_chart=FAILURE" \
+  "${truncated}" "${tmp}/wrong-workflow.json" 2
+jq '.third.data.repository.ref.target.checkSuites.nodes[0].conclusion = null' \
+  "${tmp}/pages.json" >"${tmp}/pending-attempt.json"
+expect "an unfinished newer attempt cannot clear the failure" 1 "FAILED Publish_image_and_chart=FAILURE" \
+  "${truncated}" "${tmp}/pending-attempt.json" 2
+jq '.third.data.repository.ref.target.checkSuites.nodes[1].id = "second 0"' \
+  "${tmp}/pages.json" >"${tmp}/overlapping-page.json"
+expect "overlapping pages are unknown" 2 "UNKNOWN incomplete-runs" \
+  "${truncated}" "${tmp}/overlapping-page.json" 2
+jq '.third.data.repository.ref.target.checkSuites.suitePage.endCursor = "second"' \
+  "${tmp}/pages.json" >"${tmp}/repeated-cursor.json"
+expect "a repeated suite cursor is unknown" 2 "UNKNOWN incomplete-runs" \
+  "${truncated}" "${tmp}/repeated-cursor.json" 2
+jq '.data.organization.repositories.nodes[0].latestRelease.tagCommit.checkSuites.totalCount = 501' \
+  "${truncated}" >"${tmp}/over-budget.json"
+expect "a suite count above the read budget is unknown" 2 "UNKNOWN incomplete-runs" \
+  "${tmp}/over-budget.json" "${tmp}/pages.json"
+older="$(jq -c '.data.organization.repositories.nodes[0].latestRelease | {name:.tagName, target:.tagCommit}' "${truncated}")"
+expect "an older truncated tag needs no continuation when the newest is decisive" 0 "failed=0 unknown=0" \
+  "$(tags older-truncated "$(tag v1.3.0 "$(suite v1.3.0 CD '"SUCCESS"' 40)")" "${older}")"
+
 expect "a cut list of repositories is unknown" 2 "UNKNOWN malformed-read" \
   "$(answer cutrepos 101 1 "${ok}")"
 expect "a missing run entry is unknown" 2 "RELEASE tool v1.2.0 UNKNOWN incomplete-runs" \
