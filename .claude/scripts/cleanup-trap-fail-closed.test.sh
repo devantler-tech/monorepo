@@ -239,6 +239,8 @@ printf 'memory line\n' >"$tmp/converted/memory.md"
 printf 'replacement line\n' >"$tmp/converted/replacement.md"
 printf '{"scheduledTasks":[{"id":"alpha","enabled":true,"lastRunAt":1,"createdAt":0,"cronExpression":"0 * * * *"}]}\n' \
   >"$tmp/converted/store.json"
+printf '%s\n' '#!/bin/sh' 'exit 0' >"$tmp/converted/claude-cli-stub"
+chmod +x "$tmp/converted/claude-cli-stub"
 
 # <script>|<arguments that reach the trap>|<optional backstop text or exit:status>
 converted_scripts="
@@ -285,7 +287,7 @@ unsigned-commit-report.sh|
 board-add.sh|
 portal-view.sh|
 pr-body-contract.sh|check --repo devantler-tech/monorepo --body-file $tmp/converted/memory.md
-plugin-definition-refresh.sh|--cli /usr/bin/true --repo-root $tmp/converted \
+plugin-definition-refresh.sh|--cli $tmp/converted/claude-cli-stub --repo-root $tmp/converted \
 --gitlink 0000000000000000000000000000000000000000 --plugins-root $tmp/converted/plugins
 safe-clone.sh|devantler-tech/monorepo $tmp/converted/clone-destination
 shared-checkout-freshness.sh|
