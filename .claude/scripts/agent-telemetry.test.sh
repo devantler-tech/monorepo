@@ -2277,13 +2277,19 @@ EOF
   # A checkout in the skipped history still pairs with a build inside the window.
   # The checkout sits 1.35 MB before the cut, so the first-match grep (#4675) stops
   # there and its byte offset decides.
-  cxtail_build_fixture() { # $1 = the command run before the window
+  cxtail_build_fixture() { # $1 = the checkout command, $2 = recent to keep all records in the window
+    local started='2000-01-01T00:00:00.000Z' checkout='2000-01-01T00:00:01.000Z' padded='2000-01-01T00:00:02.000Z'
+    if [ "${2:-}" = recent ]; then
+      started=$(date -u '+%Y-%m-%dT%H:%M:%S.000Z')
+      checkout=$started
+      padded=$started
+    fi
     {
-      printf '{"timestamp":"2000-01-01T00:00:00.000Z","type":"session_meta","payload":{"cwd":"%s"}}\n' "$FIX/monorepo"
-      printf '{"timestamp":"2000-01-01T00:00:01.000Z","type":"response_item","payload":{"type":"function_call","arguments":"{\\"command\\":\\"%s\\"}"}}\n' "$1"
+      printf '{"timestamp":"%s","type":"session_meta","payload":{"cwd":"%s"}}\n' "$started" "$FIX/monorepo"
+      printf '{"timestamp":"%s","type":"response_item","payload":{"type":"function_call","arguments":"{\\"command\\":\\"%s\\"}"}}\n' "$checkout" "$1"
       cxtail_pad=$(printf '%0900d' 0) cxtail_i=0
       while [ "$cxtail_i" -lt 1500 ]; do
-        printf '{"timestamp":"2000-01-01T00:00:02.000Z","type":"event_msg","payload":{"pad":"%s"}}\n' "$cxtail_pad"
+        printf '{"timestamp":"%s","type":"event_msg","payload":{"pad":"%s"}}\n' "$padded" "$cxtail_pad"
         cxtail_i=$((cxtail_i + 1))
       done
       printf '{"timestamp":"%s","type":"response_item","payload":{"type":"function_call","arguments":"{\\"command\\":\\"npm ci --cxtail-build\\"}"}}\n' \
@@ -2328,6 +2334,9 @@ EOF
   mkdir -p "$FIX/cxtail-grep-shim"
   cat >"$FIX/cxtail-grep-shim/grep" <<'EOF2'
 #!/usr/bin/env bash
+if [ "${1:-}" = -bo ] && [ "${2:-}" = '^{"timestamp":"[^"]*' ]; then
+  printf 'timestamp walk\n' >> "$CXTAIL_GREP_PROBE.timestamp"
+fi
 case " $* " in
   *" -a -m1 -bo "*)
     printf '%s\n' "$*" >> "$CXTAIL_GREP_PROBE"
@@ -2342,7 +2351,7 @@ EOF2
   chmod +x "$FIX/cxtail-grep-shim/grep"
   cxtail_real_grep=$(type -P grep)
   cxtail_grep_run() { # $1 = shim mode (probe|fail|nooffset)
-    rm -f "$FIX/cxtail-grep-probe"
+    rm -f "$FIX/cxtail-grep-probe" "$FIX/cxtail-grep-probe.timestamp"
     PATH="$FIX/cxtail-grep-shim:$PATH" CXTAIL_TEST_GREP="$cxtail_real_grep" CXTAIL_GREP_MODE="$1" \
       CXTAIL_GREP_PROBE="$FIX/cxtail-grep-probe" \
       CLAUDE_PROJECTS_DIR="$FIX/empty" CODEX_HOME="$FIX/cxtail" MONOREPO_DIR="$FIX/monorepo" HOME="$FIX" \
@@ -2356,6 +2365,18 @@ EOF2
   if [ -s "$FIX/cxtail-grep-probe" ]; then
     ok "the checkout read is a first-match grep of the file itself"
   else bad "the checkout read is a first-match grep of the file itself" "no first-match grep ran"; fi
+  if [ -s "$FIX/cxtail-grep-probe.timestamp" ]; then
+    ok "a possible Codex cut verifies all timestamps"
+  else bad "a possible Codex cut verifies all timestamps" "no timestamp walk ran"; fi
+  cxtail_build_fixture "gh pr checkout 77" recent
+  OUT=$(cxtail_grep_run probe)
+  check "an in-window first timestamp keeps the complete Codex file" "$OUT" \
+    "codex record window: 0 of 1 transcript(s) read from their first record"
+  check "the complete file still pairs the checkout with the build" "$OUT" "npm ci --cxtail-build"
+  if [ ! -e "$FIX/cxtail-grep-probe.timestamp" ]; then
+    ok "an in-window first timestamp needs no full timestamp walk"
+  else bad "an in-window first timestamp needs no full timestamp walk" "timestamp walk ran"; fi
+  cxtail_build_fixture "gh pr checkout 77"
   for cxtail_mode in fail nooffset; do
     OUT=$(cxtail_grep_run "$cxtail_mode")
     check "a $cxtail_mode checkout read keeps the full read" "$OUT" \
