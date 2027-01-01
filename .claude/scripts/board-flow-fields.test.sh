@@ -336,6 +336,39 @@ ready_run_min() { BOARD_READY_MIN=12 ready_run "$@"; }
 ready_run_min
 ready_expect "refill an empty list" 0 "board-flow-fields: ready=0 startable=1 growth=0 business=0 blocked=0 has-pull-request=0 claimed=0 measuring=0 without-priority=0 unreadable=0 continuing=0
 refill - startable=0/12 business=0/3 growth=0/1"
+
+# A Ready issue outside the growth tree still counts as other work when the root has no room.
+growth_root='{"nameWithOwner":"devantler-tech/monorepo","issue":{"number":4720,"subIssuesSummary":{"total":100}}}'
+growth_line='growth-capacity - monorepo#4720 has 100 direct sub-issues (GitHub limit)'
+refill_line='refill - startable=1/12 business=0/3 growth=0/1'
+other_line='other Medium ksail#1 effort=- ready-since=-'
+card ksail 1 . | ready_board '[]'
+jq --argjson root "$growth_root" '.growthRoot = $root' "$tmp/board.json" >"$tmp/full-growth.json"
+cp "$tmp/full-growth.json" "$tmp/board.json"
+ready_run_min --limit 1
+ready_expect "refill at the growth root limit" 0 "board-flow-fields: ready=1 startable=2 growth=0 business=0 blocked=0 has-pull-request=0 claimed=0 measuring=0 without-priority=0 unreadable=0 continuing=0
+$refill_line
+$growth_line
+$other_line"
+ready_run --limit 1
+ready_expect "the growth root limit is reported only with refill" 0 "board-flow-fields: ready=1 startable=1 growth=0 business=0 blocked=0 has-pull-request=0 claimed=0 measuring=0 without-priority=0 unreadable=0 continuing=0
+$other_line"
+while IFS='|' read -r name change; do
+  jq "$change" "$tmp/full-growth.json" >"$tmp/board.json"
+  ready_run_min --limit 1
+  ready_expect "$name" 0 "board-flow-fields: ready=1 startable=2 growth=0 business=0 blocked=0 has-pull-request=0 claimed=0 measuring=0 without-priority=0 unreadable=0 continuing=0
+$refill_line
+$other_line"
+done <<'CAPACITY_CASES'
+no growth root read|del(.growthRoot)
+a different repository|.growthRoot.nameWithOwner = "elsewhere/monorepo"
+a different issue|.growthRoot.issue.number = 9999
+one free slot|.growthRoot.issue.subIssuesSummary.total = 99
+an impossible count|.growthRoot.issue.subIssuesSummary.total = 101
+a string count|.growthRoot.issue.subIssuesSummary.total = "100"
+a malformed capacity object|.growthRoot.issue.subIssuesSummary = ["100"]
+CAPACITY_CASES
+
 # stocked <growth> <business> <other> — that many startable issues of each kind, and one without a Priority
 stocked() {
   local i
@@ -581,8 +614,13 @@ cat >"$tmp/ready-bin/gh" <<'GH'
 case "$*" in *'field(name:"Status")'*) step=1 ;; *'timelineItems(last:100'*) step=5 ;; *'items(first:100'*) step=2 ;; *'search(query'*) step=3 ;; *) step=4 ;; esac
 [ "$step" = "${GH_FAIL_AT:-0}" ] && exit 1
 none='{"totalCount":0,"nodes":[]}'
+root=null
+if [[ "$*" == *'growthRoot:repository'* ]]; then
+  if [ "${GH_FAIL_GROWTH:-0}" = 1 ]; then echo 'growth capacity unavailable' >&2; exit 1; fi
+  root=${GH_GROWTH_ROOT:-null}
+fi
 case "$step" in
-1) echo "{\"board\":${GH_BOARD:-500},\"options\":[\"🫴 Ready\",\"🏃🏻‍♂️ In Progress\"],\"loose\":${GH_LOOSE:-$none}}" ;;
+1) echo "{\"board\":${GH_BOARD:-500},\"options\":[\"🫴 Ready\",\"🏃🏻‍♂️ In Progress\"],\"loose\":${GH_LOOSE:-$none},\"growthRoot\":$root}" ;;
 2) cat "$GH_ITEMS" ;;
 3) cat "$GH_PULLS" ;;
 4) echo "[{\"id\":\"ksail#1\",\"at\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}]" ;;
@@ -601,6 +639,14 @@ ready_live() {
 }
 ready_live 0
 case "$rc:$out" in 0:*"startable=1 "*"claimed=1 "*"ksail#2 "*) ok ;; *) bad "live read: exit $rc $out" ;; esac
+BOARD_READY_MIN=12 GH_GROWTH_ROOT="$growth_root" ready_live 0
+case "$rc:$out" in 0:*"$growth_line"*"ksail#2 "*) ok ;; *) bad "live growth limit: exit $rc $out" ;; esac
+BOARD_READY_MIN=12 GH_GROWTH_ROOT="$growth_root" GH_FAIL_GROWTH=1 ready_live 0
+case "$rc:$out" in
+  *"$growth_line"*|*"growth capacity unavailable"*) bad "unexpected growth read output: exit $rc $out" ;;
+  0:*"refill - startable=1/12"*"ksail#2 "*) ok ;;
+  *) bad "optional growth read: exit $rc $out" ;;
+esac
 # Body data on GitHub can be larger than one process argument even for a complete page.
 progress_card 10 '.content.timelineItems.nodes[0].source.body += ("\n" + ("x" * 140000))' |
   jq -s '{totalCount: length, nodes: .}' >"$tmp/large-progress.json"
