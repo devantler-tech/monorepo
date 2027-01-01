@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # test-inputs: .claude/scripts/review-test-lib.shlib .claude/scripts/test-fixture-lib.shlib
 # test-inputs: .claude/agents/daily-maintainer.md .claude/agents/portfolio-surveyor.md
-# test-inputs: .claude/guides/** .claude/plugin-consumption/agentic-engineering-surveyor-diff.md
+# test-inputs: .claude/guides/local-review-round.md .claude/plugin-consumption/agentic-engineering-surveyor-diff.md
 # test-inputs: .claude/scripts/coderabbit-comment-verdict.sh
 # test-inputs: .claude/scripts/coderabbit-comment-verdict.test.sh
 # test-inputs: .claude/scripts/coderabbit-review-verdict.sh
@@ -24,7 +24,6 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-root="$(cd "${here}/../.." && pwd)"
 tool="${here}/local-review-verdict.sh"
 fixture="${here}/fixtures/local-review-round-platform-3001.json"
 green_head="63c61e5a251ef35a83ab21e98ec6b4aaecddf26a"
@@ -415,11 +414,12 @@ if bash "${tool}" --input "${tmp}/json-paged.json" >/dev/null 2>&1; then
 else echo "ok   graphql: a file without --head is refused"; fi
 
 # The contract names the helper where the local round is defined, so a reader finds it.
+guide="${here}/../guides/local-review-round.md"
 checks=$((checks + 1))
-if grep -Fq 'local-review-verdict.sh' "${root}/.claude/guides/review-lanes.md"; then
-  echo "ok   contract: the review-lanes guide names local-review-verdict.sh"
+if grep -Fq 'local-review-verdict.sh' "${guide}"; then
+  echo "ok   contract: the local-review-round guide names local-review-verdict.sh"
 else
-  echo "FAIL contract: the review-lanes guide must name local-review-verdict.sh" >&2
+  echo "FAIL contract: the local-review-round guide must name local-review-verdict.sh" >&2
   failures=$((failures + 1))
 fi
 
@@ -432,10 +432,10 @@ for phrase in \
   "again: keep the round and merge while the head needs no update" \
   "A conflicting branch goes back to its authoring lane"; do
   checks=$((checks + 1))
-  if grep -Fq -- "${phrase}" "${root}/.claude/guides/review-lanes.md"; then
-    echo "ok   contract: the review-lanes guide orders the cross-lane round: ${phrase}"
+  if grep -Fq -- "${phrase}" "${guide}"; then
+    echo "ok   contract: the local-review-round guide orders the cross-lane round: ${phrase}"
   else
-    echo "FAIL contract: the review-lanes guide must say: ${phrase}" >&2
+    echo "FAIL contract: the local-review-round guide must say: ${phrase}" >&2
     failures=$((failures + 1))
   fi
 done

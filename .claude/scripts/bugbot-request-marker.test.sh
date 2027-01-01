@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test-inputs: .claude/scripts/review-test-lib.shlib .claude/scripts/test-fixture-lib.shlib
-# test-inputs: .claude/guides/** .claude/plugin-consumption/agent-instances.json
+# test-inputs: .claude/guides/*.md .claude/plugin-consumption/agent-instances.json
 # test-inputs: .claude/scripts/comment-disclosure-drift-go/**
 # test-inputs: .claude/scripts/comment-disclosure-drift.sh
 # test-inputs: .claude/scripts/comment-disclosure-drift.test.sh .claude/scripts/contract-text.sh
@@ -311,14 +311,13 @@ else
 fi
 
 # --- the contract states the measured rule, not the refuted one (monorepo#3520) -------
-# The review-lanes guide said Bugbot exact-matches the whole body, and both checks were built on
-# it. Pin the measured rule and each measured row, and require the refuted sentence to be gone from
-# every guide: a check corrected while its premise stays in the contract gets "fixed" back.
+# Pin the measured rule and each measured row in the review-requests guide. Check every guide
+# for the refuted exact-match premise so the contract cannot reintroduce the old rule.
 guides="${script_dir}/../guides"
-lanes_fixture="${tmp}/review-lanes.flat"
-tr '\n' ' ' <"${guides}/review-lanes.md" | tr -s ' ' >"${lanes_fixture}"
-lanes_flat="$(<"${lanes_fixture}")"
-contract_error() { # contract_error <flattened review-lanes text> — prints the first missing clause
+requests_fixture="${tmp}/review-requests.flat"
+tr '\n' ' ' <"${guides}/review-requests.md" | tr -s ' ' >"${requests_fixture}"
+requests_flat="$(<"${requests_fixture}")"
+contract_error() { # contract_error <flattened review-requests text> — prints the first missing clause
   local flat="$1" clause marker_rule
   marker_rule="\`bugbot-request-marker.sh\` leaves out that shape alone: it counts every comment"
   marker_rule+=" whose first line names the command, measured or not, and requires its marker"
@@ -344,23 +343,23 @@ contract_error() { # contract_error <flattened review-lanes text> — prints the
     esac
   done
 }
-missing_clause="$(contract_error "${lanes_flat}")"
+missing_clause="$(contract_error "${requests_flat}")"
 if [ -n "${missing_clause}" ]; then
-  bad "the review-lanes guide must say: ${missing_clause}"
+  bad "the review-requests guide must say: ${missing_clause}"
 else
-  echo "  ok   the review-lanes guide states the measured trigger rule"
+  echo "  ok   the review-requests guide states the measured trigger rule"
 fi
 # Controls: the same check must reject a guide that lost the rule, and one that lost a measured row.
 # Bash 3.2 glob substitutions can stall on the flattened guide. Edit the fixture with sed instead.
-mutated="$(sed 's/text AFTER it voids nothing/text after it voids the request/g' "${lanes_fixture}")"
-if [ "${mutated}" = "${lanes_flat}" ] || [[ "$(contract_error "${mutated}")" != *'OPENS with the command'* ]]; then
+mutated="$(sed 's/text AFTER it voids nothing/text after it voids the request/g' "${requests_fixture}")"
+if [ "${mutated}" = "${requests_flat}" ] || [[ "$(contract_error "${mutated}")" != *'OPENS with the command'* ]]; then
   bad "control: the contract check did not reject a guide that reverted the rule"
 else
   echo "  ok   control: a guide that reverts the rule is rejected"
 fi
 mutated="$(sed 's/(more text on the same line) | started 8 s later/(more text on the same line) | none/g' \
-  "${lanes_fixture}")"
-if [ "${mutated}" = "${lanes_flat}" ] || [[ "$(contract_error "${mutated}")" != *'more text on the same line'* ]]; then
+  "${requests_fixture}")"
+if [ "${mutated}" = "${requests_flat}" ] || [[ "$(contract_error "${mutated}")" != *'more text on the same line'* ]]; then
   bad "control: the contract check did not reject a guide that lost a measured row"
 else
   echo "  ok   control: a guide that loses a measured row is rejected"
