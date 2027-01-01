@@ -699,7 +699,7 @@ kagent_fetch_runs() {
 kagent_fetch_listed() {
   local sel store harness agent transcript subcount fields ended want provider base dest kind sub listed need
   LC_ALL=C sort -r "$KAGENT_TMP/runs" >"$KAGENT_TMP/runs.newest" || {
-    KAGENT_REASON=scratch-unwritable
+    KAGENT_REASON='scratch-unwritable'
     return 1
   }
   while IFS=' ' read -r sel store; do
@@ -802,7 +802,7 @@ kagent_fetch_listed() {
       return 1
     fi
     : >"$KAGENT_TMP/subagents" || {
-      KAGENT_REASON=scratch-unwritable
+      KAGENT_REASON='scratch-unwritable'
       return 1
     }
     if ! kagent_read "$KAGENT_TMP/subagents" subagents "$sel" --store "$store"; then
@@ -848,7 +848,7 @@ kagent_fetch_listed() {
       if [ "$kind" = C ]; then dest="$KAGENT_TMP/claude/$base.jsonl"; else dest="$KAGENT_TMP/codex/$base.jsonl"; fi
       kagent_read_later "$store store, transcript" "$dest" transcript "$sel" --store "$store"
       printf '%s %s\n' "$kind" "$dest" >>"$KAGENT_TMP/files" || {
-        KAGENT_REASON=scratch-unwritable
+        KAGENT_REASON='scratch-unwritable'
         return 1
       }
     fi
@@ -857,7 +857,7 @@ kagent_fetch_listed() {
       # The reader prints a gzipped transcript decompressed, so the copy is named plain `.jsonl`.
       if [ "$kind" = C ]; then
         mkdir -p "$KAGENT_TMP/claude/$base/subagents" || {
-          KAGENT_REASON=scratch-unwritable
+          KAGENT_REASON='scratch-unwritable'
           return 1
         }
         dest="$KAGENT_TMP/claude/$base/subagents/${sub%.gz}"
@@ -866,7 +866,7 @@ kagent_fetch_listed() {
       fi
       kagent_read_later "$store store, subagent-transcript" "$dest" transcript "$sel" --subagent "$sub" --store "$store"
       printf '%s %s\n' "$kind" "$dest" >>"$KAGENT_TMP/files" || {
-        KAGENT_REASON=scratch-unwritable
+        KAGENT_REASON='scratch-unwritable'
         return 1
       }
       KAGENT_SUBAGENTS=$((KAGENT_SUBAGENTS + 1))
@@ -1003,7 +1003,7 @@ kagent_collect() {
   elif ! [ -f "$SCRIPT_DIR/kagent-lane-runs.sh" ]; then
     KAGENT_REASON=no-store-reader
   elif ! mkdir -p "$KAGENT_TMP/claude" "$KAGENT_TMP/codex" || ! : >"$KAGENT_TMP/files"; then
-    KAGENT_REASON=scratch-unwritable
+    KAGENT_REASON='scratch-unwritable'
   elif ! kagent_resolve_context; then
     KAGENT_REASON=no-prod-context
   elif kagent_list_stores && kagent_fetch_runs; then
