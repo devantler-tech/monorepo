@@ -80,7 +80,7 @@ readings() {
     agent='claude-subscription' limit='seven_day'
     ;;
   openai)
-    stores='agentic-engineer-openai agentic-engineer-openai-2 agent-improver'
+    stores='agentic-engineer-openai agentic-engineer-openai-2 agentic-engineer-openai-3 agent-improver'
     agent='openai-subscription' limit='primary of 10080 minutes'
     ;;
   esac

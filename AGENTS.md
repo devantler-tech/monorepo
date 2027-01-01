@@ -180,7 +180,7 @@ this table**.
 
 | Lane                    | Agentic Engineer | Agent Improver          |
 |-------------------------|------------------|-------------------------|
-| **kagent** — `kagent/*` | 177 runs/day     | 6 runs/day + 1 run/week |
+| **kagent** — `kagent/*` | 225 runs/day     | 6 runs/day + 1 run/week |
 
 Work [*The work-selection ladder*](#the-work-selection-ladder--one-ordering-checked-top-down-every-run)
 top-down when the handbook is available. See `work/pace.md` and `work/pace-2.md`. Draft caps:

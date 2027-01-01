@@ -50,8 +50,8 @@ step:
    **Every kagent run starts in a fresh sandbox, so its memory is the folder `LANE_MEMORY_DIR` names**
    (monorepo#4869, maintainer choice 2026-11-10; [kagent sandbox](kagent-sandbox.md#run-limits-and-ownership)).
    Its harness, not the run, does the store's work, with one store for the Claude providers'
-   Engineer, one for the OpenAI providers' Engineer, one for the second Engineer on each
-   subscription and one for the Improver of every provider: it takes
+   Engineer, one for the OpenAI providers' Engineer, one for each additional subscription Engineer
+   and one for the Improver of every provider. It takes
    that store's single-writer lease, waiting up to ten minutes while another run holds it, restores the
    memory into the folder, and starts no run when either fails. When the run's turn succeeds, it saves
    the folder back if the run changed it; a run whose turn does not succeed leaves the store's memory as it was. While a run works, the

@@ -474,9 +474,9 @@ cat_builtin() {
 # ── The kagent lane's transcripts (monorepo#5335) ─────────────────────────────
 # The in-cluster lane (instance kagent-cluster) keeps no transcript on this host. Each of its runs
 # saves a report and its transcripts to its role's store, which kagent-lane-runs.sh reads through
-# the Kubernetes API: the agentic-engineer and agent-improver stores. The runs in the window are
-# fetched into a private scratch folder, decompressed by the reader (the stores keep them gzipped,
-# `transcript-<HHMMSS>.jsonl.gz`), and join the host files, routed by the report's `Harness:`
+# the Kubernetes API. The runs in the window are fetched into a private scratch folder, decompressed
+# by the reader (the stores keep them gzipped, `transcript-<HHMMSS>.jsonl.gz`), and join the host
+# files, routed by the report's `Harness:`
 # line: a Claude Code session joins the Claude set, its subagents under `<run>/subagents/` as the
 # host lays them out, and a Codex rollout joins the Codex set. A run of kagent's native harness
 # (`Harness: kagent-native`) keeps no transcript there, as kagent keeps its turns: it is counted by
@@ -493,7 +493,7 @@ cat_builtin() {
 # for a one-day window, and the safety scan ran out of time. An interim report (`unfinished`), or one
 # without exactly one readable end and outcome, proves no end, so that run is read.
 # Cap: --max-files bounds the lane's files as one set, main and subagent transcripts together,
-# across both stores, taken newest run first. The first run that does not fit ends the set: it and
+# across all stores, taken newest run first. The first run that does not fit ends the set: it and
 # every older run are counted as left out, and none of them is read in part.
 # A run its day lists without a report is still uploading (the report is written last) or lost its
 # upload: it is counted as left out, never read in part. Only the reader's `not-found`, the 404 of
@@ -602,7 +602,7 @@ kagent_list_store() {
 # (monorepo#5721), then take the combined inventory only after every reader succeeds.
 kagent_list_stores() {
   local stores=(agentic-engineer agentic-engineer-claude-2 agentic-engineer-openai
-    agentic-engineer-openai-2 agent-improver)
+    agentic-engineer-openai-2 agentic-engineer-openai-3 agent-improver)
   local pids=() inventories=() store scratch index reason=''
   for store in "${stores[@]}"; do
     scratch="$KAGENT_TMP/$store"
@@ -694,7 +694,7 @@ kagent_fetch_runs() {
   kagent_reads_done
 }
 
-# kagent_fetch_listed — the listed runs of both stores, newest first, while they fit the file cap.
+# kagent_fetch_listed — the listed runs of all stores, newest first, while they fit the file cap.
 # Returns 1 with KAGENT_REASON set on any failed read.
 kagent_fetch_listed() {
   local sel store harness agent transcript subcount fields ended want provider base dest kind sub listed need
@@ -830,7 +830,8 @@ kagent_fetch_listed() {
       continue
     fi
     case "$store" in
-    agentic-engineer | agentic-engineer-claude-2 | agentic-engineer-openai | agentic-engineer-openai-2) KAGENT_RUNS_AE=$((KAGENT_RUNS_AE + 1)) ;;
+    agentic-engineer | agentic-engineer-claude-2 | agentic-engineer-openai | \
+      agentic-engineer-openai-2 | agentic-engineer-openai-3) KAGENT_RUNS_AE=$((KAGENT_RUNS_AE + 1)) ;;
     *) KAGENT_RUNS_AI=$((KAGENT_RUNS_AI + 1)) ;;
     esac
     case "$kind" in

@@ -70,6 +70,8 @@ case "$6" in
     path=${6#"$services/agentic-engineer-claude-2-lane-store-reader/proxy/"}; base=$FAKE/claude-2; tag="claude-2:" ;;
   "$services/agentic-engineer-openai-2-lane-store-reader/proxy/"*)
     path=${6#"$services/agentic-engineer-openai-2-lane-store-reader/proxy/"}; base=$FAKE/openai-2; tag="openai-2:" ;;
+  "$services/agentic-engineer-openai-3-lane-store-reader/proxy/"*)
+    path=${6#"$services/agentic-engineer-openai-3-lane-store-reader/proxy/"}; base=$FAKE/openai-3; tag="openai-3:" ;;
   "$services/agentic-engineer-openai-lane-store-reader/proxy/"*)
     path=${6#"$services/agentic-engineer-openai-lane-store-reader/proxy/"}; base=$FAKE/openai; tag="openai:" ;;
   "$services/agent-improver-lane-store-reader/proxy/"*)
@@ -822,7 +824,7 @@ expect "a refused second Claude store is UNKNOWN and leaves the verdict" 0 "clau
 scenario live-openai-2
 role_store "$FAKE/openai-2"
 live
-expect "the second OpenAI engineer's state comes last" 0 "openai_2=PRODUCING openai_2_newest=2026-11-09/161500"
+expect "liveness reports the producing second OpenAI engineer" 0 "openai_2=PRODUCING openai_2_newest=2026-11-09/161500"
 store_requests "liveness reads the second OpenAI engineer's store" "openai-2:runs/"
 index 2026-11-05/ >"$FAKE/openai-2/runs_"
 live
@@ -830,6 +832,23 @@ expect "an overdue second OpenAI store is named and leaves the verdict" 0 "opena
 printf '%s\n' "$REFUSED" >"$FAKE/openai-2/ALL.err"
 live
 expect "a refused second OpenAI store is UNKNOWN and leaves the verdict" 0 "openai_2=UNKNOWN openai_2_reason=store-refused"
+
+scenario live-openai-3
+role_store "$FAKE/openai-3"
+printf 'Third OpenAI Engineer report\n' >>"$FAKE/openai-3/runs_2026-11-09_report-161500.md"
+run list --store agentic-engineer-openai-3
+expect "the third OpenAI store lists its UTC dates" 0 "2026-11-09"
+run report 2026-11-09/161500 --store agentic-engineer-openai-3
+expect "the third OpenAI store serves its own report" 0 "Third OpenAI Engineer report"
+live
+expect "liveness reports the producing third OpenAI engineer" 0 "openai_3=PRODUCING openai_3_newest=2026-11-09/161500"
+store_requests "liveness reads the third OpenAI engineer's store" "openai-3:runs/"
+index >"$FAKE/openai-3/runs_"
+live
+expect "an empty third OpenAI store has no run yet" 0 "openai_3=UNKNOWN openai_3_reason=no-run-yet"
+printf '%s\n' "$REFUSED" >"$FAKE/openai-3/ALL.err"
+live
+expect "a refused third OpenAI store reports a read failure" 0 "openai_3=UNKNOWN openai_3_reason=store-refused"
 
 scenario live-no-improver
 live

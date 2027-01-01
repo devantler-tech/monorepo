@@ -19,7 +19,7 @@ starts. After three hours, start no new item: bring open work to a safe state on
 and end the turn before three and a half hours are over. A pull request that only waits for its checks, a review
 or the merge queue is already safe: write on it what is left, retire its claim and don't wait for it (monorepo#5768).
 
-**Two Claude Engineers and two OpenAI Engineers often work at the same time.** They write to the same `kagent/*`
+**Claude and OpenAI Engineers often work at the same time.** They write to the same `kagent/*`
 namespace and share one draft limit, so an own draft can be another Engineer's current work. Hold the claim
 before you change anything: `agent-claim/<issue>` for an issue, `agent-claim/<pr-number>` for fixes on an
 open pull request, your lane's own included ([claim protocol](claim-protocol.md)). When the claim is held,

@@ -15,6 +15,7 @@
 #   agentic-engineer-claude-2  the runs of the second Agentic Engineer on the Claude subscription.
 #   agentic-engineer-openai  the Agentic Engineer runs of the OpenAI providers, which work beside those.
 #   agentic-engineer-openai-2  the runs of the second Agentic Engineer on the OpenAI subscription.
+#   agentic-engineer-openai-3  the runs of the third Agentic Engineer on the OpenAI subscription.
 #   agent-improver           every Agent Improver run, whatever its provider.
 #   A run's files are `report-<HHMMSS>.md` (plain Markdown), `transcript-<HHMMSS>.jsonl.gz` and the
 #   subagent folder `transcript-<HHMMSS>/` of `agent-<hex>.jsonl.gz` files, in the folder of the UTC
@@ -90,9 +91,10 @@
 #               `improver=NOT-SCHEDULED` while the row's improver cell is `—`. The improver's state
 #               is reported, and never changes the verdict or its exit.
 #               After it comes the agentic-engineer-openai store's state in the same form, as
-#               `openai=<verdict>` and `openai_` fields. Last come the stores of the
-#               second engineers: agentic-engineer-claude-2 as `claude_2=<verdict>` and `claude_2_`
-#               fields, and agentic-engineer-openai-2 as `openai_2=<verdict>` and `openai_2_` fields.
+#               `openai=<verdict>` and `openai_` fields. The additional Engineer stores follow:
+#               agentic-engineer-claude-2 as `claude_2=<verdict>`, agentic-engineer-openai-2 as
+#               `openai_2=<verdict>`, and agentic-engineer-openai-3 as `openai_3=<verdict>`.
+#               Each store prefixes its detail fields with the corresponding verdict name.
 #               None of them changes the verdict.
 #   cadence     The lane's cadence row in a compact form (`engineer=<N>/day state=<scheduled|suspended>
 #               improver=<none|M/day|M/day+W/week>`), read the same way the liveness verdict reads
@@ -143,6 +145,7 @@ export LC_ALL=C
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 KUBECTL="${KUBECTL:-kubectl}"
 PROXY=""
+readonly store_usage='--store needs one of agentic-engineer, agentic-engineer-claude-2, agentic-engineer-openai, agentic-engineer-openai-2, agentic-engineer-openai-3 or agent-improver'
 
 # use_store <store> — point every read that follows at that store's reader Service.
 use_store() {
@@ -151,6 +154,7 @@ use_store() {
   agentic-engineer-claude-2) PROXY="/api/v1/namespaces/agentic-engineer/services/agentic-engineer-claude-2-lane-store-reader/proxy" ;;
   agentic-engineer-openai) PROXY="/api/v1/namespaces/agentic-engineer/services/agentic-engineer-openai-lane-store-reader/proxy" ;;
   agentic-engineer-openai-2) PROXY="/api/v1/namespaces/agentic-engineer/services/agentic-engineer-openai-2-lane-store-reader/proxy" ;;
+  agentic-engineer-openai-3) PROXY="/api/v1/namespaces/agentic-engineer/services/agentic-engineer-openai-3-lane-store-reader/proxy" ;;
   agent-improver) PROXY="/api/v1/namespaces/agentic-engineer/services/agent-improver-lane-store-reader/proxy" ;;
   *) return 1 ;;
   esac
@@ -214,7 +218,7 @@ while [ $# -gt 0 ]; do
     # Liveness reads every role store itself; a store named for it would read as a narrower check.
     case "$MODE" in liveness | cadence) usage_die "--store is for list, report, transcript and subagents; liveness reads every role store" ;; esac
     if [ -n "$store" ] || [ $# -lt 2 ] || ! use_store "$2"; then
-      usage_die "--store needs one of agentic-engineer, agentic-engineer-claude-2, agentic-engineer-openai, agentic-engineer-openai-2 or agent-improver"
+      usage_die "$store_usage"
     fi
     store="$2"
     shift 2
@@ -247,7 +251,7 @@ while [ $# -gt 0 ]; do
 done
 
 [ -n "$store" ] || store=agentic-engineer
-use_store "$store" || usage_die "--store needs one of agentic-engineer, agentic-engineer-claude-2, agentic-engineer-openai, agentic-engineer-openai-2 or agent-improver"
+use_store "$store" || usage_die "$store_usage"
 
 case "$max_age_days" in '' | *[!0-9]*) usage_die "--max-age-days must be a positive integer" ;; esac
 # A zero window would call every run overdue, including one that finished minutes ago.
@@ -869,8 +873,7 @@ valid_date "$today" || verdict 2 "UNKNOWN reason=no-usable-clock"
 today_epoch=$(date_epoch "$today") || verdict 2 "UNKNOWN reason=no-usable-clock"
 case "$today_epoch" in '' | *[!0-9]*) verdict 2 "UNKNOWN reason=no-usable-clock" ;; esac
 
-# The Claude providers' store decides. The improver's, the OpenAI engineers' and the second
-# engineers' are only reported.
+# The primary Claude store decides the exit status. Report the other stores alongside it.
 judge agentic-engineer
 lane_rc=$j_rc
 lane_text=$j_text
@@ -886,4 +889,6 @@ openai=$(part_fields openai)
 judge agentic-engineer-claude-2
 claude_2=$(part_fields claude_2)
 judge agentic-engineer-openai-2
-verdict "$lane_rc" "$lane_text $improver $openai $claude_2 $(part_fields openai_2)"
+openai_2=$(part_fields openai_2)
+judge agentic-engineer-openai-3
+verdict "$lane_rc" "$lane_text $improver $openai $claude_2 $openai_2 $(part_fields openai_3)"
