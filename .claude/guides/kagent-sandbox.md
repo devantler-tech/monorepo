@@ -56,6 +56,12 @@ shared role memory separately. Apply the following limits (monorepo#4867):
   its `AGENTS.md` advises. `golangci-lint` takes about 3.9 GB for a single package, `go build .` and
   `go generate ./docs/...` more than 5 GB. Its CI does all three and commits the regenerated files to the pull
   request's branch.
+- **Leave checks of the platform's whole configuration with `ksail` to its CI** (devantler-tech/platform#8900),
+  whatever its `AGENTS.md` advises: `ksail workload validate` without a folder, `validate-workload-overlays.sh` and
+  `test-crossplane-egress-policy.sh`. For `ksail.prod.yaml` alone, `ksail` can take more than 4 GiB, and that ends the
+  run. Before you start another of its tests, search it for `workload validate`. To check your own change, render its
+  layer with `kubectl kustomize`, or validate only its folder, which takes 1 to 2 GB:
+  `GOMEMLIMIT=1GiB ksail --config ksail.prod.yaml workload validate <folder>`.
 - **Work under `/data/work`, never under `/tmp`** (devantler-tech/platform#8900). `/data` is on the server's
   disk. `/tmp` is the run's own memory: what lies there counts towards its 4 GiB, and going over that ends the
   run at once, without its report. Put clones, worktrees, caches, renders and logs in `/data/work`, also where
