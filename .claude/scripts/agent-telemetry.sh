@@ -565,11 +565,11 @@ kagent_read() {
   return 1
 }
 
-# kagent_list_store <store> — the store's runs filed from KAGENT_SINCE on, appended to
-# $KAGENT_TMP/runs as `<selector> <store>`. Returns 1 with KAGENT_REASON set on any failed read.
+# kagent_list_store <store> <scratch> — print the store's runs filed from KAGENT_SINCE on
+# as `<selector> <store>`. Returns 1 with KAGENT_REASON set on any failed read.
 kagent_list_store() {
-  local store="$1" d sel
-  if ! kagent_read "$KAGENT_TMP/dates" list --store "$store"; then
+  local store="$1" scratch="$2" d sel
+  if ! kagent_read "$scratch/dates" list --store "$store"; then
     KAGENT_REASON="$store store, $KAGENT_REASON"
     return 1
   fi
@@ -580,7 +580,7 @@ kagent_list_store() {
       return 1
     fi
     [[ "$d" < "$KAGENT_SINCE" ]] && continue
-    if ! kagent_read "$KAGENT_TMP/day" list "$d" --store "$store"; then
+    if ! kagent_read "$scratch/day" list "$d" --store "$store"; then
       KAGENT_REASON="$store store, $KAGENT_REASON"
       return 1
     fi
@@ -590,12 +590,55 @@ kagent_list_store() {
         KAGENT_REASON="$store store, run-folder-index-unparseable"
         return 1
       fi
-      printf '%s %s\n' "$sel" "$store" >>"$KAGENT_TMP/runs" || {
-        KAGENT_REASON=scratch-unwritable
+      printf '%s %s\n' "$sel" "$store" || {
+        KAGENT_REASON='scratch-unwritable'
         return 1
       }
-    done <"$KAGENT_TMP/day"
-  done <"$KAGENT_TMP/dates"
+    done <"$scratch/day"
+  done <"$scratch/dates"
+}
+
+# Each store's small index reads are independent. Let them share one round of wall time
+# (monorepo#5721), then take the combined inventory only after every reader succeeds.
+kagent_list_stores() {
+  local stores=(agentic-engineer agentic-engineer-claude-2 agentic-engineer-openai
+    agentic-engineer-openai-2 agent-improver)
+  local pids=() inventories=() store scratch index reason=''
+  for store in "${stores[@]}"; do
+    scratch="$KAGENT_TMP/$store"
+    if ! mkdir "$scratch"; then
+      KAGENT_REASON='scratch-unwritable'
+      return 1
+    fi
+    inventories+=("$scratch/runs")
+  done
+  for store in "${stores[@]}"; do
+    scratch="$KAGENT_TMP/$store"
+    (
+      trap - EXIT HUP INT TERM
+      if kagent_list_store "$store" "$scratch" >"$scratch/runs"; then
+        exit 0
+      fi
+      printf '%s\n' "${KAGENT_REASON:-$store store, inventory-unwritable}" >"$scratch/reason"
+      exit 1
+    ) &
+    pids+=("$!")
+  done
+  for index in "${!stores[@]}"; do
+    if ! wait "${pids[index]}" && [ -z "$reason" ]; then
+      store=${stores[index]}
+      reason=$(cat_builtin "$KAGENT_TMP/$store/reason") || reason=''
+      reason=${reason:-$store store, inventory-reader-failed}
+    fi
+  done
+  if [ -n "$reason" ]; then
+    KAGENT_REASON=$reason
+    return 1
+  fi
+  if ! cat "${inventories[@]}" >"$KAGENT_TMP/runs"; then
+    KAGENT_REASON='scratch-unreadable'
+    return 1
+  fi
 }
 
 # kagent_read_later <label> <out> <reader arguments...> — kagent_read in the background, for the
@@ -656,7 +699,7 @@ kagent_fetch_runs() {
 kagent_fetch_listed() {
   local sel store harness agent transcript subcount fields ended want provider base dest kind sub listed need
   LC_ALL=C sort -r "$KAGENT_TMP/runs" >"$KAGENT_TMP/runs.newest" || {
-    KAGENT_REASON=scratch-unwritable
+    KAGENT_REASON='scratch-unwritable'
     return 1
   }
   while IFS=' ' read -r sel store; do
@@ -759,7 +802,7 @@ kagent_fetch_listed() {
       return 1
     fi
     : >"$KAGENT_TMP/subagents" || {
-      KAGENT_REASON=scratch-unwritable
+      KAGENT_REASON='scratch-unwritable'
       return 1
     }
     if ! kagent_read "$KAGENT_TMP/subagents" subagents "$sel" --store "$store"; then
@@ -805,7 +848,7 @@ kagent_fetch_listed() {
       if [ "$kind" = C ]; then dest="$KAGENT_TMP/claude/$base.jsonl"; else dest="$KAGENT_TMP/codex/$base.jsonl"; fi
       kagent_read_later "$store store, transcript" "$dest" transcript "$sel" --store "$store"
       printf '%s %s\n' "$kind" "$dest" >>"$KAGENT_TMP/files" || {
-        KAGENT_REASON=scratch-unwritable
+        KAGENT_REASON='scratch-unwritable'
         return 1
       }
     fi
@@ -814,7 +857,7 @@ kagent_fetch_listed() {
       # The reader prints a gzipped transcript decompressed, so the copy is named plain `.jsonl`.
       if [ "$kind" = C ]; then
         mkdir -p "$KAGENT_TMP/claude/$base/subagents" || {
-          KAGENT_REASON=scratch-unwritable
+          KAGENT_REASON='scratch-unwritable'
           return 1
         }
         dest="$KAGENT_TMP/claude/$base/subagents/${sub%.gz}"
@@ -823,7 +866,7 @@ kagent_fetch_listed() {
       fi
       kagent_read_later "$store store, subagent-transcript" "$dest" transcript "$sel" --subagent "$sub" --store "$store"
       printf '%s %s\n' "$kind" "$dest" >>"$KAGENT_TMP/files" || {
-        KAGENT_REASON=scratch-unwritable
+        KAGENT_REASON='scratch-unwritable'
         return 1
       }
       KAGENT_SUBAGENTS=$((KAGENT_SUBAGENTS + 1))
@@ -959,13 +1002,11 @@ kagent_collect() {
     KAGENT_SINCE='' KAGENT_REASON=no-usable-clock
   elif ! [ -f "$SCRIPT_DIR/kagent-lane-runs.sh" ]; then
     KAGENT_REASON=no-store-reader
-  elif ! mkdir -p "$KAGENT_TMP/claude" "$KAGENT_TMP/codex" || ! : >"$KAGENT_TMP/files" || ! : >"$KAGENT_TMP/runs"; then
-    KAGENT_REASON=scratch-unwritable
+  elif ! mkdir -p "$KAGENT_TMP/claude" "$KAGENT_TMP/codex" || ! : >"$KAGENT_TMP/files"; then
+    KAGENT_REASON='scratch-unwritable'
   elif ! kagent_resolve_context; then
     KAGENT_REASON=no-prod-context
-  elif kagent_list_store agentic-engineer && kagent_list_store agentic-engineer-claude-2 &&
-    kagent_list_store agentic-engineer-openai && kagent_list_store agentic-engineer-openai-2 &&
-    kagent_list_store agent-improver && kagent_fetch_runs; then
+  elif kagent_list_stores && kagent_fetch_runs; then
     if kagent_take_files "$KAGENT_TMP"; then
       KAGENT_STATE=observed KAGENT_REASON=none
     else
