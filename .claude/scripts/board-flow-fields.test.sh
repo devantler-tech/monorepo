@@ -643,9 +643,9 @@ BOARD_READY_MIN=12 GH_GROWTH_ROOT="$growth_root" ready_live 0
 case "$rc:$out" in 0:*"$growth_line"*"ksail#2 "*) ok ;; *) bad "live growth limit: exit $rc $out" ;; esac
 BOARD_READY_MIN=12 GH_GROWTH_ROOT="$growth_root" GH_FAIL_GROWTH=1 ready_live 0
 case "$rc:$out" in
-  *"$growth_line"*|*"growth capacity unavailable"*) bad "unexpected growth read output: exit $rc $out" ;;
-  0:*"refill - startable=1/12"*"ksail#2 "*) ok ;;
-  *) bad "optional growth read: exit $rc $out" ;;
+*"$growth_line"* | *"growth capacity unavailable"*) bad "unexpected growth read output: exit $rc $out" ;;
+0:*"refill - startable=1/12"*"ksail#2 "*) ok ;;
+*) bad "optional growth read: exit $rc $out" ;;
 esac
 # Body data on GitHub can be larger than one process argument even for a complete page.
 progress_card 10 '.content.timelineItems.nodes[0].source.body += ("\n" + ("x" * 140000))' |
