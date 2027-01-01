@@ -703,6 +703,16 @@ run --repo o/k
 has "QUERY-UNKNOWN o/k .github/workflows/range.yaml — schedule '0 0 31 2 *' unparseable or never fires" \
   "a never-firing cron must be named"
 
+# Even when one line fires every day, every other line still needs to parse.
+workflow_file o/k .github/workflows/range.yaml 'on:
+  schedule:
+    - cron: "0 0 * * *"
+    - cron: "0 0 * invalid *"'
+run --repo o/k
+[ "$rc" -eq 2 ] || fail "a daily line must not hide a malformed second cron, got $rc"
+has "QUERY-UNKNOWN o/k .github/workflows/range.yaml — schedule '0 0 * * *;0 0 * invalid *' unparseable or never fires" \
+  "a malformed cron alongside a daily line must be named"
+
 # A null default branch, or a malformed workflow record, is UNKNOWN — never a clean skip.
 put "repos/o/l" '{"default_branch":null}'
 run --repo o/l

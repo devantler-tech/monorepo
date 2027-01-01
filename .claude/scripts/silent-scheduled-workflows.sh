@@ -200,7 +200,10 @@ def hit($p; $t):
 # Several cron lines fire on the UNION of their days (Jan 1 + Jul 1 is every six months, though each
 # line alone is annual), so the gap is measured on the union.
 [$c | split("\n")[] | select(length > 0) | parsed(.)] as $ps
-| if ($ps | length) == 0 or any($ps[]; . == null) then 0 else
+| if ($ps | length) == 0 or any($ps[]; . == null) then 0
+  # A line that fires every day settles the union without walking eight years (monorepo#5721).
+  elif any($ps[]; .mon == [range(1; 13)] and (.domr | not) and (.dowr | not)) then 1
+  else
   [ range(0; 8 * 366) as $i | (1704067200 + $i * 86400 | gmtime) as $t
     | select(any($ps[]; hit(.; $t))) | $i ]
   | if length < 2 then 0 else [range(1; length) as $k | .[$k] - .[$k - 1]] | max end
