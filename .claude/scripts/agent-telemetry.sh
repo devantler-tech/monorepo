@@ -1382,7 +1382,10 @@ else
   MONOREPO=$SCRIPT_CHECKOUT
 fi
 if [ -z "${AGENT_TELEMETRY_RUNTIME:-}" ]; then
-  if [ -n "${CODEX_THREAD_ID:-}" ]; then
+  # Both kagent harnesses load the same mounted plugin (monorepo#5971).
+  if [ -n "${LANE_MEMORY_DIR:-}" ]; then
+    AGENT_TELEMETRY_RUNTIME=kagent
+  elif [ -n "${CODEX_THREAD_ID:-}" ]; then
     AGENT_TELEMETRY_RUNTIME=codex
   elif [ -n "${CLAUDECODE:-}" ] || [ -n "${CLAUDE_CODE_ENTRYPOINT:-}" ] || [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then
     AGENT_TELEMETRY_RUNTIME=claude
@@ -1391,9 +1394,9 @@ if [ -z "${AGENT_TELEMETRY_RUNTIME:-}" ]; then
   fi
 fi
 case "$AGENT_TELEMETRY_RUNTIME" in
-claude | codex | unknown) ;;
+claude | codex | kagent | unknown) ;;
 *)
-  echo "AGENT_TELEMETRY_RUNTIME must be claude or codex when set" >&2
+  echo "AGENT_TELEMETRY_RUNTIME must be claude, codex, kagent, or unknown when set" >&2
   exit 2
   ;;
 esac
@@ -8545,6 +8548,9 @@ EOF_PINNED_ASSETS
           [ "$AGENT_CI_CLASSIFIER_EXPLICIT" -eq 0 ] || return 1
           plugin_id="agentic-engineering@devantler-plugins"
           case "$AGENT_TELEMETRY_RUNTIME" in
+          kagent)
+            installed_root=/opt/agent-plugins/agentic-engineering
+            ;;
           codex)
             command -v codex >/dev/null 2>&1 || return 1
             codex_state=$(CODEX_HOME="$CODEX_HOME" codex plugin list --json 2>/dev/null) || return 1
