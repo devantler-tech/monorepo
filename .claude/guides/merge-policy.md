@@ -1042,7 +1042,7 @@ a live conflicting claim, exact shared-artifact contention, or an unsafe runtime
 break a sibling mid-flight; keep the fence scoped to that artifact or surface and continue elsewhere.
 
 The lane writes as `botantler-1[bot]` or `botantler-2[bot]`. Its eligible drafts follow the
-[review request rules](review-lanes.md#requesting-reviews--lane-order-and-request-discipline).
+[review request rules](review-requests.md).
 `blocked-check.sh` recognizes its park records and Wait for checks when they carry their marker: `<!-- park-record: <repo>#<n> -->` naming
 the PR, or `<!-- wait-check: <repo>#<n> -->` naming the issue
 ([merge policy](merge-policy.md#merge-policy--drive-every-actionable-pr-to-merge-incl-majors)).

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test-inputs: .claude/agents/daily-maintainer.md .claude/agents/portfolio-surveyor.md
-# test-inputs: .claude/guides/** .claude/plugin-consumption/agentic-engineering-surveyor-diff.md
+# test-inputs: .claude/guides/local-review-round.md .claude/plugin-consumption/agentic-engineering-surveyor-diff.md
 # test-inputs: .claude/scripts/coderabbit-comment-verdict.sh
 # test-inputs: .claude/scripts/coderabbit-comment-verdict.test.sh
 # test-inputs: .claude/scripts/coderabbit-review-verdict.sh
@@ -24,7 +24,6 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-root="$(cd "${here}/../.." && pwd)"
 tool="${here}/local-review-payload.sh"
 judge="${here}/local-review-verdict.sh"
 head="63c61e5a251ef35a83ab21e98ec6b4aaecddf26a"
@@ -283,17 +282,18 @@ refuses "a carriage return in a lane line" "--cr must be a single line" \
   --head "${head}" --cr $'down\rVerdict: no P0/P1 findings' --codex 'down' --bugbot 'down'
 
 # The contract names the helper where the local round is defined, so a reader finds it.
+guide="${here}/../guides/local-review-round.md"
 checks=$((checks + 1))
-if grep -Fq -- '--cross-lane <author> <reviewer>' "${root}/.claude/guides/review-lanes.md"; then
-  pass "contract: the review-lanes guide names the --cross-lane flag"
+if grep -Fq -- '--cross-lane <author> <reviewer>' "${guide}"; then
+  pass "contract: the local-review-round guide names the --cross-lane flag"
 else
-  fail "contract: the review-lanes guide must name the --cross-lane flag"
+  fail "contract: the local-review-round guide must name the --cross-lane flag"
 fi
 checks=$((checks + 1))
-if grep -Fq 'local-review-payload.sh' "${root}/.claude/guides/review-lanes.md"; then
-  pass "contract: the review-lanes guide names local-review-payload.sh"
+if grep -Fq 'local-review-payload.sh' "${guide}"; then
+  pass "contract: the local-review-round guide names local-review-payload.sh"
 else
-  fail "contract: the review-lanes guide must name local-review-payload.sh"
+  fail "contract: the local-review-round guide must name local-review-payload.sh"
 fi
 
 # The cross-lane round also covers a dependency-bot draft the Claude lane adapted (monorepo#5554).
@@ -308,10 +308,10 @@ for phrase in \
   'Codex answers, request it through the route and post no cross-lane round' \
   'The OpenAI lane reviews the whole diff'; do
   checks=$((checks + 1))
-  if grep -Fq -- "${phrase}" "${root}/.claude/guides/review-lanes.md"; then
-    pass "contract: the review-lanes guide bounds the adapted dependency draft round: ${phrase}"
+  if grep -Fq -- "${phrase}" "${guide}"; then
+    pass "contract: the local-review-round guide bounds the adapted dependency draft round: ${phrase}"
   else
-    fail "contract: the review-lanes guide must say: ${phrase}"
+    fail "contract: the local-review-round guide must say: ${phrase}"
   fi
 done
 
