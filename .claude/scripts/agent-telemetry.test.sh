@@ -13055,7 +13055,7 @@ KUBECTL_STUB
   out=$(kagent_run efficiency)
   rc=$?
   check "kagent stores: the unavailable third OpenAI store is UNKNOWN by name" "$out" \
-    "kagent-cluster: UNKNOWN — its role stores could not be read (agentic-engineer-openai-3 store, service-not-found),"
+    "kagent-cluster: UNKNOWN — its role stores could not be read (agentic-engineer-openai-3 store, store-service-not-found),"
   check "kagent stores: the unavailable third OpenAI store leaves out all lane sessions" "$out" \
     "(no sessions in window — neither instance)"
   check_equal "kagent stores: the unavailable third OpenAI store exits 2" "$rc" 2 "exit=$rc"
