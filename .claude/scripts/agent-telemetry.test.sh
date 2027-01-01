@@ -28,6 +28,7 @@ export TZ=UTC
 # off; t_kagent_cluster_stores turns it on against a fake KUBECTL.
 export AGENT_TELEMETRY_KAGENT_STORES=off
 unset KUBECTL AGENT_TELEMETRY_KAGENT_FETCHED AGENT_TELEMETRY_KAGENT_UNFETCHED
+unset LANE_MEMORY_DIR
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TARGET="$SCRIPT_DIR/agent-telemetry.sh"
@@ -1362,6 +1363,33 @@ JSON
   RC=$?
   check "outcomes fail closed when the classifier matches but its pinned sibling library does not" "$OUT" 'UNKNOWN (reviewed classifier unavailable)'
   nocheck "outcomes never run a matching classifier beside an unreviewed library" "$OUT" 'GITHUB-MANAGED'
+  # Redirect only the deployment mount so this case can run on a host without kagent.
+  local kagent_copy="$HERE/.claude/scripts/agent-telemetry-kagent-fixture.sh"
+  local kagent_mount="$FIX/outcomes/kagent-install"
+  sed "s|/opt/agent-plugins/agentic-engineering|$kagent_mount|" "$TARGET" >"$kagent_copy"
+  mkdir -p "$kagent_mount/scripts"
+  cp -p "$GOOD/scripts/"* "$kagent_mount/scripts/"
+  kagent_definition_run() {
+    PATH="$FIX/outcomes/bin:$PATH" OUTCOMES_PRS="$FIX/outcomes/prs.json" \
+      OUTCOMES_CLASSIFICATION="$FIX/outcomes/classification-managed.tsv" \
+      OUTCOMES_MANAGED_HISTORY="$FIX/outcomes/managed-history-first.json" \
+      MONOREPO_DIR="$FIX/outcomes/repo" LANE_MEMORY_DIR="$FIX/outcomes/lane-memory" \
+      CLAUDE_PROJECTS_DIR="$FIX/outcomes/no-corpus" CODEX_HOME="$FIX/outcomes/no-codex" \
+      CLAUDE_CONFIG_DIR="$FIX/outcomes/no-claude-config" CODEX_THREAD_ID=fixture \
+      AGENT_TELEMETRY_RUNTIME='' AGENT_CI_DESIRED_STATE="$FIX/outcomes/desired-state-lib.json" \
+      bash "$kagent_copy" --section outcomes --instances "$FIX/outcomes/instances.json" 2>&1
+  }
+  OUT=$(kagent_definition_run)
+  check "outcomes resolve the reviewed classifier from the scheduled kagent mount" "$OUT" 'GITHUB-MANAGED (NO-ACTION): Analyze (actions)'
+  OUT=$(AGENT_CI_CLASSIFIER="$FIX/outcomes/no-classifier" kagent_definition_run)
+  check "outcomes keep an invalid explicit classifier override unknown on kagent" "$OUT" 'UNKNOWN (reviewed classifier unavailable)'
+  cp "$GOOD2/scripts/json-stream.lib.sh" "$kagent_mount/scripts/"
+  OUT=$(kagent_definition_run)
+  check "outcomes reject a mismatched pinned library in the kagent mount" "$OUT" 'UNKNOWN (reviewed classifier unavailable)'
+  nocheck "outcomes only run a mounted classifier with verified siblings" "$OUT" 'GITHUB-MANAGED'
+  mv "$kagent_mount" "$kagent_mount-absent"
+  OUT=$(kagent_definition_run)
+  check "outcomes keep missing kagent mounts unknown" "$OUT" 'UNKNOWN (reviewed classifier unavailable)'
   # A malformed scripts/ pin must reject the list, never be skipped while the rest is checked.
   cat >"$FIX/outcomes/desired-state-malformed-pin.json" <<JSON
 {"spec":{"source":{"requiredRuntimeAssets":[
