@@ -258,8 +258,8 @@ large_live_day() { # $1=date, $2=number of pages, $3=Conventional Commit type
       pageInfo: {hasNextPage: ($page < $pages - 1), endCursor: "cursor-\($page)"},
       nodes: [range(100) as $index | {
         id: "PR_\($date)_\($page)_\($index)",
-        title: (if $type == "docs" and $page == 0
-                then "⚙ " else "\($type): " end) + ("x" * 160),
+        title: ((if $type == "docs" and $page == 0
+                 then "⚙ " else "\($type): " end) + ("x" * 160)),
         headRefName: "worker/change", mergedAt: "\($date)T00:00:00Z",
         author: {login:"build-worker"}, isCrossRepository: false, repository: {name:"alpha"}
       }]
