@@ -12840,6 +12840,18 @@ path=${rest#*/proxy/}
 printf '%s %s\n' "$svc" "$path" >>"$KAGENT_STUB_ROOT/requests"
 key=${path//\//_}
 [ -n "$key" ] || key=_root
+# For the overlap fixture, each root read waits for the other to enter. The deadline only
+# bounds a regression: the reads can proceed as soon as both have arrived.
+if [ "$key" = _root ] && [ -f "$KAGENT_STUB_ROOT/$svc/root-peer" ]; then
+  peer=$(cat "$KAGENT_STUB_ROOT/$svc/root-peer") || exit 1
+  : >"$KAGENT_STUB_ROOT/$svc/root-entered"
+  deadline=$((SECONDS + 10))
+  until [ -e "$KAGENT_STUB_ROOT/$peer/root-entered" ]; do
+    [ "$SECONDS" -lt "$deadline" ] || exit 1
+    sleep 0.05
+  done
+  printf '%s root-overlapped\n' "$svc" >>"$KAGENT_STUB_ROOT/requests"
+fi
 # A key with a `.hang` file stalls like an API server that never answers. It names its process and
 # the reader's scratch folder, which holds the file its stderr goes to (/proc on Linux, lsof on macOS).
 if [ -e "$KAGENT_STUB_ROOT/$svc/$key.hang" ]; then
@@ -12851,7 +12863,14 @@ fi
 if [ -e "$KAGENT_STUB_ROOT/$svc/ALL.err" ]; then cat "$KAGENT_STUB_ROOT/$svc/ALL.err" >&2; exit 1; fi
 if [ -e "$KAGENT_STUB_ROOT/$svc/$key.err" ]; then cat "$KAGENT_STUB_ROOT/$svc/$key.err" >&2; exit 1; fi
 [ -e "$KAGENT_STUB_ROOT/$svc/$key" ] || { echo 'Error from server (NotFound): the server could not find the requested resource' >&2; exit 1; }
-cat "$KAGENT_STUB_ROOT/$svc/$key"
+cat "$KAGENT_STUB_ROOT/$svc/$key" || exit 1
+case "$path" in
+  runs/????-??-??/)
+    if [ -f "$KAGENT_STUB_ROOT/$svc/root-peer" ]; then
+      printf '%s inventory-ready %s\n' "$svc" "$path" >>"$KAGENT_STUB_ROOT/requests"
+    fi
+    ;;
+esac
 KUBECTL_STUB
   chmod +x "$K/bin/kubectl"
   kidx() { # <entry>... — an rclone folder index the reader accepts; an entry ending in / is a folder
@@ -12927,8 +12946,27 @@ KUBECTL_STUB
       bash "$TARGET" --since-days 3650 --max-files 50 --section "$section" 2>&1
   }
 
+  printf '%s\n' "${O##*/}" >"$E/root-peer"
+  printf '%s\n' "${E##*/}" >"$O/root-peer"
   out=$(kagent_run efficiency)
   rc=$?
+  rm -f "$E/root-peer" "$O/root-peer" "$E/root-entered" "$O/root-entered"
+  if grep -qxF "${E##*/} root-overlapped" "$K/requests" &&
+    grep -qxF "${O##*/} root-overlapped" "$K/requests"; then
+    ok "kagent stores: the Claude and OpenAI root reads overlap"
+  else bad "kagent stores: the Claude and OpenAI root reads overlap" "both reads must meet at the root barrier"; fi
+  if awk -v claude="${E##*/}" -v codex="${O##*/}" '
+    $2 == "inventory-ready" { ready[$1, $3] = 1 }
+    $2 ~ /\/report-[0-9]+\.md$/ {
+      if (!ready[claude, "runs/2026-12-06/"] || !ready[claude, "runs/2026-12-07/"] ||
+          !ready[codex, "runs/2026-12-07/"]) early = 1
+      selected[$1] = 1
+    }
+    END { exit (early || !selected[claude] || !selected[codex]) }
+  ' "$K/requests"; then
+    ok "kagent stores: both inventories are complete before reports are selected from them"
+  else bad "kagent stores: both inventories are complete before reports are selected from them" \
+    "all three day indexes must finish before either store contributes a report"; fi
   check "kagent stores: the lane is observed, with its runs per store" "$out" \
     "kagent-cluster: OBSERVED — 3 run(s) from"
   check "kagent stores: runs are split by role store and by harness" "$out" \
