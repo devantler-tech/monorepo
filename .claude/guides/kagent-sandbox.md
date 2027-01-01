@@ -16,7 +16,8 @@ still end in an error after the save, such as a failed lease release; its memory
 **End the run before kagent does.** A run that reaches the deadline is stopped within seconds. Its pull
 requests stay, but its report, its transcript and its newest notes are lost. So note the time when the run
 starts. After three hours, start no new item: bring open work to a safe state on GitHub, write your memory
-and end the turn before three and a half hours are over.
+and end the turn before three and a half hours are over. A pull request that only waits for its checks, a review
+or the merge queue is already safe: write on it what is left, retire its claim and don't wait for it (monorepo#5768).
 
 **Two Claude Engineers and two OpenAI Engineers often work at the same time.** They write to the same `kagent/*`
 namespace and share one draft limit, so an own draft can be another Engineer's current work. Hold the claim
