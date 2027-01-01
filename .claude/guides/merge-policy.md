@@ -148,12 +148,20 @@ native dependency, so the record names the blocker issue instead. To park a PR:
    issue for an upstream change or an event, or the open `maintainer-ask` issue for an act only the
    maintainer can perform. The PR itself, its review, CI or evaluation is never its blocker: that is
    its unfinished readiness work, so drive it instead.
-2. Post **one** comment which holds the line `Blocked by devantler-tech/<repo>#<n>`. As
-   `devantler`, its first line is your disclosure line. The record lives in a comment because a
+2. Post **one** comment which holds the whole line `Blocked by devantler-tech/<repo>#<n>`.
+   Put any explanation on a separate line. For `devantler`, the first line is the disclosure line.
+   The record lives in a comment because a
    dependency bot rewrites the body of its own PR. Edit it in place on every later run, never post a second, and
    never post another comment restating the blocker. A registered App (`botantler-1[bot]`,
    `botantler-2[bot]`) adds the line `<!-- park-record: <repo>#<n> -->`, naming the PR it parks.
    If `devantler`'s record is already there, edit that one instead (monorepo#5061).
+
+   This App comment parks `ksail#1200` while `monorepo#800` is open.
+
+   ```text
+   Blocked by devantler-tech/monorepo#800
+   <!-- park-record: ksail#1200 -->
+   ```
 3. Add the `blocked` label. The label is what parks the PR. A PR without it is worked like any
    other, whatever its comments say.
 
@@ -171,7 +179,8 @@ several records, `devantler`'s decides, then the newest App's. Its rows for a la
 - `STRANDED <repo>#<n>  <blocker>`: the blocker issue has closed, or a dependency bot's PR has been
   parked more than 14 days without a current route (below). It is ordinary rung-1 work this run.
 - `MISSING` or `DUPLICATE`: no record, or more than one by the same account. Repair the record, or
-  remove the label.
+  remove the label. For a malformed note from a recognized author, `MISSING` also identifies the
+  missing or incorrect part of the note.
 
 Exit `0` means every labelled PR is parked, `1` that at least one needs work, and `2` is UNKNOWN:
 then nothing is read as parked, and every labelled PR stays in the survey's own disposition. Only
