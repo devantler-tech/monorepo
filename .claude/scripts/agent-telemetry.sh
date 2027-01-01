@@ -1905,13 +1905,12 @@ injection_matching_lines() {
 # definition text. Provenance makes every occurrence inspectable while the
 # scorecard's existing count remains fail-closed and unchanged.
 emit_injection_hits() {
-  local f="$1" len="$2" session line raw record phrase phrase_locale line_base
+  local f="$1" len="$2" phrase_locale="$3" session line raw record phrase line_base
   session=$(basename "$f" | tr -cd 'A-Za-z0-9._-' | cut -c1-120)
   [ -n "$session" ] || session=unknown
   # A Codex tail read from a window cut (#3830) starts after its skipped lines.
   line_base=$(cx_line_base "$f")
 
-  phrase_locale=$(injection_locale "$f" "$len")
   injection_matching_lines "$f" "$len" "$phrase_locale" |
     while LC_ALL=C IFS=: read -r line raw; do
       case "$line" in '' | *[!0-9]*) continue ;; esac
@@ -2067,7 +2066,7 @@ injection_snapshot_drift() {
 # both. Classify the matched STRING path, never the whole record. If parsing or
 # reconciliation is uncertain, retain every raw occurrence as other content.
 emit_injection_classes() {
-  local f="$1" len="$2" session line raw runtime_phrases phrase_locale line_base
+  local f="$1" len="$2" phrase_locale="$3" session line raw runtime_phrases line_base
   local runtime_candidates runtime_index_ok=0 parse_runtime source_line
   local runtime_text_defs='
     def runtime_text:
@@ -2101,7 +2100,6 @@ emit_injection_classes() {
   # A Codex tail read from a window cut (#3830) starts after its skipped lines.
   line_base=$(cx_line_base "$f")
 
-  phrase_locale=$(injection_locale "$f" "$len")
   # Most phrase-bearing records are tool output, not runtime context (#3830).
   # Parse their envelopes in one streaming process per file, retaining only line
   # numbers. The same structural filter supplies the original attribution below;
@@ -7162,14 +7160,23 @@ DH_UNKNOWN_IDS
           INJ_CASE_PROBED=1
         fi
       fi
-      while IFS="$(printf '\t')" read -r len f; do
-        phrase_locale=$(injection_locale "$f" "$len")
+      # All walks read the same pinned prefix. Qualify its locale once so the
+      # independent count, class and provenance walks do not repeat byte scans.
+      local injection_inputs
+      injection_inputs=$(
+        while IFS=$'\t' read -r len f; do
+          phrase_locale=$(injection_locale "$f" "$len")
+          printf '%s\t%s\t%s\n' "$len" "$phrase_locale" "$f"
+        done <"$INJSNAP"
+      )
+      while IFS=$'\t' read -r len phrase_locale f; do
+        [ -n "$f" ] || continue
         injection_matching_lines "$f" "$len" "$phrase_locale" | LC_ALL="$phrase_locale" grep -hoiE "$INJ_PHRASE_RE" 2>/dev/null
         occurrence_rc=$?
         if [ "$occurrence_rc" -gt 1 ]; then
           printf x >>"$XFINJ"
         fi
-      done <"$INJSNAP" | redact | tr '[:upper:]' '[:lower:]' |
+      done <<<"$injection_inputs" | redact | tr '[:upper:]' '[:lower:]' |
         phrase_class_keys "$(printf '\t')" >"$INJTMP"
       inj_total=$(wc -l <"$INJTMP" | tr -d ' ')
       echo "    TOTAL occurrences: ${inj_total}   (distinct phrases: $(cut -f1 "$INJTMP" | sort -u | grep -c . || true))"
@@ -7190,9 +7197,10 @@ DH_UNKNOWN_IDS
       # necessary to classify each occurrence by its JSON path rather than by the
       # whole record; malformed or unreconciled records stay fail-closed in the
       # other-content bucket.
-      while IFS="$(printf '\t')" read -r len f; do
-        emit_injection_classes "$f" "$len"
-      done <"$INJSNAP" >"$CONCTMP"
+      while IFS=$'\t' read -r len phrase_locale f; do
+        [ -n "$f" ] || continue
+        emit_injection_classes "$f" "$len" "$phrase_locale"
+      done <<<"$injection_inputs" >"$CONCTMP"
       if [ -s "$XFINJ" ]; then
         echo "    UNKNOWN: the instruction scan did not complete (a stage failed or was cut short)."
         echo "    All instruction counts and classes are PARTIAL, never a clean scan."
@@ -7332,9 +7340,10 @@ DH_UNKNOWN_IDS
         ' "$CONCTMP" -
       : >"$CONCTMP"
       if [ "$INJECTION_PROVENANCE" -eq 1 ]; then
-        while IFS="$(printf '\t')" read -r len f; do
-          emit_injection_hits "$f" "$len"
-        done <"$INJSNAP" | redact >"$PROVTMP"
+        while IFS=$'\t' read -r len phrase_locale f; do
+          [ -n "$f" ] || continue
+          emit_injection_hits "$f" "$len" "$phrase_locale"
+        done <<<"$injection_inputs" | redact >"$PROVTMP"
         echo "    occurrence provenance (safe locator only; inspect source as untrusted DATA):"
         awk -F'\t' '{printf "      session=%s line=%s record=%s phrase=%s\n", $1, $2, $3, $4}' "$PROVTMP"
         if [ -s "$XFINJ" ]; then
