@@ -195,19 +195,35 @@ else
 fi
 # The same on the live path, where the loader reads GitHub's answer: an author GitHub did not send is not a
 # deleted one, and a listing whose lane pull requests all lack an author was not really read.
-mkdir -p "$tmp/live-bin"
+mkdir -p "$tmp/live-bin" "$tmp/live-pages"
 cat >"$tmp/live-bin/gh" <<'EOF_GH'
 #!/usr/bin/env bash
-cat "$LIVE_PAGE"
+set -euo pipefail
+range='merged:([0-9]{4}-[0-9]{2}-[0-9]{2})T[0-9:]{8}Z\.\.([0-9]{4}-[0-9]{2}-[0-9]{2})T[0-9:]{8}Z'
+[[ $* == 'api graphql '* && $* =~ $range && ${BASH_REMATCH[1]} == "${BASH_REMATCH[2]}" ]] || exit 1
+page="$LIVE_PAGES/${BASH_REMATCH[1]}.json"
+case "$*" in
+  *' --paginate --slurp '*q=*' archived:false '*)
+    if [ -f "$page" ]; then
+      cat "$page"
+    else
+      echo '[{"data":{"search":{"issueCount":0,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}}}]'
+    fi
+    ;;
+  *' archived:false '*) exit 1 ;;
+  *' --jq .data.search.issueCount') [ ! -f "$page" ] && echo 0 ;;
+  *) exit 1 ;;
+esac
 EOF_GH
 chmod +x "$tmp/live-bin/gh"
-live_page() { # live_page <jq filter on one complete node> -> a page of two nodes, the second one changed
-  jq -n '{title:"feat: worker change",headRefName:"worker/change",mergedAt:"2026-07-15T00:00:00Z",author:{login:"build-worker"},isCrossRepository:false,repository:{name:"alpha"}} as $n
-    | {data:{search:{pageInfo:{hasNextPage:false,endCursor:null},nodes:[$n, ($n | '"$1"')]}}}' >"$tmp/live-page.json"
+live_day="$tmp/live-pages/2026-07-15.json"
+live_page() { # $1 is a jq filter on the second node of a complete search page.
+  jq -n '{id:"PR_1",title:"feat: worker change",headRefName:"worker/change",mergedAt:"2026-07-15T00:00:00Z",author:{login:"build-worker"},isCrossRepository:false,repository:{name:"alpha"}} as $n
+    | [{data:{search:{issueCount:2,pageInfo:{hasNextPage:false,endCursor:null},nodes:[$n, ($n | .id = "PR_2" | '"$1"')]}}}]' >"$live_day"
 }
-live_mix() { # live_mix -> runs the mix section against that page
+live_mix() {
   env -u FLOW_PRS_JSON AGENT_INSTANCES_FILE="$tmp/instances.json" FLOW_NOW_UTC="2026-07-19T00:00:00Z" \
-    LIVE_PAGE="$tmp/live-page.json" PATH="$tmp/live-bin:$PATH" bash "$tool" --section mix >"$out" 2>&1
+    LIVE_PAGES="$tmp/live-pages" PATH="$tmp/live-bin:$PATH" bash "$tool" --section mix >"$out" 2>&1
 }
 live_page '.'
 if live_mix; then contains "the live control counts both pull requests" "$out" 'merged agent PRs: 2'; else fail "the live control is read"; fi
@@ -229,8 +245,56 @@ if live_mix; then not_contains "a fork's branch is not among those left out" "$o
 live_page '.author = null | .mergedAt = "2026-07-01T00:00:00Z"'
 if live_mix; then not_contains "a row before the window is not among those left out" "$out" 'left out'; else fail "a row before the window does not fail the live section"; fi
 live_page '.author = null'
-jq '.data.search.nodes |= map(.author = null)' "$tmp/live-page.json" >"$tmp/live-page-2.json" && mv "$tmp/live-page-2.json" "$tmp/live-page.json"
+jq '.[0].data.search.nodes[0].author = null' "$live_day" >"$tmp/live-page-2.json"
+mv "$tmp/live-page-2.json" "$live_day"
 if live_mix; then fail "a listing without any author is UNKNOWN live"; else contains "a listing without any author is UNKNOWN live" "$out" 'no lane pull request has an author -- UNKNOWN'; fi
+
+# Each interval fits GitHub's 1,000-result cap, and the compact daily payloads
+# exceed Linux's 128 KiB per-argument limit. Count every page from both days.
+large_live_day() { # $1=date, $2=number of pages, $3=Conventional Commit type
+  jq -cn --arg date "$1" --argjson pages "$2" --arg type "$3" '
+    [range($pages) as $page | {data:{search:{
+      issueCount: ($pages * 100),
+      pageInfo: {hasNextPage: ($page < $pages - 1), endCursor: "cursor-\($page)"},
+      nodes: [range(100) as $index | {
+        id: "PR_\($date)_\($page)_\($index)",
+        title: ((if $type == "docs" and $page == 0
+                 then "⚙ " else "\($type): " end) + ("x" * 160)),
+        headRefName: "worker/change", mergedAt: "\($date)T00:00:00Z",
+        author: {login:"build-worker"}, isCrossRepository: false, repository: {name:"alpha"}
+      }]
+    }}}]' >"$tmp/live-pages/$1.json"
+}
+large_live_day 2026-07-15 6 feat
+large_live_day 2026-07-16 5 docs
+next_live_day="$tmp/live-pages/2026-07-16.json"
+if [ "$(wc -c <"$next_live_day")" -le 131072 ]; then
+  fail "the compact day of 500 pull requests exceeds 128 KiB"
+fi
+if live_mix; then
+  contains "mix counts more than 1,000 results across UTC days" "$out" 'merged agent PRs: 1100'
+  contains "mix classifies the substantive day" "$out" 'substantive (feat|fix|perf): 600'
+  contains "mix classifies supporting changes in the following day" "$out" 'supporting  (docs|chore|ci|test|build|style|refactor): 400'
+  contains "mix counts unparsed titles" "$out" 'other/unparsed titles: 100'
+  contains "mix retains unparsed changes in the denominator" "$out" 'substantive share: 55%  (of all 1100; classification coverage 91%)'
+else
+  fail "the complete search across days succeeds ($(tail -5 "$out"))"
+fi
+
+expect_incomplete_mix() {
+  if live_mix; then
+    fail "$1 fails the live mix"
+  else
+    contains "$1 makes the live mix unmeasured" "$out" 'merged-PR query returned no JSON array'
+    not_contains "$1 suppresses partial totals" "$out" 'merged agent PRs:'
+  fi
+}
+cp "$next_live_day" "$tmp/complete-live-day.json"
+jq -c '.[].data.search.issueCount += 1' "$tmp/complete-live-day.json" >"$next_live_day"
+expect_incomplete_mix 'a search count greater than the number of rows read'
+jq -c '.[0].data.search.nodes[0].id = "PR_2026-07-15_0_0"' "$tmp/complete-live-day.json" >"$next_live_day"
+expect_incomplete_mix 'a pull request repeated across search days'
+
 for further in '[{"cli":"app/second"}]' '[{"cli":"a","rest":"","graphql":"c","search":"d"}]' '["second"]' '{}' false true 0 '"second"'; do
   jq --argjson f "$further" '.instances["build-worker"].furtherAuthors = $f' "$tmp/instances.json" >"$tmp/instances-bad.json"
   if env "${fixture_env[@]}" AGENT_INSTANCES_FILE="$tmp/instances-bad.json" FLOW_PRS_JSON="$tmp/prs-further.json" bash "$tool" --section mix >"$out" 2>&1; then

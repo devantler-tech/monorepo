@@ -121,16 +121,20 @@ fi
 CUTOFF_DATE=$(jq -rn --arg now "$NOW_UTC" --argjson d "$WINDOW_DAYS" \
   '(($now|fromdateiso8601) - ($d*86400)) | todate | .[0:10]')
 
-fetch_delivery_pages() {
-  local windows window query pages count control
+merge_search_windows() {
   # Search caps discovery at 1,000. Disjoint UTC intervals keep larger windows
   # below that limit and a fixed end keeps new merges out of an active page walk.
-  windows=$(jq -rn --arg now "$NOW_UTC" --argjson days "$WINDOW_DAYS" '
+  jq -rn --arg now "$NOW_UTC" --argjson days "$WINDOW_DAYS" '
     ($now | fromdateiso8601) as $end
     | ($end - $days * 86400) as $start
     | (range(($start / 86400 | floor); ($end / 86400 | floor) + 1) * 86400) as $midnight
     | [([$start, $midnight] | max | todate), ([$end, $midnight + 86399] | min | todate)]
-    | join("..")') || return 1
+    | join("..")'
+}
+
+fetch_delivery_pages() {
+  local windows window query pages count control
+  windows=$(merge_search_windows) || return 1
   while IFS= read -r window; do
     query="org:devantler-tech is:pr is:merged merged:$window"
     # shellcheck disable=SC2016 # GraphQL variables are literal query text.
@@ -164,6 +168,46 @@ fetch_delivery_pages() {
     fi
     printf '%s\n' "$pages"
   done <<<"$windows"
+}
+
+fetch_mix_pages() {
+  local windows window query pages count
+  windows=$(merge_search_windows) || return 1
+  while IFS= read -r window; do
+    query="org:devantler-tech is:pr is:merged merged:$window"
+    # shellcheck disable=SC2016 # GraphQL variables are literal query text.
+    pages=$(gh api graphql --paginate --slurp -f q="$query archived:false" -f query='
+      query($q:String!,$endCursor:String){search(query:$q,type:ISSUE,first:100,after:$endCursor){
+        issueCount pageInfo{hasNextPage endCursor}
+        nodes{... on PullRequest{id title headRefName mergedAt author{login} isCrossRepository repository{name}}}
+      }}') || return 1
+    count=$(jq -er '
+      if type != "array" or length == 0 then error("no search pages") else . end
+      | map(if (.errors // []) != [] then error("partial page") else .data.search end) as $pages
+      | $pages[0].issueCount as $count
+      | if ($count | type) != "number" or $count < 0 or $count > 1000
+        or any($pages[]; .issueCount != $count or (.nodes | type) != "array")
+        or any($pages[0:-1][]; .pageInfo.hasNextPage != true or (.nodes | length) == 0)
+        or $pages[-1].pageInfo.hasNextPage != false
+        or ([$pages[].nodes[]] | length) != $count
+        then error("incomplete search window") else $count end' <<<"$pages") || return 1
+    if [ "$count" = 0 ]; then
+      # shellcheck disable=SC2016 # GraphQL variables are literal query text.
+      count=$(gh api graphql -f q="$query" -f query='query($q:String!){search(query:$q,type:ISSUE,first:1){issueCount}}' \
+        --jq .data.search.issueCount) || return 1
+      [ "$count" = 0 ] || return 1
+    fi
+    jq -c '.[].data.search.nodes[]
+      | if (.id | type) == "string" and .id != "" and has("author")
+        then {id, title, headRefName, mergedAt, author, isCrossRepository, repo: .repository.name}
+        else error("pull request identity or author not read") end' <<<"$pages" || return 1
+  done <<<"$windows"
+}
+
+fetch_mix_prs() {
+  fetch_mix_pages | jq -cs '
+    if length != (unique_by(.id) | length) then error("search returned duplicate pull requests") else . end
+    | map(del(.id))'
 }
 
 fetch_repository_releases() { # $1=repository, $2=start of the window
@@ -889,24 +933,9 @@ if want mix; then
   if [ -z "$registry" ]; then
     section_failed mix "instance registry is unreadable or malformed -- UNKNOWN"
   else
-    prs=$(
-      load_array FLOW_PRS_JSON bash -s -- "$CUTOFF_DATE" <<'FETCH_PULL_REQUESTS'
-      set -o pipefail
-      q="org:devantler-tech is:pr is:merged merged:>=$1"
-      cursor=""; out="[]"
-      for _page in 1 2 3 4 5 6 7 8 9 10; do
-        args=(-f q="$q"); [ -n "$cursor" ] && args+=(-f after="$cursor")
-        resp=$(gh api graphql -f query='query($q:String!,$after:String){search(query:$q,type:ISSUE,first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{... on PullRequest{title headRefName mergedAt author{login} isCrossRepository repository{name}}}}}' "${args[@]}") || exit 1
-        out=$(jq -n --argjson a "$out" --argjson r "$resp" \
-          '$a + [$r.data.search.nodes[] | if has("author") then {title, headRefName, mergedAt, author, isCrossRepository, repo: .repository.name} else error("author not read") end]') || exit 1
-        [ "$(printf "%s" "$resp" | jq -r .data.search.pageInfo.hasNextPage)" = "true" ] || break
-        cursor=$(printf "%s" "$resp" | jq -r .data.search.pageInfo.endCursor)
-      done
-      printf "%s" "$out"
-FETCH_PULL_REQUESTS
-    ) || prs=""
+    prs=$(load_array FLOW_PRS_JSON fetch_mix_prs) || prs=""
     if ! printf '%s' "$prs" | is_array; then
-      section_failed mix "merged-PR query returned no JSON array"
+      section_failed mix "merged-PR query returned no JSON array from a complete search -- UNKNOWN"
     else
       printf '%s' "$prs" | jq -r --arg now "$NOW_UTC" --argjson d "$WINDOW_DAYS" --argjson registry "$registry" '
         (($now|fromdateiso8601) - ($d*86400)) as $cut
