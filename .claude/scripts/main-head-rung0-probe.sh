@@ -15,6 +15,8 @@
 #   ownership, but only workflow runs on the probed branch or its merge queue can decide its CI.
 #   Independent repository reads run four at a time so a portfolio scan fits the scheduled startup.
 #   Each worker writes one record, and records are read back in census order.
+#   Organization scans read the validated default-branch refs in batches. Missing or rejected
+#   refs use the per-repository REST lookup, which also distinguishes empty repositories.
 #
 # USAGE
 #   main-head-rung0-probe.sh --org devantler-tech
@@ -156,11 +158,39 @@ if [ -n "${org}" ]; then
   [ "${#repos[@]}" -gt 0 ] || exit 0
 fi
 
+batched_heads=()
+if [ -n "${org}" ]; then
+  for ((start = 0; start < ${#repos[@]}; start += 8)); do
+    query='query {'
+    index=0
+    for entry in "${repos[@]:start:8}"; do
+      name="${entry% *}"
+      branch="${entry##* }"
+      query+=" r${index}: repository(owner: \"${org}\", name: \"${name#*/}\") { nameWithOwner"
+      query+=" ref(qualifiedName: \"refs/heads/${branch}\") { name prefix target { ... on Commit { oid } } } }"
+      index=$((index + 1))
+    done
+    batch="$(read_json graphql -f "query=${query} }" --jq '
+      .data[] | select(.ref.prefix == "refs/heads/")
+      | [.nameWithOwner, .ref.name, .ref.target.oid] | @tsv')" || continue
+    while IFS=$'\t' read -r name branch oid; do
+      [[ "${oid}" =~ ^[0-9a-f]{40}$ ]] || continue
+      batched_heads+=("${name} ${branch} ${oid}")
+    done <<<"${batch}"
+  done
+fi
+
 # Each collection record has six NUL-delimited fields. The shell's captured API responses
 # cannot contain NULs, so malformed JSON stays inside its own record.
 collect() {
-  local repo="$1" branch="$2" sha check_pages run_pages
-  if ! sha="$(gh api "repos/${repo}/commits/${branch}" --jq '.sha // ""' 2>/dev/null)"; then
+  local repo="$1" branch="$2" sha='' head check_pages run_pages
+  for head in "${batched_heads[@]+"${batched_heads[@]}"}"; do
+    if [ "${head% *}" = "${repo} ${branch}" ]; then
+      sha="${head##* }"
+      break
+    fi
+  done
+  if [ -z "${sha}" ] && ! sha="$(gh api "repos/${repo}/commits/${branch}" --jq '.sha // ""' 2>/dev/null)"; then
     # An empty repository has no head to be red; any other failed read stays UNKNOWN.
     if [ "$(gh api "repos/${repo}/branches?per_page=1" \
       --jq 'if type == "array" and length == 0 then "EMPTY" else "" end' 2>/dev/null)" = "EMPTY" ]; then
