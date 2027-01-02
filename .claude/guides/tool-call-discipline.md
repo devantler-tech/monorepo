@@ -53,14 +53,14 @@ dated measurement.
 ratchets the overlay's byte ceiling: growth fails CI, and the failure names both remedies — upstream
 it, or raise the ceiling **in the same PR** and say why. The ceiling **never vetoes mandated
 work**; raising it is always available, so its only job is to make the cost a decision somebody made
-rather than one nobody saw. Deliberately **no byte gate on these guides** — rules legitimately
-accrete here, and a ratchet firing on every definition PR (safety fixes included) would train the
-raise into a reflex and destroy the signal. The always-on root `AGENTS.md` is different, because every
-session and every subagent dispatch pays for all of it: its budget, and Codex's 32 KiB read limit,
-are enforced by `agent-instructions-layout-contract.test.sh`. Growth that pushes against that budget
-belongs in its owning guide. The layout contract reserves at least **500 bytes of headroom** below
-both the root budget and every complete root-to-directory instruction chain's read limit, so a
-small edit does not consume the last readable bytes.
+rather than one nobody saw. The layout contract enforces reading budgets for the scheduled startup,
+cadence, and review guides (#5854). Keep each within its budget so agents can read the relevant
+rules in full.
+
+Every session and subagent dispatch also reads the root `AGENTS.md`. The layout contract reserves
+at least **500 bytes of headroom** below both the root budget and Codex's 32 KiB limit for every
+root-to-directory instruction chain. Move detail that pushes against the root budget into its
+owning guide.
 
 ## Latency discipline — overlap the waiting, never block on it
 
