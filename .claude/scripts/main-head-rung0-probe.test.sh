@@ -4,7 +4,8 @@
 #
 # A stub `gh` on PATH serves one fixture directory per case: head.json for `commits/<branch>`,
 # checks.json for the head's check runs, runs.json for its workflow runs, branches.json for a
-# repository's branch list, and org.json / repos.json for the organization census. A file in a
+# repository's branch list, org.json / repos.json for the organization census, and heads.json
+# for its batched default-branch refs. A file in a
 # `<repo>/` subdirectory overrides the shared one for that repository. A missing file is a failed
 # read. The cases that motivated the probe are the two a check-run-only read calls clean: a failed
 # workflow with no jobs beside zero check runs, and the same beside a green check run.
@@ -24,11 +25,13 @@ set -euo pipefail
 path=""
 slurp=0
 filter=""
+query=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    repos/* | orgs/*) path="$1" ;;
+    graphql | repos/* | orgs/*) path="$1" ;;
     --slurp) slurp=1 ;;
     --jq) filter="$2"; shift ;;
+    -f) query="${2#query=}"; shift ;;
   esac
   shift
 done
@@ -36,6 +39,7 @@ done
 repo=""
 case "${path}" in repos/*/*) repo="${path#repos/*/}"; repo="${repo%%/*}" ;; esac
 case "${path}" in
+  graphql) f=heads.json ;;
   orgs/*/repos\?*) f=repos.json ;;
   orgs/*) f=org.json ;;
   */check-runs\?*) f=checks.json ;;
@@ -71,6 +75,11 @@ if [ -n "${repo}" ]; then
   if [ -f "${STUB_DIR}/${repo}/${f}" ]; then file="${STUB_DIR}/${repo}/${f}"; fi
 fi
 [ -f "${file}" ] || exit 1
+if [ "${path}" = graphql ]; then
+  [[ "${query}" == *'name: "alpha") { nameWithOwner ref(qualifiedName: "refs/heads/main")'* ]]
+  [[ "${query}" == *'name: "beta") { nameWithOwner ref(qualifiedName: "refs/heads/trunk")'* ]]
+  [[ "${query}" != *'name: "old"'* ]]
+fi
 if [ -n "${filter}" ]; then
   "${STUB_JQ}" -r "${filter}" "${file}"
 elif [ "${slurp}" = 1 ]; then
@@ -427,6 +436,16 @@ census org-one-empty "${org_ok}" "${three}"
 mkdir -p "${tmp}/fx/org-one-empty/beta"
 : >"${tmp}/fx/org-one-empty/beta/head.json.missing"
 printf '[]\n' >"${tmp}/fx/org-one-empty/beta/branches.json"
+for fixture_name in org-batched-heads org-batched-partial; do
+  census "${fixture_name}" "${org_ok}" "${three}"
+  mkdir -p "${tmp}/fx/${fixture_name}/beta"
+  cp "${tmp}/fx/org-complete/beta/runs.json" "${tmp}/fx/${fixture_name}/beta/runs.json"
+done
+graphql_ref() {
+  printf '{"nameWithOwner":"devantler-tech/%s","ref":{"name":"%s","prefix":"refs/heads/","target":{"oid":"%s"}}}' "$1" "$2" "${sha}"
+}
+printf '{"data":{"r0":%s,"r1":%s}}\n' "$(graphql_ref alpha main)" "$(graphql_ref beta trunk)" >"${tmp}/fx/org-batched-heads/heads.json"
+printf '{"data":{"r0":%s,"r1":%s}}\n' "$(graphql_ref alpha main)" "$(graphql_ref beta staging)" >"${tmp}/fx/org-batched-partial/heads.json"
 # Two pages of repositories must both count toward the total.
 census org-two-pages '{"public_repos":3,"total_private_repos":0}' \
   "[$(repo_row alpha false main),$(repo_row beta false main)]
@@ -458,6 +477,16 @@ expect_org org-repos-malformed 2 'UNKNOWN malformed repos' 'RUNG0 '
 expect_org org-bad-name 2 'UNKNOWN unsupported-name' 'RUNG0 '
 expect_org org-one-red 1 "RUNG0 devantler-tech/beta sha=${sha} checks=1 runs=1 BREAKAGE workflow:${rel}=failure"
 expect_org org-one-empty 0 'RUNG0 devantler-tech/beta EMPTY'
+expect_org org-batched-heads 0 "RUNG0 devantler-tech/beta sha=${sha} checks=1 runs=1 OK"
+cases=$((cases + 1))
+if [ "$(grep -cx graphql "${log}")" = 1 ] && ! grep -Eq '^repos/.*/commits/(main|trunk)$' "${log}"; then
+  pass "org: one GraphQL read replaces both REST head reads"
+else flunk "org batched heads: $(tr '\n' ' ' <"${log}")"; fi
+expect_org org-batched-partial 0 "RUNG0 devantler-tech/beta sha=${sha} checks=1 runs=1 OK"
+cases=$((cases + 1))
+if grep -qx 'repos/devantler-tech/beta/commits/trunk' "${log}" && ! grep -qx 'repos/devantler-tech/alpha/commits/main' "${log}"; then
+  pass "org: a mismatched branch falls back to REST for only that repository"
+else flunk "org batched fallback: $(tr '\n' ' ' <"${log}")"; fi
 expect_org org-all-archived 0 'RUNG0-ORG devantler-tech repos=1 live=0' 'RUNG0 '
 expect_org org-two-pages 0 'repos=3 live=3'
 log=""
